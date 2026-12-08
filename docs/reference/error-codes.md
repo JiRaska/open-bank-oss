@@ -10,6 +10,7 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `AMOUNT_NOT_POSITIVE` | `VALIDATION` | false | The amount must be greater than zero | openbank-libs-domain.PlatformErrorCode |
 | `AMOUNT_SCALE_EXCEEDED` | `VALIDATION` | false | The amount has more decimal places than its currency allows | openbank-libs-domain.PlatformErrorCode |
 | `BUSINESS_RULE_VIOLATION` | `RULE_VIOLATION` | false | A business rule refuses the request | openbank-libs-domain.PlatformErrorCode |
+| `CLIENT_SUSPENDED` | `CONFLICT` | false | The assistant that created this proposal is suspended by the bank | openbank-delegation-service.PaymentProposalErrorCode |
 | `COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND` | `NOT_FOUND` | false | The golden-set entry does not exist | openbank-communication-service.CommunicationErrorCode |
 | `COMMUNICATION_PERSONA_NOT_FOUND` | `NOT_FOUND` | false | The communication persona does not exist | openbank-communication-service.CommunicationErrorCode |
 | `COMMUNICATION_PLAYBOOK_VERSION_CONFLICT` | `CONFLICT` | false | The playbook version conflicts with its current state | openbank-communication-service.CommunicationErrorCode |

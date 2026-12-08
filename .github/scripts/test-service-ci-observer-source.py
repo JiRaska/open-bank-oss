@@ -24,7 +24,7 @@ class ActiveObserverTest(unittest.TestCase):
         self.helper.parent.mkdir(parents=True)
         self.body = (ROOT / '.github/scripts/service-ci-steps/build-test.sh').read_text()
         self.helper.write_text(self.body)
-        self.document = yaml.safe_load((ROOT / '.github/workflows/_service-ci.yml').read_text())
+        self.document = yaml.safe_load((ROOT / '.github/workflows/_service-ci-build.yml').read_text())
         self.steps = self.document['jobs']['build']['steps']
         self.build = next(step for step in self.steps if step.get('name') == 'Build + test (:${{ inputs.service }})')
         self.stage = next(step for step in self.steps if step.get('name') == 'Stage trusted service CI step helpers')
@@ -125,7 +125,7 @@ class ActiveObserverTest(unittest.TestCase):
         self.stage['run'] = self.stage['run'].replace('service-ci-steps/*.sh', '*.sh')
         self.assertFalse(self.observed())
         self.stage['run'] = next(s['run'] for s in yaml.safe_load(
-            (ROOT / '.github/workflows/_service-ci.yml').read_text())['jobs']['build']['steps']
+            (ROOT / '.github/workflows/_service-ci-build.yml').read_text())['jobs']['build']['steps']
             if s.get('name') == self.stage['name'])
         self.steps[0]['with']['ref'] = '${{ inputs.ref }}'
         self.assertFalse(self.observed())

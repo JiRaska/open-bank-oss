@@ -48,7 +48,7 @@ object F0102Mapper {
                 FinrepCell("r0250", "c0010", taxPayable),
                 FinrepCell("r0300", "c0010", liabilities),
             ),
-            dataGaps = FinrepCoverage.gapsFor("F01.02", lines),
+            dataGaps = FinrepCoverage.gapsFor("F01.02", snapshot.lines),
             isBalanced = assessment.verdict == BalanceVerdict.AGREED_BALANCED,
             balanceVerdict = assessment.verdict,
         )

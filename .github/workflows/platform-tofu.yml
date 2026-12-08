@@ -101,7 +101,7 @@ jobs:
           printf '::add-mask::%s\n' "${BASH_REMATCH[1]}"
 
       - name: Configure AWS credentials (OIDC, read-only plan role)
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         # Preserve the pinned authentication action and runner control files.
         # Only masking commands reach stdout; action diagnostics stay private.
         env:
@@ -217,7 +217,7 @@ jobs:
 
       - name: Setup Infracost
         if: steps.scope.outputs.run == 'true'
-        uses: infracost/actions/setup@a5783eb98adc93aa7a0049fce0abb06fdd30770a # v5.0.1
+        uses: infracost/actions/setup@57439dfedd082925ec2ea437469312b772518f17 # v5.0.2
         with:
           api-key: ${{ secrets.INFRACOST_API_KEY }}
 
@@ -300,7 +300,7 @@ jobs:
           printf '::add-mask::%s\n' "${BASH_REMATCH[1]}"
 
       - name: Configure AWS credentials (OIDC, admin apply role)
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         # Preserve the pinned authentication action and runner control files.
         # Only masking commands reach stdout; action diagnostics stay private.
         env:

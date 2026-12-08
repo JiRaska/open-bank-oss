@@ -6,7 +6,9 @@ package com.openbank.delegation.infrastructure
 
 import com.openbank.delegation.application.port.out.DelegationExpiryWatch
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.usecase.McpJktRefHasher
 import com.openbank.delegation.domain.event.DelegationExpired
+import com.openbank.delegation.domain.event.McpClientGrantExpired
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.libs.domain.event.DomainEvent
@@ -48,6 +50,10 @@ class DelegationExpirationJob {
 
     @Inject
     lateinit var domainMetrics: DomainMetrics
+
+    /** ADR-0384 D2: keys the `jktRef` of an MCP grant's expiry event; nullable for hand-built jobs. */
+    @Inject
+    lateinit var jktRefs: McpJktRefHasher
 
     /** Nullable so a hand-built job (unit tests) runs without it; the gauge then stays NaN. */
     @field:Inject
@@ -159,13 +165,16 @@ class DelegationExpirationJob {
             }
 
     /**
-     * An MCP_CLIENT grant is expired with NO event: the shared topic must never carry one (its
-     * consumers model PARTY grantees only), and its own lifecycle topic does not exist yet
-     * (ADR-0384 D2, #17995). Expiry is still enforced — mcp-service resolves only ACTIVE,
-     * in-window grants.
+     * An MCP_CLIENT grant expires onto its own topic as [McpClientGrantExpired] (ADR-0384 D2) and
+     * never as `DelegationExpired`: the shared topic's consumers model PARTY grantees only.
      */
     internal fun expiryEvent(grant: DelegationGrant, threshold: OffsetDateTime): DomainEvent? =
-        if (grant.granteeType != DelegationGranteeType.PARTY) {
+        if (grant.granteeType == DelegationGranteeType.MCP_CLIENT) {
+            McpClientGrantExpired(
+                jktRefs.factsOf(grant),
+                threshold.toInstant(),
+            )
+        } else if (grant.granteeType != DelegationGranteeType.PARTY) {
             null
         } else {
             DelegationExpired(

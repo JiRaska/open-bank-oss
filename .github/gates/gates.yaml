@@ -2755,6 +2755,27 @@ gates:
     run: |
       python3 .github/scripts/verify-audit-anchors.py --self-test
 
+  # Offline approval-receipt verifier self-test (ADR-0401 D1/D2). Like the anchor verifier above,
+  # this is the tool a THIRD PARTY runs on their own machine — a customer, a proposing MCP client or
+  # a dispute handler deciding whether the bank really approved a given instruction — so its
+  # rejection paths can only be exercised here. Standard library only (P-256 ECDSA, RFC 8785 JCS),
+  # pinned to the committed ADR-0401 test vector: the vector must verify, its tampered twin must be
+  # rejected, and the vector's own signing input must equal the committed bytes. The rest are built
+  # from a throwaway key: changed field, foreign key, missing domain prefix, DER instead of JOSE
+  # r||s, approvedAt outside the key window, wrong type — and two cases that must land on their
+  # own outcome rather than success (unknown kid, missing signature).
+  - id: approval-receipt-offline-verifier
+    selftest_exempt: "is-a-test-suite — the run: IS the verifier's own --self-test"
+    name: "offline approval-receipt verifier self-test (ADR-0401)"
+    group: security
+    mode: enforced
+    min_subjects: 12   # 3 acceptances/equalities + 7 rejections + 2 distinct UNVERIFIABLE outcomes
+    budget_seconds: 30
+    rationale: "A signed receipt is only evidence if a party who does not trust the bank can check it, and the only check that party runs is this script; its rejection paths would otherwise be code that has never run, so a verifier whose only observed behaviour is VERIFIED would read as proof while proving nothing — and the person misled is the customer or the dispute handler."
+    review_after: "2027-06-04"
+    run: |
+      python3 -I .github/scripts/verify-approval-receipt.py --self-test
+
   # can-i-deploy block classifier unit test (issue #2549). The reconcile probe above
   # decides WHICH stranded services to re-drive; this one decides whether a block that
   # survives the re-drive is a build-queue lag (self-clearing) or a contract regression
@@ -2963,8 +2984,32 @@ gates:
     selftest: bash .github/scripts/check-gate-graduation.sh --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-gate-graduation.sh"]
+    # ADR-0144 amendment 2026-12-02: a passed (or within-7-days) date fails only a PR whose
+    # diff touches that rule; main and every other PR get a ::warning. Hence the optional
+    # base — on a push there is no PR, so nothing is touched and a date cannot redden main.
+    needs_base: optional
     run: |
-      bash .github/scripts/check-gate-graduation.sh
+      bash .github/scripts/check-gate-graduation.sh --diff-base "${PR_DIFF_BASE:-}"
+
+  # The other half of that amendment: the proposer that turns a T-7 deadline into a
+  # NEEDS DECISION PR (governance-horizon-watch `propose`). Gated here so its invariants
+  # (one line changed, never `enforced:`, at most +30 days, malformed fails loud) are
+  # proved on every PR that touches it, not only on the morning it runs. The run itself
+  # only plans into a temp dir and exits 0 on any date; it fails only on malformed content.
+  - id: governance-date-move-proposer
+    name: "governance date-move proposer (ADR-0144 amendment, enforced)"
+    group: supplychain
+    mode: enforced
+    rationale: "A date passing no longer reddens main, so the T-7 NEEDS DECISION proposal is the forcing function; its never-arm, one-line, +30-day-cap invariants must stay falsified."
+    review_after: "2027-06-02"
+    selftest: python3 .github/scripts/propose-governance-date-move.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/propose-governance-date-move.py", ".github/scripts/check-gate-graduation.sh"]
+    min_subjects: 20   # 35 advisory/planned rules on 2026-12-02
+    budget_seconds: 30   # ~3 s locally with self-test
+    run: |
+      out="$(mktemp -d)"
+      python3 .github/scripts/propose-governance-date-move.py --out-dir "$out"
 
   # The other half of ADR-0144 (issue #2392). The guard above walks rules.yaml and NOTHING
   # ELSE, so it can only ever see gates that already opted in: a CI gate with no rules.yaml
@@ -4466,6 +4511,26 @@ gates:
     selftest: python3 .github/scripts/check-matrix-excluded-actions.py --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-matrix-excluded-actions.py"]
+
+  # ADR-0399 staff step-up (#16327). rules.yaml: step_up.actions is only meaningful while
+  # rest.rego reads it, every entry names a served @Authorize action, and none is declared
+  # M2M-reachable (a step-up action has no machine caller by construction). Proven by effect
+  # with `opa eval` when opa is on PATH; the output says when only the static reading ran.
+  # Advisory until the policy itself flips to enforce (rules.yaml: step_up.target_enforce_date).
+  - id: step-up-actions
+    name: "step-up actions are covered by rest.rego and never M2M-declared (ADR-0399, advisory)"
+    group: registry
+    mode: advisory
+    rationale: "A step-up list the policy no longer reads, or that names an action no endpoint serves, protects nothing while reading as protection; a step-up action declared M2M-reachable contradicts ADR-0399 D2."
+    review_after: "2027-03-31"
+    verified: "2026-12-02 — real tree green (opa eval proves catalog.publish-ir computes step_up_required); self-test 7 cases incl. empty list, unknown action, M2M-declared, membership rule removed, deny reason removed, behaviour defeated with text intact. Advisory because ADR-0399 is proposed and the policy is in shadow mode."
+    budget_seconds: 40                   # self-test runs opa eval per case; measured 15.5s
+    min_subjects: 1                      # step_up.actions entries, 1 at introduction (catalog.publish-ir)
+    run: |
+      python3 .github/scripts/check-step-up-actions.py
+    selftest: python3 .github/scripts/check-step-up-actions.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-step-up-actions.py"]
 
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose
@@ -8808,6 +8873,7 @@ gates:
       - ".github/scripts/test-infracost-scope.py"
       - ".github/scripts/agent-admission.py"
       - ".github/scripts/test-agent-admission.py"
+      - ".github/scripts/agent-admission-live.py"
       - ".github/scripts/fetch-open-prs.py"
       - ".github/scripts/test-intelligence-recently-published.py"
       - ".github/scripts/await-admin-ui-source-validation.py"

@@ -52,7 +52,9 @@ def verify(services, needs, event, ref, modules=None):
     # Each lane lives in its own workflow file (services-ci.yml / services-ci-pr.yml), so a run's
     # needs carry exactly its own lane's callers; the other lane's names are foreign here.
     expected = {service_jobs.job_id(module, lane) for module in modules}
-    observed = {key for key in needs if key.startswith('build_')}
+    if lane == 'other':
+        expected |= {f'contract_{key}' for key in expected}
+    observed = {key for key in needs if key.startswith(('build_', 'contract_build_'))}
     problems = []
     if observed != expected:
         problems.append('explicit caller roster is missing, foreign, or incomplete')
@@ -75,47 +77,33 @@ def verify(services, needs, event, ref, modules=None):
     for branch in (lane,):
         for module in modules:
             key = service_jobs.job_id(module, branch)
-            record = needs.get(key)
-            if not isinstance(record, dict):
-                problems.append(f'{key}: missing platform result')
-                continue
-            selected = branch == lane and module in services
-            if not selected:
-                if record.get('result') != 'skipped':
-                    problems.append(f'{key}: an unselected caller was not skipped')
-                continue
-            outputs = record.get('outputs')
-            if (record.get('result') != 'success' or not isinstance(outputs, dict)
-                    or set(outputs) != {'platform_results'}):
-                problems.append(f'{key}: selected caller did not succeed with outputs')
-                continue
-            try:
-                jobs = json.loads(outputs.get('platform_results', ''), object_pairs_hook=unique_object)
-            except (ValueError, TypeError):
-                problems.append(f'{key}: unavailable or malformed platform result object')
-                continue
-            expected_jobs = {'build'} if branch == 'pr' else {'build', 'contract', 'publish-evidence'}
-            if not isinstance(jobs, dict) or set(jobs) != expected_jobs:
-                problems.append(f'{key}: platform job roster does not match the reusable workflow')
-                continue
-            valid = True
-            for job in jobs.values():
-                if (not isinstance(job, dict) or set(job) != {'result', 'outputs'}
-                        or job.get('outputs') != {}
-                        or not isinstance(job.get('result'), str)
-                        or job.get('result') not in {'success', 'failure', 'cancelled', 'skipped'}):
-                    valid = False
-            if not valid:
-                problems.append(f'{key}: invalid platform schema or unexpected child outputs')
-                continue
-            if jobs['build']['result'] != 'success':
-                problems.append(f'{key}: individual build has no successful verdict')
+            selected = module in services
+            checks = [(key, 'build', 'success' if selected else 'skipped')]
             if branch != 'pr':
-                wanted_contract = 'success' if contract_required else 'skipped'
-                if jobs['contract']['result'] != wanted_contract:
-                    problems.append(f'{key}: individual contract result must be {wanted_contract}')
+                checks.append((f'contract_{key}', 'contract',
+                               'success' if selected and contract_required else 'skipped'))
+            for caller, child, wanted in checks:
+                problem = verify_caller(needs.get(caller), child, wanted)
+                if problem:
+                    problems.append(f'{caller}: {problem}')
     return problems
 
+
+def verify_caller(record, child, wanted):
+    if not isinstance(record, dict) or record.get('result') != wanted:
+        return f'caller must report {wanted}'
+    if wanted == 'skipped':
+        return None
+    outputs = record.get('outputs')
+    if not isinstance(outputs, dict) or set(outputs) != {'platform_results'}:
+        return 'selected caller did not emit exact platform results'
+    try:
+        jobs = json.loads(outputs['platform_results'], object_pairs_hook=unique_object)
+    except (ValueError, TypeError):
+        return 'unavailable or malformed platform result object'
+    if jobs != {child: {'result': 'success', 'outputs': {}}}:
+        return f'individual {child} has no exact successful verdict'
+    return None
 
 def unique_object(pairs):
     result = {}

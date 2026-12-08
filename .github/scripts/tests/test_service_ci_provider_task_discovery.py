@@ -28,7 +28,7 @@ class ProviderTaskDiscoveryTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        workflow = yaml.safe_load((ROOT / ".github/workflows/_service-ci.yml").read_text())
+        workflow = yaml.safe_load((ROOT / ".github/workflows/_service-ci-push-lane.yml").read_text())
         steps = workflow["jobs"]["contract"]["steps"]
         cls.helper_stage_run = next(s["run"] for s in steps
                                     if s.get("name") == "Stage trusted service CI step helpers")

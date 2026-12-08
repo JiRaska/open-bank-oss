@@ -133,7 +133,7 @@ DECLARED: dict[str, tuple[str, str]] = {
         "writes-on-main",
         "Same Linux-ARM64 scope and the same reasoning as auto-deploy's build-push.",
     ),
-    "_service-ci.yml::build": (
+    "_service-ci-push-lane.yml::build": (
         "read-only",
         "ADR-0250 Phase 2 split the old single self-hosted-or-GitHub-hosted job in two: "
         "`build` is now ALWAYS GitHub-hosted (never self-hosted), so its Gradle-cache "
@@ -148,7 +148,7 @@ DECLARED: dict[str, tuple[str, str]] = {
         ("Generated exact PR projection of the canonical service build job. Its hosted "
          "cache consumer retains cache-read-only true; no additional writer is admitted."),
     ),
-    "_service-ci.yml::contract": (
+    "_service-ci-push-lane.yml::contract": (
         "disabled",
         "ADR-0250 Phase 2: the self-hosted half of the pre-split `build` job (ARC NAT "
         "egress FinOps, ~$200/mo — ties GitHub Actions cache off entirely and relies on "
@@ -157,6 +157,12 @@ DECLARED: dict[str, tuple[str, str]] = {
         "pact verification, never on a PR, so it costs the writer budget nothing either "
         "way — declared for the same reason `build` is: so a change to `cache-disabled` "
         "here shows up.",
+    ),
+    "_service-ci-build.yml::build": (
+        "read-only", "Exact build projection checks the same read-only Gradle cache inputs.",
+    ),
+    "_service-ci-contract.yml::contract": (
+        "disabled", "Exact ARC contract projection keeps GitHub Actions Gradle cache disabled.",
     ),
     "api-fuzz.yml::fuzz": ("read-only", "Consumer; restores fleet-lint's home."),
     "mcp-conformance.yml::conformance": (

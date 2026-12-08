@@ -53,7 +53,14 @@ def extract_reconcile(archive: Path, component: str, commit: str, run_id: str, a
             raise ValueError("expected a single root run.json")
         if entries[0].file_size > MAX_RECONCILE_ENVELOPE_BYTES:
             raise ValueError("run envelope exceeds the reconcile size limit")
-        payload = validate(zipped.read(entries[0]))
+        payload = zipped.read(entries[0])
+    return validate_identity(payload, component, commit, run_id, attempt)
+
+
+def validate_identity(payload: bytes, component: str, commit: str, run_id: str, attempt: int) -> bytes:
+    if len(payload) > MAX_RECONCILE_ENVELOPE_BYTES:
+        raise ValueError("run envelope exceeds the reconcile size limit")
+    validate(payload)
     envelope = json.loads(payload)
     run = envelope["run"]
     if (envelope["component"], run["commit"], run["id"], run["attempt"]) != (component, commit, run_id, attempt):
@@ -199,6 +206,15 @@ if __name__ == "__main__":
         try:
             Path(output).write_bytes(extract_reconcile(Path(archive), component, commit, run_id, int(attempt)))
         except (OSError, ValueError, TypeError, zipfile.BadZipFile) as error:
+            print(f"Test Intelligence envelope rejected: {error}", file=sys.stderr)
+            sys.exit(1)
+    elif len(sys.argv) == 7 and sys.argv[1] == "--validate-identity":
+        _, _, source, component, commit, run_id, attempt = sys.argv
+        try:
+            with Path(source).open("rb") as envelope:
+                payload = envelope.read(MAX_RECONCILE_ENVELOPE_BYTES + 1)
+            validate_identity(payload, component, commit, run_id, int(attempt))
+        except (OSError, ValueError, UnicodeError, TypeError) as error:
             print(f"Test Intelligence envelope rejected: {error}", file=sys.stderr)
             sys.exit(1)
     elif len(sys.argv) == 4 and sys.argv[1] == "--validate-component":

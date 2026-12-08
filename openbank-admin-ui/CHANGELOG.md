@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.35.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.34.0...admin-ui-v4.35.0) (2026-12-08)
+
+
+### Features
+
+* **delegation:** customer MCP operator controls and connection lifecycle events ([#17995](https://github.com/JiRaska/open-bank-oss/issues/17995)) ([dd3d372](https://github.com/JiRaska/open-bank-oss/commit/dd3d372534a7c65e8b29091ba2f2cc08f0297c47))
+
 ## [4.34.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.33.0...admin-ui-v4.34.0) (2026-12-05)
 
 

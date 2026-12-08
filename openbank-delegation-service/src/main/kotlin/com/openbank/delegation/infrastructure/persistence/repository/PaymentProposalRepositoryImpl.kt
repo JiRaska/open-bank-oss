@@ -19,8 +19,10 @@ import com.openbank.delegation.domain.event.PaymentProposalEvents
 import com.openbank.delegation.domain.model.ApprovalReceiptStatement
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationStatus
+import com.openbank.delegation.domain.model.McpClientLock
 import com.openbank.delegation.domain.model.McpSpendingMandate
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalClientSuspendedException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
@@ -225,12 +227,15 @@ class PaymentProposalRepositoryImpl(
                 .setParameter("id", id)
                 .resultList
                 .flatMap { found ->
-                    val grantId = found.firstOrNull()?.toDomain()?.grantId
+                    val proposal = found.firstOrNull()?.toDomain()
                         ?: return@flatMap Uni.createFrom().nullItem<MandateCheckedApproval>()
-                    // Grant first, then proposal: the same order as create (grant share lock first).
-                    session.createNativeQuery<String>(McpMandateEnforcer.LOCK_GRANT_FOR_APPROVAL_SQL)
-                        .setParameter("grant", grantId)
-                        .resultList
+                    // The client must be active before taking either of the row locks.
+                    lockActiveClient(session, id, proposal.mcpClientId)
+                        .flatMap {
+                            session.createNativeQuery<String>(McpMandateEnforcer.LOCK_GRANT_FOR_APPROVAL_SQL)
+                                .setParameter("grant", proposal.grantId)
+                                .resultList
+                        }
                         .flatMap {
                             session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
                                 .setParameter("id", id).resultList
@@ -282,6 +287,34 @@ class PaymentProposalRepositoryImpl(
                 }
         }
     }.awaitSuspending()
+
+    override suspend fun requireClientActive(id: UUID) {
+        Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                session.createNativeQuery<Any>(CLIENT_OF_SQL).setParameter("id", id).resultList.flatMap { clients ->
+                    val clientId = clients.firstOrNull() as? String ?: return@flatMap Uni.createFrom().voidItem()
+                    lockActiveClient(session, id, clientId)
+                }
+            }
+        }.awaitSuspending()
+    }
+
+    private fun lockActiveClient(session: Mutiny.Session, id: UUID, clientId: String): Uni<Void> =
+        session.createNativeQuery<Any>(CLIENT_SHARED_LOCK_SQL)
+            .setParameter("key", McpClientLock.key(clientId))
+            .singleResult
+            .flatMap {
+                session.createNativeQuery<Any>(CLIENT_SUSPENDED_SQL)
+                    .setParameter("client", clientId)
+                    .resultList
+            }
+            .flatMap { suspended ->
+                if (suspended.isNotEmpty()) {
+                    Uni.createFrom().failure(PaymentProposalClientSuspendedException(id))
+                } else {
+                    Uni.createFrom().voidItem()
+                }
+            }
 
     override suspend fun findPartiesWithDueExpiry(now: OffsetDateTime, limit: Int, skip: Set<UUID>): List<UUID> =
         Panache.withSession {
@@ -588,6 +621,11 @@ class PaymentProposalRepositoryImpl(
         """
         const val FIND_BY_ID_SQL = "select * from delegation_payment_proposals where id = :id"
         const val LOCK_BY_ID_SQL = "$FIND_BY_ID_SQL for update"
+        const val CLIENT_OF_SQL = "select mcp_client_id from delegation_payment_proposals where id = :id"
+        const val CLIENT_SHARED_LOCK_SQL =
+            "select 1 from (select pg_advisory_xact_lock_shared(hashtextextended(:key, 0))) as l"
+        const val CLIENT_SUSPENDED_SQL =
+            "select 1 from mcp_client_suspensions where client_id = :client and state = 'SUSPENDED'"
         const val LOCK_STALE_SQL =
             "SELECT id FROM delegation_payment_proposals WHERE id IN (:ids) ORDER BY id FOR UPDATE"
         const val REJECT_BY_GRANT_SQL = """
