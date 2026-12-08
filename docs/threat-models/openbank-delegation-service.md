@@ -444,6 +444,21 @@ markers. Entries recorded before this section adopted fragments follow the block
   carries no IBANs or amounts. Residual: `openbank.delegation.mcp-mandate.required` defaults to
   `false` until the app sets a mandate at connect (ADR-0400 D6).
 
+- **2026-12-02** — Delegation adds an mTLS identity guard for MCP-only operations (ADR-0383 D3).
+  The HTTPS listener requests a client certificate and verifies any certificate presented against
+  the fleet CA. In report mode it records potential refusals while preserving the original MCP
+  client route. In enforce mode it requires a verified certificate containing the pinned DNS SAN
+  for grant resolve, activity ingest, proposal create, hosted create and hosted proposal status.
+  API routes continue to authenticate with the existing bearer and service-account checks.
+  **Rollout:** the owner verifies the actual Keycloak authority certificate chain before the
+  listener change ships. Balance uses server-only TLS. After the listener and MCP ingress have
+  been verified and the new MCP client certificate is ready, a separate GitOps change switches the
+  MCP client to HTTPS. A full day of successful traffic with no potential refusals gates enforcement
+  (runbook `docs/runbooks/mcp-transport-mtls-cutover.md`).
+  **Residual:** shared-CA issuance leaves the SAN pin dependent on certificate issuer policy.
+  The bearer and service-account checks continue to enforce request identity. A dedicated issuer
+  restricted to the MCP client identity remains a follow-up.
+
 - **2026-12-02** — Payment-proposal expiry sweep (ADR-0383 D6). A scheduled job now persists
   PENDING → EXPIRED for proposals past `expires_at`, with `PaymentProposalExpired` in the same
   transaction, through the aggregate's `expire` and the existing revision compare-and-set. Before

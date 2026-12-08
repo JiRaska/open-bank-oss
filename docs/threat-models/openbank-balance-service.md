@@ -607,6 +607,15 @@ The Delegation HTTPS listener also admits the Customer Edge workload for native 
 
 **Review follow-up (#17802).** The 404 for a missing balance row now carries the stable `code: BALANCE_ROW_ABSENT`. statement-service closes a pocket at zero only on that exact code, never on a bare 404, so a renamed route, an ownership 404 or a proxy cannot be read as "no balance". The movements read refuses `to >= today` (accounting day), so offset paging never runs over a day that is still receiving postings.
 
+## 2026-12-02 — Shared Delegation listener requests client certificates (ADR-0383 D3)
+
+The Delegation HTTPS listener balance-service calls for grant checks now *requests* a client
+certificate, and its ingress policy (`delegation-mcp-read-https-ingress`) also admits the
+mcp-service workload. Nothing changes for balance: requesting a certificate is not requiring
+one, balance's server-only TLS calls are admitted exactly as before, and the operations balance
+calls are outside the MCP-only operations covered by the pinned-certificate check.
+No new caller of balance, no new privilege, credential or event. Rollback: revert the Delegation
+change; this service needs no change in either direction.
 
 ## 2026-12-08 — ADR-0355 transaction worker environment preparation
 
