@@ -24,14 +24,15 @@
 # (`span_name!~"GET /|GET /api/v1/info"`).
 #
 # CARDINALITY (measured from code, not from a live query). `uri`, `method` and `outcome` are
-# aggregated away; no recorded series carries a URI. Per window the layer adds
+# aggregated away for the Micrometer series. The layer adds
 #   openbank:http_server_requests_total        pods x observed status codes  (~75 x ~6 = ~450)
+#   openbank:http_server_requests_seconds_{bucket,count} latency SLO inputs, see the
+#     openbank.http.red.latency-slo group (per pod for Micrometer, per input series for Tempo)
 #   openbank:http_server_requests:rate<w>      1 per service                 (~73)
 #   openbank:http_server_requests_errors:rate<w> 1 per service with traffic  (<= ~73)
 #   openbank:http_server_requests_seconds:p99_<w> 1 per service              (~73)
-# rates at 5m/10m/30m/1h/6h, p99 at 5m/10m: ~450 + 5 x 146 + 2 x 73 = ~1.3k series in total.
-# No raw histogram bucket is re-recorded (the p99 is computed from the existing buckets that
-# libs-runtime's HistogramMeterFilters already publishes, ~66 per series).
+# Rates at 5m/10m/30m/1h/6h and p99 at 5m/10m add ~1.3k series together with the
+# request counter. The separate latency SLO inputs record only the 1s bucket and the count.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -92,3 +93,110 @@ spec:
                 "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
               )
             )
+    # LATENCY SLO INPUTS (#17923 follow-up), with a PER-SERVICE fallback to span-metrics.
+    #
+    # Pyrra's 28 money-path latency SLOs read success = openbank:http_server_requests_seconds_bucket{le="1"}
+    # and total = openbank:http_server_requests_seconds_count. The Micrometer source needs the exact 1s
+    # bucket libs-runtime's HistogramMeterFilters registers, and a service only emits it once it is
+    # REBUILT with that libs-runtime (libs-runtime cuts no release). Reading Micrometer alone would
+    # leave every not-yet-rebuilt service with no latency SLI at all, i.e. silently no paging. So:
+    #   - a service whose pods emit the 1s bucket is read from Micrometer (sli_source="micrometer");
+    #   - any other service is read from Tempo span-metrics (sli_source="spanmetrics"), as before;
+    #   - never both: the span-metrics half is `unless on(service)` the Micrometer bucket exists.
+    # Each service switches on its own, the moment its bucket appears. `sli_source` keeps the two
+    # sources as DIFFERENT series, so the switch ends one counter and starts another instead of
+    # making one counter jump (which increase() would read as a burst of traffic).
+    # Success and total always come from the SAME source. Once any pod emits the bucket, only
+    # emitting pods contribute; the SLI represents that subset during a mixed rollout.
+    #
+    # Keep the fallback until each service in rules.yaml money_path_services has positive
+    # Micrometer bucket and denominator evidence for a full 30-day SLO window. An empty
+    # fallback signal is insufficient: idle or unscraped services may have neither input.
+    #
+    # Keep each Tempo counter series intact so Pyrra can account for its resets before summing.
+    # The fallback series disappear as services adopt the Micrometer bucket. `le="1"` only.
+    - name: openbank.http.red.latency-slo
+      interval: 30s
+      rules:
+        - record: openbank:http_server_requests_seconds_bucket
+          expr: |
+            label_replace(
+              sum without (instance, uri, method, outcome, status) (
+                label_replace(
+                  label_replace(
+                    http_server_requests_seconds_bucket{job="observability/openbank-services",le=~"1|1\\.0",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"},
+                    "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+                  ),
+                  "le", "1", "le", ".*"
+                )
+              ),
+              "sli_source", "micrometer", "", ""
+            )
+            or
+            (
+              label_replace(
+                traces_spanmetrics_latency_bucket{service=~"openbank-.+",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"},
+                "sli_source", "spanmetrics", "", ""
+              )
+              unless on (service)
+              sum without (instance, uri, method, outcome, status) (
+                label_replace(
+                  label_replace(
+                    http_server_requests_seconds_bucket{job="observability/openbank-services",le=~"1|1\\.0",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"},
+                    "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+                  ),
+                  "le", "1", "le", ".*"
+                )
+              )
+            )
+        - record: openbank:http_server_requests_seconds_count
+          expr: |
+            label_replace(
+              sum without (instance, uri, method, outcome, status) (
+                label_replace(
+                  http_server_requests_seconds_count{job="observability/openbank-services",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"},
+                  "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+                )
+              )
+              and on (service, pod)
+              sum without (instance, uri, method, outcome, status) (
+                label_replace(
+                  label_replace(
+                    http_server_requests_seconds_bucket{job="observability/openbank-services",le=~"1|1\\.0",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"},
+                    "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+                  ),
+                  "le", "1", "le", ".*"
+                )
+              ),
+              "sli_source", "micrometer", "", ""
+            )
+            or
+            (
+              label_replace(
+                traces_spanmetrics_calls_total{service=~"openbank-.+",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"},
+                "sli_source", "spanmetrics", "", ""
+              )
+              unless on (service)
+              sum without (instance, uri, method, outcome, status) (
+                label_replace(
+                  label_replace(
+                    http_server_requests_seconds_bucket{job="observability/openbank-services",le=~"1|1\\.0",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"},
+                    "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+                  ),
+                  "le", "1", "le", ".*"
+                )
+              )
+            )
+        # Fleet-wide informational signal for services whose observed input is span-metrics.
+        # It is broader than the configured money-path Pyrra SLO set.
+        - record: openbank:latency_slo_spanmetrics_fallback
+          expr: count by (service) (openbank:http_server_requests_seconds_bucket{sli_source="spanmetrics"})
+        - alert: LatencySLOOnSpanMetricsFallback
+          expr: openbank:latency_slo_spanmetrics_fallback{service=~"openbank-(.+)"} > 0
+          for: 6h
+          labels:
+            severity: info
+          annotations:
+            summary: "{{ $labels.service }} latency input still uses sampled span-metrics"
+            description: "{{ $labels.service }} has a sampled span-metrics latency input and no matching 1s Micrometer bucket in the recording rule. Check scrape coverage and rollout before changing the deployment. This fleet-wide advisory may also name services without a configured money-path latency SLO."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-libs/docs/http-latency-slo.en.md#latencysloonspanmetricsfallback"

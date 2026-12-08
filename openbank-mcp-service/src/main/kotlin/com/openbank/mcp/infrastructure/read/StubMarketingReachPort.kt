@@ -36,8 +36,9 @@ class StubMarketingReachPort(private val mapper: ObjectMapper) : MarketingReachP
         // the aggregate IS the privacy control on this path, not the masker downstream of it.
         putObject("activeByScope").apply {
             put("MARKETING_COMMS_EMAIL", 0)
-            put("MARKETING_COMMS_SMS", 0)
+            // consent-service's ConsentScope has no SMS scope; these are its three marketing scopes.
             put("MARKETING_COMMS_PUSH", 0)
+            put("MARKETING_COMMS_INAPP", 0)
         }
         put("asOf", null as String?)
     }
