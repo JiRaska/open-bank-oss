@@ -27,6 +27,7 @@ import com.openbank.ledger.domain.model.LedgerScope
 import com.openbank.ledger.domain.model.SubLedgerBalance
 import com.openbank.ledger.domain.model.TrialBalance
 import com.openbank.ledger.domain.model.YearEndResultAllocationPlan
+import com.openbank.ledger.infrastructure.security.BranchJournalBooks
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.security.Roles
@@ -76,6 +77,9 @@ class LedgerResource(
 
     @jakarta.inject.Inject
     private lateinit var callerIdentity: io.quarkus.security.identity.SecurityIdentity
+
+    @jakarta.inject.Inject
+    private lateinit var branchBooks: BranchJournalBooks
 
     /**
      * Request-scoped taint decision, written by [com.openbank.libs.web.SyntheticTaintRequestFilter]
@@ -232,6 +236,7 @@ class LedgerResource(
         require(!request.idempotencyKey.startsWith(YearEndResultAllocationPlan.KEY_PREFIX)) {
             "idempotency keys starting with '${YearEndResultAllocationPlan.KEY_PREFIX}' are reserved"
         }
+        request.branchBookId?.let { branchBooks.requireDisbursementBook(it, callerIdentity, request.idempotencyKey) }
         val command = PostJournalCommand(
             idempotencyKey = request.idempotencyKey,
             transactionId = request.transactionId,
@@ -241,6 +246,7 @@ class LedgerResource(
             lines = request.requireLines().map { it.toCommand(accountingClasses) },
             postedBy = request.createdBy,
             synthetic = synthetic,
+            branchBookId = request.branchBookId,
             origin = request.origin?.let { origin ->
                 check(!callerIdentity.isAnonymous) { "authenticated journal submitter is required" }
                 origin.toDomain(callerIdentity.principal.name)
@@ -352,6 +358,7 @@ data class PostJournalRequest(
      */
     val lines: List<PostJournalLineRequest?>,
     val origin: JournalOriginInput? = null,
+    val branchBookId: UUID? = null,
 ) {
     /**
      * The lines, with every element proven present.
@@ -398,6 +405,7 @@ data class JournalEntryResponse(
      */
     @field:JsonInclude(JsonInclude.Include.NON_NULL)
     val origin: JournalOriginResponse? = null,
+    val branchBookId: UUID? = null,
 )
 
 data class JournalOriginResponse(val kind: String, val submitter: String)
@@ -426,6 +434,7 @@ private fun JournalEntry.toResponse() = JournalEntryResponse(
     createdAt = createdAt.toString(),
     synthetic = synthetic,
     origin = origin?.let { JournalOriginResponse(kind = it.kind.name, submitter = it.authenticatedSubmitter) },
+    branchBookId = branchBookId,
 )
 
 private fun CursorPage<JournalEntry>.toResponse() =

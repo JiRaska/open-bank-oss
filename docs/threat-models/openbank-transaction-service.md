@@ -755,3 +755,13 @@ revert the change.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## ADR-0380 B2 — Ledger trusts Transaction as the synthetic-origin relay for branch payments
+
+Ledger grants Transaction's verified service-account client synthetic-origin relay only on `/api/v1/journals/branch-payments/synthetic`. The branch-payment workflow forwards the origin persisted with the payment. The OPA action set and service-wide synthetic allowlist stay unchanged.
+
+**Spoofing / tampering.** A stolen Transaction credential could mark a branch payment synthetic and so
+drop it from Ledger's BUSINESS aggregates. The matched resource method checks the verified client, and
+the receipt binds the origin so a retry with a different origin conflicts. Residual risk: the credential
+remains the control for this route. Rotate it on suspicion. Rollback: removing the matched-method grant
+makes the synthetic path refuse the claim.

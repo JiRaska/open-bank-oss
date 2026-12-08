@@ -79,7 +79,7 @@ object F0101Mapper {
             templateId = "F01.01",
             period = asOf,
             cells = cells,
-            dataGaps = FinrepCoverage.gapsFor("F01.01", lines),
+            dataGaps = FinrepCoverage.gapsFor("F01.01", snapshot.lines),
             isBalanced = assessment.verdict == BalanceVerdict.AGREED_BALANCED,
             balanceVerdict = assessment.verdict,
         )
