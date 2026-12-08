@@ -164,6 +164,7 @@ class LedgerService(
             // same controls upstream — which is the only reason a canary posting proves anything.
             synthetic = command.synthetic,
             origin = command.origin,
+            bookingAttribution = command.bookingAttribution,
             branchBookId = command.branchBookId,
         ).post()
 
@@ -205,6 +206,9 @@ class LedgerService(
 
     private fun JournalEntry.verifyReplay(command: PostJournalCommand): JournalEntry {
         checkConflict(synthetic == command.synthetic) { "Idempotency key is bound to a different journal origin" }
+        checkConflict(bookingAttribution == command.bookingAttribution) {
+            "Idempotency key is bound to a different booking attribution"
+        }
         checkConflict(branchBookId == command.branchBookId) { "Idempotency key is bound to a different book" }
         if (branchBookId != null) {
             checkConflict(

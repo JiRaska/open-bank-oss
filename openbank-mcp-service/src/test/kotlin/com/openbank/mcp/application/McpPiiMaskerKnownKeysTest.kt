@@ -92,6 +92,19 @@ class McpPiiMaskerKnownKeysTest {
     }
 
     @Test
+    fun `transaction booking contexts are recognised and fully redacted`() {
+        val result = McpPiiMasker(mapper).mask(
+            mapper.readTree(
+                """{"sourceBookingContext":{"bankId":"00000000-0000-0000-0000-000000000001"},
+                    "targetBookingContext":{"mode":"BRANCH"}}""",
+            ),
+        )
+
+        assertThat(result.path("sourceBookingContext").asText()).isEqualTo("***")
+        assertThat(result.path("targetBookingContext").asText()).isEqualTo("***")
+    }
+
+    @Test
     fun `the marketing map's key vocabulary is exactly consent-service's marketing scopes`() {
         val consent = File(
             "../openbank-consent-service/src/main/kotlin/com/openbank/consent/domain/model/Consent.kt",

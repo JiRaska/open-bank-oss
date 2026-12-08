@@ -18,6 +18,13 @@ pluginManagement {
 }
 
 dependencyResolutionManagement {
+    // The parent build supplies the Kotlin class files that this harness consumes.
+    versionCatalogs {
+        create("libs") {
+            from(files("../../openbank-libs/gradle/libs.versions.toml"))
+        }
+    }
+
     repositories {
         System.getenv("REPOSILITE_MIRROR_URL")?.takeIf { it.isNotBlank() }?.let { mirror ->
             maven("$mirror/maven-central/")
