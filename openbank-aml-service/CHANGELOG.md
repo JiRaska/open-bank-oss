@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.4](https://github.com/JiRaska/open-bank-oss/compare/aml-service-v0.21.3...aml-service-v0.21.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **fleet:** apply trace sampling ratios (batch 2 of 19) ([#18367](https://github.com/JiRaska/open-bank-oss/issues/18367)) ([44409f6](https://github.com/JiRaska/open-bank-oss/commit/44409f6e92ffd1f69f46538708a24f22ca68f42d))
+
 ## [0.21.3](https://github.com/JiRaska/open-bank-oss/compare/aml-service-v0.21.2...aml-service-v0.21.3) (2026-11-20)
 
 
