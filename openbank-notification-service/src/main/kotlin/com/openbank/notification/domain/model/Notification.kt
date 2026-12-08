@@ -319,10 +319,7 @@ data class NotificationRequest(
 )
 
 /** Customer MCP push coalescing: one recent accepted push per party/connection scope per window. */
-data class McpPushCoalescingPolicy(
-    val templates: Set<NotificationTemplate>,
-    val connectionScoped: Boolean,
-)
+data class McpPushCoalescingPolicy(val templates: Set<NotificationTemplate>, val connectionScoped: Boolean)
 
 object McpPushCoalescing {
     private const val WINDOW_MINUTES = 15L

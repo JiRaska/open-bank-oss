@@ -26,8 +26,7 @@ import com.openbank.notification.domain.model.NotificationTemplate.PENSION_TRANS
  * their domain object in the request language; the rest have English copy only.
  */
 object NotificationCopyCatalog {
-    fun mcpPaymentDraftPushBody(language: NotificationLanguage?): String =
-        McpAssistantCopy.draftPushBody(language)
+    fun mcpPaymentDraftPushBody(language: NotificationLanguage?): String = McpAssistantCopy.draftPushBody(language)
 
     /**
      * Renders [template] into a (subject, body) pair in [language] (`null` = English). Approval
