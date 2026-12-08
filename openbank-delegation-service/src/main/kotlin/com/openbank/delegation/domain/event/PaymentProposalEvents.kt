@@ -4,7 +4,6 @@
 
 package com.openbank.delegation.domain.event
 
-import com.fasterxml.jackson.annotation.JsonInclude
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
@@ -201,7 +200,6 @@ data class PaymentProposalCreated(
     }
 }
 
-@JsonInclude(JsonInclude.Include.NON_NULL)
 data class ProposalFraudEvidenceWire(
     val status: String,
     val verdict: String? = null,
@@ -248,7 +246,6 @@ data class PaymentProposalApproved(
     val expiresAt: OffsetDateTime,
     val executedPaymentId: UUID? = null,
     override val occurredAt: Instant,
-    @field:JsonInclude(JsonInclude.Include.NON_NULL)
     val fraudEvidence: ProposalFraudEvidenceWire? = null,
 ) : DomainEvent(occurredAt) {
     override val aggregateType = PaymentProposalEvents.AGGREGATE_TYPE

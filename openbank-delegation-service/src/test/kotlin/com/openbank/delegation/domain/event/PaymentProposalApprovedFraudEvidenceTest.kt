@@ -10,6 +10,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.delegation.domain.model.ProposalFraudEvidence
+import com.openbank.delegation.infrastructure.messaging.PaymentProposalEventJackson
 import com.openbank.libs.fincrime.FraudVerdict
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -22,6 +23,7 @@ class PaymentProposalApprovedFraudEvidenceTest {
 
     private val mapper = ObjectMapper().registerModule(JavaTimeModule())
         .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .also(PaymentProposalEventJackson::register)
 
     private fun event(evidence: ProposalFraudEvidence?) = PaymentProposalEvents.forStatus(
         status = PaymentProposalStatus.APPROVED,
