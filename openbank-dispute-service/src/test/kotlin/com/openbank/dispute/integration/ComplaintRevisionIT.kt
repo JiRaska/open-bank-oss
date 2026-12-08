@@ -7,7 +7,6 @@ package com.openbank.dispute.integration
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
@@ -19,12 +18,8 @@ import java.util.UUID
 
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
-@TestProfile(ComplaintRevisionIT.AuthzOffProfile::class)
+@TestProfile(DisputeIntegrationAuthzOffProfile::class)
 class ComplaintRevisionIT {
-    class AuthzOffProfile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf("authz.enforce" to "false")
-    }
-
     @Test
     @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
     fun `aggregate and outbox advance together with a strict revision`() {
