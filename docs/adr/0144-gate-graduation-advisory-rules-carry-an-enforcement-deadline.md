@@ -118,3 +118,35 @@ this ADR, CI.
   `authz.enforce: false`.
 - `openbank-libs/governance/rules.yaml` — the file this ADR amends the
   schema of.
+
+## Amendment 2026-12-02: a passing date no longer reddens main; a NEEDS DECISION PR does
+
+**What happened.** On 2026-12-02 two `target_enforce_date: "2026-12-01"` review points
+(`perf_gate`, `pr_file_overlap`) lapsed and the guard failed every open PR and `main`.
+The warning layers added after #7941 and #11690 all worked: governance-horizon-watch
+@-mentioned the owner on #9020 on each of the eight days before the date. The dates
+were moved by hand only after the freeze (#17896). This was the third freeze of this
+kind (#7897, #11690, #17896), so another notification would not have changed anything.
+
+**Change to the Decision.** The sentence "CI fails the build when `target_enforce_date`
+has passed" now reads:
+
+- A rule whose date has passed, or falls within 7 days, **fails only a pull request
+  whose diff touches that rule's block** in `rules.yaml`. That PR must decide: graduate
+  the rule, or move the date with a one-line reason. Every other PR and every push to
+  `main` gets a `::warning` instead. A date passing is not a change any PR made.
+- The forcing function moves to `governance-horizon-watch` (`propose` job). At T-7, and
+  for any date already passed, it opens **one** pull request per (rule, date) that moves
+  the date by **at most +30 days**, marked `NEEDS DECISION`. Automation never arms or
+  merges that PR. The owner either merges it, with a real reason, or closes it and
+  graduates the rule. It changes only the date line and never `enforced:`. Dedupe is by
+  branch `governance/date-move/<rule>-<date>`, checked against PRs in any state, so a
+  closed proposal is treated as a decision and is not reopened.
+- A **missing or malformed** date is content, not a deadline. It still fails every PR,
+  and malformed now also fails the horizon report and the proposer.
+
+**What this gives up.** A rule nobody touches can stay advisory past its date, for as
+long as the owner leaves its proposal open. The warning on every PR and the open
+proposal PR keep that state visible. Before this amendment, the same situation stopped
+every unrelated PR, and the response was to move the date anyway, after the freeze
+instead of before it.

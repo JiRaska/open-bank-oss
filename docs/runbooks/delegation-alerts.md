@@ -28,6 +28,47 @@ More than 5 % of settling outcomes found their reservation already in the opposi
 - After the edge switch, a sustained share means a second writer settles reservations against the
   outcome. Look for confirm/release REST calls on reservations bound to a payment.
 
+## DelegationReceiptSigningBacklog
+
+**Meaning.** The oldest unsigned approval receipt (ADR-0401) is older than 15 minutes. Approvals
+are unaffected; customers see their receipt as `PENDING`.
+
+**Check.**
+
+1. `openbank_delegation_receipt_stuck` by `reason`.
+2. The delegation-service log for `signer_unavailable`.
+3. Whether `openbank.delegation.receipt.signing-enabled` is true.
+
+**Resolve.** Restore the signer. The signer retries every row with its own backoff, and no receipt is
+dropped.
+
+## DelegationReceiptStuck
+
+**Meaning.** At least one receipt has failed to sign five or more times. The `reason` label says
+why.
+
+- `signer_unconfigured`: no managed receipt key is configured. Approvals are not affected; their
+  receipts wait. Once the key is applied (`delegation-receipt-kms.tf`), set
+  `DELEGATION_RECEIPT_SIGNER=kms` and `DELEGATION_RECEIPT_KMS_KEY_ID`. There is no `kid` setting:
+  the `kid` is derived from the key's public key. The waiting receipts are then signed.
+- `signer_unavailable`: the managed key refused the request or could not be reached. Check the
+  workload identity and the key policy.
+- `signature_mismatch`: the signature did not verify under the key's own public key, which points
+  at a wrong key behind the alias or a signer fault. Nothing is stored. Check the alias target, and
+  escalate.
+- `other`: a code defect. Escalate it. Do not edit the row.
+
+
+## DelegationReceiptGaugesAbsent
+
+**What it means.** For 15 minutes delegation-service has been scraped and up, but Prometheus has
+had no `openbank_delegation_receipt_oldest_pending_age_seconds` or no
+`openbank_delegation_receipt_stuck`. Both are registered at boot, so `DelegationReceiptSigningBacklog`
+and `DelegationReceiptStuck` cannot fire while either is missing: an unsigned receipt goes unnoticed.
+
+**What to do.** The pod is scraped, so the receipt signing relay did not register its gauges or a
+metric was renamed: read the boot log and `/q/metrics` on the management port. Until the gauges
+are back, check `delegation_approval_receipts` for old `PENDING` rows by hand.
 ## DelegationAuditChainLinkDead
 
 **Meaning.** At least one of delegation-service's hash-linked audit envelopes (ADR-0401 D5)

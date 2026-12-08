@@ -71,6 +71,9 @@ ghcr-publish.yml|job:publish|attestations
 ghcr-publish.yml|job:publish|id-token
 ghcr-publish.yml|job:publish|packages
 governance-horizon-watch.yml|job:watch|issues
+# ADR-0144 amendment 2026-12-02: opens NEEDS DECISION date-move PRs via the contents API; never arms them.
+governance-horizon-watch.yml|job:propose|contents
+governance-horizon-watch.yml|job:propose|pull-requests
 image-rescan.yml|job:escalate|issues
 # Adds/removes only the needs-kind label (rules.yaml: issues.kinds).
 issue-kind.yml|job:kind|issues
@@ -154,6 +157,7 @@ services-ci.yml|job:build_other_openbank_libs_fincrime|id-token
 services-ci.yml|job:build_other_openbank_libs_iso20022|id-token
 services-ci.yml|job:build_other_openbank_libs_lending|id-token
 services-ci.yml|job:build_other_openbank_libs_market|id-token
+services-ci.yml|job:build_other_openbank_markets|id-token
 services-ci.yml|job:build_other_openbank_libs_restriction|id-token
 services-ci.yml|job:build_other_openbank_libs_runtime|id-token
 services-ci.yml|job:build_other_openbank_libs_temporal|id-token
@@ -244,6 +248,7 @@ services-ci-pr.yml|job:build_pr_openbank_libs_fincrime|id-token
 services-ci-pr.yml|job:build_pr_openbank_libs_iso20022|id-token
 services-ci-pr.yml|job:build_pr_openbank_libs_lending|id-token
 services-ci-pr.yml|job:build_pr_openbank_libs_market|id-token
+services-ci-pr.yml|job:build_pr_openbank_markets|id-token
 services-ci-pr.yml|job:build_pr_openbank_libs_restriction|id-token
 services-ci-pr.yml|job:build_pr_openbank_libs_runtime|id-token
 services-ci-pr.yml|job:build_pr_openbank_libs_temporal|id-token

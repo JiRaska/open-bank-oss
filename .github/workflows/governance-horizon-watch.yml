@@ -36,6 +36,23 @@
 # from fuzz runs, so a 21-day TTL lapses whenever nobody transcribes. Its `--warn-days`
 # lane reports each entry's ERROR cliff here, beside the other two.
 #
+# NEEDS DECISION PROPOSALS (ADR-0144 amendment 2026-12-02). The escalation above fired
+# eight days running and 2026-12-01 still reddened every PR (#17896). So the guard no
+# longer fails a PR merely because a date passed (only a PR that TOUCHES the rule must
+# decide), and the `propose` job below opens ONE pull request per (rule, date) at T-7
+# moving that date by at most +30 days, marked NEEDS DECISION.
+#   * It is NEVER armed or merged by automation: no auto-merge call exists here.
+#   * Dedupe is by branch `governance/date-move/<rule>-<date>`, checked against PRs in
+#     ANY state, so a proposal the owner closed is not reopened the next morning; the
+#     body marker `<!-- governance-date-move rule=.. date=.. -->` names the same pair.
+#   * It edits only the target_enforce_date line (propose-governance-date-move.py
+#     asserts that, and that no `enforced:` line moves), so it cannot graduate a rule.
+#   * Token model: the same repository GITHUB_TOKEN as the watch job — no PAT, no App.
+#     Only this job widens to contents/pull-requests: write. The commit is made through
+#     the contents API, so GitHub signs it (the main-protection ruleset requires that).
+#     A GITHUB_TOKEN-opened PR does not trigger CI: close and reopen it to run checks.
+#   * Pause: vars.GOVERNANCE_DATE_MOVE_SCHEDULE_PAUSED or vars.SCHEDULES_PAUSED (ADR-0389).
+#
 # EVERY GATE'S DATES, DERIVED (2026-12-04). The three lanes above were a hand-kept
 # list, and a date outside it froze main anyway: `.github/config-inventory.yaml`
 # `review_by: 2026-12-03` (checked by `check-config-inventory.py`) sat in the tree from
@@ -64,6 +81,7 @@ on:
       - ".github/scripts/check-gate-graduation.sh"
       - ".github/scripts/validate-flags.py"
       - ".github/scripts/check-readiness-attestations.py"
+      - ".github/scripts/propose-governance-date-move.py"
       - "openbank-libs/governance/attestations.yaml"
       - ".github/scripts/scan-date-bomb-horizon.py"
       - ".github/scripts/check-*.py"
@@ -102,14 +120,15 @@ jobs:
       - name: Self-test the attestation guard
         run: python3 .github/scripts/check-readiness-attestations.py --self-test
 
+      - name: Self-test the date-move proposer
+        run: python3 .github/scripts/propose-governance-date-move.py --self-test
+
       # Plants a config-inventory review_by at T+2 and asserts it is found, and that the
       # pre-2026-12-04 scope (target_enforce_date only) misses it.
       - name: Self-test the derived date-field scan
         run: python3 .github/scripts/scan-date-bomb-horizon.py --self-test
 
-      # The enforcing lanes must still be exactly what CI ran before this workflow
-      # existed. Warn mode is additive or it is a regression.
-      - name: The enforcing lanes are unchanged
+      - name: Run the enforcing guards
         run: |
           bash .github/scripts/check-gate-graduation.sh
           python3 .github/scripts/validate-flags.py
@@ -231,16 +250,16 @@ jobs:
             }
 
             const title = urgent > 0
-              ? `URGENT governance: ${urgent} deadline(s) within ${urgentDays} days will fail every PR (${due} within ${warnDays}d)`
+              ? `URGENT governance: ${urgent} deadline(s) within ${urgentDays} days need a decision (${due} within ${warnDays}d)`
               : `Governance: ${due} deadline(s) due within ${warnDays} days`
             const body = [
               marker,
               `## ${due} governance deadline(s) land within ${warnDays} days`,
               '',
-              'Each of these fails **every PR in the repository** on the day it passes, regardless',
-              'of the PR\'s diff — that is what happened on 2026-09-01 (#7897, #7919). Either ship',
-              'the producer and flip the rule to `enforce`/`block`, retire the flag, or move the',
-              'date forward with a one-line reason in the commit body (ADR-0144). For a readiness',
+              'An overdue ADR-0144 date warns on unrelated changes and blocks changes to the affected rule.',
+              'Other dates follow the gate that owns them and may block the whole repository.',
+              'Graduate an advisory rule, retire a flag, or give a reason for a new review date.',
+              'For a readiness',
               'attestation: re-attest from a real passing run (date, run URL, `ops` from its',
               '`fuzz-reports/<svc>-ops*.json`) or delete the entry -- never extend a date.',
               '',
@@ -276,9 +295,97 @@ jobs:
                 await github.rest.issues.createComment({
                   ...context.repo, issue_number: number,
                   body: `${tag}\n@${context.repo.owner} ${urgent} governance deadline(s) land within ${urgentDays} days. ` +
-                    'The day after each date, `gate-graduation-guard` / `validate-flags` / `readiness-attestation-format` / the gate that owns the field fail **every open PR**. ' +
+                    'An overdue ADR-0144 date blocks changes to its own rule. Other dates may block the whole repository. ' +
                     'Graduate the rule, retire the flag, or move the date forward now.',
                 })
               }
               core.warning(`${urgent} deadline(s) within ${urgentDays} days — see #${number}.`)
             }
+
+  # T-7 NEEDS DECISION proposals. See the header: never armed, one per (rule, date),
+  # moves a date by at most +30 days, never touches `enforced:`.
+  propose:
+    name: governance date-move proposals
+    if: >-
+      ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule'
+      && vars.GOVERNANCE_DATE_MOVE_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Self-test the guard and the proposer
+        run: |
+          bash .github/scripts/check-gate-graduation.sh --self-test
+          python3 .github/scripts/propose-governance-date-move.py --self-test
+
+      - name: Plan
+        run: |
+          python3 .github/scripts/propose-governance-date-move.py \
+            --out-dir "$RUNNER_TEMP/date-move" --window 7 --shift 30
+
+      - name: Open one NEEDS DECISION pull request per (rule, date)
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_DIR: ${{ runner.temp }}/date-move
+        with:
+          script: |
+            const fs = require('fs')
+            const path = require('path')
+            const dir = process.env.PLAN_DIR
+            const plan = JSON.parse(fs.readFileSync(path.join(dir, 'plan.json'), 'utf8'))
+            const owner = context.repo.owner
+            const base = (await github.rest.repos.get(context.repo)).data.default_branch
+            const baseSha = (await github.rest.git.getRef({ ...context.repo, ref: `heads/${base}` })).data.object.sha
+            for (const p of plan.proposals) {
+              // Dedupe by branch across ALL states: a closed proposal was a decision.
+              const prs = await github.rest.pulls.list({ ...context.repo, state: 'all', head: `${owner}:${p.branch}`, per_page: 10 })
+              if (prs.data.length) { core.info(`exists: #${prs.data[0].number} (${prs.data[0].state}) ${p.branch}`); continue }
+              let refExists = true
+              try { await github.rest.git.getRef({ ...context.repo, ref: `heads/${p.branch}` }) } catch (e) { if (e.status === 404) refExists = false; else throw e }
+              if (refExists) { core.warning(`branch ${p.branch} exists without a PR; leaving it for a human`); continue }
+              // The proposal must be against the CURRENT base file, or it would revert
+              // whatever landed since checkout. Refuse if the base moved under us.
+              const cur = await github.rest.repos.getContent({ ...context.repo, path: plan.rules, ref: baseSha })
+              const local = fs.readFileSync(plan.rules)
+              if (Buffer.from(cur.data.content, 'base64').compare(local) !== 0) {
+                core.warning(`${plan.rules} on ${base}@${baseSha} differs from the checkout; skipping ${p.rule} this run`); continue
+              }
+              await github.rest.git.createRef({ ...context.repo, ref: `refs/heads/${p.branch}`, sha: baseSha })
+              try {
+              const content = fs.readFileSync(path.join(dir, p.file)).toString('base64')
+              await github.rest.repos.createOrUpdateFileContents({
+                ...context.repo, path: plan.rules, branch: p.branch, sha: cur.data.sha, content,
+                message: `${p.title}\n\nAuto-proposed by governance-horizon-watch (ADR-0144 amendment 2026-12-02).\nNEEDS DECISION: merge to accept the date, or close and graduate the rule.`,
+              })
+              const body = [
+                p.marker,
+                `## NEEDS DECISION: \`${p.rule}\` target_enforce_date ${p.old}${p.overdue ? ' (ALREADY PASSED)' : ''}`,
+                '',
+                `This moves \`${p.rule}\` from **${p.old}** to **${p.new}** (+${plan.shift} days). It changes`,
+                'only that one line in `' + plan.rules + '`; it never changes `enforced:`.',
+                '',
+                '**Choose one:**',
+                '- Graduate the rule (`enforced: enforce`/`block`) in your own PR, and close this one.',
+                '- Or accept the move: replace the NEEDS DECISION comment with a real one-line reason, then merge.',
+                '',
+                'Nobody arms this automatically. It was opened with the workflow `GITHUB_TOKEN`, so CI did not',
+                'start by itself: close and reopen the PR to run the checks.',
+                '',
+                'Opened by `.github/workflows/governance-horizon-watch.yml` (`propose`). Refs #9020.',
+              ].join('\n')
+              const pr = await github.rest.pulls.create({ ...context.repo, title: p.title, head: p.branch, base, body, draft: false })
+              await github.rest.issues.addAssignees({ ...context.repo, issue_number: pr.data.number, assignees: [owner] })
+              core.notice(`Opened #${pr.data.number}: ${p.title}`)
+              } catch (e) {
+                // Never leave a branch without a PR: the dedupe would skip it forever.
+                const open = await github.rest.pulls.list({ ...context.repo, state: 'all', head: `${owner}:${p.branch}` })
+                if (!open.data.length) await github.rest.git.deleteRef({ ...context.repo, ref: `heads/${p.branch}` })
+                throw e
+              }
+            }
+            for (const h of plan.needs_human) core.warning(`NEEDS HUMAN ${h.rule} ${h.date}: ${h.reason}`)

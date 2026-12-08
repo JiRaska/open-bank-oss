@@ -6,6 +6,9 @@ package com.openbank.productcatalog.infrastructure.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.productcatalog.application.CatalogNotFoundException
+import com.openbank.productcatalog.application.CatalogValidationException
+import com.openbank.productcatalog.application.port.out.GenericCatalogRepository
 import com.openbank.productcatalog.domain.Fee
 import com.openbank.productcatalog.domain.Product
 import com.openbank.productcatalog.domain.ProductStatus
@@ -16,7 +19,10 @@ import com.openbank.productcatalog.domain.catalog.PriceCadence
 import com.openbank.productcatalog.domain.catalog.PriceComponent
 import com.openbank.productcatalog.domain.catalog.PriceKind
 import com.openbank.productcatalog.domain.catalog.ProductRevision
+import com.openbank.productcatalog.domain.catalog.ProductSpecification
 import com.openbank.productcatalog.domain.catalog.RevisionContent
+import com.openbank.productcatalog.domain.catalog.SchemaRef
+import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import com.openbank.productcatalog.domain.catalog.TaxTreatment
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import io.vertx.core.json.JsonObject
@@ -24,12 +30,88 @@ import jakarta.enterprise.context.ApplicationScoped
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.time.Clock
 import java.time.Instant
 import java.util.HexFormat
+import java.util.UUID
 
 /** The only place where the legacy banking document is translated to the generic catalog model. */
 @ApplicationScoped
 class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalogJson: CatalogJson) {
+    internal object DeclaredOffering {
+        fun matchesDeclaredSpecification(spec: ProductSpecification): Boolean =
+            spec.schemaRef == DECLARED_SCHEMA && spec.id == declaredProductId(spec.code)
+
+        fun matchesDeclaredRevision(revision: ProductRevision): Boolean {
+            val fields = revision.content.attributes.values
+            val type = (fields["productType"] as? CatalogValue.TextValue)?.value
+            val interest = (fields["interest"] as? CatalogValue.ObjectValue)?.values
+            val rateType = (interest?.get("rateType") as? CatalogValue.TextValue)?.value
+            return revision.schemaRef == DECLARED_SCHEMA && type == "SAVINGS" && rateType == "FIXED"
+        }
+
+        /** A published rate that is not an exact decimal is a defect in the revision, reported as one. */
+        private fun annualRateOf(offeringCode: String, value: CatalogValue?): BigDecimal {
+            val raw = (value as? CatalogValue.TextValue)?.value
+            val rate = when (value) {
+                is CatalogValue.DecimalValue -> value.value
+                is CatalogValue.TextValue -> parseAnnualRate(value.value)
+                else -> null
+            }
+            val parsedRate = rate ?: throw CatalogValidationException(
+                listOf(
+                    SchemaViolation(
+                        instancePath = "/interest/annualRate",
+                        schemaPath = "#/properties/interest/properties/annualRate",
+                        keyword = "format",
+                        message = "declared deposit $offeringCode has a malformed annualRate: ${raw ?: value}",
+                    ),
+                ),
+            )
+            requireFiniteLegacyRate(offeringCode, parsedRate)
+            return parsedRate
+        }
+
+        private fun requireFiniteLegacyRate(offeringCode: String, rate: BigDecimal) {
+            if (!rate.toDouble().isFinite()) {
+                throw CatalogValidationException(
+                    listOf(
+                        SchemaViolation(
+                            instancePath = "/interest/annualRate",
+                            schemaPath = "#/properties/interest/properties/annualRate",
+                            keyword = "format",
+                            message = "declared deposit $offeringCode has an annualRate outside the finite v1 range",
+                        ),
+                    ),
+                )
+            }
+        }
+
+        fun declaredProduct(productId: UUID, offeringCode: String, revision: ProductRevision): Product? {
+            val fields = revision.content.attributes.values
+            val currency = (fields["currency"] as? CatalogValue.TextValue)?.value ?: return null
+            val interest = (fields["interest"] as? CatalogValue.ObjectValue)?.values ?: return null
+            val rate = annualRateOf(offeringCode, interest["annualRate"])
+            val names = revision.content.name.values
+            val name = names["en"] ?: names.toSortedMap().values.firstOrNull() ?: return null
+            return Product(
+                id = productId.toString(),
+                code = offeringCode,
+                name = name,
+                type = "SAVINGS",
+                currency = currency,
+                status = ProductStatus.ACTIVE,
+                isPublic = false,
+                // The v1 contract field is a double; the value is parsed exactly first so a
+                // malformed or non-finite rate (NaN, Infinity, 1e400) can never reach it.
+                baseRate = rate.toDouble(),
+                createdAt = revision.createdAt,
+                updatedAt = revision.updatedAt,
+                revision = revision.number,
+            )
+        }
+    }
+
     fun contentOf(product: Product): RevisionContent = RevisionContent(
         name = LocalizedText(mapOf("en" to product.name)),
         description = product.description?.takeIf(String::isNotBlank)?.let { LocalizedText(mapOf("en" to it)) },
@@ -149,6 +231,17 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
     )
 
     companion object {
+        internal val DECLARED_SCHEMA = SchemaRef("org.openbank.banking.deposit", 3)
+
+        /** Exact decimal parse; rejects everything `toDoubleOrNull` would have bent into a double. */
+        internal fun parseAnnualRate(raw: String): BigDecimal? =
+            raw.takeIf { RATE_PATTERN.matches(it) }?.let(::BigDecimal)
+
+        private val RATE_PATTERN = Regex("""-?\d+(\.\d+)?""")
+
+        internal fun declaredProductId(code: String): UUID =
+            UUID.nameUUIDFromBytes("declarative-deposit:$code".toByteArray(StandardCharsets.UTF_8))
+
         const val LEGACY_DOCUMENT = "legacyDocument"
         private const val PRODUCT_TYPE = "productType"
         private const val CURRENCY = "currency"
@@ -164,5 +257,32 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
             ).take(FEE_HASH_LENGTH).uppercase()
             return "FEE_${prefix}_$hash"
         }
+    }
+}
+
+/** Resolves published products at the legacy banking API boundary. */
+@ApplicationScoped
+class BankV1PublishedLookup(private val repository: GenericCatalogRepository, private val clock: Clock) {
+    suspend fun findPublishedForLegacyProduct(productId: UUID, effectiveAt: Instant): ProductRevision =
+        repository.findPublishedForLegacyProduct(productId, effectiveAt)
+            ?: findPublishedDeclaredOffering(productId, effectiveAt)
+            ?: throw CatalogNotFoundException(
+                "no published revision of legacy product $productId is effective at $effectiveAt",
+            )
+
+    /** A declared deposit owns its identity in v2; it is never mirrored into an editable v1 row. */
+    suspend fun findDeclaredOfferingProduct(productId: UUID): Product? {
+        val revision = findPublishedDeclaredOffering(productId, clock.instant()) ?: return null
+        val offering = repository.findOffering(revision.offeringId)
+            ?: throw CatalogNotFoundException("offering ${revision.offeringId} does not exist")
+        return BankV1CatalogMapping.DeclaredOffering.declaredProduct(productId, offering.code, revision)
+    }
+
+    private suspend fun findPublishedDeclaredOffering(productId: UUID, effectiveAt: Instant): ProductRevision? {
+        val spec = repository.findSpecification(productId) ?: return null
+        if (!BankV1CatalogMapping.DeclaredOffering.matchesDeclaredSpecification(spec)) return null
+        val offering = repository.listOfferings(spec.id).singleOrNull { it.code == spec.code } ?: return null
+        val revision = repository.findPublished(offering.id, effectiveAt) ?: return null
+        return revision.takeIf(BankV1CatalogMapping.DeclaredOffering::matchesDeclaredRevision)
     }
 }

@@ -119,8 +119,8 @@ class McpCampaignToolTest {
         assertThat(node["activeByScope"].fieldNames().asSequence().toList())
             .containsExactlyInAnyOrder(
                 "MARKETING_COMMS_EMAIL",
-                "MARKETING_COMMS_SMS",
                 "MARKETING_COMMS_PUSH",
+                "MARKETING_COMMS_INAPP",
             )
         node["activeByScope"].forEach { assertThat(it.isInt).isTrue() }
     }

@@ -14,11 +14,13 @@ import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.container.ContainerRequestFilter
 import jakarta.ws.rs.container.ContainerResponseContext
 import jakarta.ws.rs.container.ContainerResponseFilter
+import jakarta.ws.rs.container.ResourceInfo
 import jakarta.ws.rs.ext.Provider
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import org.jboss.logging.MDC
 import java.util.Optional
+import jakarta.ws.rs.core.Context as RestContext
 
 /** Request property key carrying the taint decision to anything downstream in the same request. */
 const val SYNTHETIC_TAINT_PROPERTY: String = "openbank.synthetic"
@@ -28,6 +30,11 @@ const val MDC_SYNTHETIC: String = "synthetic"
 
 /** Request-scoped OTel context handle; closed by [SyntheticTaintResponseFilter]. */
 private const val SYNTHETIC_TAINT_BAGGAGE_SCOPE_PROPERTY: String = "openbank.synthetic.baggage-scope"
+
+/** Allows one verified service-account client to relay synthetic origin on this resource method. */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class SyntheticTaintRelay(val clientId: String)
 
 /**
  * Where the synthetic taint ENTERS the platform (ADR-0252 phase 1, issue #4348).
@@ -47,7 +54,9 @@ private const val SYNTHETIC_TAINT_BAGGAGE_SCOPE_PROPERTY: String = "openbank.syn
  * `openbank.synthetic.trusted-principals`, with matching `azp`, `preferred_username` and subject
  * claims, and that list is **empty by default**. Shipping this
  * filter therefore changes nothing anywhere until an operator names the canary principals in one
- * environment. An anonymous request can never taint, no matter what it sends.
+ * environment. A resource method may name a verified relay with [SyntheticTaintRelay]; this
+ * applies only to the matched method and never changes the service-wide allowlist. An anonymous
+ * request can never taint, no matter what it sends.
  *
  * ## Fail-to-real, everywhere
  *
@@ -90,6 +99,9 @@ class SyntheticTaintRequestFilter : ContainerRequestFilter {
     @Inject
     lateinit var taintContext: SyntheticTaintContext
 
+    @RestContext
+    lateinit var resourceInfo: ResourceInfo
+
     private val log = Logger.getLogger(SyntheticTaintRequestFilter::class.java)
 
     override fun filter(ctx: ContainerRequestContext) {
@@ -100,7 +112,8 @@ class SyntheticTaintRequestFilter : ContainerRequestFilter {
         }
         val principal = ctx.securityContext?.userPrincipal
         val trusted = ServiceAccountIdentity.verifiedClientId(principal)?.let { clientId ->
-            "${ServiceAccountIdentity.PRINCIPAL_PREFIX}$clientId" in trustedNames()
+            "${ServiceAccountIdentity.PRINCIPAL_PREFIX}$clientId" in trustedNames() ||
+                clientId == matchedRelayClient()
         } ?: false
         if (!trusted) {
             // Never raise a 4xx: the request itself is legitimate, only its claim is not. Rejecting
@@ -108,7 +121,7 @@ class SyntheticTaintRequestFilter : ContainerRequestFilter {
             // request path, which is a bad trade for a claim we can simply decline to believe.
             log.warn(
                 "synthetic taint REFUSED: caller is not a verified service account in " +
-                    "openbank.synthetic.trusted-principals; " +
+                    "openbank.synthetic.trusted-principals or the matched resource relay; " +
                     "treating the request as real. Nobody sends this header by accident.",
             )
             markReal(ctx)
@@ -145,6 +158,13 @@ class SyntheticTaintRequestFilter : ContainerRequestFilter {
             SYNTHETIC_TAINT_BAGGAGE_SCOPE_PROPERTY,
             cleaned.storeInContext(Context.current()).makeCurrent(),
         )
+    }
+
+    private fun matchedRelayClient(): String? = if (::resourceInfo.isInitialized) {
+        runCatching { resourceInfo.resourceMethod }.getOrNull()
+            ?.getAnnotation(SyntheticTaintRelay::class.java)?.clientId
+    } else {
+        null
     }
 
     // `isInitialized` rather than a Kotlin default on the field. A Kotlin default on a

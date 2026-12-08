@@ -86,12 +86,20 @@ class McpPiiMaskingTest {
 
     @Test
     fun `an IBAN-shaped value is masked wherever it appears, whatever the field is called`() {
-        val node = mapper.readTree("""{"somethingElse":"GB33BUKB20201555555555","free":["CZ6508000000192000145399"]}""")
+        val node = mapper.readTree("""{"reason":"GB33BUKB20201555555555","scopes":["CZ6508000000192000145399"]}""")
 
         val masked = masker.mask(node)
 
-        assertEquals("****5555", masked.path("somethingElse").asText())
-        assertEquals("****5399", masked.path("free").path(0).asText())
+        assertEquals("****5555", masked.path("reason").asText())
+        assertEquals("****5399", masked.path("scopes").path(0).asText())
+    }
+
+    @Test
+    fun `an IBAN under an unknown key loses the key and the value`() {
+        val masked = masker.mask(mapper.readTree("""{"somethingElse":"GB33BUKB20201555555555"}"""))
+
+        assertEquals("***", masked.path("redacted-1").asText())
+        assertFalse(masked.toString().contains("GB33") || masked.toString().contains("5555"), "$masked")
     }
 
     /**
@@ -105,19 +113,19 @@ class McpPiiMaskingTest {
             """
             {
               "status": "ACTIVE",
-              "owner": {"holderName": "Jan Novak", "iban": "CZ6508000000192000145399", "currency": "CZK"}
+              "merchant": {"holderName": "Jan Novak", "iban": "CZ6508000000192000145399", "currency": "CZK"}
             }
             """.trimIndent(),
         )
 
         val masked = masker.mask(node)
 
-        assertEquals("***", masked.path("owner").path("holderName").asText())
-        assertEquals("****5399", masked.path("owner").path("iban").asText())
-        assertEquals("CZK", masked.path("owner").path("currency").asText())
+        assertEquals("***", masked.path("merchant").path("holderName").asText())
+        assertEquals("****5399", masked.path("merchant").path("iban").asText())
+        assertEquals("CZK", masked.path("merchant").path("currency").asText())
         assertEquals("ACTIVE", masked.path("status").asText())
         assertEquals(2, masked.size(), "a key was dropped while rebuilding the object: $masked")
-        assertEquals(3, masked.path("owner").size(), "a nested key was dropped: $masked")
+        assertEquals(3, masked.path("merchant").size(), "a nested key was dropped: $masked")
     }
 
     private class FixedReadPort(private val payload: JsonNode) : AccountReadPort {

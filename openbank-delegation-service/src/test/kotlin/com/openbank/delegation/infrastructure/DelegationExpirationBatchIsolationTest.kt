@@ -2,7 +2,9 @@
 package com.openbank.delegation.infrastructure
 
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.usecase.McpJktRefHasher
 import com.openbank.delegation.domain.event.DelegationExpired
+import com.openbank.delegation.domain.event.McpClientGrantExpired
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -36,6 +39,7 @@ class DelegationExpirationBatchIsolationTest {
     private val job = DelegationExpirationJob().also {
         it.delegationRepo = repository
         it.clock = Clock.fixed(now.toInstant(), ZoneOffset.UTC)
+        it.jktRefs = McpJktRefHasher(Optional.empty(), false)
     }
 
     private fun grant(type: DelegationGranteeType) = DelegationGrant(
@@ -59,7 +63,7 @@ class DelegationExpirationBatchIsolationTest {
     )
 
     @Test
-    fun `an MCP grant first in the batch is expired without an event and the party grant still expires`() {
+    fun `an MCP grant first in the batch expires onto its own topic and the party grant still expires`() {
         val mcp = grant(DelegationGranteeType.MCP_CLIENT)
         val party = grant(DelegationGranteeType.PARTY)
         val events = mutableMapOf<UUID, DomainEvent?>()
@@ -73,7 +77,7 @@ class DelegationExpirationBatchIsolationTest {
 
         assertThat(expired).isEqualTo(2)
         assertThat(events).containsKeys(mcp.id, party.id)
-        assertThat(events[mcp.id]).isNull()
+        assertThat(events[mcp.id]).isInstanceOf(McpClientGrantExpired::class.java)
         assertThat(events[party.id]).isInstanceOf(DelegationExpired::class.java)
     }
 

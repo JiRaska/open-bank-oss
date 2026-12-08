@@ -5339,7 +5339,10 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     pending_carrier = None   # the one ordinary carrier still running CI, the only one the expedite lane overtakes
     # Expedite carriers first (ADR-0343 amendment 2026-11-13): a green one merges in this tick before the
     # carrier it overtook is judged, and that one then fails "main moved" with no verdict.
-    for p in sorted([p for p in gh.open_prs() if is_carrier(p, repo)], key=lambda p: not is_expedite_carrier(gh, p)):
+    with settle_measure("ordinary-carrier-list"):
+        ordinary_carriers = sorted([p for p in gh.open_prs() if is_carrier(p, repo)],
+                                   key=lambda p: not is_expedite_carrier(gh, p))
+    for p in ordinary_carriers:
         sha, branch, carrier = p["head"]["sha"], p["head"]["ref"], p["number"]
         # Speculative stacking: judged BEFORE any verdict on the carrier's own CI, so a red stacked carrier
         # over a holder without a verdict can never blame, bisect or halve anything.
@@ -5711,9 +5714,10 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     admissible = {m.number: m.head_sha for m in cands}
     admissible.update({v["number"]: v["head_sha"] for st, v in strict if st == "green"})
     # None = not wired (direct callers); main() always passes the validated int, and 0 still revokes.
-    hotfix = set() if hotfix_cap is None else hotfix_lane(
-        gh, git, repo, base, main_red, strict_busy, hotfix_cap, shadow, summary,
-        admissible=admissible, marked=main_cache.get(HOTFIX_MARKED_KEY)) - {holder}
+    with settle_measure("owner-hotfix"):
+        hotfix = set() if hotfix_cap is None else hotfix_lane(
+            gh, git, repo, base, main_red, strict_busy, hotfix_cap, shadow, summary,
+            admissible=admissible, marked=main_cache.get(HOTFIX_MARKED_KEY)) - {holder}
     if hotfix:
         strict[:] = [sv for sv in strict if sv[1]["number"] not in hotfix]
         cands = [m for m in cands if m.number not in hotfix]
@@ -5730,8 +5734,9 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     urgent_stamp(gh, strict, urgent_now, time.time(), shadow)
     if urgent_now is not None:
         summary["urgent_pick"] = urgent_now
-    fragments = regen_inventory_fragments(regen_text)
-    fast, train_waiting = partition(git, base, cands, fragments)
+    with settle_measure("candidate-partition"):
+        fragments = regen_inventory_fragments(regen_text)
+        fast, train_waiting = partition(git, base, cands, fragments)
     # While main is red no train is built (plan_train serves only fixes), so the train's turn after a strict
     # merge would hold the strict lane, which is the lane that serves the fix, for TRAIN_TURN_S with nobody
     # using it; every further strict or bot merge restarted that wait (2026-11-13: fixes #15991/#15987 sat

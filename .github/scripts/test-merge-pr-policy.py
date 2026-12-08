@@ -496,6 +496,12 @@ class PolicyEvidenceTests(unittest.TestCase):
     def test_reviewed_82d8c403_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('82d8c40319e2998ace280d3f162ff80cd142e5f9')
 
+    def test_reviewed_e45e5376_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('e45e53760946b1fdc1fecc337e713c927ad4fae1')
+
+    def test_reviewed_e9027533_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('e9027533e5cf07b4654491a5b82d354a870e871b')
+
     def test_reviewed_7e62e934_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('7e62e934e54b1b6effa230c234b22fa73e8846ab')
 

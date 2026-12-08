@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.22.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v0.21.0...finrep-service-v0.22.0) (2026-12-08)
+
+
+### Features
+
+* **finrep:** generate scoped reports from immutable booking sources ([#16693](https://github.com/JiRaska/open-bank-oss/issues/16693)) ([9e826b2](https://github.com/JiRaska/open-bank-oss/commit/9e826b2d53fb906c8d86b475b65d4d66fe6e29eb))
+
+## [0.21.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v0.20.0...finrep-service-v0.21.0) (2026-12-08)
+
+
+### Features
+
+* **ledger,balance:** book inter-branch payments and reconcile branch books ([#17054](https://github.com/JiRaska/open-bank-oss/issues/17054)) ([80cd852](https://github.com/JiRaska/open-bank-oss/commit/80cd852c0bd4063efc29bef961b72e470ff3a416))
+
 ## [0.20.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v0.19.2...finrep-service-v0.20.0) (2026-11-20)
 
 

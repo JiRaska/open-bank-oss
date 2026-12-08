@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.usecase.CreatePaymentProposalCommand
 import com.openbank.delegation.application.usecase.PaymentProposalService
+import com.openbank.delegation.domain.model.HostedConnectionClientSuspendedException
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalHashMismatchException
@@ -19,6 +20,7 @@ import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStateException
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore.HostedProposalAccess
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.idempotency.IdempotencyStore
@@ -156,8 +158,10 @@ class PaymentProposalResource(
         val body = requireNotNull(request) { "request body is required" }
         val command = createCommand(body.asProposalRequest(), hosted = true)
         val connection = requireNotNull(command.connectionId)
-        if (!connectRequests.allowsHostedPaymentProposal(command.partyId, command.mcpClientId, connection)) {
-            throw ForbiddenException("hosted connection does not permit payment proposals")
+        when (connectRequests.hostedPaymentProposalAccess(command.partyId, command.mcpClientId, connection)) {
+            HostedProposalAccess.ALLOWED -> Unit
+            HostedProposalAccess.CLIENT_SUSPENDED -> throw HostedConnectionClientSuspendedException(connection)
+            HostedProposalAccess.DENIED -> throw ForbiddenException(HOSTED_PROPOSAL_DENIED)
         }
         return createProposal("create-hosted", command, body, idempotencyKey)
     }
@@ -429,6 +433,7 @@ class PaymentProposalResource(
         const val IDEMPOTENCY_HEADER = "Idempotency-Key"
         private const val IDEMPOTENCY_KEY_MAX = 255
         private const val SERVER_ERROR_MIN = 500
+        private const val HOSTED_PROPOSAL_DENIED = "hosted connection does not permit payment proposals"
         const val MCP_PRINCIPAL = "service-account-openbank-mcp"
         const val EDGE_PRINCIPAL = "service-account-openbank-edge"
         private const val CLIENT_ID_MAX = 255
