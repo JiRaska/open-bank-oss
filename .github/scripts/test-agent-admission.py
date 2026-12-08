@@ -5,11 +5,13 @@
 import importlib.util
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -164,6 +166,33 @@ class AdmissionTest(unittest.TestCase):
         self.assertEqual(checkout['with']['ref'], '${{ github.event.pull_request.base.ref }}')
         self.assertIs(checkout['with']['persist-credentials'], False)
         self.assertIn('public-readiness.txt', admission['run'])
+
+    def test_live_snapshot_uses_exact_open_pr_only_with_empty_prefixes(self):
+        live = runpy.run_path(str(Path(__file__).with_name('agent-admission-live.py')))
+        snapshot = live['snapshot']
+        open_prs = snapshot.__globals__['OPEN_PRS']
+        with patch.dict(open_prs, {'run': lambda args: (0, json.dumps(pr(7)), '')}):
+            self.assertEqual(snapshot('Owner/Repo', 7, ()), [[pr(7)]])
+            with self.assertRaises(ValueError):
+                snapshot('Owner/Repo', 8, ())
+        with patch.dict(open_prs, {'fetch': lambda repo: ([[pr(6), pr(7)]], 'rest')}):
+            self.assertEqual(snapshot('Owner/Repo', 7, self.prefixes), [[pr(6), pr(7)]])
+
+    def test_live_snapshot_quota_fallback_rejects_closed_pr(self):
+        live = runpy.run_path(str(Path(__file__).with_name('agent-admission-live.py')))
+        snapshot = live['snapshot']
+        calls = []
+        def run(args):
+            calls.append(args)
+            if args[:2] != ['api', 'graphql']:
+                return 1, '', 'API rate limit exceeded'
+            node = {'number': 7, 'state': 'CLOSED', 'headRefName': 'agent/fix'}
+            return 0, json.dumps({'data': {'repository': {'pullRequest': node}}}), ''
+        with patch.dict(snapshot.__globals__['OPEN_PRS'], {'run': run}):
+            with self.assertRaisesRegex(ValueError, 'not open'):
+                snapshot('Owner/Repo', 7, ())
+        self.assertEqual(len(calls), 2)
+        self.assertIn('number=7', calls[1])
 
     def test_empty_queue(self):
         self.assertEqual(admission.admit([[]], self.prefixes, self.limit), (True, 0))
