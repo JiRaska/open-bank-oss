@@ -1037,12 +1037,16 @@ jobs:
           OB_ARTIFACT_CACHE: ${{ runner.temp }}/ob-artifacts
           # ADR-0389: scales SAFE gates' budget/timeout; run-gates.py validates it (1.0..4.0, else 1.0).
           GATE_BUDGET_MULTIPLIER: ${{ vars.GATE_BUDGET_MULTIPLIER }}
+          GATE_MEASURED_DISPATCH: ${{ github.event_name == 'pull_request' && matrix.slug == 'lint-supplychain-security' }}
         run: |
           # matrix.group is a space-separated SET of manifest groups; --group is repeatable.
           # Unquoted on purpose so the shell word-splits it — the one place in this file where
           # that is wanted rather than a bug.
           FLAGS=""
           for g in ${{ matrix.groups }}; do FLAGS="$FLAGS --group $g"; done
+          if [ "$GATE_MEASURED_DISPATCH" = true ]; then
+            FLAGS="$FLAGS --dispatch-measured-first"
+          fi
           # shellcheck disable=SC2086  # deliberate word-splitting of the flag list built above
           python3 .github/scripts/run-gates.py $FLAGS \
             --json "${RUNNER_TEMP}/gate-results-${{ matrix.slug }}.json"
