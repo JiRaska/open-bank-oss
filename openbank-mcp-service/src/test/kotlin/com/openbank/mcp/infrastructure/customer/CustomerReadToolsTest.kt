@@ -277,7 +277,8 @@ class CustomerReadToolsTest {
             listOf(grant(CustomerCapabilities.READ_TRANSACTIONS)),
         ) as CustomerReadTools.Outcome.Allowed
 
-        val expected = transaction.deepCopy().put("category", "Office supplies").put("description", "***")
+        // #17983 review: a category that is not a single code token is redacted, like any free text.
+        val expected = transaction.deepCopy().put("category", "***").put("description", "***")
         val rendered = mapper.writeValueAsString(mapper.createArrayNode().add(expected))
         assertThat(out.result.content.single().text).isEqualTo(McpUntrustedData.wrap(rendered))
     }
@@ -355,8 +356,11 @@ class CustomerReadToolsTest {
         val accounts = mapper.readTree(text).path("accounts")
         val detailed = accounts.first { it.path("accountId").asText() == account.toString() }
         assertThat(detailed.path("accountType").asText()).isEqualTo("CURRENT")
-        assertThat(detailed.path("iban").asText()).isEqualTo("CZ6508000000192000145399")
-        assertThat(detailed.path("bban").asText()).isEqualTo("08000000192000145399")
+        // #17983 review: discovery passes the masker — the own IBAN as a tail, the BBAN not at all.
+        assertThat(text).doesNotContain("CZ6508000000192000145399").doesNotContain("08000000192000145399")
+        assertThat(detailed.path("iban").asText()).isEqualTo("****5399")
+        assertThat(detailed.path("bban").asText()).isEqualTo("***")
+        assertThat(detailed.path("tools").isArray).isTrue()
         val balanceOnly = accounts.first { it.path("accountId").asText() == balanceAccount.toString() }
         assertThat(balanceOnly.has("accountType")).isFalse()
         assertThat(balanceOnly.has("iban")).isFalse()

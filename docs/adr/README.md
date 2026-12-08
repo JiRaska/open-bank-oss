@@ -404,7 +404,7 @@ is whether the decision stands, **Delivery** is whether it was built.
 | [0398](0398-flag-money-path-services-whose-deployed-pin-predates-a-shared-library-security-fix.md) | Flag money-path services whose deployed pin predates a shared-library security fix | Accepted | Partial | ci,gitops,security,supply-chain | — |
 | [0399](0399-staff-step-up-authentication-for-high-impact-actions.md) | Staff step-up authentication for high-impact actions | Proposed | Planned | authn,authz,security,admin-ui | — |
 | [0400](0400-customer-spending-mandates-per-account-time-boxed-scopes-and-agent-origin-marking-for-customer-mcp-connections.md) | Customer spending mandates, per-account time-boxed scopes and agent-origin marking for customer MCP connections | Proposed | Planned | ai-agents,payments,authz,sca | — |
-| [0401](0401-signed-approval-receipts-for-customer-mcp-payment-proposals.md) | Signed approval receipts for customer MCP payment proposals | Proposed | Planned | payments,audit,crypto-keys,ai-agents | — |
+| [0401](0401-signed-approval-receipts-for-customer-mcp-payment-proposals.md) | Signed approval receipts for customer MCP payment proposals | Proposed | Partial | payments,audit,crypto-keys,ai-agents | — |
 | [0402](0402-trusted-payment-contacts-one-sca-bound-payee-directory-for-retail-and-business-serving-ordinary-payments-and-mcp-mandates.md) | Trusted payment contacts: one SCA-bound payee directory for retail and business, serving ordinary payments and MCP mandates | Proposed | Planned | payments,sca,fraud,customer-edge | — |
 
 ## By tag
