@@ -3,8 +3,9 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 """Render an independently retained worker from an environment's reviewed API pod template.
 
-Never applies resources. Environment-specific output belongs in the private deployment
-configuration, not in this public repository. Requires PyYAML.
+Never applies resources or performs garbage collection. Commit generated output to the
+reviewed environment GitOps source; for sandbox this is
+`openbank-infra/gitops/components/payments`. Requires PyYAML.
 """
 import argparse
 import copy
@@ -66,7 +67,10 @@ def render(source, image, legacy=False):
         "metadata": {"name": name, "namespace": namespace, "labels": selector},
         "spec": {
             "replicas": 1, "selector": {"matchLabels": selector},
-            "strategy": {"type": "Recreate"}, "template": template,
+            "strategy": {
+                "type": "RollingUpdate",
+                "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+            }, "template": template,
         },
     }
     # Workers poll outbound. Admit only observability on management; never expose the API listener.

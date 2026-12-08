@@ -65,6 +65,45 @@ class RewriteReconcileImagePinsTest(unittest.TestCase):
             self.assertEqual(counts, {"openbank-demo-service": 1})
             self.assertIn(f"@sha256:{'a' * 64}", manifest.read_text(encoding="utf-8"))
 
+    def test_preserves_annotated_immutable_workers_and_rewrites_api(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "openbank-infra/gitops/components/demo/workloads.yaml"
+            manifest.parent.mkdir(parents=True)
+            old = "b" * 64
+            candidate = "d" * 64
+
+            def worker(tag: str, digest: str) -> str:
+                return (
+                    "---\n"
+                    "kind: Deployment\n"
+                    "spec:\n"
+                    "  template:\n"
+                    "    metadata:\n"
+                    "      annotations:\n"
+                    f"        openbank.tech/worker-image-digest: sha256:{digest}\n"
+                    "    spec:\n"
+                    "      containers:\n"
+                    "      - name: worker\n"
+                    f"        image: registry.invalid/openbank-demo-service:{tag}@sha256:{digest}\n"
+                )
+
+            workers = worker("sandbox-legacy", old) + worker("sandbox-candidate", candidate)
+            manifest.write_text(
+                "image: registry.invalid/openbank-demo-service:sandbox-oldtag\n" + workers,
+                encoding="utf-8",
+            )
+            counts = rewrite(
+                root,
+                "registry.invalid",
+                '{"openbank-demo-service":"sandbox-newtag"}',
+                '{"openbank-demo-service":"sha256:' + "a" * 64 + '"}',
+            )
+            self.assertEqual(counts, {"openbank-demo-service": 1})
+            result = manifest.read_text(encoding="utf-8")
+            self.assertIn("sandbox-newtag@sha256:" + "a" * 64, result)
+            self.assertIn(workers, result)
+
     def test_rejects_missing_digest_and_duplicate_map_keys(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
