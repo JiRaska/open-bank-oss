@@ -989,6 +989,18 @@ jobs:
           echo "PR diff base: ${base} (event base.sha: ${EVENT_BASE_SHA})"
           echo "PR_DIFF_BASE=${base}" >> "$GITHUB_ENV"
 
+      # The rollout-lag check compares historical deployment pins on the registry shard.
+      - name: Fetch Git history for security rollout lag
+        if: contains(matrix.groups, 'registry')
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            git fetch --quiet --filter=blob:none --unshallow origin "$GITHUB_SHA" \
+              '+refs/heads/main:refs/remotes/origin/main'
+          else
+            git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main'
+          fi
+
       # #15216: tier 1 of fetch-artifact.py. Entries are keyed by sha256 and re-verified
       # against ci/artifacts.lock on read, so a stale or poisoned entry is rejected, never run.
       - name: Restore CI artifact cache
