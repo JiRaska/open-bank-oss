@@ -99,3 +99,12 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Trace sampling
+
+Head sampling is `parentbased_traceidratio` with the ratio read from
+`OTEL_TRACES_SAMPLER_ARG` (set to 0.1 in the gitops env; 0.1 when unset), so about one
+new root trace in ten is exported; a request that arrives with a sampled `traceparent`
+stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
+which count every request regardless of sampling. Tests always record every span:
+`openbank-libs-testing` pins `always_on` for the `test` profile.
