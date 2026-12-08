@@ -679,6 +679,13 @@ markers. Entries recorded before this section adopted fragments follow the block
     sends its bound resource. A third-party MCP client that omits `resource` is refused at PAR and
     gets an OAuth error, not a token.
 
+- **2026-12-02** — The Delegation REST client gains configuration for a dedicated client
+  certificate on the HTTPS hop (ADR-0383 D3). The first phase provisions the certificate and
+  TLS configuration while keeping the existing URL. A separate GitOps change mounts the new
+  material and switches the client to HTTPS after verifying Delegation ingress. Enforcement
+  follows observed successful traffic. The ASVS V9.1 plaintext baseline entry stays until the
+  client switches transports.
+
 - **2026-12-02 (ADR-0383 D5, #16847; C-S4 go-live blocker, phase 1)** — Dedicated CA for the edge gateway's client identity. Gitops only.
   - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN comes from the `openbank-ca` ClusterIssuer, so any
     namespace able to create a `Certificate` can mint it. A namespaced selfSigned → CA `Issuer` now

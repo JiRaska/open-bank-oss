@@ -296,6 +296,12 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
 
 "%dev":
+  # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode
+  # counts them and admits. McpTransportGuardIT runs enforce; McpTransportReportModeIT runs report.
+  openbank:
+    delegation:
+      mcp-transport:
+        mode: report
   quarkus:
     log:
       level: DEBUG
@@ -309,6 +315,22 @@ mp:
 
 "%prod":
   quarkus:
+    http:
+      # ADR-0383 D3: request the peer certificate on 8443. This preserves server-only TLS
+      # for balance-service. Presented client certificates must chain to the listener trust store.
+      # McpTransportGuard pins the caller SAN when enforcing MCP-only operations.
+      # The listener setting is build-time. Port 8126 stays available for existing callers.
+      ssl:
+        client-auth: request
+      insecure-requests: enabled
+      # #12511 listener parity: a client certificate is transport identity only, never an
+      # authenticated principal; every API route authenticates by bearer, exactly as on 8126.
+      auth:
+        permission:
+          api-bearer-only:
+            paths: /api/*
+            policy: permit
+            auth-mechanism: bearer
     # The authority read is a grant-issuance boundary. Production uses a named TLS bucket so
     # trust, client identity and TLS version are one fail-closed unit; local/Pact HTTP fixtures
     # do not need certificate material.
@@ -362,6 +384,15 @@ mp:
         kms-key-id: ${DELEGATION_RECEIPT_KMS_KEY_ID:}
 
 "%test":
+  # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode
+  # counts them and admits. McpTransportGuardIT runs enforce; McpTransportReportModeIT runs report.
+  openbank:
+    delegation:
+      mcp-transport:
+        mode: report
+      # Mandate-specific ITs explicitly switch this back on.
+      mcp-mandate:
+        required: false
   quarkus:
     datasource:
       reactive:
@@ -384,13 +415,6 @@ mp:
   # default above is now enforce, and this is the one environment that opts out.
   authz:
     enforce: "false"
-  # ADR-0400 D6: production requires a spending mandate on every propose-capable MCP grant. Most
-  # ITs seed grants without one and test the proposal store on its own; the ITs that test the
-  # requirement itself (McpSpendingMandateRequiredIT, McpConnectDefaultMandateIT) switch it on.
-  openbank:
-    delegation:
-      mcp-mandate:
-        required: false
 
 openbank:
   # ADR-0323 / ADR-0401 D5: chain this producer's audit events (build property, read at build time).
@@ -429,6 +453,13 @@ openbank:
       enabled: ${OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED:false}
     # #16650: `mcp-client-display-names` (list of `<client_id>=<name>`, McpClientDisplayNames) is
     # deliberately unset here: an unnamed client is shown by its client id. Set it per environment.
+    # ADR-0383 D3: MCP-only operations (@McpTransportOnly) are served only over 8443 to a verified
+    # client certificate carrying this DNS SAN (McpTransportGuard). mode: report (count
+    # would_refuse, admit) | enforce (403). Unset = enforce (fail closed); enforce with no identity
+    # refuses to start. GitOps starts in report, switches the client separately, then enforces.
+    mcp-transport:
+      mode: ${OPENBANK_DELEGATION_MCP_TRANSPORT_MODE:enforce}
+      caller-identity: ${OPENBANK_DELEGATION_MCP_CALLER_IDENTITY:}
     lifecycle-approvals:
       # Evidence reads are safe. Proposal/decision routes remain unreachable until the governed
       # execution path has the revision/CAS integration and two-review rollout approval.
