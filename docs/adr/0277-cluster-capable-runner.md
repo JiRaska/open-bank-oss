@@ -1,7 +1,8 @@
 ---
 date: 2026-09-03
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#4755, #2365 — chaos Scenario A, measured RTO and attestation burn-down remain unproven"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Provision the declared-but-unbuilt openbank-batch ARC scale set, and a
 ---
 
 # ADR-0277 — Cluster-capable runner: provision the declared batch scale set and a DR lane
+
+**Delivery audit (2026-12-08).** Cluster-capable runner infrastructure is now present. The accepted resilience evidence is incomplete until the chaos scenario, measured RTO and attestation burn-down are demonstrated.
 
 ## Context
 
@@ -93,6 +96,13 @@ scale-to-zero FinOps model:
 **Neutral**
 - The standing critical-alert digest (#6432) is unaffected — its failure is missing Alertmanager
   secrets, a separate fix.
+
+## Delivery check
+
+```bash
+git grep -n -E 'openbank-batch|openbank-dr' -- openbank-infra/aws/envs/sandbox-platform .github/workflows  # batch and DR runner lanes
+git grep -n -E 'Scenario A.*(PASS|attested)|RTO.*(PASS|attested)' -- docs/bcp docs/runbooks  # required attested chaos Scenario A and RTO
+```
 
 ## Compliance impact
 
