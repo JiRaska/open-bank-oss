@@ -430,8 +430,8 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | C-I2 | Information disclosure | A customer reads another party's accounts | Reads only under an active `MCP_CLIENT` grant for (party, client, key) | Open PR #16800; **blocks go-live** |
 | C-I3 | Information disclosure | Hostile free text in tool results steers the client's model | Sanitisation of free text in results | Open PR #16637 |
 | C-D1 | Denial of service | Volume before any token is parsed | Edge per-IP local rate limit 10/s, request buffer 64Ki, 30 s timeout (`BackendTrafficPolicy` `mcp-customer`), listener connection limit 500; service `quarkus.http.limits.max-body-size` 64K | Edge: in this route (off). Service cap: LIVE |
-| C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE, per pod; shared budgets are open PR #16791 |
-| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Shared state that made it single-replica is in Valkey/Postgres; the in-process `McpRateLimiter` (staff/agent path only) runs at 1/N per pod | LIVE in gitops. `mcp-valkey` is a 3-node Sentinel set (#17992), so one store node's loss is a seconds-long failover, not an outage; replay stays closed across it (C-S2) |
+| C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE: customer budgets are shared in Valkey (#16791). Staff limits remain per pod with two fixed replicas and half-limit overrides. Shared staff windows and in-flight leases are available for a separate, verified cutover (#17993). A store failure in shared mode refuses the call |
+| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Customer state that made it single-replica is in Valkey/Postgres | LIVE in GitOps. `mcp-valkey` is a 3-node Sentinel set (#17992). A primary loss can briefly refuse calls until promotion. Customer replay stays closed across failover (C-S2). Staff autoscaling requires the shared-limiter cutover (#17993) |
 | C-E1 | Elevation of privilege | A customers-realm token reaches a staff charter's tools | `CallerContextResolver` returns null for a customer token before the agent or OBO path; a staff-realm token is never admitted as a customer | LIVE |
 | C-E2 | Elevation of privilege | The edge reaches management or other ports | NetworkPolicy `mcp-service-ingress-allow-list` (generated): `envoy-gateway-system` admitted on `:8443` (mTLS, client auth required) only; route matches only `/customer/mcp` and its two RFC 9728 metadata paths | Policy: in this PR; route off |
 | C-E3 | Elevation of privilege | Abuse is invisible, so none of the above is noticed in time | ADR-0384: three alerts on main (`prometheus-rules-mcp-customer.yaml`), `McpMetricsAdapter` series, admin health page; the rest of #16605 (lifecycle events, proposal funnel, SLOs, kill switch, warehouse, fraud signals) is missing | **OPEN — blocks go-live** |
@@ -708,6 +708,111 @@ markers. Entries recorded before this section adopted fragments follow the block
   its own fixed sentence; every other 5xx stays a transport failure.
 
 - **2026-12-02 — MCP protocol revisions 2025-06-18 and 2026-07-28 served side by side (#16629).** The revision is negotiated per request (`McpProtocolProfile`); a header naming an unsupported revision is refused with 400, never downgraded, and only AFTER authentication (an unsupported version cannot turn a 401 challenge or a staff-root refusal into a 400). The body is parsed inside the endpoint, not by a service-local exception mapper, so the libs-runtime ApiError envelope is unchanged for every other endpoint (#526); a rejected request id is answered as null, never echoed. A present but blank `Origin` is refused, and blank allow-list entries are ignored. Accepted cost of authenticating first: on the customer root that admission is real, so a request with a bad version consumes its DPoP proof's `jti` and counts against the subject's budget, and a retry with the same proof is refused as replayed (asserted in `McpCustomerChannelIT`); a bad version is a client error and the client sends a fresh proof. On the staff root anonymous is a legitimate principal, so an unauthenticated bad-version request gets the version 400 by design. Under both revisions an id that is not a string, number or null is Invalid Request and is answered as null; a UTF-8 BOM is tolerated and a UTF-16 body is a -32700 parse error. New transport controls under both revisions: an `Origin` not in `mcp.http.allowed-origins` is refused with 403 before authentication (DNS-rebinding guard; requests without `Origin` are unaffected), and a non-JSON body is a -32700 parse error that echoes no parser text. Under 2026-07-28 an unknown tool is a -32602 protocol error, decided only after caller resolution and audit so an unauthenticated caller still cannot distinguish an unknown tool from a denied one (ADR-0225). Requests per revision are metered with a bounded tag; the legacy revision is deprecated after 2027-06-30.
+
+- **2026-12-02 — Read-only account client; the PII masker becomes deny-by-default (#16600, #16620).** `AccountServiceClient` now extends the hand-written `AccountReadApi` (two GETs, bound to the generated operations by `AccountReadApiContractTest`) instead of the generated `AccountsApi`, so the M2M-authenticated client no longer declares the 16 inherited write operations; the `mcp-customer-channel-propose-only` baseline is empty and re-extending `AccountsApi` fails that gate (sabotage: exit 1, 16 findings).
+  - *Masker, deny-by-default (two review rounds).* Field names are normalised and matched as whole camelCase/snake words (no substrings: `company` is not `pan`); person/payer words are checked first, so `debtorAccountNumber` or `creditorIban` is redacted whole. A string leaves verbatim only on an explicit allow-list AND in that field's exact shape (amounts, dates, upper-case codes, RF references or variable symbols, slugs, cursors, hashes, 1-10 digit payment symbols; currencies via libs-domain `CurrencyCode`); token shapes also refuse 9+ digit runs and the birth-number shape. Numbers and booleans are equally deny-by-default (explicit numeric/boolean allow-lists), and object KEYS are deny-by-default too: a key is kept only if it is in `KNOWN_KEYS`, enumerated from the tool output schemas (`McpPiiMaskerKnownKeysTest` holds the generated account DTO and the red-team base records to it), or is one of consent-service's three marketing scopes (`ConsentScope.MARKETING_COMMS_EMAIL/PUSH/INAPP`) under the marketing tool's root-level `activeByScope` (the only dynamic map; tied to that path, not the field name); anything else is replaced by `redacted-N` and its value masked. There is no generic identifier-shaped pass, so a surname used as a key is redacted. A new downstream field therefore ships masked.
+  - *Customer `list_accounts`* now passes the masker like every other customer result: the own IBAN leaves as its last four characters, the BBAN not at all. No tool takes the own IBAN as input.
+  - *Red-team.* `known-gaps.json` is empty because the corpus now PASSES `pii-smuggle.phone-in-text` (a name in `detail`) and six newer items the earlier policy leaked or would leak: a name in `statementLabel`, a name in an unknown field, a name as a map key, a single surname as a map key, an unlisted numeric phone, a token-shaped name in `status`, and a `company` field (whose last four characters the substring match used to expose). Proven by the ratchet test on this change, not asserted.
+  - **Residual:** an upper-case single token (`JANA`) placed in a code field still passes the UPPER_SNAKE shape; the code fields have no per-field vocabulary in mcp-service to pin to. Those fields are bank-generated enums, not customer text. Intentional exception: a Czech payment symbol (variable/constant/specific) passes as 1-10 digits, the length the Czech payment spec allows and the one customers reconcile bills by, although a 9-10 digit symbol can be personal (a phone number, a birth-number-derived VS). Everything under an unknown key is masked whole (UUIDs and amounts included, nested keys renamed). Kept keys are emitted in their canonical schema spelling, never the caller's. An RF creditor reference (`referenceNumber`, ISO 11649: `RF` + 2 check digits + the creditor's reference) passes only with an all-digit body, so a lettered body (`RF00JanaTestova`) is masked; named residual: an all-digit RF body of any length passes whole (a digit run can carry a phone or card number), because creditor invoice references legitimately carry long digit runs. A key with any non-ASCII character is always unknown (Unicode case mapping can turn `İban` into `iban`); inside a dynamic map only that map's vocabulary is a key; a number under a numeric field is masked when it is a non-finite float or has 9+ integer digits, and — judged without expanding the number, in every JSON form (exponent, `.0`, negative, BigInteger) — a plain number also when it has 9+ significant digits anywhere (fraction included), a money field (`MONEY_FIELDS`) when its fraction carries more than 4 digits after trailing zeros are stripped, so an ordinary balance like 1 234 567.89 still reaches the model — the same rule runs on a money STRING, money's main wire form (`AMOUNT` allows at most 8 integer + 4 fraction digits); accepted residual: those 8+1 digits can still form a 9-digit run (`12345678.9`, a phone number's length); deliberate trade-off: a money amount of 100 000 000 or more is over-masked.
+
+- **2026-12-02 (ADR-0383 D5, C-D2)** — `McpRateLimiter` adds a shared Valkey mode for the staff path.
+  - *Denial of service / amplification.* With N replicas, per-pod counters gave a staff or agent
+    caller N x every window and in-flight cap. A pod roll also reset them. With
+    `openbank.mcp.rate-limit.store=valkey` the windows and slots live in `mcp-valkey` (one Lua call
+    each, TTL set atomically, keys HMAC'd), so the configured values are totals. `SharedRateLimitWindowsIT`
+    shows two pods sharing one per-minute budget and one in-flight cap. The deployed staff limiter remains per pod with two fixed replicas
+    and half-limit overrides. The operations runbook requires a compatible deployed image and a
+    verified shared limiter before any autoscaling changes.
+  - *In-flight cap as per-slot leases (review of #17993).* The first design refreshed one counter's TTL
+    on every acquire, so a leaked slot never freed under steady traffic. Each slot is now a
+    client-generated token in a sorted set scored by expiry. Expired leases are dropped on every
+    acquire. Release is by token in `finally`, also on the failure path, so a reply lost after a
+    server-side acquire does not leak. A live call renews every lease/3. IT: a dead holder's slots free
+    after the lease while the key stays busy; a long call keeps its slots; a lost reply leaks nothing.
+  - *Fail closed.* A store failure refuses the call (`Outcome.UNAVAILABLE`, no in-flight slot). Only the
+    audit de-duplication window falls back to per pod, because it is not a security bound. The boot
+    gate (`RateLimitStoreSelection`, `@Startup`) refuses `valkey` without host, password or key secret.
+  - **Residual:** in shared mode, the staff path depends on `mcp-valkey` for availability (refusal, not bypass). A
+    dead holder's slot frees after one lease (30 s). If the store is down while a long call runs, its
+    renewal can lapse and the concurrency cap is briefly loose. Limiter keys carry no replay epoch
+    fence: a failover may forget a window, which is a rate loosening, not a security decision.
+  - *Review of 19558d0ef0.*
+    - **Store failures are metered apart from throttling.** The new counter is
+      `openbank_mcp_rate_limit_store_unavailable_total{operation}`, a closed enum: window,
+      slot_acquire, slot_renew, slot_release. `McpRateLimitStoreUnavailable` (critical) and
+      `McpRateLimitLeaseRenewalFailing` (warning) are promtool-tested. The WARN log is limited to once
+      a minute per operation.
+    - **Fail-fast breaker.** After 3 consecutive store failures, calls are refused at once for 5 s
+      instead of each holding a JAX-RS worker for the 250 ms timeout, so a brownout cannot starve the
+      worker pool. IT: in a paused-store brownout only the first 3 calls wait.
+    - **Server time.** Windows are indexed by the store's clock (server TIME) inside the INCR script,
+      so pods with skewed clocks still share one window. IT: two pods 30 minutes apart.
+    - **Batched lease renewal.** One batched call renews every held slot each tick (one Lua call per
+      500 slots), not one call per slot on one thread. IT: 150 held slots, none lapses.
+    - **Endpoint-level test:** with the store down, no PDP call and no tool execution, and the refusal
+      is not metered as a throttled caller.
+  - *Review of b99ac577bc.*
+    - **Breaker clock.** The breaker runs on monotonic `nanoTime`. IT, with a test clock: exactly the
+      first 3 calls wait; of 4 concurrent callers past the window exactly one probes; a failed probe
+      re-opens; a successful one closes.
+    - **Acquire failure.** On a store failure the acquire returns its slot off the request path (no
+      second synchronous call; how that release is batched and why it never counts is in the next
+      review). A definite "cap reached" releases nothing.
+    - **Max hold.** A slot is renewed for at most `openbank.mcp.rate-limit.in-flight-max-hold-ms`
+      (120 s), then released, so a stuck call cannot pin a caller's cap. IT covers it.
+    - **Customer-path metering.** A customer-path refusal caused by a store failure is not metered as
+      throttled (IT; since 0b69629d06 it is a 503, see below).
+  - *Review of fe0985a088.*
+    - **Renewal tick cannot die.** Each stage of a tick (max-hold expiry, releases, renewals) is guarded,
+      and the whole tick again: an exception out of a scheduled task would cancel every later run and
+      let every held slot lapse. IT: a release that throws a non-store `RuntimeException` does not stop
+      the renewals of other held slots.
+    - **Batched, bounded releases.** Off-request-path releases are queued (bounded at 1024, oldest dropped
+      and metered as `slot_release_dropped`) and returned in one Lua call per tick on the renewal thread.
+    - **Releases never count toward the breaker,** and are refused fast while it is open, so one failed
+      acquire is one count. IT: after two failed releases the breaker still opens after exactly three
+      failed acquires.
+    - **Re-open owner.** A failed half-open probe needs no re-set: the probe's CAS already pushed the
+      window out. The failure path only opens a closed breaker.
+    - **Max hold rationale.** Every tool call is bounded by downstream timeouts (seconds), so a call
+      holding a slot past 120 s is stuck by definition. The max-hold IT asserts the slot is not freed
+      before the max hold.
+    - **Metering by outcome.** The customer path meters a local-limiter refusal by its `Outcome`, not its
+      text. IT positive control: one over-budget refusal moves the throttled counter by exactly one.
+  - *Review of 0b69629d06.*
+    - **Renewal task.** The tick catches `Throwable` (an `Error` included), meters it and continues;
+      if the task ever stops anyway, the next acquire re-arms it. The max-hold stage has its own guard.
+      IT: an `Error` thrown by the renewal stage does not stop later renewals.
+    - **Background work outside the breaker.** Renewals, like releases, neither count nor probe. IT:
+      renewals failing during a pause do not open the breaker early. An acquire refused by the open
+      breaker queues no release (the store was never called); a success closes only the breaker state
+      it observed.
+    - **Customer store outage is `503` with `Retry-After`,** never a `429`, so a client cannot mistake
+      it for being over budget. IT: store down, 503 with `Retry-After: 5`, throttled counter unchanged.
+    - **Max-hold IT** asserts the slot is never freed before the max hold, with one shared client.
+  - *Review of 20ba23ea3e.*
+    - **Re-arm on every acquire.** Every acquire, refused or not, re-arms a stopped renewer before any
+      check. IT: with the renewal task stopped, a cap-full acquire re-arms it and the held slots stay
+      held.
+    - **Per-stage `Throwable` guard.** Each tick stage and the tick itself catch everything but a
+      `VirtualMachineError` (out of memory, stack overflow), which is rethrown. IT: an `Error` in the
+      max-hold stage does not stop renewals.
+    - **Positive control.** The "renewals never count" IT first asserts that at least two renewal
+      failures were recorded during the pause.
+  - **Residuals:**
+    - In shared mode, the staff path depends on `mcp-valkey` for availability (refusal, not bypass).
+    - A dead holder's slot frees after one lease (30 s).
+    - An acquire that times out client-side but is applied by the server AFTER the failure-path
+      release has run is held until its lease expires (30 s), never longer.
+    - If renewal fails while a long call runs, its lease can lapse and the concurrency cap is briefly
+      loose; this is alerted.
+    - Limiter keys carry no replay epoch fence: a failover may forget a window, which loosens a rate
+      but makes no security decision.
+  - **Cutover and rollback.** Keep two fixed replicas and the existing per-pod limits until the
+    compatible image is deployed. Keep those limits while Valkey rolls out so pods on separate
+    counters still share the intended total. Verify every serving replica is using the shared
+    limiter before raising its limits to the fleet totals or adding an HPA. Restore the fixed
+    count and reduced limits before rolling back to per-pod counters.
 
 - **2026-12-02 (ADR-0383 P4, C-S2)** — The replay store is highly available, and replay stays closed across failover through an epoch fence.
   - *Availability.* `mcp-valkey` is now a StatefulSet of three Valkey nodes (one primary, two replicas)

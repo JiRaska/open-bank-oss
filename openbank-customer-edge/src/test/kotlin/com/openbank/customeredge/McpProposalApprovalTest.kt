@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpProposal
+import com.openbank.customeredge.infrastructure.rest.EdgeJson
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
 import io.mockk.every
@@ -18,6 +19,7 @@ import io.mockk.verifyOrder
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -36,8 +38,12 @@ class McpProposalApprovalTest {
     private val now: Instant = Instant.parse("2026-11-19T10:00:00Z")
     private val clock: Clock = Clock.fixed(now, ZoneOffset.UTC)
 
-    private fun hash(type: String = "DOMESTIC_PAYMENT", iban: String = CZ, currency: String = "CZK") =
-        CustomerMcpProposal.canonicalSha256(id, party, type, account, iban, NAME, "1250.50", currency, null)
+    private fun hash(
+        type: String = "DOMESTIC_PAYMENT",
+        iban: String = CZ,
+        currency: String = "CZK",
+        amount: String = "1250.50",
+    ) = CustomerMcpProposal.canonicalSha256(id, party, type, account, iban, NAME, amount, currency, null)
 
     private val audit: EdgeAuditPublisher = mockk(relaxed = true)
 
@@ -80,12 +86,13 @@ class McpProposalApprovalTest {
         currency: String = "CZK",
         name: String = NAME,
         executed: String? = null,
+        amount: String = "1250.50",
     ) = ObjectMapper().writeValueAsString(
         mapOf(
             "id" to "$id", "partyId" to "$party", "status" to status, "mcpClientId" to "mcp-hosted-reference",
             "operationType" to type, "debtorAccountId" to "$account", "creditorIban" to iban,
-            "creditorName" to name, "amount" to "1250.50", "currency" to currency, "reference" to null,
-            "payloadSha256" to hash(type, iban, currency), "approvalRequestId" to "mcp-proposal:$id",
+            "creditorName" to name, "amount" to amount, "currency" to currency, "reference" to null,
+            "payloadSha256" to hash(type, iban, currency, amount), "approvalRequestId" to "mcp-proposal:$id",
             "expiresAt" to expiresAt.toString(), "executedPaymentId" to executed,
         ),
     )
@@ -141,6 +148,32 @@ class McpProposalApprovalTest {
         assertThat(consume.captured).contains("\"payloadSha256\":\"${hash()}\"")
         assertThat(idem.captured).isEqualTo("mcp-proposal-$id")
         verify { up.get(proposalUrl, party.toString()) }
+    }
+
+    @Test
+    fun `agent origin from the approve answer preserves the approved amount`() {
+        val amount = "123456789012345.01"
+        val up = upstream(proposal = proposalJson(amount = amount))
+        val mandate = UUID.randomUUID()
+        every { up.post(match { it.endsWith("/approve") }, any(), any(), any()) } returns
+            Response.ok("""{"mandateId":"$mandate","mandateRevision":2}""").build()
+        val rail = slot<String>()
+        every { up.post(match { it.contains("/domestic-payments") }, any(), capture(rail), any()) } returns
+            Response.status(201).entity("""{"id":"$PAYMENT","status":"RECEIVED"}""").build()
+
+        assertThat(resource(up).approveMcpProposal(id, body(hash(amount = amount)), SCA).status).isEqualTo(201)
+
+        val railBody = EdgeJson.decimalReader(ObjectMapper()).readTree(rail.captured)
+        assertThat(railBody.path("amount").decimalValue()).isEqualByComparingTo(BigDecimal(amount))
+        val origin = railBody.path("initiationOrigin")
+        assertThat(origin.get("channel").asText()).isEqualTo("MCP_PROPOSAL")
+        assertThat(origin.get("proposalId").asText()).isEqualTo(id.toString())
+        assertThat(origin.get("mcpClientId").asText()).isNotBlank()
+        assertThat(origin.get("mandateId").asText()).isEqualTo(mandate.toString())
+        assertThat(origin.get("mandateRevision").asLong()).isEqualTo(2)
+        // Identifiers only: the origin repeats no payee, amount or reference.
+        assertThat(origin.fieldNames().asSequence().toSet())
+            .containsExactlyInAnyOrder("channel", "proposalId", "mcpClientId", "mandateId", "mandateRevision")
     }
 
     @Test

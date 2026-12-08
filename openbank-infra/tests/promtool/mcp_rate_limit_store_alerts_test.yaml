@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# What McpRateLimitStoreUnavailable / McpRateLimitLeaseRenewalFailing PREVENT: a limiter store outage
+# that refuses every staff call while reading as nothing (or as callers over budget). Must-fire,
+# must-not-fire, and the cold/absent case.
+rule_files:
+  - prometheus-rules-mcp.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "no failures (absent series) is silent"
+    input_series:
+      - series: 'openbank_mcp_account_ref_ephemeral_key{namespace="platform",pod="mcp-service-a"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: McpRateLimitStoreUnavailable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: McpRateLimitLeaseRenewalFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: "window failures for 5m page; renewal failures do not page"
+    input_series:
+      - series: 'openbank_mcp_rate_limit_store_unavailable_total{namespace="platform",pod="mcp-service-a",operation="window"}'
+        values: "0+30x20"
+      - series: 'openbank_mcp_rate_limit_store_unavailable_total{namespace="platform",pod="mcp-service-a",operation="slot_renew"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: McpRateLimitStoreUnavailable
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: McpRateLimitStoreUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, team: platform, namespace: platform}
+            exp_annotations:
+              subject_period: continuous
+              absence: "not-applicable:request failure counters are created only after a failed window or slot acquisition"
+              summary: "mcp-service refuses staff tool calls: its shared rate-limit store is failing"
+              description: "Window or slot operations against mcp-valkey are failing, so McpRateLimiter refuses calls (fail closed) instead of admitting them unthrottled. Check mcp-valkey health, Sentinel and network reachability."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#staffagent-rate-limiter-on-valkey-scaling"
+      - eval_time: 12m
+        alertname: McpRateLimitLeaseRenewalFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: "only slot_renew failing: the renewal warning fires, the store-unavailable page stays silent"
+    input_series:
+      - series: 'openbank_mcp_rate_limit_store_unavailable_total{namespace="platform",pod="mcp-service-a",operation="slot_renew"}'
+        values: "0+3x30"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: McpRateLimitLeaseRenewalFailing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: McpRateLimitLeaseRenewalFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform, namespace: platform}
+            exp_annotations:
+              subject_period: continuous
+              absence: "not-applicable:renewal failure counter is created only after a held slot fails to renew"
+              summary: "mcp-service cannot renew in-flight slot leases"
+              description: "Batched lease renewals against mcp-valkey are failing, so in-flight slots of long calls can lapse and the per-caller concurrency cap is loose until renewals recover."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#staffagent-rate-limiter-on-valkey-scaling"
+      - eval_time: 20m
+        alertname: McpRateLimitStoreUnavailable
+        exp_alerts: []

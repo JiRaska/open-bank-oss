@@ -42,11 +42,14 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-delegation-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "d9fa6ccfbee0878c"
+        openbank.tech/policy-checksum: "dd3d84e18857e9a1"
       labels:
         app.kubernetes.io/name: delegation-service
         app.kubernetes.io/part-of: delegation
     spec:
+      # ADR-0401 D2: the receipt-signing KMS key is reached through EKS Pod Identity, which binds to
+      # this service account (delegation-receipt-kms.tf).
+      serviceAccountName: delegation-service
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -133,6 +136,13 @@ spec:
             # delegated access silently never works.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "true"
+            # ADR-0401 D2: approval-receipt signer. Stays `none` (receipts PENDING, alerted as
+            # signer_unconfigured) until the owner applies delegation-receipt-kms.tf; then set
+            # DELEGATION_RECEIPT_SIGNER=kms. The kid is derived from the key's public key.
+            - name: DELEGATION_RECEIPT_SIGNER
+              value: "none"
+            - name: DELEGATION_RECEIPT_KMS_KEY_ID
+              value: "alias/openbank-delegation-receipt"
             # Capture account selection provenance only from the existing authenticated Customer Edge relay.
             - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
               value: service-account-openbank-edge
@@ -200,6 +210,14 @@ spec:
                 secretKeyRef:
                   name: delegation-service-m2m-oidc
                   key: OIDC_M2M_CLIENT_SECRET
+                  optional: false
+            # ADR-0384 D2: HMAC key for the jktRef on MCP lifecycle events. Required in %prod: the
+            # service refuses to boot without it. Provisioned by the owner into Vault (never in git).
+            - name: OPENBANK_DELEGATION_MCP_JKT_REF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: delegation-service-mcp-jkt-ref
+                  key: MCP_JKT_REF_KEY
                   optional: false
             # Idempotency store (libs' Redis-backed IdempotencyStore). A hard boot
             # dependency: without it the ReactiveRedisDataSource bean is inactive and the
@@ -353,6 +371,14 @@ spec:
         - name: opa-bundle
           configMap:
             name: delegation-opa-bundle
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: delegation-service
+  namespace: delegation
+  labels:
+    app.kubernetes.io/name: delegation-service
 ---
 apiVersion: v1
 kind: Service

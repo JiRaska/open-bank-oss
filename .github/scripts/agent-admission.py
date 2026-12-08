@@ -88,6 +88,9 @@ def validate_snapshot(pages):
             head = pr.get('head')
             if not isinstance(head, dict) or not isinstance(head.get('ref'), str):
                 raise ValueError('missing PR head ref')
+            repo = head.get('repo')
+            if repo is not None and not isinstance(repo, dict):
+                raise ValueError('invalid PR head repository')
             if pr.get('state') != 'open':
                 raise ValueError('snapshot must contain only open PRs')
     return [pr for page in pages for pr in page]
@@ -117,35 +120,36 @@ def admit_current_pr(pages, prefixes, limit, number, grandfather_before, excepti
     return created < cutoff or rank <= limit or exception is not None, rank
 
 
-def main():
-    args = sys.argv[1:]
+def main(args=None, live_snapshot=None):
+    args = sys.argv[1:] if args is None else args
     try:
         if not args:
             raise ValueError("snapshot path is required")
         prefixes, limit, cutoff = load_policy()
         exceptions = load_exceptions()
-        pages = json.loads(Path(args[0]).read_text())
-        if len(args) == 1:
+        exception = None
+        if len(args) == 1 and live_snapshot is None:
+            pages = json.loads(Path(args[0]).read_text())
             proceed, count = admit(pages, prefixes, limit)
             current_mode = False
         elif len(args) == 3 and args[1] == '--current-pr':
             number = int(args[2])
             if number < 1:
                 raise ValueError("current PR number must be positive")
+            pages = (live_snapshot(args[0], number, prefixes) if live_snapshot is not None
+                     else json.loads(Path(args[0]).read_text()))
             proceed, count = admit_current_pr(pages, prefixes, limit, number, cutoff, exceptions)
             current_mode = True
+            current = next(pr for pr in validate_snapshot(pages) if pr['number'] == number)
+            exception = matching_exception(current, exceptions, datetime.now(timezone.utc))
         else:
             raise ValueError("usage: agent-admission.py SNAPSHOT [--current-pr NUMBER]")
-    except (ValueError, OSError, IndexError) as error:
+    except (ValueError, OSError, IndexError, RuntimeError) as error:
         print(f'::error::Agent admission could not verify the queue: {error}', file=sys.stderr)
         return 1
     print(f'proceed={str(proceed).lower()}')
-    exception = None
-    if current_mode:
-        current = next(pr for pr in validate_snapshot(pages) if pr['number'] == number)
-        exception = matching_exception(current, exceptions, datetime.now(timezone.utc))
-        if exception:
-            print(f"WIP exception PR #{number}: {exception['reason']}; expires {exception['expires_at']}", file=sys.stderr)
+    if exception:
+        print(f"WIP exception PR #{number}: {exception['reason']}; expires {exception['expires_at']}", file=sys.stderr)
     if exception:
         reason = f'approved one-time WIP exception for PR #{number}'
     elif current_mode and proceed and count > limit:

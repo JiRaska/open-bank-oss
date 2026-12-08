@@ -1,0 +1,48 @@
+{
+  "artifactType": "market-manifest",
+  "id": "cz-home-entity.cz",
+  "version": 1,
+  "effectiveFrom": "2026-12-01T00:00:00Z",
+  "hashProfile": "governed-rfc8785-v1",
+  "contentHash": "d25fdd87bdd51d7c344c25b8114e7224d02e0916825c7adfdf80eb827ca68c05",
+  "payload": {
+    "entityRef": "cz-home-entity",
+    "homeCountry": "CZ",
+    "hostCountry": "CZ",
+    "layers": [
+      {
+        "layer": "PLATFORM",
+        "operatingModels": ["BRANCH", "FOS", "HOME"],
+        "distributionArrangements": ["CREDIT_INTERMEDIARY", "DIRECT", "EMBEDDED_PARTNER", "TIED_AGENT", "WHITE_LABEL"]
+      },
+      {
+        "layer": "HOME",
+        "operatingModels": ["HOME"],
+        "distributionArrangements": ["DIRECT"]
+      }
+    ],
+    "packs": [
+      {
+        "artifactType": "product-ir",
+        "id": "SAVINGS-FIXED",
+        "version": 1,
+        "contentHash": "7110400e90dab544d4e97858225e6240b8a61b888d2c14c09d1d50effa854c3e",
+        "hashProfile": "product-ir-canonical-v1"
+      },
+      {
+        "artifactType": "product-ir",
+        "id": "TERM-DEPOSIT-12M",
+        "version": 1,
+        "contentHash": "a2de3c95e2fa45fb96bdc5236ecee29899d308dfa39df81f0c42a49a2cab52df",
+        "hashProfile": "product-ir-canonical-v1"
+      },
+      {
+        "artifactType": "credit-compliance-pack",
+        "id": "cz-consumer-credit",
+        "version": 1,
+        "contentHash": "3a3056ca0bb254d76883607ae7f4c1878d0e656daad9fe0bdd2a1b7e66dde9df",
+        "hashProfile": "credit-compliance-pack-v1"
+      }
+    ]
+  }
+}

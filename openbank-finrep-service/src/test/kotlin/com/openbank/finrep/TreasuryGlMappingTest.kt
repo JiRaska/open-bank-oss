@@ -11,6 +11,7 @@ import com.openbank.finrep.domain.mapper.F0102Mapper
 import com.openbank.finrep.domain.mapper.F0103Mapper
 import com.openbank.finrep.domain.mapper.F0200Mapper
 import com.openbank.finrep.domain.model.FinrepCell
+import com.openbank.finrep.domain.model.FinrepTemplate
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -32,7 +33,7 @@ class TreasuryGlMappingTest {
     private val treasuryIncome = listOf("4200", "4201")
     private val treasuryExpense = listOf("5200", "5201")
 
-    private fun gaps(template: com.openbank.finrep.domain.model.FinrepTemplate) = template.dataGaps.map { it.code }
+    private fun gaps(template: FinrepTemplate) = template.dataGaps.map { it.code }
 
     private fun line(code: String, type: String, net: String) =
         TrialBalanceLineDto(code = code, accountType = type, net = BigDecimal(net), currency = "CZK")
@@ -62,6 +63,44 @@ class TreasuryGlMappingTest {
         val gap = F0101Mapper.map(s, asOf).dataGaps.single()
         assertThat(gap.code).isEqualTo("UNCLASSIFIED_GL_ACCOUNT")
         assertThat(gap.affectedScope).contains("1599").doesNotContain("1500")
+    }
+
+    @Test
+    fun `bank wide FINREP figures exclude eliminated inter branch clearing accounts`() {
+        val bank = listOf(line("1001", "ASSET", "100"), line("2000", "LIABILITY", "-100"))
+        val clearing = listOf("1290" to "CZK", "1291" to "EUR", "1292" to "USD", "1293" to "GBP")
+            .map { (code, currency) -> line(code, "ASSET", "0").copy(currency = currency) }
+
+        assertThat(templates(bank + clearing)).isEqualTo(templates(bank))
+        assertThat(templates(bank + clearing).flatMap(::gaps)).isEmpty()
+    }
+
+    @Test
+    fun `bank wide FINREP blocks nonzero inter branch clearing despite a balanced trial balance`() {
+        val bank = listOf(line("1001", "ASSET", "100"), line("2000", "LIABILITY", "-100"))
+        val clearing = listOf(
+            line("1290", "ASSET", "50"),
+            line("1291", "ASSET", "-50"),
+        )
+
+        val blocked = templates(bank + clearing)
+        assertThat(blocked.map { it.cells }).isEqualTo(templates(bank).map { it.cells })
+        assertThat(blocked).allSatisfy { template ->
+            assertThat(template.isBalanced).isTrue()
+            val gap = template.dataGaps.single()
+            assertThat(gap.code).isEqualTo("INTER_BRANCH_CLEARING_NOT_ELIMINATED")
+            assertThat(gap.affectedScope).contains("1290 CZK", "1291 CZK")
+        }
+    }
+
+    private fun templates(lines: List<TrialBalanceLineDto>): List<FinrepTemplate> {
+        val snapshot = TrialBalanceSnapshot(lines = lines, ledgerReportsBalanced = true)
+        return listOf(
+            F0101Mapper.map(snapshot, asOf),
+            F0102Mapper.map(snapshot, asOf),
+            F0103Mapper.map(snapshot, asOf),
+            F0200Mapper.map(snapshot, asOf),
+        )
     }
 
     @Test

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.23.2...sca-service-v0.24.0) (2026-12-08)
+
+
+### Features
+
+* **delegation:** collect statutory company signatures ([#15682](https://github.com/JiRaska/open-bank-oss/issues/15682)) ([c639a2f](https://github.com/JiRaska/open-bank-oss/commit/c639a2fa449d7c250a8115ae28b1186bdf17020a))
+
 ## [0.23.2](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.23.1...sca-service-v0.23.2) (2026-11-28)
 
 

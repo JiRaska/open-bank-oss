@@ -243,8 +243,11 @@ class CustomerReadTools @Inject constructor(
         val accounts = accountSelectors(mapper, detailed, balanceOnly) { grant ->
             list(listOf(grant), connectionBound, hosted).map { it.name }
         }
-        // Discovery serializes only the allowlisted, consented selector fields constructed above.
-        return Outcome.Allowed(mapper.wrapResult(accounts), capability, null)
+        // Discovery serializes only the consented selector fields constructed above, and like every
+        // other customer result it passes the masker: the own IBAN leaves as its last four characters
+        // and the BBAN not at all. No tool takes the own IBAN as input (accounts are named by
+        // accountId), so the model never needs it (#17983 review).
+        return Outcome.Allowed(render(accounts), capability, null)
     }
 
     private fun toolAvailable(tool: String, connectionBound: Boolean, hosted: Boolean): Boolean {

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.delegation.domain.event.APPROVAL_EVENT_TYPES
 import com.openbank.delegation.domain.event.DelegationSpendReservationStateChanged
+import com.openbank.delegation.domain.event.McpClientLifecycleEvents
 import com.openbank.delegation.domain.event.McpGrantValidityShortened
 import com.openbank.delegation.domain.event.McpSpendingMandateChanged
 import com.openbank.delegation.domain.event.PaymentProposalEvents
@@ -44,6 +45,15 @@ class KafkaDelegationOutboxEventPublisher(
     @Channel("payment-proposal-events-out")
     lateinit var paymentProposalEventsEmitter: MutinyEmitter<String>
 
+    /**
+     * ADR-0384 D2 MCP_CLIENT connection lifecycle and client kill-switch facts, on their own topic
+     * so `openbank.delegation.events` (PARTY grantees only, six consumers, pinned Pacts) never
+     * carries a grantee class its consumers do not model.
+     */
+    @Inject
+    @Channel("mcp-client-events-out")
+    lateinit var mcpClientEventsEmitter: MutinyEmitter<String>
+
     /** ADR-0323 / ADR-0401 D5: hash-linked audit envelopes, on their own topic for audit-service. */
     @Inject
     @Channel("delegation-audit-out")
@@ -66,10 +76,13 @@ class KafkaDelegationOutboxEventPublisher(
 
     private fun emitterFor(entry: OutboxEntry): MutinyEmitter<String> = when (entry.eventType) {
         DelegationSpendReservationStateChanged.EVENT_TYPE -> spendReservationStateEmitter
+
         // ADR-0312 business-signing lifecycle: its own topic, consumed by notification-service.
         in APPROVAL_EVENT_TYPES -> approvalEventsEmitter
+
         in APPROVAL_GROUP_EVENT_TYPES -> approvalGroupRevisionEmitter
-        in PaymentProposalEvents.EVENT_TYPES -> paymentProposalEventsEmitter
+        in PaymentProposalEvents.TOPIC_EVENT_TYPES -> paymentProposalEventsEmitter
+        in McpClientLifecycleEvents.EVENT_TYPES -> mcpClientEventsEmitter
         in PaymentProposalAudit.OPERATIONS -> auditChainEmitter
 
         // ADR-0400 D8: same topic as the proposals it governs; unknown to every older consumer there.

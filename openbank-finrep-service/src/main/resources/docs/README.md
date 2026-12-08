@@ -44,7 +44,7 @@ Every GL account with a balance must be in the `FinrepCoverage` allowlist; an un
 | 2300, 2301; 2310, 2311; 2320 | Deposits from credit institutions, their accrued interest payable, ČNB lombard borrowing | F01.02 r0110 and aggregate deposits r0120; F01.02 provides no counterparty split |
 | 4200, 4201 / 5200, 5201 | Money-market interest income / expense | F02.00 r0010, r0051 / r0090, r0120 |
 
-The ADR-0344 instrument chart (ledger V35) and the V26/V34 additions are classified as follows. `LedgerChartCoverageTest` derives the seeded leaf accounts from the ledger migrations and fails when any is neither classified nor declared memo. "Only" means the amount reaches that total but no category row is emitted: the IFRS 9 category rows (F01.01 r0050/r0060/r0080/r0141/r0143/r0182, F01.02 r0010/r0020, F01.03 r0090, F02.00 gains/losses) need datapoint ids verified against the pinned workbook first, and the service emits no unverified coordinate.
+The ADR-0344 instrument chart (ledger V35) and the V26/V34 additions are classified as follows. `LedgerChartCoverageTest` derives the seeded leaf accounts from the ledger migrations and fails when any has neither an approved mapping nor a documented exclusion. "Only" means the amount reaches that total but no category row is emitted: the IFRS 9 category rows (F01.01 r0050/r0060/r0080/r0141/r0143/r0182, F01.02 r0010/r0020, F01.03 r0090, F02.00 gains/losses) need datapoint ids verified against the pinned workbook first, and the service emits no unverified coordinate.
 
 | GL | Meaning | Template rows |
 |---|---|---|
@@ -62,6 +62,7 @@ The ADR-0344 instrument chart (ledger V35) and the V26/V34 additions are classif
 | 4220, 4221; 4240, 4241 / 5240, 5241 | Treasury loan and reverse-repo interest income / repo interest expense | F02.00 r0010, r0051 / r0090, r0120 |
 | 4210, 4211; 4230, 4231 / 5230, 5231 | Securities and derivative interest income / derivative interest expense | F02.00 r0010 / r0090 only |
 | 4300-4311 / 5300-5311 | Realised and unrealised treasury gains / losses | F02.00 r0355 (net) and r0670 |
+| 1290–1293 | Internal inter-branch clearing, Ledger V53 (ADR-0380 D5) | Eliminates at bank level by account and currency. Omitted from F01/F02 figures. A nonzero clearing balance blocks the return with `INTER_BRANCH_CLEARING_NOT_ELIMINATED`. |
 | 9000-9021 / 9100-9121 | Off-balance memo pairs (forward commitments, collateral received and pledged) | None. Excluded from every F01/F02 figure; counted as governed, not as a data gap |
 
 Accrued interest receivable (1520/1521) is one account shared by interbank placements and the ČNB deposit facility, so the facility's accrued interest is reported with loans and advances rather than with cash. Accrued interest payable 2310/2311 is likewise included in aggregate deposits. F01.02 r0130 is debt securities issued and r0150 is hedge-accounting derivatives, not central-bank or credit-institution deposits; both are zero for the current ledger chart. The datapoint ids for these rows and F01.01 r0030 were verified against the pinned Framework 4.2 / DPM 4.2.1 annotated workbook (#13603).
@@ -148,3 +149,19 @@ python openbank-finrep-service/tools/reconcile_finrep_facts.py --report finrep-s
 
 `SUPPORTED_FACTS_RECONCILED` covers those coordinates. COREP requires an independently reconciled
 prudential capital source. A filing also requires coverage of the other applicable EBA tables.
+
+## Offline scoped F01.01 comparison
+
+The `renderFrozenFinrep` Gradle task reads a staged JSON trial balance and an
+independently approved SHA-256 digest. Its arguments are the input path, digest,
+approved context identifier, reporting date and a new output path. It verifies
+the exact scope, date, input shape and balance verdict before mapping F01.01.
+The input is bounded to eight MiB and 50,000 trial-balance lines; the output
+path must not already exist.
+
+The input scope identifies its company, domestic/FOS/branch mode, establishment
+when applicable and accounting perimeter version. Produce and reconcile that
+scope from immutable attributed ledger data. A date-only balance cannot establish
+company or branch attribution. This command produces an offline comparison
+artifact; activation of a filing flow requires its source, lifecycle and approval
+controls. See issue #16356 for the isolated-worker rollout and measured limitations.
