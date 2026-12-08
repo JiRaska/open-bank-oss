@@ -4,13 +4,27 @@
 
 package com.openbank.markets.manifest
 
+import com.openbank.libs.governed.ArtifactApproval
 import com.openbank.libs.governed.ArtifactRef
+import com.openbank.libs.governed.ArtifactSignature
+import com.openbank.libs.governed.EffectiveUntil
+import com.openbank.libs.governed.EndSemantics
 import com.openbank.libs.governed.GovernedArtifact
+import com.openbank.libs.governed.GovernedArtifactVerifier
+import com.openbank.libs.governed.GovernedVerification
+import com.openbank.libs.governed.HashProfileRegistry
+import com.openbank.libs.governed.Jcs
 import com.openbank.libs.governed.Rfc8785HashProfile
+import com.openbank.libs.governed.SignatureVerdict
+import com.openbank.libs.governed.SignatureVerifier
 import com.openbank.libs.market.DistributionArrangement
 import com.openbank.libs.market.OperatingModel
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class MarketManifestTest {
 
@@ -161,6 +175,105 @@ class MarketManifestTest {
             val load = MarketManifestLoader.load(it)
             assertThat(load).isInstanceOf(ManifestLoad.Refused::class.java)
             assertThat((load as ManifestLoad.Refused).finding.refusal).isEqualTo(ManifestRefusal.MALFORMED)
+        }
+    }
+
+    @Test
+    fun `a signed envelope round trips into the governed verifier`() {
+        val ends = listOf(
+            EffectiveUntil.AtInstant(Instant.parse("2028-01-01T00:00:00Z"), EndSemantics.EXCLUSIVE),
+            EffectiveUntil.OnLocalDate(LocalDate.of(2027, 12, 31), ZoneId.of("Europe/Prague"), EndSemantics.INCLUSIVE),
+        )
+        for (end in ends) {
+            val unsigned = example().copy(
+                effectiveUntil = end,
+                schemaRef = "market-manifest/v1",
+                approval = ArtifactApproval(
+                    "four-eyes/v1",
+                    "test-maker",
+                    "test-checker",
+                    Instant.parse("2026-12-01T09:30:00Z"),
+                ),
+                approvalPolicy = "four-eyes/v1",
+                legalSources = listOf("test-legal-source"),
+                owner = "test-team",
+                lifecycleState = "ACTIVE",
+                dependencies = listOf(example().payload.packs.first()),
+            )
+            val digest = unsigned.envelopeHash()
+            val signed = unsigned.copy(signature = ArtifactSignature("test-key", "test-signature", digest))
+            val loaded = MarketManifestLoader.load(Jcs.canonicalBytes(wireEnvelope(signed)).decodeToString())
+            assertThat(loaded).isEqualTo(ManifestLoad.Loaded(signed))
+            val artifact = (loaded as ManifestLoad.Loaded).artifact
+            val signatures = SignatureVerifier { hash, signature ->
+                if (hash == digest && signature == signed.signature) {
+                    SignatureVerdict.VALID
+                } else {
+                    SignatureVerdict.INVALID
+                }
+            }
+            assertThat(validator.validate(artifact)).isEqualTo(ManifestValidation.Accepted(digest, emptyList()))
+            assertThat(
+                GovernedArtifactVerifier.verify(
+                    artifact,
+                    HashProfileRegistry.governedDefault(),
+                    signatures,
+                    end.exclusiveEnd().minusNanos(1),
+                    digest,
+                ),
+            ).isEqualTo(GovernedVerification.Verified(digest))
+            assertThat(artifact.isEffectiveAt(end.exclusiveEnd())).isFalse()
+        }
+    }
+
+    @Test
+    fun `envelope marker and optional members are closed and typed`() {
+        val valid = wireEnvelope(example())
+        val invalid = listOf(
+            valid + ("envelopeFormat" to "governed-envelope-v2"),
+            valid + ("signature" to mapOf("unexpected" to "field")),
+            valid + ("approval" to null),
+            valid + ("legalSources" to listOf(1)),
+            valid + ("effectiveUntil" to mapOf("kind" to "instant", "at" to "n/a", "semantics" to "EXCLUSIVE")),
+        )
+        for (document in invalid) {
+            val load = MarketManifestLoader.load(Jcs.canonicalBytes(document).decodeToString())
+            assertThat(load).isInstanceOf(ManifestLoad.Refused::class.java)
+            assertThat((load as ManifestLoad.Refused).finding.refusal).isEqualTo(ManifestRefusal.MALFORMED)
+        }
+    }
+
+    @Test
+    fun `a typed artifact outside canonical JSON returns malformed`() {
+        val a = example()
+        val invalidText = 0xD800.toChar().toString()
+        assertThat(refusals(a.copy(payload = a.payload.copy(entityRef = invalidText))))
+            .containsExactly(ManifestRefusal.MALFORMED)
+        assertThat(refusals(a.copy(owner = invalidText))).containsExactly(ManifestRefusal.MALFORMED)
+    }
+
+    @Test
+    fun `a resolver exception propagates instead of describing the manifest as malformed`() {
+        val resolver = PackHashResolver { throw IllegalArgumentException("resolver unavailable") }
+        assertThatThrownBy { MarketManifestValidator(resolver = resolver).validate(example()) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessage("resolver unavailable")
+    }
+
+    private fun wireEnvelope(artifact: GovernedArtifact<MarketManifest>): Map<String, Any?> = buildMap {
+        putAll(artifact.envelopeCanonicalValue())
+        put("payload", artifact.payload.canonicalValue())
+        artifact.lifecycleState?.let { put("lifecycleState", it) }
+        artifact.signature?.let {
+            put(
+                "signature",
+                mapOf(
+                    "keyId" to it.keyId,
+                    "algorithm" to it.algorithm,
+                    "value" to it.value,
+                    "signingInputProfile" to it.signingInputProfile,
+                ),
+            )
         }
     }
 

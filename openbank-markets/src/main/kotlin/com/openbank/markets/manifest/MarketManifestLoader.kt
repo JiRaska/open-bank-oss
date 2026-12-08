@@ -4,13 +4,19 @@
 
 package com.openbank.markets.manifest
 
+import com.openbank.libs.governed.ArtifactApproval
 import com.openbank.libs.governed.ArtifactRef
+import com.openbank.libs.governed.ArtifactSignature
+import com.openbank.libs.governed.EffectiveUntil
+import com.openbank.libs.governed.EndSemantics
 import com.openbank.libs.governed.GovernedArtifact
 import com.openbank.libs.governed.JcsParser
 import com.openbank.libs.market.DistributionArrangement
 import com.openbank.libs.market.OperatingModel
+import java.time.DateTimeException
 import java.time.Instant
-import java.time.format.DateTimeParseException
+import java.time.LocalDate
+import java.time.ZoneId
 
 sealed interface ManifestLoad {
     data class Loaded(val artifact: GovernedArtifact<MarketManifest>) : ManifestLoad
@@ -25,8 +31,16 @@ sealed interface ManifestLoad {
  * the loader computes no hash.
  */
 object MarketManifestLoader {
-    private val ENVELOPE_KEYS =
+    private val REQUIRED_ENVELOPE_KEYS =
         setOf("artifactType", "id", "version", "effectiveFrom", "hashProfile", "contentHash", "payload")
+    private val OPTIONAL_ENVELOPE_KEYS = setOf(
+        "envelopeFormat", "effectiveUntil", "schemaRef", "signature", "approval", "approvalPolicy",
+        "legalSources", "owner", "lifecycleState", "dependencies",
+    )
+    private val INSTANT_END_KEYS = setOf("kind", "at", "semantics")
+    private val LOCAL_DATE_END_KEYS = setOf("kind", "date", "zone", "semantics")
+    private val SIGNATURE_KEYS = setOf("keyId", "algorithm", "value", "signingInputProfile")
+    private val APPROVAL_KEYS = setOf("policyRef", "maker", "checker", "decidedAt")
     private val PAYLOAD_KEYS = setOf("entityRef", "homeCountry", "hostCountry", "layers", "packs")
     private val LAYER_KEYS = setOf("layer", "operatingModels", "distributionArrangements")
     private val REF_KEYS = setOf("artifactType", "id", "version", "contentHash", "hashProfile")
@@ -36,12 +50,15 @@ object MarketManifestLoader {
         ManifestLoad.Loaded(parse(JcsParser.parse(json)))
     } catch (e: IllegalArgumentException) {
         ManifestLoad.Refused(ManifestFinding(ManifestRefusal.MALFORMED, e.message ?: "malformed manifest"))
-    } catch (e: DateTimeParseException) {
-        ManifestLoad.Refused(ManifestFinding(ManifestRefusal.MALFORMED, e.message ?: "malformed instant"))
+    } catch (e: DateTimeException) {
+        ManifestLoad.Refused(ManifestFinding(ManifestRefusal.MALFORMED, e.message ?: "malformed date or instant"))
     }
 
     private fun parse(tree: Any?): GovernedArtifact<MarketManifest> {
-        val root = obj(tree, ENVELOPE_KEYS, "manifest")
+        val root = obj(tree, REQUIRED_ENVELOPE_KEYS, "manifest", OPTIONAL_ENVELOPE_KEYS)
+        optionalText(root, "envelopeFormat")?.let {
+            require(it == GovernedArtifact.ENVELOPE_FORMAT_V1) { "unknown envelope format '$it'" }
+        }
         return GovernedArtifact(
             artifactType = text(root, "artifactType"),
             id = text(root, "id"),
@@ -50,6 +67,17 @@ object MarketManifestLoader {
             contentHash = text(root, "contentHash"),
             hashProfile = text(root, "hashProfile"),
             payload = payload(obj(root["payload"], PAYLOAD_KEYS, "payload")),
+            effectiveUntil = if ("effectiveUntil" in root) end(root["effectiveUntil"]) else null,
+            schemaRef = optionalText(root, "schemaRef"),
+            signature = optionalObject(root, "signature", SIGNATURE_KEYS)?.let(::signature),
+            approval = optionalObject(root, "approval", APPROVAL_KEYS)?.let(::approval),
+            approvalPolicy = optionalText(root, "approvalPolicy"),
+            legalSources = optionalList(root, "legalSources").map {
+                requireNotNull(it as? String) { "legalSources entries must be strings" }
+            },
+            owner = optionalText(root, "owner"),
+            lifecycleState = optionalText(root, "lifecycleState"),
+            dependencies = refs(optionalList(root, "dependencies"), "dependencies"),
         )
     }
 
@@ -62,7 +90,7 @@ object MarketManifestLoader {
             homeCountry = home,
             hostCountry = host,
             layers = list(p, "layers").map { layer(obj(it, LAYER_KEYS, "layer")) },
-            packs = list(p, "packs").map { ref(obj(it, REF_KEYS, "pack")) },
+            packs = refs(list(p, "packs"), "packs"),
         )
     }
 
@@ -71,6 +99,42 @@ object MarketManifestLoader {
         operatingModels = enumSet(l, "operatingModels", OperatingModel.entries),
         distributionArrangements = enumSet(l, "distributionArrangements", DistributionArrangement.entries),
     )
+
+    private fun end(value: Any?): EffectiveUntil {
+        val fields = obj(value, setOf("kind", "semantics"), "effectiveUntil", setOf("at", "date", "zone"))
+        val semantics = enumOf(text(fields, "semantics"), EndSemantics.entries)
+        return when (text(fields, "kind")) {
+            "instant" -> {
+                obj(fields, INSTANT_END_KEYS, "effectiveUntil")
+                EffectiveUntil.AtInstant(Instant.parse(text(fields, "at")), semantics)
+            }
+            "localDate" -> {
+                obj(fields, LOCAL_DATE_END_KEYS, "effectiveUntil")
+                EffectiveUntil.OnLocalDate(
+                    LocalDate.parse(text(fields, "date")),
+                    ZoneId.of(text(fields, "zone")),
+                    semantics,
+                )
+            }
+            else -> throw IllegalArgumentException("unknown effectiveUntil kind")
+        }
+    }
+
+    private fun signature(s: Map<String, Any?>) = ArtifactSignature(
+        keyId = text(s, "keyId"),
+        algorithm = text(s, "algorithm"),
+        value = text(s, "value"),
+        signingInputProfile = text(s, "signingInputProfile"),
+    )
+
+    private fun approval(a: Map<String, Any?>) = ArtifactApproval(
+        policyRef = text(a, "policyRef"),
+        maker = text(a, "maker"),
+        checker = text(a, "checker"),
+        decidedAt = Instant.parse(text(a, "decidedAt")),
+    )
+
+    private fun refs(values: List<Any?>, key: String) = values.map { ref(obj(it, REF_KEYS, key)) }
 
     private fun ref(r: Map<String, Any?>) = ArtifactRef(
         artifactType = text(r, "artifactType"),
@@ -81,11 +145,12 @@ object MarketManifestLoader {
     )
 }
 
-private fun obj(value: Any?, keys: Set<String>, where: String): Map<String, Any?> {
+private fun obj(value: Any?, keys: Set<String>, where: String, optional: Set<String> = emptySet()): Map<String, Any?> {
     require(value is Map<*, *>) { "$where must be an object" }
-    val unknown = value.keys.map { it.toString() }.toSet() - keys
+    val actual = value.keys.map { it.toString() }.toSet()
+    val unknown = actual - keys - optional
     require(unknown.isEmpty()) { "$where has unknown members $unknown" }
-    val missing = keys - value.keys.map { it.toString() }.toSet()
+    val missing = keys - actual
     require(missing.isEmpty()) { "$where is missing $missing" }
     @Suppress("UNCHECKED_CAST")
     return value as Map<String, Any?>
@@ -93,6 +158,13 @@ private fun obj(value: Any?, keys: Set<String>, where: String): Map<String, Any?
 
 private fun text(m: Map<String, Any?>, key: String): String =
     requireNotNull(m[key] as? String) { "'$key' must be a string" }
+
+private fun optionalText(m: Map<String, Any?>, key: String): String? = if (key in m) text(m, key) else null
+
+private fun optionalList(m: Map<String, Any?>, key: String): List<Any?> = if (key in m) list(m, key) else emptyList()
+
+private fun optionalObject(m: Map<String, Any?>, key: String, fields: Set<String>): Map<String, Any?>? =
+    if (key in m) obj(m[key], fields, key) else null
 
 private fun int(m: Map<String, Any?>, key: String): Int {
     val d = requireNotNull(m[key] as? Double) { "'$key' must be a number" }

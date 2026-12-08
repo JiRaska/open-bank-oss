@@ -59,10 +59,11 @@ class MarketManifestValidator(
         checkEnvelope(artifact, findings)
         checkRefs(artifact.payload.packs, findings, unresolved)
         checkNarrowing(artifact.payload.layers, findings)
-        return if (findings.isEmpty()) {
+        if (findings.isNotEmpty()) return ManifestValidation.Refused(findings)
+        return try {
             ManifestValidation.Accepted(artifact.envelopeHash(), unresolved)
-        } else {
-            ManifestValidation.Refused(findings)
+        } catch (e: IllegalArgumentException) {
+            ManifestValidation.Refused(listOf(malformed(e, "envelope")))
         }
     }
 
@@ -75,7 +76,12 @@ class MarketManifestValidator(
             out += ManifestFinding(ManifestRefusal.UNKNOWN_HASH_PROFILE, "manifest profile '${artifact.hashProfile}'")
             return
         }
-        val recomputed = profile.hash(artifact.payload)
+        val recomputed = try {
+            profile.hash(artifact.payload)
+        } catch (e: IllegalArgumentException) {
+            out += malformed(e, "payload")
+            return
+        }
         if (recomputed != artifact.contentHash) {
             out += ManifestFinding(ManifestRefusal.CONTENT_HASH_MISMATCH, "payload hashes to $recomputed")
         }
@@ -120,6 +126,9 @@ class MarketManifestValidator(
             }
         }
     }
+
+    private fun malformed(e: IllegalArgumentException, part: String) =
+        ManifestFinding(ManifestRefusal.MALFORMED, e.message ?: "$part is outside the canonical profile")
 
     private fun ArtifactRef.label() = "$artifactType/$id@v$version"
 
