@@ -1,7 +1,12 @@
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
 import textwrap
 import unittest
 
-from reconcile_adr_statuses import CHANGES, UNCHANGED_REVIEW, apply_decision
+from reconcile_adr_statuses import CHANGES, UNCHANGED_REVIEW, apply_decision, build_decisions
 
 
 BASE = textwrap.dedent(
@@ -135,6 +140,36 @@ class ReviewCoverageTest(unittest.TestCase):
                     self.assertNotIn("followup", decision)
         self.assertIn("0368", UNCHANGED_REVIEW)
         self.assertIn("PENDING_BUILD", UNCHANGED_REVIEW["0368"]["evidence"])
+
+    def test_check_accepts_historical_before_status_after_reconciliation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            audit = root / "scripts/adr-audit"
+            adr_dir = root / "docs/adr"
+            audit.mkdir(parents=True)
+            adr_dir.mkdir(parents=True)
+            filename = "9999-fixture.md"
+            evidence = [{
+                "number": "9999",
+                "file": filename,
+                "delivery_status": "partial",
+            }]
+            (audit / "evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+            reviewed = build_decisions(evidence)
+            reviewed["9999"]["before"] = "planned"
+            (audit / "review-decisions.json").write_text(json.dumps(reviewed), encoding="utf-8")
+            (adr_dir / filename).write_text(
+                "---\ndelivery-status: partial\n---\n# ADR-" + "9999 — Fixture\n",
+                encoding="utf-8",
+            )
+            script = pathlib.Path(__file__).with_name("reconcile_adr_statuses.py")
+            result = subprocess.run(
+                [sys.executable, str(script), "--root", str(root), "--check"],
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("1 decisions verified", result.stdout)
 
 
 if __name__ == "__main__":

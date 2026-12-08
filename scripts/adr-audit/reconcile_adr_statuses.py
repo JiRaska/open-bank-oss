@@ -553,13 +553,23 @@ def main() -> int:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     root = pathlib.Path(args.root)
-    audit = root / "analysis/adr-audit"
+    audit = root / "scripts/adr-audit"
     evidence = json.loads((audit / "evidence.json").read_text(encoding="utf-8"))
     decisions = build_decisions(evidence)
     decision_path = audit / "review-decisions.json"
     if args.check:
         expected = json.loads(decision_path.read_text(encoding="utf-8"))
-        if decisions != expected:
+        # "before" is historical review metadata. Fresh evidence necessarily contains
+        # the reconciled status, so it cannot reproduce the original value.
+        current_review = {
+            number: {key: value for key, value in decision.items() if key != "before"}
+            for number, decision in decisions.items()
+        }
+        expected_review = {
+            number: {key: value for key, value in decision.items() if key != "before"}
+            for number, decision in expected.items()
+        }
+        if current_review != expected_review:
             raise SystemExit("review-decisions.json is stale")
         for number, decision in decisions.items():
             path = root / "docs/adr" / decision["file"]

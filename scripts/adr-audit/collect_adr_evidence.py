@@ -64,7 +64,7 @@ def collect_references(root: pathlib.Path) -> dict[str, dict[str, list[dict[str,
     out: dict[str, dict[str, list[dict[str, str]]]] = {}
     text = run([
         "git", "grep", "-n", "-E", "ADR-[0-9]{4}", "--",
-        ":!docs/adr", ":!**/CHANGELOG.md", ":!docs/superpowers", ":!analysis",
+        ":!docs/adr", ":!**/CHANGELOG.md", ":!docs/superpowers", ":!tmp",
     ], root, check=False)
     for line in text.splitlines():
         parsed = parse_grep_line(line)
@@ -156,7 +156,7 @@ def collect(root: pathlib.Path, with_issues: bool) -> list[dict]:
         })
         records.append(record)
     if with_issues and issue_numbers:
-        cache_path = root / "analysis/adr-audit/issue-cache.json"
+        cache_path = root / "scripts/adr-audit/issue-cache.json"
         cache = load_issue_cache(cache_path)
         missing = sorted(issue_numbers - set(cache), key=int)
         if missing:
@@ -170,7 +170,7 @@ def collect(root: pathlib.Path, with_issues: bool) -> list[dict]:
 
 
 def write_outputs(root: pathlib.Path, records: list[dict]) -> None:
-    out_dir = root / "analysis/adr-audit"
+    out_dir = root / "scripts/adr-audit"
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "evidence.json").write_text(json.dumps(records, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     counts = collections.Counter(r["delivery_status"] for r in records)
@@ -226,7 +226,7 @@ def main() -> int:
     write_outputs(root, records)
     counts = collections.Counter(r["delivery_status"] for r in records)
     print(f"Collected {len(records)} ADRs: {dict(sorted(counts.items()))}")
-    print(f"Wrote {root / 'analysis/adr-audit/evidence.json'}")
+    print(f"Wrote {root / 'scripts/adr-audit/evidence.json'}")
     return 0
 
 
