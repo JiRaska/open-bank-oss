@@ -89,6 +89,8 @@ class McpGrantProjectionJob(
                   c.party_id = g.grantor_party_id AND c.client_id = g.grantee_client_id
                   AND c.revoked_at IS NULL AND c.activated_at <= statement_timestamp()
                   AND c.grant_valid_until > statement_timestamp()
+                  AND (c.hosted_refresh_last_used_at IS NULL
+                       OR c.hosted_refresh_last_used_at > statement_timestamp() - interval '720 hours')
               ))
             GROUP BY client_label
         """.trimIndent()
