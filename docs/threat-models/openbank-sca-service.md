@@ -438,3 +438,10 @@ back the SCA producer so any in-flight events remain readable.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+### Statutory delegation receipts
+
+The reserved statutory namespace requires the named Delegation caller and a completed device
+decision. The receipt binds the human, the company and the frozen operation identifier and hash.
+The same scoped request can recover its persisted receipt after an interrupted response. The
+generic SCA inbox excludes these challenges because the statutory screen supplies the terms.

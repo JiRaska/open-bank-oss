@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.2](https://github.com/JiRaska/open-bank-oss/compare/sepa-payment-v0.20.1...sepa-payment-v0.20.2) (2026-12-08)
+
+
+### Security
+
+* **sepa-payment:** carry the ADR-0400 agent-origin reference ([#18042](https://github.com/JiRaska/open-bank-oss/issues/18042)) ([127e441](https://github.com/JiRaska/open-bank-oss/commit/127e44169f3a91d442d95b054ec66a2a5a24b307))
+
 ## [0.20.1](https://github.com/JiRaska/open-bank-oss/compare/sepa-payment-v0.20.0...sepa-payment-v0.20.1) (2026-11-16)
 
 

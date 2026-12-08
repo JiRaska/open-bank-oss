@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.24.0...balance-service-v1.25.0) (2026-12-08)
+
+
+### Features
+
+* **ledger,balance:** book inter-branch payments and reconcile branch books ([#17054](https://github.com/JiRaska/open-bank-oss/issues/17054)) ([80cd852](https://github.com/JiRaska/open-bank-oss/commit/80cd852c0bd4063efc29bef961b72e470ff3a416))
+
 ## [1.24.0](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.23.2...balance-service-v1.24.0) (2026-12-03)
 
 

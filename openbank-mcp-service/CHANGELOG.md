@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.29.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.29.1...mcp-service-v0.29.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **mcp:** fail closed when consent validation omits grantedAccounts ([#17971](https://github.com/JiRaska/open-bank-oss/issues/17971)) ([92fd753](https://github.com/JiRaska/open-bank-oss/commit/92fd753a2941a7086e80445b6df1c396439d13ca))
+* **mcp:** read-only account client surface and wholesale detail redaction ([#17983](https://github.com/JiRaska/open-bank-oss/issues/17983)) ([5481594](https://github.com/JiRaska/open-bank-oss/commit/54815942c57ffa5cef536fdb9aca6cfe791e6631))
+
 ## [0.29.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.29.0...mcp-service-v0.29.1) (2026-12-06)
 
 
