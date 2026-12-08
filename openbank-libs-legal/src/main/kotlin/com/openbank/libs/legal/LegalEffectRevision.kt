@@ -11,6 +11,8 @@ import com.openbank.libs.restriction.RevisionOutcome
 import com.openbank.libs.restriction.Revisioned
 import java.util.UUID
 
+private val SHA256 = Regex("[0-9a-f]{64}")
+
 /** Identity shared by the case owner and the operational owner applying one effect (ADR-0395). */
 data class LegalEffectIdentity(val effectId: UUID, val caseId: CaseId, val subjectPartyId: PartyId)
 
@@ -37,10 +39,6 @@ data class LegalEffectRevision(
     init {
         require(revision > 0) { "Legal effect revision must be positive" }
         require(SHA256.matches(contentSha256)) { "Legal effect content digest must be lowercase SHA-256" }
-    }
-
-    private companion object {
-        val SHA256 = Regex("[0-9a-f]{64}")
     }
 }
 
