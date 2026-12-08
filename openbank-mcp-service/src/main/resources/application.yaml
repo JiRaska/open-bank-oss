@@ -321,6 +321,17 @@ mp:
         acks: all
         enable:
           idempotence: true
+      # ADR-0384 D2 tool-call facts (telemetry, not audit), relayed from mcp_tool_call_outbox.
+      mcp-tool-call-out:
+        connector: smallrye-kafka
+        topic: openbank.mcp.customer.tool-calls
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        acks: all
+        enable:
+          idempotence: true
 
 "%dev":
   quarkus:
@@ -337,6 +348,8 @@ mp:
     messaging:
       outgoing:
         mcp-audit-out:
+          enabled: false
+        mcp-tool-call-out:
           enabled: false
   quarkus:
     scheduler:
