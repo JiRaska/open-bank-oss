@@ -4,7 +4,10 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.ratelimit
 
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
@@ -30,24 +33,20 @@ import java.util.concurrent.atomic.AtomicLong
  * unbounded. Keyed by the resolved caller identity, so one noisy caller cannot spend another's
  * window. A request with NO resolvable caller shares a single small anonymous bucket
  * ([checkAnonymous]), so unauthenticated floods are bounded too without a per-source key the
- * caller could rotate. [tryAcquire] / [release] additionally cap concurrent in-flight calls per
+ * caller could rotate. [acquire] / [release] additionally cap concurrent in-flight calls per
  * caller, which the time windows cannot: a slow tool call holds a connection for seconds.
  *
  * Two windows, because they answer different questions: the per-minute window bounds the burst
  * (the amplification/DoS shape), the per-day window is the charter's `runs_per_day` budget.
  *
- * **In-process, not Valkey — deliberately, and with an expiry date.** `VopRateLimiter` is
- * Valkey-backed because vop-service runs multiple replicas, where a local counter gives an
- * attacker `limit × replicas`. `openbank-mcp-service` runs `replicas: 1`
- * (`openbank-infra/gitops/components/mcp/mcp-service.yaml`), so today the two are exactly
- * equivalent and the local counter buys the control without adding a store, a secret, an egress
- * NetworkPolicy and a shared-state single point to a surface that has none. That equivalence is a
- * property of the replica count, NOT of the design: the day mcp-service scales past one replica
- * this must move to the shared window, which is why the counter lives behind this class rather
- * than inline in the endpoint. The limit is also reset by a pod roll — acceptable for a burst
- * bound, not for a hard daily budget, which is the second reason the Valkey swap is on the table.
- * The in-flight counters are in-process for the same reason, with the same replica-count caveat:
- * with N replicas the effective caps are N times the configured values.
+ * **Shared across replicas (`openbank.mcp.rate-limit.store=valkey`), in-process otherwise.** With N
+ * replicas a per-pod counter gives a caller N x every limit (the `VopRateLimiter` lesson), and a pod
+ * roll resets it. So in a deployment the windows and the in-flight slots live in `mcp-valkey`
+ * ([ValkeyRateLimitWindows], selected at boot by [RateLimitStoreSelection]), and the configured values
+ * are the TOTAL whatever the replica count. That is what lets mcp-service scale with an HPA. A store
+ * failure refuses the call ([Outcome.UNAVAILABLE]) and never admits it. `memory` (this pod's own maps,
+ * below) remains for tests, dev and a single replica, and a production launch on it logs a WARN.
+ * In-flight slots are leases ([acquire]): a slot whose holder died expires on its own.
  */
 @ApplicationScoped
 class McpRateLimiter @Inject constructor(
@@ -64,13 +63,39 @@ class McpRateLimiter @Inject constructor(
     /** Max concurrent in-flight tool calls per caller; the excess is throttled like a burst. */
     @ConfigProperty(name = "openbank.mcp.rate-limit.max-in-flight", defaultValue = DEFAULT_IN_FLIGHT_STR)
     var maxInFlight: Int,
+    /**
+     * Lease of one shared in-flight slot, renewed every third of it while the call runs. It bounds
+     * how long a slot whose holder died stays held.
+     */
+    @ConfigProperty(name = "openbank.mcp.rate-limit.in-flight-lease-ms", defaultValue = DEFAULT_LEASE_MS_STR)
+    var inFlightLeaseMs: Long,
+    /** The store chosen at boot; null (tests, `withDefaults`) = this pod's own counters. */
+    storeSelection: RateLimitStoreSelection? = null,
+    /**
+     * Meters store failures apart from throttling. Optional like McpMetricsAdapter's registry (absent
+     * in slim test slices); null in tests that build the limiter by hand.
+     */
+    meters: Instance<MeterRegistry>? = null,
 ) {
+    /** Where store failures are counted; overridable by tests. */
+    internal var meterRegistry: MeterRegistry? = meters?.takeIf { it.isResolvable }?.get()
+    private val storeFailures = RateLimitStoreFailures { meterRegistry }
+
+    init {
+        require(inFlightLeaseMs >= MIN_LEASE_MS) { "in-flight lease must be at least $MIN_LEASE_MS ms" }
+    }
+
+    /**
+     * Shared windows when `openbank.mcp.rate-limit.store=valkey`: every replica counts in one place,
+     * so the configured limits are the TOTAL whatever the replica count. A store failure refuses the
+     * call ([Outcome.UNAVAILABLE], no slot), never admits it. Overridden by tests.
+     */
+    internal var shared: SharedRateLimitWindows? = storeSelection?.shared
 
     /** Not injected: no `Clock` producer bean exists in this service. Overridden by tests. */
     var clock: Clock = Clock.systemUTC()
 
     private val counters = ConcurrentHashMap<String, AtomicLong>()
-    private val inFlight = ConcurrentHashMap<String, Int>()
     private val lastPrunedMinute = AtomicLong(Long.MIN_VALUE)
     private val pruneRuns = AtomicLong()
 
@@ -99,30 +124,32 @@ class McpRateLimiter @Inject constructor(
     /** Per-minute budget of a [checkShared] bucket. Not injected: overridden by tests. */
     var sharedCallsPerMinute: Int = DEFAULT_SHARED_PER_MINUTE
 
-    /**
-     * Reserves one in-flight slot for [agentId]; false when the caller already holds
-     * [maxInFlight]. Every true MUST be paired with exactly one [release] (use try/finally).
-     */
-    fun tryAcquire(agentId: String): Boolean {
-        if (!enabled) return true
-        var acquired = false
-        inFlight.compute(agentId) { _, current ->
-            val held = current ?: 0
-            if (held < maxInFlight) {
-                acquired = true
-                held + 1
-            } else {
-                held
-            }
-        }
-        return acquired
-    }
+    internal val slots = InFlightSlots(
+        enabled = { enabled },
+        max = { maxInFlight },
+        leaseMs = { inFlightLeaseMs },
+        shared = { shared },
+        onStoreFailure = storeFailures::record,
+        maxHoldMs = { inFlightMaxHoldMs },
+    )
 
-    /** Returns a slot taken by a successful [tryAcquire]; drops the entry at zero. */
-    fun release(agentId: String) {
-        if (!enabled) return
-        inFlight.computeIfPresent(agentId) { _, held -> if (held <= 1) null else held - 1 }
-    }
+    /**
+     * The longest a shared in-flight slot is renewed (default 120 s). Past it the slot is released even
+     * if its call never ended, so a stuck call cannot pin a caller's cap. Field-injected, so the
+     * constructor stays below detekt's parameter limit. Overridable by tests.
+     */
+    @field:ConfigProperty(name = "openbank.mcp.rate-limit.in-flight-max-hold-ms", defaultValue = "120000")
+    var inFlightMaxHoldMs: Long = DEFAULT_MAX_HOLD_MS
+
+    /**
+     * Reserves one in-flight slot for [agentId]. A refusal says whether the caller is at
+     * [maxInFlight] or the shared store could not answer (fail closed). A held slot MUST be passed to
+     * exactly one [release] (try/finally). See [InFlightSlots] for the lease semantics.
+     */
+    fun acquire(agentId: String): InFlightSlots.Acquisition = slots.acquire(agentId)
+
+    /** Returns [slot]; idempotent, never throws. */
+    fun release(slot: InFlightSlots.Slot) = slots.release(slot)
 
     /**
      * True for the FIRST throttled request of [agentId] (null = the anonymous bucket) in the current
@@ -136,7 +163,18 @@ class McpRateLimiter @Inject constructor(
         // Refusal-only traffic reaches this without ever calling consume(): prune here too, or a
         // flood of distinct refused subjects grows the map without bound (review of #16721).
         pruneExpired(now)
-        return hit("$key|t|${now / SECONDS_PER_MINUTE}") == 1L
+        val window = "$key|t|${now / SECONDS_PER_MINUTE}"
+        // Audit de-duplication is not a security bound: on a store failure fall back to this pod's
+        // own window (at most one row per pod per minute) rather than auditing every refusal.
+        val first = shared?.let { store ->
+            try {
+                store.hit("$key|t", SECONDS_PER_MINUTE)
+            } catch (e: RateLimitStoreUnavailableException) {
+                storeFailures.record(RateLimitStoreOperation.WINDOW, e)
+                null
+            }
+        } ?: hit(window)
+        return first == 1L
     }
 
     private fun consume(key: String, perMinute: Int, daily: Boolean = true): Outcome {
@@ -144,6 +182,20 @@ class McpRateLimiter @Inject constructor(
         val now = Instant.now(clock).epochSecond
         val minuteKey = "$key|m|${now / SECONDS_PER_MINUTE}"
         val dayKey = "$key|d|${now / SECONDS_PER_DAY}"
+        shared?.let { store ->
+            // The window index comes from the store's clock (server TIME), not this pod's.
+            return try {
+                val minute = store.hit("$key|m", SECONDS_PER_MINUTE)
+                when {
+                    minute > perMinute -> Outcome.THROTTLED_BURST
+                    daily && store.hit("$key|d", SECONDS_PER_DAY) > callsPerDay -> Outcome.THROTTLED_DAILY
+                    else -> Outcome.ALLOWED
+                }
+            } catch (e: RateLimitStoreUnavailableException) {
+                storeFailures.record(RateLimitStoreOperation.WINDOW, e)
+                Outcome.UNAVAILABLE
+            }
+        }
         pruneExpired(now)
         val minute = hit(minuteKey)
         val day = if (daily) hit(dayKey) else 0L
@@ -186,6 +238,9 @@ class McpRateLimiter @Inject constructor(
         ALLOWED(null),
         THROTTLED_BURST("rate limit exceeded"),
         THROTTLED_DAILY("daily call budget exhausted"),
+
+        /** The shared store could not answer: refused, fail closed. */
+        UNAVAILABLE("rate limit store unavailable"),
     }
 
     /** Reason text for a call refused by the in-flight cap (same throttled error family). */
@@ -202,6 +257,7 @@ class McpRateLimiter @Inject constructor(
             callsPerDay = DEFAULT_PER_DAY,
             anonymousCallsPerMinute = DEFAULT_ANON,
             maxInFlight = DEFAULT_IN_FLIGHT,
+            inFlightLeaseMs = DEFAULT_LEASE_MS,
         )
 
         /**
@@ -226,9 +282,55 @@ class McpRateLimiter @Inject constructor(
         private const val ANONYMOUS_KEY = "anonymous"
 
         private const val SECONDS_PER_MINUTE = 60L
+
+        const val DEFAULT_LEASE_MS = 30_000L
+        const val DEFAULT_MAX_HOLD_MS = 120_000L
+        const val DEFAULT_LEASE_MS_STR = "30000"
+        private const val MIN_LEASE_MS = 3_000L
+
         private const val SECONDS_PER_DAY = 86_400L
 
         /** Above this many tracked windows, [pruneExpired] sweeps the closed ones. */
         private const val MAX_TRACKED_WINDOWS = 10_000
+    }
+}
+
+/**
+ * Store failures of the shared limiter: every one metered by operation (a closed enum), and logged at
+ * most once per minute per operation with the number suppressed since. A store outage then shows as a
+ * rate in `openbank_mcp_rate_limit_store_unavailable_total`, not as a log flood on every request.
+ */
+internal class RateLimitStoreFailures(private val meters: () -> MeterRegistry?) {
+    private val lastLogged = ConcurrentHashMap<RateLimitStoreOperation, AtomicLong>()
+    private val suppressed = ConcurrentHashMap<RateLimitStoreOperation, AtomicLong>()
+
+    fun record(operation: RateLimitStoreOperation, cause: Exception) {
+        meters()?.let { r ->
+            Counter.builder("openbank.mcp.rate_limit_store_unavailable")
+                .tag("service", "mcp")
+                .tag("operation", operation.name.lowercase())
+                .description("Shared rate-limit store failures (refused, timed out, breaker open); calls fail closed")
+                .register(r)
+                .increment()
+        }
+        val now = System.currentTimeMillis()
+        val last = lastLogged.computeIfAbsent(operation) { AtomicLong(0) }
+        val previous = last.get()
+        if (now - previous >= LOG_INTERVAL_MS && last.compareAndSet(previous, now)) {
+            val skipped = suppressed.computeIfAbsent(operation) { AtomicLong() }.getAndSet(0)
+            LOG.warnf(
+                "rate-limit store %s failed (fail closed): %s; %d more suppressed",
+                operation,
+                cause.message,
+                skipped,
+            )
+        } else {
+            suppressed.computeIfAbsent(operation) { AtomicLong() }.incrementAndGet()
+        }
+    }
+
+    private companion object {
+        const val LOG_INTERVAL_MS = 60_000L
+        val LOG: org.jboss.logging.Logger = org.jboss.logging.Logger.getLogger(RateLimitStoreFailures::class.java)
     }
 }

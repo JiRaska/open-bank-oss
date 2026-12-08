@@ -145,7 +145,7 @@ class RunnerTests(unittest.TestCase):
                        GITHUB_DEPENDENCY_GRAPH_JOB_ID='123',
                        GITHUB_DEPENDENCY_GRAPH_JOB_CORRELATOR=IDENTITY['job']['correlator'],
                        GITHUB_DEPENDENCY_GRAPH_WORKSPACE=str(root),
-                       DEPENDENCY_GRAPH_EXCLUDE_CONFIGURATIONS='^(detachedConfiguration.*|classpath)$',
+                       DEPENDENCY_GRAPH_EXCLUDE_CONFIGURATIONS='^(detachedConfiguration.*|classpath|quarkusDev.*)$',
                        DEPENDENCY_GRAPH_PLUGIN_VERSION='1.5.1')
             for key in ('DEPENDENCY_GRAPH_INCLUDE_PROJECTS', 'DEPENDENCY_GRAPH_EXCLUDE_PROJECTS',
                         'DEPENDENCY_GRAPH_INCLUDE_CONFIGURATIONS'):
@@ -280,6 +280,24 @@ class RunnerTests(unittest.TestCase):
         import re as _re
         pins = _re.findall(r'^\s+DEPENDENCY_GRAPH_PLUGIN_VERSION: "([0-9.]+)"$', source, _re.M)
         self.assertEqual(pins, [IDENTITY['detector']['version']])
+
+    def test_configuration_exclusion_drops_dev_mode_but_keeps_shipped_classpaths(self):
+        # The exclusion must remove only non-shipped surface. Shipped and test classpaths
+        # staying IN the graph is the negative case that keeps this filter from hiding CVEs.
+        import re as _re
+        source = (Path(__file__).resolve().parents[2] / 'workflows/dependency-submission.yml').read_text()
+        values = _re.findall(r"^\s+dependency-graph-exclude-configurations: '([^']+)'$", source, _re.M)
+        self.assertEqual(len(values), 1)
+        pattern = _re.compile(values[0])
+        for excluded in ('detachedConfiguration11', 'classpath',
+                         'quarkusDevRuntimeClasspathConfiguration',
+                         'quarkusDevRuntimeClasspathConfigurationDeployment'):
+            self.assertTrue(pattern.fullmatch(excluded), excluded)
+        for kept in ('runtimeClasspath', 'compileClasspath', 'testRuntimeClasspath',
+                     'testCompileClasspath', 'integrationTestRuntimeClasspath',
+                     'quarkusProdRuntimeClasspathConfiguration',
+                     'quarkusProdRuntimeClasspathConfigurationDeployment'):
+            self.assertIsNone(pattern.fullmatch(kept), kept)
 
 
 if __name__ == '__main__':

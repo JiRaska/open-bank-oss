@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.13](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.11.12...psd2-service-v0.11.13) (2026-12-08)
+
+
+### Bug Fixes
+
+* **fleet:** apply trace sampling ratios to PSD2, TPP and VoP ([#17944](https://github.com/JiRaska/open-bank-oss/issues/17944)) ([6b4aab2](https://github.com/JiRaska/open-bank-oss/commit/6b4aab2deac0530c4342f21896be1241106602f2))
+
 ## [0.11.12](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.11.11...psd2-service-v0.11.12) (2026-11-20)
 
 

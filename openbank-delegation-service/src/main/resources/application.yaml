@@ -399,6 +399,7 @@ openbank:
     # Expand/contract rollout: enable only after account-service has replayed approval-group
     # revisions and its operation-snapshot/decision-ledger health checks are green.
     n-of-m-enabled: ${DELEGATION_N_OF_M_ENABLED:false}
+    statutory-collection-enabled: ${DELEGATION_STATUTORY_COLLECTION_ENABLED:false}
     mcp-connect-enabled: ${DELEGATION_MCP_CONNECT_ENABLED:false}
     mcp-hosted-absolute-lifetime-enabled: ${DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED:false}
     mcp-native-handoff-enabled: ${DELEGATION_MCP_NATIVE_HANDOFF_ENABLED:false}
