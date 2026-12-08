@@ -20,6 +20,7 @@ class LivenessWorkerRegistrar(
     private val collectSignals: CollectSignalsActivityImpl,
     private val detectFindings: DetectFindingsActivityImpl,
     private val diagnoseAndPropose: DiagnoseAndProposeActivityImpl,
+    private val recordRunOutcome: RecordRunOutcomeActivityImpl,
 ) {
 
     private val log = Logger.getLogger(LivenessWorkerRegistrar::class.java)
@@ -37,7 +38,7 @@ class LivenessWorkerRegistrar(
         val factory = WorkerFactory.newInstance(workflowClient)
         val worker = factory.newWorker(temporalConfig.taskQueue())
         worker.registerWorkflowImplementationTypes(LivenessCheckWorkflowImpl::class.java)
-        worker.registerActivitiesImplementations(collectSignals, detectFindings, diagnoseAndPropose)
+        worker.registerActivitiesImplementations(collectSignals, detectFindings, diagnoseAndPropose, recordRunOutcome)
         factory.start()
         log.infof("Temporal control-liveness-sentinel worker started on task queue '%s'", temporalConfig.taskQueue())
     }

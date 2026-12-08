@@ -184,6 +184,10 @@ matching both configured fixture accounts, the CZK 0.01 amount and the requested
 The account IDs come from the sandbox fixture configuration. The proof excludes ordinary
 postings and refuses ambiguous or incomplete journal evidence.
 
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
 ## Trace sampling
 
 Head sampling is `parentbased_traceidratio` with the ratio read from

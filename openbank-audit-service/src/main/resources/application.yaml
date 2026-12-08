@@ -25,8 +25,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services
@@ -89,6 +89,24 @@ mp:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # D5 provenance is isolated from the legacy mixed stream: its handler only acknowledges a
       # Kafka record after append-only persistence succeeds.
+      # ADR-0323 / ADR-0401 D5: delegation-service's hash-linked audit envelopes. The same strict
+      # path as agent-audit-events-in (ack only after append-only persistence, NACK on failure),
+      # with its own delayed-retry topics and DLQ. NESTED keys (#686).
+      delegation-audit-chain-in:
+        connector: smallrye-kafka
+        enabled: ${AUDIT_DELEGATION_AUDIT_KAFKA_ENABLED:false}
+        topic: openbank.delegation.audit-chain
+        failure-strategy: delayed-retry-topic
+        delayed-retry-topic:
+          topics: openbank.retry.audit.delegation-audit-chain-in_retry_10000,openbank.retry.audit.delegation-audit-chain-in_retry_60000,openbank.retry.audit.delegation-audit-chain-in_retry_600000
+          max-retries: 25
+          timeout: 14400000
+        dead-letter-queue:
+          topic: openbank.dlq.audit.delegation-audit-chain-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
       agent-audit-events-in:
         connector: smallrye-kafka
         enabled: ${AUDIT_AGENT_AUDIT_KAFKA_ENABLED:false}

@@ -16,8 +16,10 @@ shift
 
 log="$(mktemp)" || exit 2
 trap 'rm -f "$log"' EXIT
+first_attempt_start=$SECONDS
 "$@" 2>&1 | tee "$log"
 status=("${PIPESTATUS[@]}")
+first_attempt_seconds=$((SECONDS - first_attempt_start))
 if [ "${status[1]}" -ne 0 ]; then
   echo '::error::Could not retain the build output; refusing an unverified retry.' >&2
   exit "${status[1]}"
@@ -30,6 +32,11 @@ if ! grep -Fq 'Container exited with code 126' "$log" \
   exit "${status[0]}"
 fi
 
-echo '::warning::Testcontainers start script hit ETXTBSY; retrying this service build once.'
+kafka_dev_services_frame=no
+if grep -Eq '^[[:space:]]*at io\.quarkus\.kafka\.client\.deployment\.DevServicesKafkaProcessor\.' "$log"; then
+  kafka_dev_services_frame=yes
+fi
+printf '::warning::Testcontainers start script hit ETXTBSY; retrying this service build once. First attempt elapsed: %d s. Quarkus Kafka Dev Services stack frame observed: %s.\n' \
+  "$first_attempt_seconds" "$kafka_dev_services_frame"
 sleep 3
 "$@"

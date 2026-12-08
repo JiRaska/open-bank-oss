@@ -152,6 +152,11 @@ openbank:
   outbox:
     dispatch-enabled: true
   ledger:
+    restriction:
+      # LEGAL restrictions are projected but NOT enforced until Balance-funded permit issuance
+      # lands: with no production issuer, enforcing would also stop protected (unseizable) funds.
+      # Non-legal FULL/PENDING blocks are enforced regardless. Flip only with that issuer live.
+      legal-enforcement-enabled: false
     # Day-granular period lock (ADR-0207 D3). Modes: off | shadow | enforce.
     #
     # SHIPS IN SHADOW and must stay there until the counter below reads zero (or every hit is

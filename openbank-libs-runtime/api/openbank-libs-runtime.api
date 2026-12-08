@@ -536,6 +536,74 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 	public final fun setSummaryRenderer (Ljakarta/enterprise/inject/Instance;)V
 }
 
+public final class com/openbank/libs/authz/CustomerContext {
+	public static final field ABSENT_AZP_CONFIG_KEY Ljava/lang/String;
+	public static final field CLIENTS_CONFIG_KEY Ljava/lang/String;
+	public static final field DEFAULT_CUSTOMER_ACTING_CLIENTS Ljava/lang/String;
+	public static final field HEADER Ljava/lang/String;
+	public static final field INSTANCE Lcom/openbank/libs/authz/CustomerContext;
+	public final fun isCustomerActing (Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/Set;Z)Z
+	public static synthetic fun isCustomerActing$default (Lcom/openbank/libs/authz/CustomerContext;Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/Set;ZILjava/lang/Object;)Z
+	public final fun resolve (Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/UUID;Ljava/util/Set;Z)Lcom/openbank/libs/authz/CustomerScope;
+	public static synthetic fun resolve$default (Lcom/openbank/libs/authz/CustomerContext;Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/UUID;Ljava/util/Set;ZILjava/lang/Object;)Lcom/openbank/libs/authz/CustomerScope;
+}
+
+public final class com/openbank/libs/authz/CustomerContextResolver {
+	public fun <init> (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;Z)V
+	public final fun scope (Ljava/util/UUID;)Lcom/openbank/libs/authz/CustomerScope;
+}
+
+public abstract interface class com/openbank/libs/authz/CustomerScope {
+	public fun getCustomerPartyIdOrNull ()Ljava/util/UUID;
+	public fun permits (Ljava/util/UUID;)Z
+	public fun requireCustomer ()Ljava/util/UUID;
+	public fun requireOwnership (Ljava/util/UUID;)V
+}
+
+public final class com/openbank/libs/authz/CustomerScope$Customer : com/openbank/libs/authz/CustomerScope {
+	public fun <init> (Ljava/util/UUID;)V
+	public final fun component1 ()Ljava/util/UUID;
+	public final fun copy (Ljava/util/UUID;)Lcom/openbank/libs/authz/CustomerScope$Customer;
+	public static synthetic fun copy$default (Lcom/openbank/libs/authz/CustomerScope$Customer;Ljava/util/UUID;ILjava/lang/Object;)Lcom/openbank/libs/authz/CustomerScope$Customer;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCustomerPartyIdOrNull ()Ljava/util/UUID;
+	public final fun getPartyId ()Ljava/util/UUID;
+	public fun hashCode ()I
+	public fun permits (Ljava/util/UUID;)Z
+	public fun requireCustomer ()Ljava/util/UUID;
+	public fun requireOwnership (Ljava/util/UUID;)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/authz/CustomerScope$DefaultImpls {
+	public static fun getCustomerPartyIdOrNull (Lcom/openbank/libs/authz/CustomerScope;)Ljava/util/UUID;
+	public static fun permits (Lcom/openbank/libs/authz/CustomerScope;Ljava/util/UUID;)Z
+	public static fun requireCustomer (Lcom/openbank/libs/authz/CustomerScope;)Ljava/util/UUID;
+	public static fun requireOwnership (Lcom/openbank/libs/authz/CustomerScope;Ljava/util/UUID;)V
+}
+
+public final class com/openbank/libs/authz/CustomerScope$MissingCustomer : com/openbank/libs/authz/CustomerScope {
+	public static final field INSTANCE Lcom/openbank/libs/authz/CustomerScope$MissingCustomer;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCustomerPartyIdOrNull ()Ljava/util/UUID;
+	public fun hashCode ()I
+	public fun permits (Ljava/util/UUID;)Z
+	public fun requireCustomer ()Ljava/util/UUID;
+	public fun requireOwnership (Ljava/util/UUID;)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/authz/CustomerScope$Unscoped : com/openbank/libs/authz/CustomerScope {
+	public static final field INSTANCE Lcom/openbank/libs/authz/CustomerScope$Unscoped;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCustomerPartyIdOrNull ()Ljava/util/UUID;
+	public fun hashCode ()I
+	public fun permits (Ljava/util/UUID;)Z
+	public fun requireCustomer ()Ljava/util/UUID;
+	public fun requireOwnership (Ljava/util/UUID;)V
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/openbank/libs/authz/FourEyesConsumption {
 	public fun <init> ()V
 	public final fun getConsumedApprovalId ()Ljava/lang/String;
@@ -1130,6 +1198,45 @@ public final class com/openbank/libs/idempotency/impl/RedisIdempotencyStore : co
 	public fun save (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class com/openbank/libs/json/WireDefaults {
+	public static final field INSTANCE Lcom/openbank/libs/json/WireDefaults;
+	public final fun apply (Lcom/fasterxml/jackson/databind/ObjectMapper;)V
+	public final fun getDeserialization ()Ljava/util/Map;
+	public final fun getGenerator ()Ljava/util/Map;
+	public final fun getMapper ()Ljava/util/Map;
+	public final fun getNode ()Ljava/util/Map;
+	public final fun getSerialization ()Ljava/util/Map;
+}
+
+public final class com/openbank/libs/json/WireDefaultsObjectMapperCustomizer : io/quarkus/jackson/ObjectMapperCustomizer {
+	public fun <init> ()V
+	public fun customize (Lcom/fasterxml/jackson/databind/ObjectMapper;)V
+	public fun priority ()I
+}
+
+public final class com/openbank/libs/lifecycle/InFlightWork {
+	public fun <init> ()V
+	public final fun awaitIdle (Ljava/time/Duration;)Z
+	public final fun current ()I
+	public final fun finished ()V
+	public final fun started ()I
+}
+
+public abstract interface class com/openbank/libs/lifecycle/QuiesceTarget {
+	public abstract fun pause ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/lifecycle/ShutdownQuiescer {
+	public static final field Companion Lcom/openbank/libs/lifecycle/ShutdownQuiescer$Companion;
+	public static final field PRIORITY I
+	public fun <init> (ZLjava/time/Duration;)V
+	public final fun onEvent (Ljava/lang/Object;)V
+	public final fun onShutdown (Lio/quarkus/runtime/ShutdownEvent;)V
+}
+
+public final class com/openbank/libs/lifecycle/ShutdownQuiescer$Companion {
+}
+
 public final class com/openbank/libs/llm/LlamaGuardContentSafetyAdapter : com/openbank/libs/llm/ContentSafetyPort {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/net/http/HttpClient;Lcom/openbank/libs/llm/ContentSafetyMetricsPort;Lcom/openbank/libs/llm/LlmCallMetricsPort;I)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/net/http/HttpClient;Lcom/openbank/libs/llm/ContentSafetyMetricsPort;Lcom/openbank/libs/llm/LlmCallMetricsPort;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1288,7 +1395,17 @@ public final class com/openbank/libs/observability/ResilientCallMetrics$Companio
 }
 
 public final class com/openbank/libs/observability/WorkflowLivenessRecorder {
+	public final fun recordRun (ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;)Z
+	public static synthetic fun recordRun$default (Lcom/openbank/libs/observability/WorkflowLivenessRecorder;ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;ILjava/lang/Object;)Z
 	public final fun recordSuccess ()V
+}
+
+public final class com/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy : java/lang/Enum {
+	public static final field ALL_UNITS Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static final field ANY_UNIT Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static fun values ()[Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
 }
 
 public final class com/openbank/libs/observability/WorkflowRunRecorder {
@@ -1909,6 +2026,8 @@ public final class com/openbank/libs/security/InMemoryDpopReplayStore : com/open
 	public fun <init> ()V
 	public fun <init> (II)V
 	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun epochNonce (Ljava/lang/String;Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun firstUse (Ljava/lang/String;Ljava/lang/String;Ljava/time/Duration;Ljava/time/Instant;Lcom/openbank/libs/security/DpopReplayStore$EpochFence;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun firstUse (Ljava/lang/String;Ljava/lang/String;Ljava/time/Duration;Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun isUsed (Ljava/lang/String;Ljava/lang/String;Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun size ()I

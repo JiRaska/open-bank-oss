@@ -26,8 +26,8 @@ quarkus:
   flyway:
     migrate-at-start: true
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services

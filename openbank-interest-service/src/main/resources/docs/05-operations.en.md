@@ -204,6 +204,29 @@ the peer rejects it, while every expiry signal measured the renewed Secret and r
 After a renewal the new certificate is in use within an hour, with no restart. The
 `tls-certificate-reload` gate keeps every such configuration covered.
 
+## Accrual and capitalization liveness
+
+The `interest-accrual` and `interest-capitalization` workflow-liveness gauges (ADR-0237) record
+success only for a COMPLETE run, via `WorkflowLivenessRecorder.recordRun`:
+
+- accrual: no account failed, no balance was unavailable, and the account listing was read;
+- capitalization: no pair failed and no posting was refused because the accounting day was closed.
+
+So a run that skipped every account (for example, every balance read answered 403) leaves
+`openbank_workflow_last_success_age_seconds` climbing, and `WorkflowLivenessStale` fires at 2x the
+interval. Skipped and failed units are counted in
+`openbank_workflow_units_total{workflow,outcome="failed",reason}`, with reasons
+`accrual_failed`, `balance_unavailable`, `listing_failed`, `capitalization_failed` and
+`refused_closed_day`. Capitalization refusals did not affect liveness before this change.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
 ## Trace sampling
 
 Head sampling is `parentbased_traceidratio` with the ratio read from

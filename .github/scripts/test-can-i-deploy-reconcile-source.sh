@@ -35,6 +35,16 @@ if [ "${1:-}" = ".github/scripts/verify-successful-service-ci.py" ]; then
       printf '%s\n' "$resolved"
       exit 0
     fi
+    if [ "${RESOLVER_MODE:-}" = resolved-not-free ]; then
+      # A forged/odd answer: a source for every service, but NOT marked contract_free.
+      resolved='{}'
+      for svc in $(jq -r '.[]' <<< "${3:?}"); do
+        resolved="$(jq -cn --argjson old "$resolved" --arg svc "$svc" --arg sha "$RESOLVER_SHA" \
+          '$old + {($svc): {sha: $sha, run_id: "fixture-run", attempt: 1}}')"
+      done
+      printf '%s\n' "$resolved"
+      exit 0
+    fi
     if [ "${RESOLVER_MODE:-}" = partial ]; then
       # The real resolver read every run and proved some services only: exit 3, proven half
       # on stdout. RESOLVER_UNRESOLVED names the services it found no source for.
@@ -58,10 +68,16 @@ if [ "${1:-}" = ".github/scripts/verify-successful-service-ci.py" ]; then
       echo "::error::no successful historical Services CI source" >&2
       exit 1
     fi
-    resolved='{}'
+    resolved='{}'; unresolved='[]'
     for svc in $(jq -r '.[]' <<< "${3:?}"); do
       exact="$(EVENT_NAME=push PACT_WAIT_PER_SERVICE_SECONDS=0 \
         bash .github/scripts/probe-pact-version.sh "$svc" "$RESOLVER_SHA")"
+      if [ "$exact" != "yes" ] && [[ "$svc" == *absent* ]]; then
+        # Unregistered Pacticipant and no contract-free proof: the real resolver leaves it
+        # unresolved (it demands an exact Pact version) rather than failing the whole set.
+        unresolved="$(jq -cn --argjson old "$unresolved" --arg svc "$svc" '$old + [$svc]')"
+        continue
+      fi
       if [ "$exact" != "yes" ]; then
         echo "::error::resolver fixture has no exact Pact version" >&2
         exit 1
@@ -70,6 +86,11 @@ if [ "${1:-}" = ".github/scripts/verify-successful-service-ci.py" ]; then
         --arg sha "$RESOLVER_SHA" \
         '$old + {($svc): {sha: $sha, run_id: "fixture-run", attempt: 2}}')"
     done
+    if [ "$unresolved" != '[]' ]; then
+      jq -cn --argjson r "$resolved" --argjson u "$unresolved" \
+        '{resolved: $r, unresolved: $u, budget_exhausted: false}'
+      exit 3
+    fi
     printf '%s\n' "$resolved"
     exit 0
   fi
@@ -119,7 +140,11 @@ cat > "$tmp/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 url="${@: -1}"
 is_status=false
-for arg in "$@"; do [ "$arg" = "-w" ] && is_status=true; done
+wire_status=false
+for arg in "$@"; do
+  [ "$arg" != "-w" ] || is_status=true
+  [ "$arg" != "--write-out" ] || wire_status=true
+done
 if [ "$is_status" = true ]; then
   case "$url" in
     */versions/*)
@@ -169,9 +194,21 @@ else
       case "${INTEGRATIONS_MODE:-none}" in
         none) echo '{"_embedded":{"integrations":[{"consumer":{"name":"openbank-a"},"provider":{"name":"openbank-b"}}]}}' ;;
         some) echo '{"_embedded":{"integrations":[{"consumer":{"name":"openbank-a"},"provider":{"name":"openbank-stray-service"}}]}}' ;;
-        malformed) echo '{"integrations":"nope"}' ;;
-        *) exit 22 ;;
+        malformed) echo '{"integrations":"fixture-private-body"}' ;;
+        parse) echo '{"_embedded":{"integrations":[]}} fixture-private-body' ;;
+        missing-frame) echo '{"_embedded":{"integrations":[]}}'; exit 0 ;;
+        transport)
+          echo 'fixture-private-curl-stderr' >&2
+          if [ "$wire_status" = true ]; then printf '\nbroker-http-status:000'; fi
+          exit 28
+          ;;
+        *)
+          echo 'fixture-private-curl-stderr' >&2
+          if [ "$wire_status" = true ]; then printf '\nbroker-http-status:503'; fi
+          exit 22
+          ;;
       esac
+      if [ "$wire_status" = true ]; then printf '\nbroker-http-status:200'; fi
       ;;
     *) echo '{}' ;;
   esac
@@ -287,9 +324,10 @@ if bash "$root/.github/scripts/can-i-deploy-gate.sh" >"$tmp/absent-log" 2>&1; th
   cat "$tmp/absent-log" >&2
   exit 1
 fi
+# The resolver IS consulted now (it is the only thing that can prove "contract-free"), but with
+# GH_TOKEN unset it proves nothing, so the whole set is refused before any Pact verdict.
 if ! grep -q '^deployable=\[\]$' "$GITHUB_OUTPUT" || \
-   ! grep -q 'Broker has no Pacticipant and no verified Pact source' "$tmp/absent-log" || \
-   [ -s "$SERVICE_CI_LOG" ] || [ -s "$PACT_CLI_LOG" ] || \
+   [ -s "$PACT_CLI_LOG" ] || \
    grep -q 'can-i-deploy (' "$tmp/absent-log"; then
   echo "FAIL: absent Pacticipant did not fail before downstream CI or Pact verdict" >&2
   cat "$GITHUB_OUTPUT" "$SERVICE_CI_LOG" "$PACT_CLI_LOG" "$tmp/absent-log" >&2
@@ -356,7 +394,9 @@ run_mixed_case() {
   esac
   : > "$GITHUB_OUTPUT"; : > "$GITHUB_STEP_SUMMARY"
   : > "$SERVICE_CI_LOG"; : > "$PACT_CLI_LOG"
-  if bash "$root/.github/scripts/can-i-deploy-gate.sh" >"$tmp/mixed-log" 2>&1; then
+  resolver_mode=success
+  [ "$trust_failure" != ci ] || resolver_mode=failure
+  if RESOLVER_MODE="$resolver_mode" RESOLVER_SHA="$sha" bash "$root/.github/scripts/can-i-deploy-gate.sh" >"$tmp/mixed-log" 2>&1; then
     echo "FAIL: source-refused reconcile must remain visibly unsuccessful" >&2
     cat "$tmp/mixed-log" >&2; exit 1
   fi
@@ -671,18 +711,63 @@ echo "PASS: mid-history source recovery selects exact successful CI/Pact SHA ove
     exit 1
   fi
   echo "PASS: contract-free service with green CI and no broker integration deploys without a Pact version"
-  for integ in some malformed fail; do
+  for integ in some malformed parse fail transport missing-frame; do
     : > "$GITHUB_OUTPUT"; : > "$GITHUB_STEP_SUMMARY"; : > "$PACT_CLI_LOG"; : > "$SERVICE_CI_LOG"
-    RESOLVER_MODE=contract-free INTEGRATIONS_MODE="$integ" PACT_CLI_MODE=success \
-      bash .github/scripts/can-i-deploy-gate.sh >"$tmp/contract-free-$integ-log" 2>&1 || true
-    if grep -q '^deployable=\["openbank-stray-service"\]$' "$GITHUB_OUTPUT" || \
-       ! grep -q 'reconcile source refused for openbank-stray-service: contract-free source' "$tmp/contract-free-$integ-log"; then
-      echo "FAIL: contract-free source deployed although the broker integrations answer was '$integ'" >&2
-      cat "$GITHUB_OUTPUT" "$tmp/contract-free-$integ-log" >&2
+    integ_log="$tmp/contract-free-$integ-log"
+    if RESOLVER_MODE=contract-free INTEGRATIONS_MODE="$integ" PACT_CLI_MODE=success \
+         bash .github/scripts/can-i-deploy-gate.sh >"$integ_log" 2>&1 || \
+       ! grep -Fxq 'deployable=[]' "$GITHUB_OUTPUT" || \
+       ! grep -Fq 'reconcile source refused for openbank-stray-service: contract-free source' "$integ_log" || \
+       grep -q '^can-i-deploy ' "$PACT_CLI_LOG"; then
+      echo "FAIL: contract-free source did not fail closed for broker integrations answer '$integ'" >&2
+      exit 1
+    fi
+    case "$integ" in
+      some) diagnostic= ;;
+      malformed) diagnostic='unexpected JSON schema' ;;
+      parse) diagnostic='JSON parse or evaluation failure' ;;
+      fail) diagnostic='HTTP 503' ;;
+      transport) diagnostic='transport (curl exit 28)' ;;
+      missing-frame) diagnostic='invalid HTTP status frame' ;;
+    esac
+    if { [ -n "$diagnostic" ] && ! grep -Fxq "::notice::Broker integrations unavailable: $diagnostic" "$integ_log"; } || \
+       grep -Fq 'fixture-private-' "$integ_log"; then
+      echo "FAIL: incomplete or unsanitized broker integrations diagnostic for '$integ'" >&2
       exit 1
     fi
   done
-  echo "PASS: contract-free source is refused when the broker names it, answers malformed, or fails"
+  echo "PASS: contract-free broker refusals retain sanitized diagnostics and stop before Pact"
+
+  # FIRST DEPLOY of a contract-free service (openbank-fetch-broker, 2026-12-01): no committed pact
+  # names it, so it is NOT a Pacticipant (every broker probe answers 404 -> `absent`). Reconcile
+  # used to refuse that on sight, so such a service could only ever be deployed by a push.
+  # It must now reach the resolver, and deploy only on a contract_free proof + integrations none.
+  export BROKER_MODE=absent
+  : > "$GITHUB_OUTPUT"; : > "$GITHUB_STEP_SUMMARY"; : > "$PACT_CLI_LOG"; : > "$SERVICE_CI_LOG"
+  if ! RESOLVER_MODE=contract-free INTEGRATIONS_MODE=none PACT_CLI_MODE=failure \
+       bash .github/scripts/can-i-deploy-gate.sh >"$tmp/first-deploy-log" 2>&1 || \
+     ! grep -q '^deployable=\["openbank-stray-service"\]$' "$GITHUB_OUTPUT" || \
+     grep -q -- '--pacticipant openbank-stray-service' "$PACT_CLI_LOG"; then
+    echo "FAIL: first deploy of a contract-free, unregistered service was refused or asked a Pact question" >&2
+    cat "$GITHUB_OUTPUT" "$PACT_CLI_LOG" "$tmp/first-deploy-log" >&2
+    exit 1
+  fi
+  echo "PASS: first deploy, no Pacticipant, no committed pact, green CI -> deployable without a Pact version"
+  # ...and every way of not being provably contract-free must still refuse, with no Pact verdict.
+  for neg in "contract-free some" "contract-free malformed" "contract-free fail" "resolved-not-free none" "partial none"; do
+    set -- $neg
+    : > "$GITHUB_OUTPUT"; : > "$GITHUB_STEP_SUMMARY"; : > "$PACT_CLI_LOG"; : > "$SERVICE_CI_LOG"
+    RESOLVER_MODE="$1" INTEGRATIONS_MODE="$2" RESOLVER_UNRESOLVED=openbank-stray-service PACT_CLI_MODE=success \
+      bash .github/scripts/can-i-deploy-gate.sh >"$tmp/first-deploy-neg-log" 2>&1 && rc_neg=0 || rc_neg=$?
+    if [ "$rc_neg" -eq 0 ] || grep -q '^deployable=\["openbank-stray-service"\]$' "$GITHUB_OUTPUT" || \
+       grep -q '^can-i-deploy ' "$PACT_CLI_LOG"; then
+      echo "FAIL: unregistered service deployed although it is not provably contract-free ($neg)" >&2
+      cat "$GITHUB_OUTPUT" "$tmp/first-deploy-neg-log" >&2
+      exit 1
+    fi
+  done
+  echo "PASS: unregistered service with a committed pact, a broker integration, or no contract_free proof is still refused"
+  export BROKER_MODE=known
   export SERVICES='["openbank-demo-service","openbank-stray-service"]' RESOLVER_SHA="$OLDER_SHA"
 
   # A partial answer that does not exactly partition the request is not trusted.

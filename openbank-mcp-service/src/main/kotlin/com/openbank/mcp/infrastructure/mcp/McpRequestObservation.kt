@@ -50,6 +50,7 @@ internal class McpRequestObservation(
     )
 
     private companion object {
-        val KNOWN_METHODS = setOf("initialize", "notifications/initialized", "ping", "tools/list", "tools/call")
+        val KNOWN_METHODS =
+            setOf("initialize", "notifications/initialized", "ping", "resources/list", "tools/list", "tools/call")
     }
 }

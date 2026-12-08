@@ -10,6 +10,14 @@ from render import APP_LABEL, FRONTEND, HTTPS, IMAGE, NAMESPACE, ROUTER, TRUST_L
 
 RUNNER = "mcp-synthetic-runner"
 STATE = "mcp-synthetic-passkey-counter"
+# The proposal journey is a SECOND CronJob with its own fixture credential and its own counter
+# volume: a WebAuthn sign counter is per credential and must never be reused across runners.
+# Its pods keep the runner app label, so they share the runner egress policy and the router's
+# single ingress rule rather than widening either.
+CRONJOB = {"read-revoke": RUNNER, "verify-proposal": "mcp-synthetic-proposal-runner"}
+COUNTER = {"read-revoke": STATE, "verify-proposal": "mcp-synthetic-proposal-passkey-counter"}
+SCHEDULE = {"read-revoke": "17 3 * * *", "verify-proposal": "47 4 * * *"}
+READ_REVOKE_FIXTURE = "mcp-synthetic-fixture"
 STAGE_CREDENTIALS = """
 umask 077
 cp /fixture/passkey.json /tmp/passkey.json
@@ -43,16 +51,20 @@ def objects(args):
         ("MCP_HARNESS_PARTY_ID", "party-id"),
         ("MCP_HARNESS_CONNECT_CREDENTIAL_ID", "device-id"),
         ("MCP_HARNESS_READ_TOOL_ARGS", "read-tool-args.json"),
-        ("MCP_HARNESS_VERIFY_BALANCE_CURRENCY", "currency"),
     )
     journey = ["--read-only", "--verify-revocation"]
     if args.mode == "verify-proposal":
         fixture_keys += (("MCP_HARNESS_PROPOSE_ARGS", "propose-args.json"),)
         journey = ["--verify-proposal"]
+    else:
+        fixture_keys += (("MCP_HARNESS_VERIFY_BALANCE_CURRENCY", "currency"),)
+    # Isolation: a second synthetic party's account, which the journey must see refused.
+    fixture_keys += (("MCP_HARNESS_FOREIGN_ACCOUNT_ID", "foreign-account-id"),)
     for variable, key in fixture_keys:
         env.append({"name": variable, "valueFrom": {"secretKeyRef": {"name": args.fixture_secret, "key": key}}})
 
-    yield resource("v1", "PersistentVolumeClaim", STATE, {
+    state = COUNTER[args.mode]
+    yield resource("v1", "PersistentVolumeClaim", state, {
         "accessModes": ["ReadWriteOncePod"],
         "storageClassName": args.storage_class,
         "resources": {"requests": {"storage": "1Gi"}},
@@ -74,7 +86,7 @@ def objects(args):
             {"key": "device.pem", "path": "device.pem"},
         ]}},
         {"name": "ca", "secret": {"secretName": TRUST_LEAF, "items": [{"key": "ca.crt", "path": "ca.crt"}]}},
-        {"name": "state", "persistentVolumeClaim": {"claimName": STATE}},
+        {"name": "state", "persistentVolumeClaim": {"claimName": state}},
         {"name": "home", "emptyDir": {"sizeLimit": "256Mi"}},
         {"name": "tmp", "emptyDir": {"sizeLimit": "256Mi"}},
     ]
@@ -102,15 +114,17 @@ def objects(args):
         }],
         "volumes": volumes,
     }
-    yield resource("batch/v1", "CronJob", RUNNER, {
-        "schedule": "17 3 * * *", "timeZone": "Etc/UTC", "suspend": True,
+    yield resource("batch/v1", "CronJob", CRONJOB[args.mode], {
+        "schedule": SCHEDULE[args.mode], "timeZone": "Etc/UTC", "suspend": True,
         "concurrencyPolicy": "Forbid", "startingDeadlineSeconds": 300,
         "successfulJobsHistoryLimit": 2, "failedJobsHistoryLimit": 2,
         "jobTemplate": {"metadata": {"labels": {"openbank.tech/mcp-journey": args.mode}}, "spec": {
             "backoffLimit": 0, "activeDeadlineSeconds": 600,
-            "template": {"metadata": {"labels": selector}, "spec": pod},
+            "template": {"metadata": {"labels": {**selector, "openbank.tech/mcp-journey": args.mode}}, "spec": pod},
         }},
-    }, annotations={"argocd.argoproj.io/sync-wave": "4"})
+    }, annotations={"argocd.argoproj.io/sync-wave": "4", "openbank.tech/max-success-age-seconds": "180000"})
+    if args.mode == "verify-proposal":
+        return  # the read-revoke render owns the shared runner NetworkPolicy
 
     dns = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
            "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}
@@ -137,6 +151,8 @@ def main():
         parser.error("use the registry-qualified openbank-mcp-harness image with its SHA-256 digest")
     if args.fixture_secret in {TRUST_LEAF, "mcp-synthetic-router-client", "mcp-synthetic-root-ca"}:
         parser.error("runner fixture Secret must be separate from TLS and CA Secrets")
+    if args.mode == "verify-proposal" and args.fixture_secret == READ_REVOKE_FIXTURE:
+        parser.error("the proposal runner needs its own fixture Secret and passkey; a shared credential would reuse its counter")
 
     args.output.mkdir()
     (args.output / "resources.yaml").write_text(yaml.safe_dump_all(objects(args), sort_keys=False))

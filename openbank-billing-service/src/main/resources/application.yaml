@@ -107,8 +107,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
   # Four-eyes ApprovalStore backing store (ADR-0155).
   redis:

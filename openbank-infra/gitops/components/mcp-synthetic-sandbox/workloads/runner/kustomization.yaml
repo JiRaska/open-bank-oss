@@ -3,4 +3,6 @@ kind: Kustomization
 resources:
 - resources.yaml
 - fixture-externalsecret.yaml
+- proposal-resources.yaml
+- proposal-fixture-externalsecret.yaml
 namespace: mcp-synthetic-sandbox

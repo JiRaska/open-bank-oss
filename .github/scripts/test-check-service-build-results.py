@@ -25,7 +25,7 @@ def fixture(selected=None, event='pull_request', ref='refs/pull/1/merge', module
     needs = {'changes': {'result': 'success', 'outputs': {
         'any': 'true' if selected else 'false', 'renderer-changed': 'false'}},
         'renderer-tests': {'result': 'skipped'}}
-    for branch in graph.LANES:
+    for branch in (lane,):
         for module in modules:
             active = branch == lane and module in selected
             needs[graph.job_id(module, branch)] = {
@@ -150,8 +150,9 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(self.check(needs, [MODULES[0]]), [])
         needs[graph.job_id(MODULES[1], 'pr')]['result'] = 'success'
         self.assertTrue(self.check(needs, [MODULES[0]]))
+        # The other lane lives in the other workflow file: its callers are foreign to this run.
         needs = fixture()
-        needs[graph.job_id(MODULES[0], 'other')]['result'] = 'success'
+        needs[graph.job_id(MODULES[0], 'other')] = {'result': 'skipped', 'outputs': {}}
         self.assertTrue(self.check(needs))
 
     def test_duplicate_json_fails_closed(self):
@@ -309,10 +310,14 @@ class GraphTest(unittest.TestCase):
                                   'pull_request', 'refs/pull/1/merge', modules)
         self.assertTrue(findings)
         self.assertIn('build_pr_openbank_products', str(findings))
-        self.assertIn('build_other_openbank_products', str(findings))
+        push_findings = results.verify(['openbank-libs'], fixture(selected=['openbank-libs'], modules=previous,
+                                                                  event='push', ref='refs/heads/main'),
+                                       'push', 'refs/heads/main', modules)
+        self.assertIn('build_other_openbank_products', str(push_findings))
         source = (graph.ROOT / graph.WORKFLOW).read_text()
         old_graph = graph.generated(source, previous)
         regenerated = graph.generated(old_graph, modules)
+        self.assertNotEqual(graph.pr_workflow_source(source, previous), graph.pr_workflow_source(source, modules))
         self.assertNotEqual(old_graph, regenerated)
         self.assertEqual(graph.generated(regenerated, modules), regenerated)
         callers = yaml.safe_load(graph.caller_block(modules))
@@ -333,9 +338,17 @@ class GraphTest(unittest.TestCase):
         jobs = yaml.safe_load(graph.caller_block(modules))
         for job in jobs.values():
             self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read', 'id-token': 'write'})
+        files = {'pr': 'services-ci-pr.yml', 'other': 'services-ci.yml'}
+        self.assertEqual({lane: str(path.name) for lane, path in graph.WORKFLOWS.items()}, files)
         expected = {line for line in policy.WRITE_BASELINE.read_text().splitlines()
-                    if line.startswith('services-ci.yml|job:build')}
-        actual = policy.write_grants('services-ci.yml', {'jobs': jobs})
+                    if any(line.startswith(f'{name}|job:build') for name in files.values())}
+        def grants(callers):
+            found = set()
+            for lane, name in files.items():
+                found |= policy.write_grants(name, {'jobs': {k: v for k, v in callers.items()
+                                                             if k.startswith(f'build_{lane}_')}})
+            return found
+        actual = grants(jobs)
         self.assertEqual(len(expected), 2 * len(modules))
         self.assertEqual(policy.grant_drift(actual, expected), [])
         unexpected = 'services-ci.yml|job:foreign|id-token'
@@ -345,12 +358,12 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(policy.grant_drift(actual - {removed}, expected),
                          [f'stale workflow write baseline entry: {removed}'])
         expanded = yaml.safe_load(graph.caller_block(modules + ['openbank-zz-fixture']))
-        new_grants = policy.write_grants('services-ci.yml', {'jobs': expanded})
+        new_grants = grants(expanded)
         self.assertEqual(len(policy.grant_drift(new_grants, expected)), 2)
         changed = copy.deepcopy(jobs)
         changed[next(iter(changed))]['permissions']['contents'] = 'write'
         self.assertEqual(len(policy.grant_drift(
-            policy.write_grants('services-ci.yml', {'jobs': changed}), expected)), 1)
+            grants(changed), expected)), 1)
 
     def test_exact_pr_projection_and_forbidden_drift(self):
         import yaml

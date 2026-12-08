@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# FinOpsPvcStuck must not page for a WaitForFirstConsumer claim that nothing mounts (a suspended
+# CronJob's PVC), and must still page for every other Pending claim and for Lost.
+rule_files:
+  - prometheus-rules-finops.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "PVC states: only the undeferred, mounted or Lost claims fire"
+    input_series:
+      - series: 'kube_storageclass_info{storageclass="gp3",volume_binding_mode="WaitForFirstConsumer"}'
+        values: "1+0x30"
+      - series: 'kube_storageclass_info{storageclass="immediate",volume_binding_mode="Immediate"}'
+        values: "1+0x30"
+      # (a) WFFC, Pending, no pod -> by design, MUST NOT fire
+      - series: 'kube_persistentvolumeclaim_status_phase{namespace="ns",persistentvolumeclaim="a-idle",phase="Pending"}'
+        values: "1+0x30"
+      - series: 'kube_persistentvolumeclaim_info{namespace="ns",persistentvolumeclaim="a-idle",storageclass="gp3"}'
+        values: "1+0x30"
+      # (b) WFFC, Pending, a pod mounts it -> consumer exists and still no bind, MUST fire
+      - series: 'kube_persistentvolumeclaim_status_phase{namespace="ns",persistentvolumeclaim="b-mounted",phase="Pending"}'
+        values: "1+0x30"
+      - series: 'kube_persistentvolumeclaim_info{namespace="ns",persistentvolumeclaim="b-mounted",storageclass="gp3"}'
+        values: "1+0x30"
+      - series: 'kube_pod_spec_volumes_persistentvolumeclaims_info{namespace="ns",pod="p",persistentvolumeclaim="b-mounted"}'
+        values: "1+0x30"
+      # (c) Immediate class, Pending, no pod -> provisioning is stuck, MUST fire
+      - series: 'kube_persistentvolumeclaim_status_phase{namespace="ns",persistentvolumeclaim="c-immediate",phase="Pending"}'
+        values: "1+0x30"
+      - series: 'kube_persistentvolumeclaim_info{namespace="ns",persistentvolumeclaim="c-immediate",storageclass="immediate"}'
+        values: "1+0x30"
+      # (d) Lost on a WFFC class with no pod -> never exempt, MUST fire
+      - series: 'kube_persistentvolumeclaim_status_phase{namespace="ns",persistentvolumeclaim="d-lost",phase="Lost"}'
+        values: "1+0x30"
+      - series: 'kube_persistentvolumeclaim_info{namespace="ns",persistentvolumeclaim="d-lost",storageclass="gp3"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: FinOpsPvcStuck
+        exp_alerts:
+          - exp_labels: {severity: warning, detector: D4, team: platform, route: finops-agent, namespace: ns, persistentvolumeclaim: b-mounted, phase: Pending}
+            exp_annotations:
+              summary: "PVC stuck in Pending — ns/b-mounted"
+              description: "PVC b-mounted in ns has been Pending for >5 minutes. Likely requires force-detach or node drain."
+              runbook: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0004-ebs-stuck-finalizer.md"
+          - exp_labels: {severity: warning, detector: D4, team: platform, route: finops-agent, namespace: ns, persistentvolumeclaim: c-immediate, phase: Pending}
+            exp_annotations:
+              summary: "PVC stuck in Pending — ns/c-immediate"
+              description: "PVC c-immediate in ns has been Pending for >5 minutes. Likely requires force-detach or node drain."
+              runbook: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0004-ebs-stuck-finalizer.md"
+          - exp_labels: {severity: warning, detector: D4, team: platform, route: finops-agent, namespace: ns, persistentvolumeclaim: d-lost, phase: Lost}
+            exp_annotations:
+              summary: "PVC stuck in Lost — ns/d-lost"
+              description: "PVC d-lost in ns has been Lost for >5 minutes. Likely requires force-detach or node drain."
+              runbook: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0004-ebs-stuck-finalizer.md"

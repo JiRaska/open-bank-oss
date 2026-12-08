@@ -28,8 +28,8 @@ quarkus:
   hibernate-orm:
     # JDBC is for Flyway; repositories use only Hibernate Reactive. Do not bootstrap a second ORM factory.
     blocking: false
-    database:
-      generation: none
+    schema-management:
+      strategy: none
     physical-naming-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank

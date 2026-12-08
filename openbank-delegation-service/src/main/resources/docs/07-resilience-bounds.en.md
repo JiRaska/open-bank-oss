@@ -52,6 +52,41 @@ customer-edge sends a FIXED key per proposal for reject (`mcp-proposal-reject-<i
 transient failure would be replayed to every retry for the record's whole TTL and the customer
 could never reject that proposal. A retry after a 5xx therefore executes again.
 
+## Expiry sweep isolation
+
+The hourly expiry sweep (`delegation-expiration-sweep`) expires each grant on its own. If one grant
+fails, the failure is logged and counted in `openbank_delegation_expiration_item_failures_total`, and
+the rest of the batch still expires. A sweep with any failed grant does not record liveness success,
+so the workflow-liveness alert fires while a bad row persists.
+
+An `MCP_CLIENT` grant is expired without a `DelegationExpired` event: `openbank.delegation.events`
+carries PARTY grantees only. Before this, an expiring MCP grant failed the whole batch, and party
+grants after it stayed `ACTIVE` past `validTo`.
+
+`openbank_delegation_expiration_overdue_active_party` reports PARTY grants still `ACTIVE` more than
+one sweep interval past `validTo`. It should be 0; anything else means access that has ended is still
+enforced as live.
+
+## Payment-proposal expiry sweep: bounded, multi-replica, never waits
+
+`PaymentProposalExpirySweepJob` (cron `openbank.delegation.payment-proposals.expiry-cron`, every
+minute) persists `EXPIRED` and its `PaymentProposalExpired` outbox row for PENDING proposals past
+`expires_at`. Before it, EXPIRED was only derived on read or on the same party's next create, so a
+proposal nobody touched again never announced its expiry and the `expired` funnel stage
+under-counted. Each tick handles at most `expiry-batch-parties` parties and
+`expiry-batch-rows-per-party` rows per party, **one short transaction per row**. Each row takes the
+party's advisory lock (the one a create takes) by TRYING it (`pg_try_advisory_xact_lock`) and is
+read `FOR UPDATE SKIP LOCKED`, so a sweep never delays a customer's create or approval, and two
+replicas never expire the same party at once.
+
+A row that cannot be expired (a malformed legacy row, a guard trigger) rolls back alone: its party's
+other rows still expire. The row is then **parked** in memory for an hour, so it is neither retried
+every minute nor able to keep its party at the head of every batch. Parking is per pod and capped at
+1000 rows. The gauge `openbank_delegation_payment_proposal_expiry_parked` shows parked rows, and the
+alert `DelegationProposalExpiryRowsParked` fires when it stays above zero. Liveness:
+`payment-proposal-expiry-sweep` (ADR-0237), one unit per expired proposal; a failing row counts as
+`row_expiry_failed` on the run where it first fails.
+
 ## Trace sampling
 
 Head sampling is `parentbased_traceidratio` with the ratio read from
