@@ -135,7 +135,8 @@ class RecordOnlyTransactionConcurrentRaceTest {
      * save then fails on [constraint] and the winner becomes visible, exactly what the loser sees
      * once the winner commits. With no [winner] it is an ordinary first write.
      */
-    private class RacingRepo(private val winner: Transaction?, private val constraint: String) : TransactionRepository {
+    private class RacingRepo(private val winner: Transaction?, private val constraint: String) :
+        RecordOnlyTestRepository {
         val rows = mutableListOf<Transaction>()
         override suspend fun findById(id: UUID) = rows.firstOrNull { it.id == id }
         override suspend fun findByIdempotencyKey(key: String) = rows.firstOrNull { it.idempotencyKey == key }
