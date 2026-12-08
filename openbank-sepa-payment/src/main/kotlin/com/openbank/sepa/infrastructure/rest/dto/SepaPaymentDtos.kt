@@ -8,6 +8,8 @@ import com.openbank.libs.domain.money.Money
 import com.openbank.sepa.application.port.`in`.CreateSepaPaymentCommand
 import com.openbank.sepa.application.port.`in`.TransitionSepaPaymentStatusCommand
 import com.openbank.sepa.domain.error.SctSchemeRules
+import com.openbank.sepa.domain.model.InitiationChannel
+import com.openbank.sepa.domain.model.InitiationOrigin
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -28,6 +30,8 @@ data class CreateSepaPaymentRequest(
     val currency: String,
     val remittanceInfo: String?,
     val endToEndId: String?,
+    /** ADR-0400 D7: accepted only from the verified customer-edge workload. */
+    val initiationOrigin: InitiationOriginRequest? = null,
 ) {
     fun toCommand(idempotencyKey: String, requestHash: String? = null) = CreateSepaPaymentCommand(
         idempotencyKey = idempotencyKey,
@@ -105,3 +109,22 @@ fun SepaPayment.toResponse() = SepaPaymentResponse(
     createdAt = createdAt,
     updatedAt = updatedAt,
 )
+
+/** ADR-0400 D7 — wire form of the agent-origin reference; validated by [InitiationOrigin]. */
+data class InitiationOriginRequest(
+    val channel: String?,
+    val proposalId: UUID?,
+    val mcpClientId: String?,
+    val mandateId: UUID? = null,
+    val mandateRevision: Long? = null,
+) {
+    fun toDomain(): InitiationOrigin = InitiationOrigin(
+        channel = requireNotNull(channel?.let { c -> InitiationChannel.entries.firstOrNull { it.name == c } }) {
+            "initiationOrigin.channel must be one of ${InitiationChannel.entries}"
+        },
+        proposalId = requireNotNull(proposalId) { "initiationOrigin.proposalId is required" },
+        mcpClientId = requireNotNull(mcpClientId) { "initiationOrigin.mcpClientId is required" },
+        mandateId = mandateId,
+        mandateRevision = mandateRevision,
+    )
+}

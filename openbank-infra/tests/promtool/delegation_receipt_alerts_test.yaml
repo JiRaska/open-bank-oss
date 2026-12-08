@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# openbank.delegation.receipts (ADR-0401 D4): DelegationReceiptGaugesAbsent fires only while
+# delegation-service is scraped and up and a receipt gauge is missing, for either operand.
+rule_files:
+  - prometheus-rules-delegation-receipts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "delegation up, both gauges present - silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="delegation",instance="a"}'
+        values: "1x40"
+      - series: 'openbank_delegation_receipt_oldest_pending_age_seconds{job="delegation-service",instance="a"}'
+        values: "0x40"
+      - series: 'openbank_delegation_receipt_stuck{job="delegation-service",instance="a",reason="signer_unconfigured"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DelegationReceiptGaugesAbsent
+        exp_alerts: []
+
+  - interval: 1m
+    name: "delegation not deployed (no up series, no gauges) - silent"
+    input_series:
+      - series: 'openbank_delegation_receipt_oldest_pending_age_seconds{job="delegation-service",instance="a"}'
+        values: "_x40"
+      - series: 'openbank_delegation_receipt_stuck{job="delegation-service",instance="a",reason="signer_unconfigured"}'
+        values: "_x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DelegationReceiptGaugesAbsent
+        exp_alerts: []
+
+  - interval: 1m
+    name: "delegation up, both gauges gone - fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="delegation",instance="a"}'
+        values: "1x40"
+      - series: 'openbank_delegation_receipt_oldest_pending_age_seconds{job="delegation-service",instance="a"}'
+        values: "0x5 _x40"
+      - series: 'openbank_delegation_receipt_stuck{job="delegation-service",instance="a",reason="signer_unconfigured"}'
+        values: "0x5 _x40"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DelegationReceiptGaugesAbsent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DelegationReceiptGaugesAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationreceiptgaugesabsent
+              summary: "delegation-service reports no receipt-signing gauges: the receipt alerts are blind"
+              description: "delegation-service is scraped and up, but openbank_delegation_receipt_oldest_pending_age_seconds or openbank_delegation_receipt_stuck is missing, so DelegationReceiptSigningBacklog and DelegationReceiptStuck cannot fire. Check that the receipt signing relay registered its gauges."
+
+  - interval: 1m
+    name: "delegation up, only the oldest-pending gauge missing - fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="delegation",instance="a"}'
+        values: "1x40"
+      - series: 'openbank_delegation_receipt_oldest_pending_age_seconds{job="delegation-service",instance="a"}'
+        values: "0x5 _x40"
+      - series: 'openbank_delegation_receipt_stuck{job="delegation-service",instance="a",reason="signer_unconfigured"}'
+        values: "0x45"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DelegationReceiptGaugesAbsent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DelegationReceiptGaugesAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationreceiptgaugesabsent
+              summary: "delegation-service reports no receipt-signing gauges: the receipt alerts are blind"
+              description: "delegation-service is scraped and up, but openbank_delegation_receipt_oldest_pending_age_seconds or openbank_delegation_receipt_stuck is missing, so DelegationReceiptSigningBacklog and DelegationReceiptStuck cannot fire. Check that the receipt signing relay registered its gauges."
+
+  - interval: 1m
+    name: "delegation up, only the stuck gauge missing - fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="delegation",instance="a"}'
+        values: "1x40"
+      - series: 'openbank_delegation_receipt_oldest_pending_age_seconds{job="delegation-service",instance="a"}'
+        values: "0x45"
+      - series: 'openbank_delegation_receipt_stuck{job="delegation-service",instance="a",reason="signer_unconfigured"}'
+        values: "0x5 _x40"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DelegationReceiptGaugesAbsent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DelegationReceiptGaugesAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationreceiptgaugesabsent
+              summary: "delegation-service reports no receipt-signing gauges: the receipt alerts are blind"
+              description: "delegation-service is scraped and up, but openbank_delegation_receipt_oldest_pending_age_seconds or openbank_delegation_receipt_stuck is missing, so DelegationReceiptSigningBacklog and DelegationReceiptStuck cannot fire. Check that the receipt signing relay registered its gauges."

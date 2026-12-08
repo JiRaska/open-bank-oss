@@ -89,6 +89,8 @@ audit-service also subscribes to `openbank.accounts.account.status-changed` and 
 
 audit-service also subscribes to `openbank.delegation.payment-proposal-events` (ADR-0383 D6, #16590), the lifecycle of payment proposals a customer's MCP client submits through delegation-service. Rows are attributed to `delegation-service` through `TopicProducers`, and the audit KafkaUser holds Read on the topic. The subscription lands before the producer publishes, so the consumer is inert until then; `rules.yaml` records that consumer-first exemption and the producer PR removes it.
 
+audit-service also subscribes to `openbank.delegation.mcp-client-events` (ADR-0384 D2, #16605): MCP_CLIENT connection lifecycle facts and the per-client kill switch. Rows are attributed to `delegation-service` through `TopicProducers`, and the audit KafkaUser holds Read on the topic. The bank's operator who acted is recorded by delegation-service's own audit event; this topic carries the fact.
+
 The central audit indexes new MCP records received on `openbank.agent.audit.events` under `ingress:mcp`. The producer envelope identifies the emitting service. When investigating records from before the channel index was populated, also include `unscoped:mcp` and match the producer event ID.
 
 ## delegation-service audit chain

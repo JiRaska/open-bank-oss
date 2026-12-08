@@ -28,7 +28,9 @@ info:
   # 1.53 -> 1.54 (#17981): additive spending-mandate routes and refusal codes (ADR-0400).
   # 1.54 -> 1.55 (#18040): additive grant-validity shortening route, mandate id/revision on the
   # approve answer, 409 MANDATE_CHANGED on the validity route (ADR-0400 D5-D7).
-  version: 1.55.0
+  # 1.55.0 -> 1.56.0 (#15682): additive statutory delegation signing routes.
+  # 1.56.0 -> 1.57.0 (#17995): additive MCP operator controls and decision routes.
+  version: 1.57.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -104,7 +106,10 @@ paths:
               schema: { $ref: '#/components/schemas/McpProposalReceipt' }
         '400': { description: Invalid instruction }
         '403': { description: Caller is not mcp-service, or no active grant permits it }
-        '409': { description: Idempotency-Key reused for a different request, or in progress }
+        '409':
+          description: >-
+            Idempotency-Key reused for a different request, or in progress; or the bank has
+            suspended this MCP client (error code CLIENT_SUSPENDED, ADR-0384 D4)
         '422': { description: Refused by the customer's spending mandate (closed reason code, ADR-0400 D3) }
         '429': { description: Per-customer proposal limit reached }
         '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; nothing was admitted (ADR-0400 D2)" }
@@ -131,6 +136,7 @@ paths:
         '400': { description: Missing required query parameters or invalid MCP client identifier }
         '403': { description: Caller is not mcp-service }
         '404': { description: Proposal is unavailable for this connection or a UUID parameter is malformed }
+        '409': { description: The bank has suspended this MCP client (error code CLIENT_SUSPENDED, ADR-0384 D4) }
   /api/v1/payment-proposals:
     post:
       tags: [Payment proposals]
@@ -594,6 +600,156 @@ paths:
         '409': { $ref: '#/components/responses/IdempotencyConflict' }
         '422': { description: Eligibility gate, the grantor does not own the resource (ADR-0232 D5, threat model T1) }
         '503': { description: Grantor authority could not be verified; retry is safe because SCA was not consumed }
+  /api/v1/delegations/statutory-operations:
+    get:
+      tags: [Delegations]
+      summary: Read current signature collections for the verified representative
+      operationId: listStatutoryDelegations
+      parameters:
+        - { name: X-Customer-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Customer-Actor-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Current operation evidence
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/StatutoryDelegationOperationList' } }
+        '403': { description: A verified statutory representative and company profile are required }
+        '404': { description: The operation or offered delegation is unavailable }
+        '503': { description: Current statutory authority could not be verified }
+
+  /api/v1/delegations/statutory-operations/issue:
+    post:
+      tags: [Delegations]
+      summary: Start collecting statutory signatures for a frozen delegation offer
+      operationId: startStatutoryIssue
+      parameters:
+        - { name: X-Customer-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Customer-Actor-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/StatutoryIssueRequest' } }
+      responses:
+        '202':
+          description: Current operation evidence
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/StatutoryDelegationOperation' } }
+        '403': { description: A verified statutory representative and company profile are required }
+        '404': { description: The operation or offered delegation is unavailable }
+        '400': { description: Invalid terms, receipt or operation state }
+        '409': { description: Conflicting idempotency key or operation state }
+        '503': { description: Current statutory authority could not be verified }
+
+  /api/v1/delegations/statutory-operations/accept/{delegationId}:
+    post:
+      tags: [Delegations]
+      summary: Start collecting statutory signatures to accept an offered delegation
+      operationId: startStatutoryAccept
+      parameters:
+        - { name: X-Customer-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Customer-Actor-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: delegationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+      responses:
+        '202':
+          description: Current operation evidence
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/StatutoryDelegationOperation' } }
+        '403': { description: A verified statutory representative and company profile are required }
+        '404': { description: The operation or offered delegation is unavailable }
+        '400': { description: Invalid terms, receipt or operation state }
+        '409': { description: Conflicting idempotency key or operation state }
+        '503': { description: Current statutory authority could not be verified }
+
+  /api/v1/delegations/statutory-operations/{id}:
+    get:
+      tags: [Delegations]
+      summary: Read frozen terms and progress for a statutory delegation operation
+      operationId: getStatutoryDelegation
+      parameters:
+        - { name: X-Customer-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Customer-Actor-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Current operation evidence
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/StatutoryDelegationOperation' } }
+        '403': { description: A verified statutory representative and company profile are required }
+        '404': { description: The operation or offered delegation is unavailable }
+        '503': { description: Current statutory authority could not be verified }
+
+  /api/v1/delegations/statutory-operations/{id}/sign:
+    post:
+      tags: [Delegations]
+      summary: Record one exact device-signed statutory approval
+      operationId: signStatutoryDelegation
+      parameters:
+        - { name: X-Customer-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Customer-Actor-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must be the challenge UUID in canonical UUID form.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/StatutorySignatureRequest' } }
+      responses:
+        '200':
+          description: Current operation evidence
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/StatutoryDelegationOperation' } }
+        '403': { description: A verified statutory representative and company profile are required }
+        '404': { description: The operation or offered delegation is unavailable }
+        '400': { description: Invalid terms, receipt or operation state }
+        '409': { description: Conflicting idempotency key or operation state }
+        '503': { description: Current statutory authority could not be verified }
+
+  /api/v1/delegations/statutory-operations/{id}/close:
+    post:
+      tags: [Delegations]
+      summary: Reject an operation or cancel one's own collection
+      operationId: closeStatutoryDelegation
+      parameters:
+        - { name: X-Customer-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Customer-Actor-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must be the operation UUID in canonical UUID form.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/StatutoryClosureRequest' } }
+      responses:
+        '200':
+          description: Current operation evidence
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/StatutoryDelegationOperation' } }
+        '403': { description: A verified statutory representative and company profile are required }
+        '404': { description: The operation or offered delegation is unavailable }
+        '400': { description: Invalid terms, receipt or operation state }
+        '409': { description: Conflicting idempotency key or operation state }
+        '503': { description: Current statutory authority could not be verified }
+
   /api/v1/delegations/preview:
     post:
       tags: [Delegations]
@@ -2511,6 +2667,193 @@ paths:
               schema: { $ref: '#/components/schemas/PendingApprovals' }
         '503': { $ref: '#/components/responses/SigningUnavailable' }
 
+  /api/v1/delegations/mcp-operator/clients:
+    get:
+      tags: [MCP channel operator]
+      summary: Per-client MCP connection aggregates and suspension state (ADR-0384 D4)
+      description: Counts only; no party identifier is returned. Human ROLE_OPERATOR or ROLE_ADMIN only.
+      responses:
+        '200':
+          description: One row per client that has held a connection or a suspension
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpClientsResponse' }
+        '403': { description: A human ROLE_OPERATOR or ROLE_ADMIN session is required }
+  /api/v1/delegations/mcp-operator/connections:
+    get:
+      tags: [MCP channel operator]
+      summary: One party's MCP connections
+      description: >-
+        The party id is resolved upstream by the admin BFF through the governed party search
+        (ADR-0228); this service never receives a name, e-mail or IBAN. Every call is audited.
+      parameters:
+        - name: partyId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Connections, newest first, with their grants; the DPoP key only as a keyed ref
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectionsResponse' }
+        '400': { description: partyId missing or malformed }
+        '403': { description: A human ROLE_OPERATOR or ROLE_ADMIN session is required }
+  /api/v1/delegations/mcp-operator/connections/{connectionId}/revoke:
+    post:
+      tags: [MCP channel operator]
+      summary: Revoke one MCP connection immediately (single actor; only reduces access)
+      parameters:
+        - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpOperatorReasonRequest' }
+      responses:
+        '200':
+          description: Revoked; revokedGrants is 0 when the connection was already closed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpRevokeResponse' }
+        '400': { description: reasonCode missing or not in the closed set }
+        '403': { description: A human ROLE_OPERATOR or ROLE_ADMIN session is required }
+        '404': { description: Connection not found }
+  /api/v1/delegations/mcp-operator/clients/{clientId}/suspend:
+    post:
+      tags: [MCP channel operator]
+      summary: Kill switch - suspend a client now (single-actor break-glass)
+      description: >-
+        Every connection of the client resolves to no grant and new connections are refused until
+        the suspension is lifted through the four-eyes unsuspend flow. Opens a break-glass review
+        due in 24 hours that a different operator must close.
+      parameters:
+        - { name: clientId, in: path, required: true, schema: { type: string, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpOperatorReasonRequest' }
+      responses:
+        '200':
+          description: Suspended (changed=false when it already was)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpSuspendResponse' }
+        '400': { description: reasonCode or clientId invalid }
+        '403': { description: A human ROLE_OPERATOR or ROLE_ADMIN session is required }
+  /api/v1/delegations/mcp-operator/clients/{clientId}/unsuspend-requests:
+    post:
+      tags: [MCP channel operator]
+      summary: Propose lifting a client suspension (four-eyes before effect)
+      parameters:
+        - { name: clientId, in: path, required: true, schema: { type: string, maxLength: 255 } }
+        - { name: X-Request-ID, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpOperatorReasonRequest' }
+      responses:
+        '202':
+          description: Proposal recorded, or the identical X-Request-ID replayed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpClientActionApprovalResponse' }
+        '403': { description: A human ROLE_OPERATOR or ROLE_ADMIN session is required }
+        '409': { description: Client not suspended, or request key reused for different content }
+  /api/v1/delegations/mcp-operator/clients/{clientId}/bulk-revoke-requests:
+    post:
+      tags: [MCP channel operator]
+      summary: Propose revoking every grant of a client (four-eyes before effect)
+      description: >-
+        Closes every current connection, grant and in-flight connect ceremony of the client. It does
+        not suspend the client: a customer may reconnect afterwards with fresh consent. The kill
+        switch (suspend) is what keeps a client out.
+      parameters:
+        - { name: clientId, in: path, required: true, schema: { type: string, maxLength: 255 } }
+        - { name: X-Request-ID, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpOperatorReasonRequest' }
+      responses:
+        '202':
+          description: Proposal recorded, or the identical X-Request-ID replayed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpClientActionApprovalResponse' }
+        '403': { description: A human ROLE_OPERATOR or ROLE_ADMIN session is required }
+        '409': { description: Request key reused for different content }
+  /api/v1/delegations/mcp-operator/action-approvals:
+    get:
+      tags: [MCP channel operator]
+      summary: Four-eyes queue for per-client MCP actions, oldest first
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [PROPOSED, REJECTED, EXECUTED] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Approvals
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/McpClientActionApprovalResponse' } }
+        '403': { description: A human ROLE_OPERATOR or ROLE_ADMIN session is required }
+  /api/v1/delegations/mcp-operator/action-approvals/{approvalId}/decision:
+    post:
+      tags: [MCP channel operator]
+      summary: Checker decision; an approval executes in the same transaction
+      parameters:
+        - { name: approvalId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpDecisionRequest' }
+      responses:
+        '200':
+          description: EXECUTED or REJECTED evidence, or an idempotent replay of the same decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpClientActionApprovalResponse' }
+        '403': { description: The checker is the maker, or not a human operator }
+        '404': { description: Approval not found }
+        '409': { description: Already decided differently, or the suspension changed since the proposal }
+  /api/v1/delegations/mcp-operator/breakglass-reviews:
+    get:
+      tags: [MCP channel operator]
+      summary: Post-hoc reviews of single-actor suspensions, earliest due first
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [OPEN, CONFIRMED, DISPUTED] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Reviews
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/BreakGlassReview' } }
+        '403': { description: A human ROLE_OPERATOR or ROLE_ADMIN session is required }
+  /api/v1/delegations/mcp-operator/breakglass-reviews/{reviewId}/close:
+    post:
+      tags: [MCP channel operator]
+      summary: Close a break-glass review (never by the suspending operator)
+      parameters:
+        - { name: reviewId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpReviewCloseRequest' }
+      responses:
+        '200':
+          description: Closed review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BreakGlassReview' }
+        '403': { description: The suspending operator, or not a human operator }
+        '404': { description: Review not found }
+        '409': { description: Review already closed }
 components:
   parameters:
     PaymentProposalId:
@@ -2628,6 +2971,166 @@ components:
               message: { type: string }
               timestamp: { type: string, format: date-time }
   schemas:
+    StatutoryIssueRequest:
+      type: object
+      required: [draft]
+      properties:
+        draft: { $ref: '#/components/schemas/PreviewDelegationRequest' }
+        note: { type: string, nullable: true }
+    StatutorySignatureRequest:
+      type: object
+      required: [scaChallengeId]
+      properties:
+        scaChallengeId: { type: string, format: uuid }
+    StatutoryClosureRequest:
+      type: object
+      required: [cancel]
+      properties:
+        cancel: { type: boolean, description: True to cancel as the initiator. False to reject as a verified representative. }
+    StatutoryDelegationOperationList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/StatutoryDelegationOperation' } }
+    StatutoryDelegationOperation:
+      type: object
+      required: [id, action, delegationId, companyPartyId, status, requiredSignatures, signedCount, signedByCaller, initiatedByCaller, expiresAt, terms, approvalRequestId, payloadSha256]
+      properties:
+        id: { type: string, format: uuid }
+        action: { type: string, enum: [ISSUE, ACCEPT] }
+        delegationId: { type: string, format: uuid }
+        companyPartyId: { type: string, format: uuid }
+        status: { type: string, enum: [COLLECTING, COMMITTED, REJECTED, CANCELLED] }
+        requiredSignatures: { type: integer, minimum: 2 }
+        signedCount: { type: integer, minimum: 0 }
+        signedByCaller: { type: boolean }
+        initiatedByCaller: { type: boolean }
+        expiresAt: { type: string, format: date-time }
+        terms:
+          allOf:
+            - { $ref: '#/components/schemas/PreviewDelegationRequest' }
+            - type: object
+              properties:
+                note: { type: string, nullable: true }
+                approvalGroupRevision: { type: integer, format: int64, nullable: true }
+                issuedByOperationId: { type: string, format: uuid, nullable: true }
+                validFrom: { type: string, format: date-time, nullable: true }
+        approvalRequestId: { type: string, pattern: '^delegation-statutory-(issue|accept):[0-9a-f-]{36}$' }
+        payloadSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+
+    McpOperatorReasonCode:
+      type: string
+      enum: [SUSPECTED_ABUSE, CLIENT_COMPROMISED, CUSTOMER_REQUEST, REGULATORY_ORDER, CLIENT_OFFBOARDED, INCIDENT_RESOLVED, FALSE_POSITIVE]
+    McpOperatorReasonRequest:
+      type: object
+      required: [reasonCode]
+      properties:
+        reasonCode: { $ref: '#/components/schemas/McpOperatorReasonCode' }
+    McpDecisionRequest:
+      type: object
+      required: [approve, reason]
+      properties:
+        approve: { type: boolean }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    McpReviewCloseRequest:
+      type: object
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [CONFIRMED, DISPUTED] }
+    McpClientRow:
+      type: object
+      required: [clientId, activeConnections, activeGrants, connectedParties, revokedLast30Days, suspensionState]
+      properties:
+        clientId: { type: string }
+        activeConnections: { type: integer, format: int64 }
+        activeGrants: { type: integer, format: int64 }
+        connectedParties: { type: integer, format: int64 }
+        revokedLast30Days: { type: integer, format: int64 }
+        lastConnectedAt: { type: string, format: date-time, nullable: true }
+        suspensionState: { type: string, enum: [ACTIVE, SUSPENDED] }
+        suspensionRevision: { type: integer, format: int64, nullable: true }
+        suspensionReasonCode: { type: string, nullable: true }
+        suspendedAt: { type: string, format: date-time, nullable: true }
+    McpClientsResponse:
+      type: object
+      required: [clients]
+      properties:
+        clients: { type: array, items: { $ref: '#/components/schemas/McpClientRow' } }
+    McpOperatorGrantView:
+      type: object
+      required: [grantId, resourceType, resourceId, status, capabilities]
+      properties:
+        grantId: { type: string, format: uuid }
+        resourceType: { type: string }
+        resourceId: { type: string, format: uuid }
+        status: { type: string }
+        capabilities: { type: array, items: { type: string } }
+        validTo: { type: string, format: date-time, nullable: true }
+    McpOperatorConnectionView:
+      type: object
+      required: [connectionId, partyId, clientId, status, hosted, grants]
+      properties:
+        connectionId: { type: string, format: uuid }
+        partyId: { type: string, format: uuid }
+        clientId: { type: string }
+        status: { type: string, enum: [ACTIVE, EXPIRED, REVOKED] }
+        hosted: { type: boolean }
+        activatedAt: { type: string, format: date-time, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        revokedAt: { type: string, format: date-time, nullable: true }
+        revokedReasonCode: { type: string, nullable: true }
+        revokedByKind: { type: string, enum: [CUSTOMER, OPERATOR, SYSTEM], nullable: true }
+        jktRef: { type: string, nullable: true, description: HMAC of the DPoP key thumbprint; never the raw thumbprint }
+        grants: { type: array, items: { $ref: '#/components/schemas/McpOperatorGrantView' } }
+    McpConnectionsResponse:
+      type: object
+      required: [connections]
+      properties:
+        connections: { type: array, items: { $ref: '#/components/schemas/McpOperatorConnectionView' } }
+    McpRevokeResponse:
+      type: object
+      required: [connectionId, revokedGrants]
+      properties:
+        connectionId: { type: string, format: uuid }
+        revokedGrants: { type: integer }
+    McpSuspendResponse:
+      type: object
+      required: [clientId, state, revision, changed]
+      properties:
+        clientId: { type: string }
+        state: { type: string, enum: [ACTIVE, SUSPENDED] }
+        revision: { type: integer, format: int64 }
+        changed: { type: boolean }
+        reviewId: { type: string, format: uuid, nullable: true }
+        reviewDueAt: { type: string, format: date-time, nullable: true }
+    McpClientActionApprovalResponse:
+      type: object
+      required: [id, clientId, operation, reasonCode, state, proposedBy, proposedAt]
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string }
+        operation: { type: string, enum: [UNSUSPEND, BULK_REVOKE] }
+        reasonCode: { $ref: '#/components/schemas/McpOperatorReasonCode' }
+        state: { type: string, enum: [PROPOSED, REJECTED, EXECUTED] }
+        proposedBy: { type: string }
+        proposedAt: { type: string, format: date-time }
+        decidedBy: { type: string, nullable: true }
+        decidedAt: { type: string, format: date-time, nullable: true }
+        decisionReason: { type: string, nullable: true }
+        executedAt: { type: string, format: date-time, nullable: true }
+    BreakGlassReview:
+      type: object
+      required: [id, clientId, suspensionRevision, openedBy, openedAt, dueAt, state]
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string }
+        suspensionRevision: { type: integer, format: int64 }
+        openedBy: { type: string }
+        openedAt: { type: string, format: date-time }
+        dueAt: { type: string, format: date-time }
+        state: { type: string, enum: [OPEN, CONFIRMED, DISPUTED] }
+        closedBy: { type: string, nullable: true }
+        closedAt: { type: string, format: date-time, nullable: true }
     McpSpendingMandateRequest:
       type: object
       required: [currency, payeePolicy]

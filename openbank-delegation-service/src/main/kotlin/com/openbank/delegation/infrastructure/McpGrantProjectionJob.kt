@@ -44,6 +44,10 @@ class McpGrantProjectionJob(
         Gauge.builder("openbank.delegation.mcp.connected.clients", this) { job ->
             job.snapshot?.clients?.toDouble() ?: Double.NaN
         }.register(registry)
+        // ADR-0384 D4: OPEN break-glass reviews past their 24h due time. No labels: drives one alert.
+        Gauge.builder("openbank.delegation.breakglass.review.overdue", this) { job ->
+            job.snapshot?.overdueReviews?.toDouble() ?: Double.NaN
+        }.register(registry)
     }
 
     @Scheduled(every = "1m", identity = WORKFLOW, concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
@@ -56,17 +60,20 @@ class McpGrantProjectionJob(
             grants[row.getString("client_label")] = row.getLong("grants")
             connectedClients += row.getLong("clients")
         }
-        snapshot = Snapshot(grants, connectedClients)
+        val overdue = pool.query(COUNT_OVERDUE_REVIEWS).execute().awaitSuspending().first().getLong(0)
+        snapshot = Snapshot(grants, connectedClients, overdue)
         liveness.recordSuccess()
     }
 
-    private data class Snapshot(val grants: Map<String, Long>, val clients: Long)
+    private data class Snapshot(val grants: Map<String, Long>, val clients: Long, val overdueReviews: Long)
 
     private companion object {
         const val WORKFLOW = "mcp-grant-projection"
         const val MAX_CLIENTS = 25
         const val UNLISTED = "unlisted"
         val SHORT_ID = Regex("[a-z0-9-]{1,32}")
+        const val COUNT_OVERDUE_REVIEWS =
+            "SELECT count(*) FROM mcp_breakglass_reviews WHERE state = 'OPEN' AND due_at <= statement_timestamp()"
 
         // Do the bucketing in Postgres: even an unknown client ID never leaves the database.
         val COUNT_ACTIVE = """

@@ -975,9 +975,56 @@ caller, endpoint, data or privilege. Residual risk: a lock held longer than the 
 repeated failed passes; no success is recorded, so the existing liveness alert fires. Rollback:
 revert the change.
 
+### Branch lending journal
+
+Ledger resolves the optional establishment against its branch book register. Only the named Lending
+client can supply the dimension for a disbursement. The journal and both lines commit with the
+idempotency receipt. A replay with a different book or different financial terms conflicts, and a
+reversal retains the book. Uncategorized historical entries retain their original attribution.
+
+### ADR-0380 B2 projection evidence
+
+The branch dimension in emitted/replayed events is derived from the immutable journal, never the caller's next
+request or a mutable profile. The read-only branch snapshot uses the existing ledger.read authorization and
+refuses an ambiguous multi-bank legacy scope. Branch register identity is immutable. This control detects wrong
+allocation together with the independent account-context projection, including when the bank total balances.
+
+## ADR-0380 B2: attributed cash and inter-branch clearing
+
+The downstream Transaction writer (PR #17055) pins the authoritative account contexts before starting its payment workflow. A known branch cannot be paired with an unknown account or another bank. The new Account reader uses the named Transaction M2M client; its OPA grant is read-only and the adapter exposes only the id and booking context. Recovered activities use the stored route. Branch FX and transfers to unattributed legacy/home accounts fail closed pending their own route evidence.
+
+Only the named Transaction principal can call the Ledger branch-payment endpoint. A durable key binds the bank, both account/book legs, dates, currency, amount, actor and synthetic origin. A row lock serialises competing retries; both journals, booked events and receipt commit in one transaction. A failed second book leaves neither money nor receipt. Receipt bindings and final journal ids are immutable. Ledger book registration rejects another bank. Existing journal reversals preserve book provenance; a historical one-sided clearing reversal recorded below the protected API creates a detectable reconciliation break.
+
+Independent reconciliation checks every book and bank, native-currency clearing positions and each payment pair's elimination; opposite corrupt pairs cannot hide in the bank net. Synthetic journals are excluded from BUSINESS controls. Reader/schema deployment precedes writers, no historic attribution is inferred, existing projection and branch launch restrictions remain. Rollback stops new writers and retains contexts, receipts, journals and evidence.
+
+The downstream branch workflow (PR #17055) is a new Temporal type: dispatch is asynchronous and recoverable from a persisted pending row. Its holds do not expire during an uncertain posting; hold/post/complete retries remain durable. This deliberately retains the reservation while operational stuck-saga controls report an unresolved operation, rather than returning funds that Ledger may already have booked.
+
+Ledger accepts a synthetic-origin claim from the named Transaction client only on the dedicated `/api/v1/journals/branch-payments/synthetic` resource method. The matched-method grant requires a verified service-account JWT, and the handler rejects an absent trust decision. The service-wide ledger-seed allowlist stays unchanged. Ordinary journal routes continue to classify Transaction postings as business. HTTP tests cover both trusted carriers, ordinary journal classification and origin-bound replay. Rollback: remove the matched-method grant, which makes the dedicated Transaction synthetic path refuse the claim.
+
+ADR-0380 B2 clearing control traverses the full reversal chain of each receipt journal at the requested entry-date cutoff. It cannot net a broken payment against another operation. The generic journal reversal refuses either leg on the inter-branch clearing GL with HTTP 409 before any journal or outbox write. The downstream Transaction corrections (PR #17055) post both counterpayment legs through the original atomic receipt mechanism. PostgreSQL reconciliation tests seed historical one-sided reversals below the protected API to verify pair elimination and date cutoffs.
+
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## Reporting attribution rollout — #16356
+
+A forged or incorrect company, approved context version, operating mode or branch on a
+journal can produce a balanced report for the wrong accounting perimeter. The new
+attribution shape is all-or-none, requires a branch identifier exactly for BRANCH,
+and is retained on reversal and through journal persistence. V51 expands existing
+rows with unknown attribution and preserves the posted-row immutability guard.
+
+The initial rollout keeps attributed posting disabled. Source authorization and the
+trusted admission producer must be verified before enabling it. A structurally valid
+context alone does not establish approval or ownership of that context.
+
+A reporting replay can also exhaust operational CPU, storage or connection budgets.
+The pilot consumes a staged immutable export on an isolated worker with independent
+storage. The source producer checks the approved manifest digest, scope controls,
+sequence completeness and double-entry totals before publishing snapshots. The
+three-million-customer drills remain diagnostic evidence because customer failures
+persisted, including in a control without a reporting worker.
 
 ## 2026-12-02 — Restriction posting fence wired to a production enrolment path (ADR-0397 D2, #16324)
 

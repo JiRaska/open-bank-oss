@@ -39,6 +39,8 @@ dependencies {
     testImplementation("io.temporal:temporal-testing:1.25.1")
     testImplementation("io.grpc:grpc-inprocess:1.68.1")
     testImplementation(libs.quarkus.test.security)
+    // ADR-0400 D7: the origin IT needs a real service-account JWT (azp + preferred_username).
+    testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.mockk)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
     testImplementation(libs.testcontainers)

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Keep cloud credentials out of the reusable PR build lane.
 
-``_service-ci.yml``'s ``build`` job runs code checked out from a pull request.
+``_service-ci-push-lane.yml``'s ``build`` job runs code checked out from a pull request.
 It may build arbitrary Gradle plugins, test fixtures and containers, so an OIDC role intended
 for deploys or self-hosted infrastructure would become an exfiltrable credential there. The
 separate ``contract`` job is not covered: it runs only after a trusted main push on the dedicated
@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-WORKFLOW = Path(".github/workflows/_service-ci.yml")
+WORKFLOW = Path(".github/workflows/_service-ci-push-lane.yml")
 WORKFLOWS = (WORKFLOW, Path(".github/workflows/_service-ci-pr.yml"))
 BUILD_BLOCK = re.compile(
     r"^  build:\n(?P<body>.*?)(?=^  [A-Za-z][A-Za-z0-9_-]*:|\Z)",
@@ -92,7 +92,7 @@ def self_test() -> int:
         (
             "missing build job fails closed",
             missing_build,
-            ["could not locate jobs.build in .github/workflows/_service-ci.yml"],
+            ["could not locate jobs.build in .github/workflows/_service-ci-push-lane.yml"],
         ),
     )
     failed = 0

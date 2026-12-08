@@ -549,9 +549,10 @@ class McpEndpoint(
         // keeps one row per caller per window (McpRateLimiter.shouldAuditThrottle), so a flood
         // cannot become an unbounded audit-write amplifier.
         val capability = registry.capabilities[toolName]
-        val throttleReason = throttle.refusalReason(ctx.agentId)
+        val admission = throttle.admit(ctx.agentId)
+        val throttleReason = admission.reason
         if (throttleReason != null) {
-            val persist = throttle.callRefused(ctx.agentId)
+            val persist = throttle.callRefused(ctx.agentId, admission.storeUnavailable)
             audit(capability, McpCallAuditor.Decision.DENY, AuditResult.DENIED, throttleReason, persist)
             return toolError(id, "Rate limit exceeded: $throttleReason")
         }
@@ -562,7 +563,7 @@ class McpEndpoint(
                 },
             )
         } finally {
-            rateLimiter.release(ctx.agentId)
+            admission.slot?.let { rateLimiter.release(it) }
         }
     }
 

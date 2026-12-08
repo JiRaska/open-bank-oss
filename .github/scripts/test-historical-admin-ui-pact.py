@@ -53,7 +53,9 @@ class HistoricalPactTest(unittest.TestCase):
     def test_property_reaches_forked_test_jvm_only_on_targeted_path(self):
         gradle = (ROOT / "build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts").read_text()
         broker_inputs = (ROOT / "build-logic/src/main/kotlin/com/openbank/buildlogic/BuildFactsInputs.kt").read_text()
-        workflow = (ROOT / ".github/workflows/_service-ci.yml").read_text()
+        import yaml
+        workflow = yaml.safe_load((ROOT / ".github/workflows/_service-ci-push-lane.yml").read_text())
+        steps = workflow["jobs"]["contract"]["steps"]
         provider_helper = (ROOT / ".github/scripts/service-ci-steps/verify-provider.sh").read_text()
         self.assertIn('"pact.filter.pacturl",', broker_inputs)
         self.assertIn('"pact.filter.consumers",', broker_inputs)
@@ -61,8 +63,8 @@ class HistoricalPactTest(unittest.TestCase):
         self.assertIn("pactBrokerSystemProperties.forEach { key -> System.getProperty(key)?.let { systemProperty(key, it) } }", gradle)
         self.assertIn('pact_url_arg=(-Dpact.filter.pacturl="${HISTORICAL_PACT_URL}" -Dpact.filter.consumers=openbank-admin-ui)', provider_helper)
         self.assertIn('"${pact_url_arg[@]}"', provider_helper)
-        self.assertIn('bash -e "$SERVICE_CI_HELPERS/verify-provider.sh"', workflow)
-        self.assertIn("inputs.historical_admin_ui_version == ''", workflow)
+        self.assertTrue(any(step.get("run") == 'bash -e "$SERVICE_CI_HELPERS/verify-provider.sh"' for step in steps))
+        self.assertTrue(any("inputs.historical_admin_ui_version == ''" in str(step.get("if", "")) for step in steps))
         verifier = (ROOT / "openbank-product-catalog/src/test/kotlin/com/openbank/productcatalog/contract/ProductCatalogPactBrokerProviderVerificationTest.kt").read_text()
         self.assertIn('System.getenv("HISTORICAL_PACT_URL")', verifier)
         self.assertIn('source.url == expectedUrl', verifier)
