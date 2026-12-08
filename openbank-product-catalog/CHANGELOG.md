@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.16.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.15.0...product-catalog-v1.16.0) (2026-12-08)
+
+
+### Features
+
+* **product-catalog:** replace passport CHECK enums with offering-axis reference data ([#18039](https://github.com/JiRaska/open-bank-oss/issues/18039)) ([5794fe1](https://github.com/JiRaska/open-bank-oss/commit/5794fe1d3d8331d7cad764e6d4ae25cfe3c83e66))
+* **product-catalog:** share declarative deposit identity across consumers ([#17467](https://github.com/JiRaska/open-bank-oss/issues/17467)) ([7ce208c](https://github.com/JiRaska/open-bank-oss/commit/7ce208c8cecebab3eb22a93a325c349b69e7e591))
+
 ## [1.15.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.14.0...product-catalog-v1.15.0) (2026-12-06)
 
 
