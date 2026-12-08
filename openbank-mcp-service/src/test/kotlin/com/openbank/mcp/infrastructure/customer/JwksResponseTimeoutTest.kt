@@ -6,13 +6,14 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.quarkus.oidc.common.OidcRequestFilter
-import io.vertx.core.http.HttpServerRequest
+import io.vertx.core.buffer.Buffer
+import io.vertx.core.http.HttpRequest
 import org.junit.jupiter.api.Test
 
 class JwksResponseTimeoutTest {
     @Test
     fun `a JWKS request has a bounded response-idle timeout`() {
-        val request = mockk<HttpServerRequest>(relaxed = true)
+        val request = mockk<HttpRequest<Buffer>>(relaxed = true)
         val context = mockk<OidcRequestFilter.OidcRequestFilterContext> {
             every { request() } returns request
         }
