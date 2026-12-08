@@ -1525,7 +1525,7 @@ jobs:
   contract_build_other_openbank_account_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-account-service') && 'build (openbank-account-service)' || 'Not selected (contract, openbank-account-service)' }}
     needs: [build_other_openbank_account_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_account_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1548,7 +1548,7 @@ jobs:
   contract_build_other_openbank_agent_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-agent-service') && 'build (openbank-agent-service)' || 'Not selected (contract, openbank-agent-service)' }}
     needs: [build_other_openbank_agent_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_agent_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1571,7 +1571,7 @@ jobs:
   contract_build_other_openbank_aml_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-aml-service') && 'build (openbank-aml-service)' || 'Not selected (contract, openbank-aml-service)' }}
     needs: [build_other_openbank_aml_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_aml_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1594,7 +1594,7 @@ jobs:
   contract_build_other_openbank_anacredit_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-anacredit-service') && 'build (openbank-anacredit-service)' || 'Not selected (contract, openbank-anacredit-service)' }}
     needs: [build_other_openbank_anacredit_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_anacredit_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1617,7 +1617,7 @@ jobs:
   contract_build_other_openbank_analytics_sink:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-analytics-sink') && 'build (openbank-analytics-sink)' || 'Not selected (contract, openbank-analytics-sink)' }}
     needs: [build_other_openbank_analytics_sink, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_analytics_sink.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1640,7 +1640,7 @@ jobs:
   contract_build_other_openbank_ap2_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-ap2-service') && 'build (openbank-ap2-service)' || 'Not selected (contract, openbank-ap2-service)' }}
     needs: [build_other_openbank_ap2_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_ap2_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1663,7 +1663,7 @@ jobs:
   contract_build_other_openbank_audit_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-audit-service') && 'build (openbank-audit-service)' || 'Not selected (contract, openbank-audit-service)' }}
     needs: [build_other_openbank_audit_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_audit_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1686,7 +1686,7 @@ jobs:
   contract_build_other_openbank_authz_policy_auditor:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-authz-policy-auditor') && 'build (openbank-authz-policy-auditor)' || 'Not selected (contract, openbank-authz-policy-auditor)' }}
     needs: [build_other_openbank_authz_policy_auditor, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_authz_policy_auditor.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1709,7 +1709,7 @@ jobs:
   contract_build_other_openbank_balance_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-balance-service') && 'build (openbank-balance-service)' || 'Not selected (contract, openbank-balance-service)' }}
     needs: [build_other_openbank_balance_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_balance_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1732,7 +1732,7 @@ jobs:
   contract_build_other_openbank_billing_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-billing-service') && 'build (openbank-billing-service)' || 'Not selected (contract, openbank-billing-service)' }}
     needs: [build_other_openbank_billing_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_billing_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1755,7 +1755,7 @@ jobs:
   contract_build_other_openbank_campaign_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-campaign-service') && 'build (openbank-campaign-service)' || 'Not selected (contract, openbank-campaign-service)' }}
     needs: [build_other_openbank_campaign_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_campaign_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1778,7 +1778,7 @@ jobs:
   contract_build_other_openbank_card_issuance_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-card-issuance-service') && 'build (openbank-card-issuance-service)' || 'Not selected (contract, openbank-card-issuance-service)' }}
     needs: [build_other_openbank_card_issuance_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_card_issuance_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1801,7 +1801,7 @@ jobs:
   contract_build_other_openbank_card_processing_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-card-processing-service') && 'build (openbank-card-processing-service)' || 'Not selected (contract, openbank-card-processing-service)' }}
     needs: [build_other_openbank_card_processing_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_card_processing_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1824,7 +1824,7 @@ jobs:
   contract_build_other_openbank_case_coordinator_agent:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-case-coordinator-agent') && 'build (openbank-case-coordinator-agent)' || 'Not selected (contract, openbank-case-coordinator-agent)' }}
     needs: [build_other_openbank_case_coordinator_agent, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_case_coordinator_agent.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1847,7 +1847,7 @@ jobs:
   contract_build_other_openbank_clearing_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-clearing-service') && 'build (openbank-clearing-service)' || 'Not selected (contract, openbank-clearing-service)' }}
     needs: [build_other_openbank_clearing_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_clearing_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1870,7 +1870,7 @@ jobs:
   contract_build_other_openbank_clearing_simulator:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-clearing-simulator') && 'build (openbank-clearing-simulator)' || 'Not selected (contract, openbank-clearing-simulator)' }}
     needs: [build_other_openbank_clearing_simulator, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_clearing_simulator.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1893,7 +1893,7 @@ jobs:
   contract_build_other_openbank_client_account:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-client-account') && 'build (openbank-client-account)' || 'Not selected (contract, openbank-client-account)' }}
     needs: [build_other_openbank_client_account, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_client_account.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1916,7 +1916,7 @@ jobs:
   contract_build_other_openbank_client_product_catalog:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-client-product-catalog') && 'build (openbank-client-product-catalog)' || 'Not selected (contract, openbank-client-product-catalog)' }}
     needs: [build_other_openbank_client_product_catalog, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_client_product_catalog.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1939,7 +1939,7 @@ jobs:
   contract_build_other_openbank_client_transaction:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-client-transaction') && 'build (openbank-client-transaction)' || 'Not selected (contract, openbank-client-transaction)' }}
     needs: [build_other_openbank_client_transaction, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_client_transaction.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1962,7 +1962,7 @@ jobs:
   contract_build_other_openbank_communication_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-communication-service') && 'build (openbank-communication-service)' || 'Not selected (contract, openbank-communication-service)' }}
     needs: [build_other_openbank_communication_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_communication_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -1985,7 +1985,7 @@ jobs:
   contract_build_other_openbank_consent_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-consent-service') && 'build (openbank-consent-service)' || 'Not selected (contract, openbank-consent-service)' }}
     needs: [build_other_openbank_consent_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_consent_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2008,7 +2008,7 @@ jobs:
   contract_build_other_openbank_context_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-context-service') && 'build (openbank-context-service)' || 'Not selected (contract, openbank-context-service)' }}
     needs: [build_other_openbank_context_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_context_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2031,7 +2031,7 @@ jobs:
   contract_build_other_openbank_control_liveness_sentinel:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-control-liveness-sentinel') && 'build (openbank-control-liveness-sentinel)' || 'Not selected (contract, openbank-control-liveness-sentinel)' }}
     needs: [build_other_openbank_control_liveness_sentinel, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_control_liveness_sentinel.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2054,7 +2054,7 @@ jobs:
   contract_build_other_openbank_copilot_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-copilot-service') && 'build (openbank-copilot-service)' || 'Not selected (contract, openbank-copilot-service)' }}
     needs: [build_other_openbank_copilot_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_copilot_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2077,7 +2077,7 @@ jobs:
   contract_build_other_openbank_customer_edge:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-customer-edge') && 'build (openbank-customer-edge)' || 'Not selected (contract, openbank-customer-edge)' }}
     needs: [build_other_openbank_customer_edge, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_customer_edge.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2100,7 +2100,7 @@ jobs:
   contract_build_other_openbank_delegation_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-delegation-service') && 'build (openbank-delegation-service)' || 'Not selected (contract, openbank-delegation-service)' }}
     needs: [build_other_openbank_delegation_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_delegation_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2123,7 +2123,7 @@ jobs:
   contract_build_other_openbank_devops_agent:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-devops-agent') && 'build (openbank-devops-agent)' || 'Not selected (contract, openbank-devops-agent)' }}
     needs: [build_other_openbank_devops_agent, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_devops_agent.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2146,7 +2146,7 @@ jobs:
   contract_build_other_openbank_dispute_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-dispute-service') && 'build (openbank-dispute-service)' || 'Not selected (contract, openbank-dispute-service)' }}
     needs: [build_other_openbank_dispute_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_dispute_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2169,7 +2169,7 @@ jobs:
   contract_build_other_openbank_docs_truth_agent:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-docs-truth-agent') && 'build (openbank-docs-truth-agent)' || 'Not selected (contract, openbank-docs-truth-agent)' }}
     needs: [build_other_openbank_docs_truth_agent, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_docs_truth_agent.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2192,7 +2192,7 @@ jobs:
   contract_build_other_openbank_document_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-document-service') && 'build (openbank-document-service)' || 'Not selected (contract, openbank-document-service)' }}
     needs: [build_other_openbank_document_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_document_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2215,7 +2215,7 @@ jobs:
   contract_build_other_openbank_domestic_payment:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-domestic-payment') && 'build (openbank-domestic-payment)' || 'Not selected (contract, openbank-domestic-payment)' }}
     needs: [build_other_openbank_domestic_payment, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_domestic_payment.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2238,7 +2238,7 @@ jobs:
   contract_build_other_openbank_engagement_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-engagement-service') && 'build (openbank-engagement-service)' || 'Not selected (contract, openbank-engagement-service)' }}
     needs: [build_other_openbank_engagement_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_engagement_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2261,7 +2261,7 @@ jobs:
   contract_build_other_openbank_fetch_broker:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-fetch-broker') && 'build (openbank-fetch-broker)' || 'Not selected (contract, openbank-fetch-broker)' }}
     needs: [build_other_openbank_fetch_broker, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_fetch_broker.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2284,7 +2284,7 @@ jobs:
   contract_build_other_openbank_finops_agent:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-finops-agent') && 'build (openbank-finops-agent)' || 'Not selected (contract, openbank-finops-agent)' }}
     needs: [build_other_openbank_finops_agent, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_finops_agent.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2307,7 +2307,7 @@ jobs:
   contract_build_other_openbank_finrep_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-finrep-service') && 'build (openbank-finrep-service)' || 'Not selected (contract, openbank-finrep-service)' }}
     needs: [build_other_openbank_finrep_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_finrep_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2330,7 +2330,7 @@ jobs:
   contract_build_other_openbank_flaky_test_hunter:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-flaky-test-hunter') && 'build (openbank-flaky-test-hunter)' || 'Not selected (contract, openbank-flaky-test-hunter)' }}
     needs: [build_other_openbank_flaky_test_hunter, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_flaky_test_hunter.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2353,7 +2353,7 @@ jobs:
   contract_build_other_openbank_fraud_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-fraud-service') && 'build (openbank-fraud-service)' || 'Not selected (contract, openbank-fraud-service)' }}
     needs: [build_other_openbank_fraud_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_fraud_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2376,7 +2376,7 @@ jobs:
   contract_build_other_openbank_fx_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-fx-service') && 'build (openbank-fx-service)' || 'Not selected (contract, openbank-fx-service)' }}
     needs: [build_other_openbank_fx_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_fx_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2399,7 +2399,7 @@ jobs:
   contract_build_other_openbank_governance_auditor:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-governance-auditor') && 'build (openbank-governance-auditor)' || 'Not selected (contract, openbank-governance-auditor)' }}
     needs: [build_other_openbank_governance_auditor, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_governance_auditor.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2422,7 +2422,7 @@ jobs:
   contract_build_other_openbank_incentive_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-incentive-service') && 'build (openbank-incentive-service)' || 'Not selected (contract, openbank-incentive-service)' }}
     needs: [build_other_openbank_incentive_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_incentive_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2445,7 +2445,7 @@ jobs:
   contract_build_other_openbank_interest_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-interest-service') && 'build (openbank-interest-service)' || 'Not selected (contract, openbank-interest-service)' }}
     needs: [build_other_openbank_interest_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_interest_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2468,7 +2468,7 @@ jobs:
   contract_build_other_openbank_kyb_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-kyb-service') && 'build (openbank-kyb-service)' || 'Not selected (contract, openbank-kyb-service)' }}
     needs: [build_other_openbank_kyb_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_kyb_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2491,7 +2491,7 @@ jobs:
   contract_build_other_openbank_kyc_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-kyc-service') && 'build (openbank-kyc-service)' || 'Not selected (contract, openbank-kyc-service)' }}
     needs: [build_other_openbank_kyc_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_kyc_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2514,7 +2514,7 @@ jobs:
   contract_build_other_openbank_ledger_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-ledger-service') && 'build (openbank-ledger-service)' || 'Not selected (contract, openbank-ledger-service)' }}
     needs: [build_other_openbank_ledger_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_ledger_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2537,7 +2537,7 @@ jobs:
   contract_build_other_openbank_legal_process_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-legal-process-service') && 'build (openbank-legal-process-service)' || 'Not selected (contract, openbank-legal-process-service)' }}
     needs: [build_other_openbank_legal_process_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_legal_process_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2560,7 +2560,7 @@ jobs:
   contract_build_other_openbank_lending_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-lending-service') && 'build (openbank-lending-service)' || 'Not selected (contract, openbank-lending-service)' }}
     needs: [build_other_openbank_lending_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_lending_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2583,7 +2583,7 @@ jobs:
   contract_build_other_openbank_libs:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs') && 'build (openbank-libs)' || 'Not selected (contract, openbank-libs)' }}
     needs: [build_other_openbank_libs, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2606,7 +2606,7 @@ jobs:
   contract_build_other_openbank_libs_benchmarks:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-benchmarks') && 'build (openbank-libs-benchmarks)' || 'Not selected (contract, openbank-libs-benchmarks)' }}
     needs: [build_other_openbank_libs_benchmarks, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_benchmarks.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2629,7 +2629,7 @@ jobs:
   contract_build_other_openbank_libs_detekt_rules:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-detekt-rules') && 'build (openbank-libs-detekt-rules)' || 'Not selected (contract, openbank-libs-detekt-rules)' }}
     needs: [build_other_openbank_libs_detekt_rules, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_detekt_rules.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2652,7 +2652,7 @@ jobs:
   contract_build_other_openbank_libs_domain:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-domain') && 'build (openbank-libs-domain)' || 'Not selected (contract, openbank-libs-domain)' }}
     needs: [build_other_openbank_libs_domain, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_domain.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2675,7 +2675,7 @@ jobs:
   contract_build_other_openbank_libs_finance:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-finance') && 'build (openbank-libs-finance)' || 'Not selected (contract, openbank-libs-finance)' }}
     needs: [build_other_openbank_libs_finance, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_finance.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2698,7 +2698,7 @@ jobs:
   contract_build_other_openbank_libs_fincrime:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-fincrime') && 'build (openbank-libs-fincrime)' || 'Not selected (contract, openbank-libs-fincrime)' }}
     needs: [build_other_openbank_libs_fincrime, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_fincrime.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2721,7 +2721,7 @@ jobs:
   contract_build_other_openbank_libs_iso20022:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-iso20022') && 'build (openbank-libs-iso20022)' || 'Not selected (contract, openbank-libs-iso20022)' }}
     needs: [build_other_openbank_libs_iso20022, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_iso20022.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2744,7 +2744,7 @@ jobs:
   contract_build_other_openbank_libs_lending:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-lending') && 'build (openbank-libs-lending)' || 'Not selected (contract, openbank-libs-lending)' }}
     needs: [build_other_openbank_libs_lending, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_lending.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2767,7 +2767,7 @@ jobs:
   contract_build_other_openbank_libs_market:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-market') && 'build (openbank-libs-market)' || 'Not selected (contract, openbank-libs-market)' }}
     needs: [build_other_openbank_libs_market, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_market.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2790,7 +2790,7 @@ jobs:
   contract_build_other_openbank_libs_restriction:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-restriction') && 'build (openbank-libs-restriction)' || 'Not selected (contract, openbank-libs-restriction)' }}
     needs: [build_other_openbank_libs_restriction, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_restriction.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2813,7 +2813,7 @@ jobs:
   contract_build_other_openbank_libs_runtime:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-runtime') && 'build (openbank-libs-runtime)' || 'Not selected (contract, openbank-libs-runtime)' }}
     needs: [build_other_openbank_libs_runtime, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_runtime.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2836,7 +2836,7 @@ jobs:
   contract_build_other_openbank_libs_temporal:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-temporal') && 'build (openbank-libs-temporal)' || 'Not selected (contract, openbank-libs-temporal)' }}
     needs: [build_other_openbank_libs_temporal, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_temporal.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2859,7 +2859,7 @@ jobs:
   contract_build_other_openbank_libs_testing:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-libs-testing') && 'build (openbank-libs-testing)' || 'Not selected (contract, openbank-libs-testing)' }}
     needs: [build_other_openbank_libs_testing, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_libs_testing.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2882,7 +2882,7 @@ jobs:
   contract_build_other_openbank_loyalty_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-loyalty-service') && 'build (openbank-loyalty-service)' || 'Not selected (contract, openbank-loyalty-service)' }}
     needs: [build_other_openbank_loyalty_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_loyalty_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2905,7 +2905,7 @@ jobs:
   contract_build_other_openbank_markets:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-markets') && 'build (openbank-markets)' || 'Not selected (contract, openbank-markets)' }}
     needs: [build_other_openbank_markets, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_markets.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2928,7 +2928,7 @@ jobs:
   contract_build_other_openbank_mcp_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-mcp-service') && 'build (openbank-mcp-service)' || 'Not selected (contract, openbank-mcp-service)' }}
     needs: [build_other_openbank_mcp_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_mcp_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2951,7 +2951,7 @@ jobs:
   contract_build_other_openbank_notification_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-notification-service') && 'build (openbank-notification-service)' || 'Not selected (contract, openbank-notification-service)' }}
     needs: [build_other_openbank_notification_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_notification_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2974,7 +2974,7 @@ jobs:
   contract_build_other_openbank_onboarding_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-onboarding-service') && 'build (openbank-onboarding-service)' || 'Not selected (contract, openbank-onboarding-service)' }}
     needs: [build_other_openbank_onboarding_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_onboarding_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -2997,7 +2997,7 @@ jobs:
   contract_build_other_openbank_party_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-party-service') && 'build (openbank-party-service)' || 'Not selected (contract, openbank-party-service)' }}
     needs: [build_other_openbank_party_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_party_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3020,7 +3020,7 @@ jobs:
   contract_build_other_openbank_pension_fund_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pension-fund-service') && 'build (openbank-pension-fund-service)' || 'Not selected (contract, openbank-pension-fund-service)' }}
     needs: [build_other_openbank_pension_fund_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_pension_fund_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3043,7 +3043,7 @@ jobs:
   contract_build_other_openbank_pension_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pension-service') && 'build (openbank-pension-service)' || 'Not selected (contract, openbank-pension-service)' }}
     needs: [build_other_openbank_pension_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_pension_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3066,7 +3066,7 @@ jobs:
   contract_build_other_openbank_pid_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pid-service') && 'build (openbank-pid-service)' || 'Not selected (contract, openbank-pid-service)' }}
     needs: [build_other_openbank_pid_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_pid_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3089,7 +3089,7 @@ jobs:
   contract_build_other_openbank_product_catalog:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-product-catalog') && 'build (openbank-product-catalog)' || 'Not selected (contract, openbank-product-catalog)' }}
     needs: [build_other_openbank_product_catalog, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_product_catalog.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3112,7 +3112,7 @@ jobs:
   contract_build_other_openbank_products:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-products') && 'build (openbank-products)' || 'Not selected (contract, openbank-products)' }}
     needs: [build_other_openbank_products, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_products.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3135,7 +3135,7 @@ jobs:
   contract_build_other_openbank_psd2_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-psd2-service') && 'build (openbank-psd2-service)' || 'Not selected (contract, openbank-psd2-service)' }}
     needs: [build_other_openbank_psd2_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_psd2_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3158,7 +3158,7 @@ jobs:
   contract_build_other_openbank_referral_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-referral-service') && 'build (openbank-referral-service)' || 'Not selected (contract, openbank-referral-service)' }}
     needs: [build_other_openbank_referral_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_referral_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3181,7 +3181,7 @@ jobs:
   contract_build_other_openbank_release_steward:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-release-steward') && 'build (openbank-release-steward)' || 'Not selected (contract, openbank-release-steward)' }}
     needs: [build_other_openbank_release_steward, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_release_steward.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3204,7 +3204,7 @@ jobs:
   contract_build_other_openbank_risk_engine:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-risk-engine') && 'build (openbank-risk-engine)' || 'Not selected (contract, openbank-risk-engine)' }}
     needs: [build_other_openbank_risk_engine, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_risk_engine.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3227,7 +3227,7 @@ jobs:
   contract_build_other_openbank_sanctions_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sanctions-service') && 'build (openbank-sanctions-service)' || 'Not selected (contract, openbank-sanctions-service)' }}
     needs: [build_other_openbank_sanctions_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_sanctions_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3250,7 +3250,7 @@ jobs:
   contract_build_other_openbank_sca_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sca-service') && 'build (openbank-sca-service)' || 'Not selected (contract, openbank-sca-service)' }}
     needs: [build_other_openbank_sca_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_sca_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3273,7 +3273,7 @@ jobs:
   contract_build_other_openbank_sdd_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sdd-service') && 'build (openbank-sdd-service)' || 'Not selected (contract, openbank-sdd-service)' }}
     needs: [build_other_openbank_sdd_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_sdd_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3296,7 +3296,7 @@ jobs:
   contract_build_other_openbank_security_scanner:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-security-scanner') && 'build (openbank-security-scanner)' || 'Not selected (contract, openbank-security-scanner)' }}
     needs: [build_other_openbank_security_scanner, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_security_scanner.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3319,7 +3319,7 @@ jobs:
   contract_build_other_openbank_sepa_instant:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sepa-instant') && 'build (openbank-sepa-instant)' || 'Not selected (contract, openbank-sepa-instant)' }}
     needs: [build_other_openbank_sepa_instant, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_sepa_instant.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3342,7 +3342,7 @@ jobs:
   contract_build_other_openbank_sepa_payment:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sepa-payment') && 'build (openbank-sepa-payment)' || 'Not selected (contract, openbank-sepa-payment)' }}
     needs: [build_other_openbank_sepa_payment, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_sepa_payment.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3365,7 +3365,7 @@ jobs:
   contract_build_other_openbank_settlement_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-settlement-service') && 'build (openbank-settlement-service)' || 'Not selected (contract, openbank-settlement-service)' }}
     needs: [build_other_openbank_settlement_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_settlement_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3388,7 +3388,7 @@ jobs:
   contract_build_other_openbank_simulation:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-simulation') && 'build (openbank-simulation)' || 'Not selected (contract, openbank-simulation)' }}
     needs: [build_other_openbank_simulation, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_simulation.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3411,7 +3411,7 @@ jobs:
   contract_build_other_openbank_standing_order_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-standing-order-service') && 'build (openbank-standing-order-service)' || 'Not selected (contract, openbank-standing-order-service)' }}
     needs: [build_other_openbank_standing_order_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_standing_order_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3434,7 +3434,7 @@ jobs:
   contract_build_other_openbank_statement_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-statement-service') && 'build (openbank-statement-service)' || 'Not selected (contract, openbank-statement-service)' }}
     needs: [build_other_openbank_statement_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_statement_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3457,7 +3457,7 @@ jobs:
   contract_build_other_openbank_swift_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-swift-service') && 'build (openbank-swift-service)' || 'Not selected (contract, openbank-swift-service)' }}
     needs: [build_other_openbank_swift_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_swift_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3480,7 +3480,7 @@ jobs:
   contract_build_other_openbank_tax_reporting_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-tax-reporting-service') && 'build (openbank-tax-reporting-service)' || 'Not selected (contract, openbank-tax-reporting-service)' }}
     needs: [build_other_openbank_tax_reporting_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_tax_reporting_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3503,7 +3503,7 @@ jobs:
   contract_build_other_openbank_tpp_registry_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-tpp-registry-service') && 'build (openbank-tpp-registry-service)' || 'Not selected (contract, openbank-tpp-registry-service)' }}
     needs: [build_other_openbank_tpp_registry_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_tpp_registry_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3526,7 +3526,7 @@ jobs:
   contract_build_other_openbank_transaction_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-transaction-service') && 'build (openbank-transaction-service)' || 'Not selected (contract, openbank-transaction-service)' }}
     needs: [build_other_openbank_transaction_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_transaction_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3549,7 +3549,7 @@ jobs:
   contract_build_other_openbank_treasury_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-treasury-service') && 'build (openbank-treasury-service)' || 'Not selected (contract, openbank-treasury-service)' }}
     needs: [build_other_openbank_treasury_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_treasury_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3572,7 +3572,7 @@ jobs:
   contract_build_other_openbank_vop_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-vop-service') && 'build (openbank-vop-service)' || 'Not selected (contract, openbank-vop-service)' }}
     needs: [build_other_openbank_vop_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_vop_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write
@@ -3595,7 +3595,7 @@ jobs:
   contract_build_other_openbank_wealth_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-wealth-service') && 'build (openbank-wealth-service)' || 'Not selected (contract, openbank-wealth-service)' }}
     needs: [build_other_openbank_wealth_service, changes]
-    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_wealth_service.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       id-token: write

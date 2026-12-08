@@ -215,7 +215,11 @@ def caller_block(modules, lanes=tuple(LANES)):
                         f" && 'build ({module})' || 'Not selected (contract, {module})'"
                     ),
                     f'    needs: [{source}, changes]',
-                    "    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}",
+                    '    if: ' + expression(
+                        "!cancelled() && needs.changes.result == 'success' && "
+                        f"needs.{source}.result == 'success' && "
+                        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
+                    ),
                     '    permissions:',
                     '      contents: read',
                     '      id-token: write',
