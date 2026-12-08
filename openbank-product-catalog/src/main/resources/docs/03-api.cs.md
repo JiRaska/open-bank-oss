@@ -189,3 +189,11 @@ platí výchozí trust store JVM. Transit klíč, politiku a roli zakládá runb
 "Product IR signing".
 
 Těla požadavků katalogu se dekódují přísně: tělo s opakovaným klíčem JSON objektu je odmítnuto s `400`, poslední hodnota se tiše neprosadí. Limity 1 MiB a hloubky vnoření u těla IR lintu zůstávají beze změny.
+
+### Návrh pasportového grantu (ADR-0394)
+
+`POST /api/v2/passport-grants` uloží na grant nakonfigurovanou domovskou zemi a zaznamená
+distribuci `DIRECT`. Návrh, jehož `hostCountry` se rovná domovské zemi, je odmítnut 400 ještě
+před zápisem; stejné pravidlo vynucuje CHECK z V23 v databázi. `CZ` je nově přípustný hostitel,
+takže nasazení pro jinou domovskou zemi do něj může pasportovat. Služba nemá čtecí route pro
+granty; granty se čtou přes event feed `passport-grant.changed` na `GET /api/v2/events`.
