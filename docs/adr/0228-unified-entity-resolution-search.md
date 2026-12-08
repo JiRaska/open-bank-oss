@@ -1,7 +1,8 @@
 ---
 date: 2026-07-30
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — chained resolution, resolution audit and the entity_resolve MCP tool remain"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "One entity-resolution contract per domain plus a global ⌘K palette: 
 ---
 
 # ADR-0228 — Unified entity resolution and global search for backoffice
+
+**Delivery audit (2026-12-08).** The first entity-resolution facade and global-search surface are delivered. The MCP and chained-resolution portions of the accepted decision are still missing.
 
 Relates: ADR-0055 (party search, trigram), ADR-0224 (MCP channel consumes
 the same providers), ADR-0226 (audit of search itself).
@@ -94,6 +97,13 @@ palette resolve identically — one search implementation, two channels.
 
 **Neutral**
 - None.
+
+## Delivery check
+
+```bash
+git grep -n '/api/entities/resolve' -- openbank-admin-ui/src  # entity-resolution BFF
+git grep -n 'entity_resolve' -- openbank-agent-service/src/main openbank-admin-ui/src  # required MCP entity-resolution tool
+```
 
 ## Compliance impact
 

@@ -1,7 +1,8 @@
 ---
 date: 2026-11-08
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — direct-download migration, enforced resolver gating and mirror evidence remain"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "CI resolves every external tool and Helm chart from one sha256-pinned 
 ---
 
 # ADR-0366 — CI fetches external tools and charts through a pinned lock, a resolver and a mirror outside GitHub
+
+**Delivery audit (2026-12-08).** Pinned resolution and an external mirror are delivered. The resolver gate is not yet enforced for the fleet and current mirror completeness is not established by local files alone.
 
 ## Context
 
@@ -145,6 +148,11 @@ Rollout runs in four steps:
 - The latest mirror workflow run on `main` is `success`, and
   `oras manifest fetch public.ecr.aws/<namespace>/<name>:<version>` succeeds for every lock
   entry.
+
+```bash
+test -f .github/scripts/check-artifact-lock.py && echo check-artifact-lock.py  # pinned artifact lock checker
+grep -n 'id: ci-artifact-fetch-via-resolver' -A4 .github/gates/gates.yaml | grep 'mode: enforced'  # required enforced resolver gate
+```
 
 ## Compliance impact
 

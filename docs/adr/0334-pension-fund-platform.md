@@ -1,7 +1,8 @@
 ---
 date: 2026-10-09
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — external distributor and bank-wrapper bindings plus deployment rollout remain"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -12,9 +13,11 @@ summary: "DPS and DIP pension savings get a full digital client lifecycle and fu
 
 # ADR-0334 — Pension fund platform: client lifecycle, fund and strategy management, jurisdiction packs
 
+**Delivery audit (2026-12-08).** The pension platform and the real inter-service REST port are implemented. External distributor and bank-wrapper integration, not the internal fund-administration port, is the remaining gap.
+
 ## Context
 
-OpenBank has no retirement product. The goal is a fully digital third-pillar pension offering
+Before this decision OpenBank had no retirement product. The goal is a fully digital third-pillar pension offering
 covering the whole client lifecycle — discovery in the product catalog, onboarding (new contract
 and transfer-in from another provider), contributions (client, employer, state), strategy changes,
 early termination, regular termination and payout, death — and the provider side: funds, their
@@ -214,6 +217,13 @@ Both new services are added to `rules.yaml: money_path_services` and get threat 
   entitlement and benefit administration is now in the target scope, with delivery planned.
   Receiving a transfer into DPS alone does not satisfy that scope.
 - Occupational pensions (IORP) are out of scope.
+
+## Delivery check
+
+```bash
+git grep -n 'class PensionFundRestAdapter' -- openbank-pension-service/src/main  # real fund-administration REST adapter
+git grep -n -E 'DistributorFundAdapter|BankWrapperAdapter' -- openbank-pension-service/src/main openbank-pension-fund-service/src/main  # required external distribution bindings
+```
 
 ## Compliance impact
 
