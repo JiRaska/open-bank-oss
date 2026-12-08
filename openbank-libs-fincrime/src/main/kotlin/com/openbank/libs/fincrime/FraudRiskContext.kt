@@ -74,6 +74,11 @@ enum class VopResult {
     NOT_POSSIBLE,
 }
 
+/** The upstream surface that originated an otherwise ordinary customer instruction. */
+enum class InstructionOrigin {
+    MCP_CLIENT_PROPOSAL,
+}
+
 /** Evidence only some callers have. Every field is optional because absence here is normal. */
 data class FraudRiskEvidence(
     val channel: InitiationChannel? = null,
@@ -81,7 +86,31 @@ data class FraudRiskEvidence(
     val merchantCategoryCode: String? = null,
     val merchantCountry: String? = null,
     val vopResult: VopResult? = null,
-)
+    val origin: InstructionOrigin? = null,
+    val originClientId: String? = null,
+    val proposalAgeSeconds: Long? = null,
+) {
+    init {
+        when (origin) {
+            InstructionOrigin.MCP_CLIENT_PROPOSAL -> {
+                require(!originClientId.isNullOrBlank() && originClientId.length <= MAX_ORIGIN_CLIENT_ID) {
+                    "MCP origin requires a non-blank client id of at most $MAX_ORIGIN_CLIENT_ID characters"
+                }
+                require(proposalAgeSeconds != null && proposalAgeSeconds >= 0) {
+                    "MCP origin requires a non-negative proposal age"
+                }
+            }
+
+            null -> require(originClientId == null && proposalAgeSeconds == null) {
+                "origin client id and proposal age require an instruction origin"
+            }
+        }
+    }
+
+    private companion object {
+        const val MAX_ORIGIN_CLIENT_ID = 128
+    }
+}
 
 /**
  * The payee, as the caller knows it. Either the payee's normalised account identifier ([Known]) or
