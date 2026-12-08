@@ -151,9 +151,10 @@ openbank:
     dispatch-enabled: true
   ledger:
     restriction:
-      # LEGAL restrictions are projected but NOT enforced until Balance-funded permit issuance
-      # lands: with no production issuer, enforcing would also stop protected (unseizable) funds.
-      # Non-legal FULL/PENDING blocks are enforced regardless. Flip only with that issuer live.
+      # LEGAL restrictions are projected but NOT enforced by default. The permit endpoints have no
+      # production grant; Balance's protected-funds arithmetic and dedicated caller are a separate
+      # follow-up. Enforcing before those exist would also stop protected (unseizable) funds.
+      # Non-legal FULL/PENDING blocks are enforced regardless.
       legal-enforcement-enabled: false
     # Day-granular period lock (ADR-0207 D3). Modes: off | shadow | enforce.
     #

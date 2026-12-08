@@ -1042,13 +1042,17 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
   revision, the transaction, the exact posting intent (both legs, dates, amounts; for a reversal,
   the original journal id) and is consumed once per transaction and direction. Any restriction
   change advances the account revision and invalidates open permits. The revocation-vs-posting race
-  is serialised by the shared lock (`LedgerRestrictionFenceIT`).
+  is serialised by a separate per-account revocation advisory lock: postings take it SHARED and
+  revocation EXCLUSIVE before taking the restriction lock (`LedgerPermitRevocationEnforcementOffIT`).
 - **Stricter wins.** A non-legal FULL or PENDING restriction refuses the debit even when a permit
   exists. Non-legal LIMITED holds are Balance encumbrances and are not enforced here; the ledger
   does no amount arithmetic.
-- **Fail closed, scoped.** Only enrolled accounts can be blocked. An unenrolled account costs one
-  primary-key lookup and takes no lock (proved by posting while the lock is held elsewhere). There
-  is no remote read, so an outage cannot freeze unrestricted customers.
+- **Fail closed, scoped.** Ordinary restriction state blocks only enrolled accounts. A revocation
+  tombstone is checked for every debited account/currency/transaction, irrespective of enrolment
+  or the legal-enforcement flag; a released forward posting is refused, while reversals remain
+  exempt. An unenrolled debit therefore costs revocation and enrolment lookups plus the SHARED
+  revocation advisory lock, but takes no restriction lock. There is no remote read, so an outage
+  cannot freeze unrestricted customers.
 - **Repudiation.** Restriction and account rows reject DELETE and non-advancing UPDATE by trigger;
   RELEASE rows are tombstones; permits keep verification, reservation and actor references.
 - **Information disclosure (tipping-off, need-to-know).** The ledger stores `source` (it decides
@@ -1076,10 +1080,44 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
   restriction acknowledgements; splitting the event onto its own topic is the follow-up if that
   becomes necessary.
 - **Protected funds (ADR-0397, §304b o.s.ř.).** `openbank.ledger.restriction.legal-enforcement-enabled`
-  ships `false`: a LEGAL restriction is projected but blocks nothing until Balance-funded permit
-  issuance exists, because without a production issuer it would also stop unseizable funds.
-  Non-legal FULL/PENDING blocks are enforced regardless. Proved both ways by
+  ships `false`: a LEGAL restriction is projected but the ordinary permit requirement stays off
+  until Balance's protected-funds arithmetic, maker/checker caller and dedicated machine identity
+  are delivered. Non-legal FULL/PENDING blocks are enforced regardless. Proved both ways by
   `LedgerRestrictionLegalEnforcementOffIT` (default) and `LedgerRestrictionFenceIT` (flag on).
-- **Residual.** The permit issuer has no production caller yet (Balance-funded issuance, PR 5);
-  the flag above must stay off until it does. The endpoint pushes into the ledger rather than reading ADR-0397's account-service compacted
-  projection; non-legal backstop sources must move to that topic with a freshness watermark.
+- **Residual.** The permit endpoints have no production OPA grants, and no Balance caller is in
+  this slice. The flag above must stay off until that follow-up is live. The endpoint pushes into
+  the ledger rather than reading ADR-0397's account-service compacted projection; non-legal
+  backstop sources must move to that topic with a freshness watermark.
+
+## 2026-12-08 — Restriction permit REST contract and revocation evidence (ADR-0397 D2, #16324)
+
+New default-denied inbound edges are `GET /api/v1/ledger/restrictions/accounts/{accountId}`
+(`ledger.restriction.inspect`), `POST /api/v1/ledger/restrictions/permits`
+(`ledger.restriction.permit`) and `POST /api/v1/ledger/restrictions/permits/{transactionId}/revocation`
+(`ledger.restriction.revoke`), all behind `ROLE_API`. None has a production OPA allow reason. The
+future grant must name a dedicated Balance identity, not the shared service client. These endpoints
+do not deliver Balance's protected-funds arithmetic or maker/checker caller, and legal enforcement
+remains `false`.
+
+- **Elevation.** Permit issuance accepts a reservation and verification reference but performs no
+  protected-funds arithmetic; it checks the current account revision, no PENDING restriction, one
+  net debited pocket and the exact amount and posting intent. This is why an identity-scoped OPA
+  grant is a prerequisite to activation, not a substitute for the Balance follow-up.
+- **Tampering / repudiation (V55).** Revocation takes the account's EXCLUSIVE revocation advisory
+  lock, then its restriction lock, and answers BOOKED from the journal before changing a permit.
+  Otherwise it sets `revoked_at` only on expired, unconsumed forward permits. A CHECK and trigger
+  make claim and revoke mutually exclusive one-way transitions. REVOKED and NONE insert an
+  immutable `ledger_restriction_revocation` tombstone; UPDATE and DELETE are refused.
+- **Race and enforcement-off safety.** Every debited account takes the corresponding SHARED
+  revocation lock in sorted order before the tombstone lookup. Revocation therefore waits for an
+  in-flight posting before reading the journal, and every later forward posting sees the release.
+  The check runs even on never-enrolled accounts and with legal enforcement off; reversals are
+  exempt. `LedgerProtectedAmountPermitIT` and `LedgerPermitRevocationEnforcementOffIT` cover the
+  permit lifecycle, enforcement-off journal-first outcome, never-enrolled tombstone, lock race,
+  FX currency matching and stale/mismatched permits through real REST and PostgreSQL.
+- **Information disclosure.** Account inspection returns only enrolment and revision, never
+  restriction terms, source or reason. Permit and revocation responses carry the supplied ids,
+  issuance flag or closed outcome vocabulary, not customer balances or legal reasons.
+- **Rollback.** Stop calling the new endpoints and revert the application wiring while retaining
+  V55's `revoked_at` column and tombstones as evidence. Dropping either while rows remain could
+  allow a released debit to book again. No existing permit or restriction row is deleted.

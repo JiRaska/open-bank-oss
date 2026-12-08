@@ -39,13 +39,40 @@ flowchart TD
   amount arithmetic.
 - A non-legal FULL or PENDING block wins over a legal permit (stricter outcome wins).
 
-## Permits
+## Inspection and permits
 
-`RestrictionPermitIssuer` (in-process, no REST surface) issues a permit for one net debit pocket
-of one posting, bound to the account's current restriction revision. A reversal permit binds to
-the original journal id. Each permit is claimed at most once per transaction and direction, and a
-database trigger forbids un-claiming or deleting a permit. Any restriction change advances the
-revision and invalidates every open permit.
+`GET /api/v1/ledger/restrictions/accounts/{accountId}` (action `ledger.restriction.inspect`)
+returns `enrolled` and the current `revision`; an unenrolled account returns `200` with
+`enrolled=false` and a null revision. It exposes no restriction terms or legal reason.
+
+`POST /api/v1/ledger/restrictions/permits` (action `ledger.restriction.permit`) asks
+`RestrictionPermitIssuer` for one permit for one net debit pocket of one posting. The request
+carries Balance's reservation and verification references, actor, expiry, reviewed account
+revision, amount, and the exact journal posting. `Idempotency-Key` must equal
+`posting.idempotencyKey`, binding the permit request to that posting's stable request identity.
+The ledger checks that the revision is current,
+no restriction is PENDING, and the reservation amount equals the posting's sole positive net
+debit pocket. It binds the permit to the complete posting intent; a reversal permit instead binds
+to the original journal id. Each permit is claimed at most once per transaction and direction,
+and a database trigger forbids un-claiming or deleting a permit. Any restriction change advances
+the revision and invalidates every open permit. A refused issuance returns `409` with
+`issued=false`; it does not create posting authority.
+
+## Revocation and release
+
+`POST /api/v1/ledger/restrictions/permits/{transactionId}/revocation?accountId=...&currency=...`
+(action `ledger.restriction.revoke`) releases an expired, unconsumed forward permit on one
+pocket. `Idempotency-Key` must equal the path `transactionId`. Under the per-account revocation
+and restriction locks, the journal is checked first:
+`BOOKED` means the transaction already posted, `OPEN` means a permit remains claimable,
+`REVOKED` means it is now or was already revoked, and `NONE` means no forward permit exists.
+`REVOKED` and `NONE` write an immutable revocation tombstone. The posting fence checks that
+tombstone for every debit, including with legal enforcement off and on never-enrolled accounts,
+so a released forward posting cannot book later. Reversals remain exempt.
+
+The three new actions have no production grant. A future caller must use a dedicated Balance
+machine identity, not the shared service client. Balance's protected-funds arithmetic and
+maker/checker orchestration are separate activation prerequisites.
 
 ## Configuration
 
