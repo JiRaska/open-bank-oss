@@ -64,6 +64,23 @@ class RetainedWorkerTest(unittest.TestCase):
         self.assertNotEqual(a["metadata"]["name"], b["metadata"]["name"])
         self.assertNotEqual(a["spec"]["selector"], b["spec"]["selector"])
 
+    def test_worker_opa_sidecar_uses_the_reviewed_digest_pin(self):
+        self.source["spec"]["template"]["spec"]["containers"].append({
+            "name": "opa", "image": "docker.io/openpolicyagent/opa:1.21.1", "args": ["run"],
+        })
+        deployment, _ = renderer.render(self.source, self.image)
+        opa = next(c for c in deployment["spec"]["template"]["spec"]["containers"]
+                   if c["name"] == "opa")
+        self.assertEqual(
+            opa,
+            {
+                "name": "opa",
+                "image": "docker.io/openpolicyagent/opa:1.21.1@sha256:"
+                         "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053",
+                "args": ["run"],
+            },
+        )
+
     def test_mutable_image_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "complete sha256"):
             renderer.render(self.source, "example.invalid/service:latest")
@@ -144,10 +161,13 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 })
                 self.assertGreaterEqual(pod["terminationGracePeriodSeconds"], 60)
                 self.assertEqual(pod["volumes"], api_pod["volumes"])
-                self.assertEqual(
-                    next(c for c in pod["containers"] if c["name"] == "opa"),
-                    next(c for c in api_pod["containers"] if c["name"] == "opa"),
+                worker_opa = next(c for c in pod["containers"] if c["name"] == "opa")
+                api_opa = copy.deepcopy(next(c for c in api_pod["containers"] if c["name"] == "opa"))
+                api_opa["image"] = (
+                    "docker.io/openpolicyagent/opa:1.21.1@sha256:"
+                    "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
                 )
+                self.assertEqual(worker_opa, api_opa)
                 self.assertIn({"name": "management", "containerPort": 8085},
                               self.container(worker)["ports"])
                 values = self.env(worker)
@@ -171,6 +191,13 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
         self.assertEqual(api_env["OPENBANK_TRANSACTION_WORKER_ENABLED"], "false")
         self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")
         self.assertEqual(api_env["OPENBANK_OUTBOX_DISPATCH_ENABLED"], "true")
+
+    def test_worker_yaml_has_no_aliases_for_security_inventory(self):
+        text = (self.repo / "openbank-infra/gitops/components/payments" /
+                "transaction-temporal-workers.yaml").read_text(encoding="utf-8")
+        aliases = [token for token in yaml.scan(text)
+                   if isinstance(token, (yaml.AliasToken, yaml.AnchorToken))]
+        self.assertEqual(aliases, [])
 
     def test_workers_are_not_api_endpoints_and_rollout_waits_for_owner(self):
         self.assertEqual(len(self.api_services), 2)

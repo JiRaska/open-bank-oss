@@ -357,3 +357,14 @@ V9.1 openbank-infra/gitops/components/tax-reporting/tax-reporting-service.yaml:1
 # The hops carry no credential and the relay can only GET one fixed read-only URL.
 V9.1 openbank-infra/gitops/components/observability/alertmanager-read-proxy.yaml:165: plaintext http:// env value http://kube-prometheus-stack-alertmanager.observability.svc:
 V9.1 openbank-infra/gitops/components/alert-digest/standing-critical-digest.yaml:119: plaintext http:// env value http://alertmanager-read-proxy.observability.svc:8080
+
+# ADR-0355 retained transaction workers copy these four existing sandbox destination
+# identities from the reviewed transaction API pod. The additional immutable workers
+# introduce no new destination, credential or privilege; they retain the same declared
+# plaintext debt until the mesh/mTLS work retires it. V9.1 identity is (file, value),
+# so these four entries cover both worker Deployments without adding gate exceptions
+# for any other URL.
+V9.1 openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml:110: plaintext http:// env value http://account-service.accounts.svc:8100
+V9.1 openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml:112: plaintext http:// env value http://ledger-service.ledger.svc:8101
+V9.1 openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml:114: plaintext http:// env value http://balance-service.balances.svc:8103
+V9.1 openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml:118: plaintext http:// env value http://tempo.observability.svc:4317

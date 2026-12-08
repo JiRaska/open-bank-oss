@@ -3,12 +3,13 @@ kind: Deployment
 metadata:
   name: transaction-worker-legacy-4098cd84fd6c
   namespace: payments
-  labels: &id001
+  labels:
     app.kubernetes.io/name: transaction-worker-legacy-4098cd84fd6c
 spec:
   replicas: 1
   selector:
-    matchLabels: *id001
+    matchLabels:
+      app.kubernetes.io/name: transaction-worker-legacy-4098cd84fd6c
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -183,7 +184,7 @@ spec:
             cpu: '1'
             memory: 768Mi
       - name: opa
-        image: docker.io/openpolicyagent/opa:1.21.1
+        image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
         imagePullPolicy: IfNotPresent
         args:
         - run
@@ -298,12 +299,13 @@ kind: Deployment
 metadata:
   name: transaction-worker-0a0d8eee5f32
   namespace: payments
-  labels: &id001
+  labels:
     app.kubernetes.io/name: transaction-worker-0a0d8eee5f32
 spec:
   replicas: 1
   selector:
-    matchLabels: *id001
+    matchLabels:
+      app.kubernetes.io/name: transaction-worker-0a0d8eee5f32
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -482,7 +484,7 @@ spec:
             cpu: '1'
             memory: 768Mi
       - name: opa
-        image: docker.io/openpolicyagent/opa:1.21.1
+        image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
         imagePullPolicy: IfNotPresent
         args:
         - run

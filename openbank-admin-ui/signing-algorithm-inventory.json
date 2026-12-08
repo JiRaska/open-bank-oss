@@ -1103,6 +1103,32 @@
       "exception": null
     },
     {
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Ftransaction-temporal-workers.yaml:Deployment%2Ftransaction-worker-0a0d8eee5f32%20%2F%20transaction-service:default",
+      "kind": "verifier-pin",
+      "realm": null,
+      "signer": "bank",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml",
+      "subject": "Deployment/transaction-worker-0a0d8eee5f32 / transaction-service (env)",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null
+    },
+    {
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Ftransaction-temporal-workers.yaml:Deployment%2Ftransaction-worker-legacy-4098cd84fd6c%20%2F%20transaction-service:default",
+      "kind": "verifier-pin",
+      "realm": null,
+      "signer": "bank",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml",
+      "subject": "Deployment/transaction-worker-legacy-4098cd84fd6c / transaction-service (env)",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null
+    },
+    {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpension%2Fpension-service.yaml:Deployment%2Fpension-service%20%2F%20pension-service:default",
       "kind": "verifier-pin",
       "realm": null,

@@ -27,7 +27,7 @@ def _document_spans(text: str) -> list[tuple[int, int, str]]:
     boundaries = [0, *(match.start() for match in separators), len(text)]
     return [
         (start, end, text[start:end])
-        for start, end in zip(boundaries, boundaries[1:])
+        for start, end in zip(boundaries, boundaries[1:], strict=False)
         if start < end
     ]
 
@@ -121,6 +121,7 @@ def rewrite(
             def replace_image(
                 match: re.Match[str], *, image: str = image, tag: str = tag,
                 digest: str = digest, initial_tag: str | None = initial_tag,
+                mutable_offsets: set[int] = mutable_offsets,
             ) -> str:
                 if match.start() not in mutable_offsets:
                     return match.group(0)
