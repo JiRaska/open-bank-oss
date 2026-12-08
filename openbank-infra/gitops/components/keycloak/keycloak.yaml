@@ -82,7 +82,7 @@ spec:
           # live in the Dockerfile now and MUST NOT be re-set as env below, or
           # `--optimized` aborts on a build-option mismatch. Bump = rebuild via
           # openbank-infra/scripts/build-push-keycloak.sh, then bump this tag.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-keycloak:26.8.2-3-optimized-7b02babff51a@sha256:4b29da50356adfc2c1f646846a66968802c02a98bd0204a4ac6c9634cfa285a7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-keycloak:26.8.2-3-optimized-e171710a3c4d@sha256:ade5e303ac2c4eef7173b7a64f2b17c4cfa238365723b49f030851df9eaf11d3
           args: ["start", "--optimized", "--import-realm"]
           env:
             # --- front/back-channel hostname split ---
