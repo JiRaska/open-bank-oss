@@ -134,10 +134,10 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
     def test_environment_retains_two_immutable_workers_and_api_only_rollout(self):
         expected = {
             f"transaction-worker-legacy-{self.legacy_digest[:12]}": (
-                f"{self.registry}:sandbox-9e765663@sha256:{self.legacy_digest}", self.legacy_digest, True,
+                f"{self.registry}@sha256:{self.legacy_digest}", self.legacy_digest, True,
             ),
             f"transaction-worker-{self.candidate_digest[:12]}": (
-                f"{self.registry}:sandbox-c70601c1@sha256:{self.candidate_digest}", self.candidate_digest, False,
+                f"{self.registry}@sha256:{self.candidate_digest}", self.candidate_digest, False,
             ),
         }
         self.assertEqual(set(self.workers), set(expected))

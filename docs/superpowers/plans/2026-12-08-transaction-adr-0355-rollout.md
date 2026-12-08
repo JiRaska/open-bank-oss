@@ -184,7 +184,7 @@ Expected: failure opening the not-yet-created worker manifest, not an unrelated 
 
 - [ ] **Step 3: Generate worker resources from the unchanged source Rollout**
 
-Run the renderer once per image from repository root and save stdout to the new top-level YAML path. Use `--legacy` only for `sandbox-9e765663@sha256:4098…4305d1`; use `sandbox-c70601c1@sha256:0a0d…92be` for the versioned worker. Concatenate the two generated pairs without hand-editing generated network policy content.
+Run the renderer once per image from repository root and save stdout to the new top-level YAML path. The reviewed artifacts are identified by `sandbox-9e765663@sha256:4098…4305d1` and `sandbox-c70601c1@sha256:0a0d…92be`, but pass their digest-only forms to the worker renderer so two retained Deployments are not classified as different `sandbox-<sha>` rollout pins. Use `--legacy` only for digest `4098…4305d1`; use digest `0a0d…92be` for the versioned worker. Concatenate the two generated pairs without hand-editing generated network policy content.
 
 - [ ] **Step 4: Update the API Rollout**
 

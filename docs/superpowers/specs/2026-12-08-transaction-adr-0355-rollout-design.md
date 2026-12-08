@@ -13,6 +13,8 @@ The candidate and retained images are fixed to these reviewed artifacts:
 - SDK 1.25.1 retained worker: `265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-9e765663@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1`.
 - SDK 1.40.0 versioned worker and API: `265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-c70601c1@sha256:0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be`.
 
+These `tag@digest` values identify the reviewed artifacts. The worker Deployments use their digest-only forms (`openbank-transaction-service@sha256:4098…4305d1` and `openbank-transaction-service@sha256:0a0d…92be`), while the API Rollout retains the candidate `tag@digest` reference. Workers therefore remain immutable without being classified as two different `sandbox-<sha>` rollout pins for the same image name.
+
 ## Chosen topology
 
 1. `transaction-worker-legacy-4098cd84fd6c` is an independent unversioned SDK 1.25.1 Deployment. It preserves the old image, workflow/activity polling, runtime credentials, TLS, OPA bundle, probes and management port.
@@ -46,7 +48,7 @@ Rollback of new starts uses `set-ramping-version --percentage=0` during a ramp o
 
 ## Gates and known blocker
 
-Run renderer/writer unit tests, immutable replay suites, the real-server versioning test where Docker is available, manifest/YAML/network-policy checks and the ship checklist. The enforced `deploy-hold-image-pins` gate is expected to reject the candidate API and worker pins until the owner separately records `approved_image` approval. This PR must not modify or bypass that control and must remain a draft; it is not merge-ready while that prerequisite or any other check is unresolved.
+Run renderer/writer unit tests, immutable replay suites, the real-server versioning test where Docker is available, manifest/YAML/network-policy checks and the ship checklist. The enforced `deploy-hold-image-pins` gate rejects the API and new worker pins while #13231 and #13888 remain active and `approved_image` still names the legacy artifact. Hold release requires separately reviewed owner changes with the release conditions and environment evidence recorded; changing `approved_image` alone does not remove a hold. This PR must not modify or bypass either control and must remain a draft while those prerequisites or any other check are unresolved.
 
 ## Acceptance evidence
 
