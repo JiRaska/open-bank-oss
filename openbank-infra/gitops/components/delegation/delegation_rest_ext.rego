@@ -355,6 +355,25 @@ prohibited if {
 	not machine_named("service-account-openbank-edge")
 }
 
+# Statutory signing carries two separately authenticated identities from customer-edge.
+allowed_reasons contains "edge-service-statutory-delegation" if {
+    input.principal.type == "HUMAN"
+    machine_named("service-account-openbank-edge")
+    "ROLE_API" in input.principal.roles
+    input.action in {
+        "delegation.statutory.issue",
+        "delegation.statutory.accept",
+        "delegation.statutory.read",
+        "delegation.statutory.sign",
+        "delegation.statutory.close",
+    }
+}
+
+prohibited if {
+    startswith(input.action, "delegation.statutory.")
+    not machine_named("service-account-openbank-edge")
+}
+
 # ADR-0383 D6 — customer MCP proposals. Two callers, two DISJOINT halves, both enumerated:
 #   * mcp-service may create and read hosted status for its exact connection. It cannot
 #     read full proposal details, approve, reject or record execution.

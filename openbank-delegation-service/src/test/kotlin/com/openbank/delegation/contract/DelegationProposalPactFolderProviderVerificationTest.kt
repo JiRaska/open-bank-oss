@@ -16,6 +16,7 @@ import com.openbank.delegation.integration.PaymentProposalApiIT
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
@@ -25,7 +26,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 
 /**
  * Git-pact HTTP provider replay for the payment-proposal routes customer-edge calls (ADR-0383 D6):
- * read, approve, record execution, reject. Runs on every PR (`check-pact-provider-replay.py`).
+ * read, approve, record execution, reject; and (ADR-0400) the spending-mandate read/narrowing and the
+ * per-account validity shortening. Runs on every PR (`check-pact-provider-replay.py`).
  *
  * ## Why a second `@PactFolder` class, split by `@PactFilter`
  *
@@ -57,6 +59,9 @@ import org.junit.jupiter.api.extension.ExtendWith
  * `session_replication_role = replica` — test database only — and inserts a fresh one.
  */
 @QuarkusTest
+// The mandate routes sit behind the connect switch; this is the profile PaymentProposalApiIT runs
+// under, so both share one booted application.
+@TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
 @TestSecurity(user = DelegationProposalProviderFixture.EDGE, roles = ["ROLE_OPERATOR"])
@@ -89,4 +94,11 @@ class DelegationProposalPactFolderProviderVerificationTest : DelegationProposalP
 
     @State("an APPROVED payment proposal exists for the customer")
     fun approvedProposal() = seed("APPROVED")
+
+    // ADR-0400 — customer-edge's mandate and validity routes (CustomerEdgeMcpMandatePactConsumerTest).
+    @State("an MCP grant allowed to make a payment proposal has a spending mandate")
+    fun grantWithMandate() = seedMandateGrant(withMandate = true)
+
+    @State("an MCP grant allowed to make a payment proposal exists for the customer")
+    fun grantWithoutMandate() = seedMandateGrant(withMandate = false)
 }
