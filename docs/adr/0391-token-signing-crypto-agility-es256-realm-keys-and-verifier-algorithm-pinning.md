@@ -1,7 +1,8 @@
 ---
 date: 2026-11-30
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#17863 — customer-realm RSA key retired live via remove-customer-rsa; OpenBao realm-import blob reconcile (runbook 0009)"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []

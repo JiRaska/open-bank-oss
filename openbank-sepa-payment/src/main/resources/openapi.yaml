@@ -28,7 +28,7 @@ info:
   # 1.14 -> 1.15 (#11588): additive verified makerActorKind on approval responses.
   # ADR-0227 D1: additive projection fields (summary, domain, amount, currency, riskClass,
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
-  version: 1.17.0
+  version: 1.18.0
   description: >-
     SEPA credit transfer lifecycle — create, query, status transitions. On create, debtor and
     creditor names are synchronously screened against the sanctions lists (ADR-0032): a clean payment
@@ -473,6 +473,19 @@ components:
           description: >-
             Must be EUR (case-insensitive) — SCT is euro-only; any other currency is a 400
             CURRENCY_NOT_ALLOWED (#11931).
+        initiationOrigin:
+          type: object
+          description: >-
+            ADR-0400 D7 agent-origin reference, accepted only from the verified customer-edge workload
+            (403 from anyone else). Identifiers only; immutable once stored; part of the request
+            fingerprint.
+          required: [channel, proposalId, mcpClientId]
+          properties:
+            channel: {type: string, enum: [MCP_PROPOSAL]}
+            proposalId: {type: string, format: uuid}
+            mcpClientId: {type: string, maxLength: 255, pattern: '^[A-Za-z0-9._:-]{1,255}$'}
+            mandateId: {type: string, format: uuid}
+            mandateRevision: {type: integer, format: int64, minimum: 0}
         remittanceInfo:
           type: string
         endToEndId:

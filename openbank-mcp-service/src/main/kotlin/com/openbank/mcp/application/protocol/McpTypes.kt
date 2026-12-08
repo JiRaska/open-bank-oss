@@ -65,6 +65,17 @@ data class ToolDefinition(
     // service without a fragile name-prefix heuristic. Null for clients that don't set them.
     val service: String? = null,
     val domain: String? = null,
+    // MCP tool annotations (#16629 D11). Null for tools that declare none.
+    val annotations: ToolAnnotations? = null,
+)
+
+/** MCP behavioural hints for a tool. Advisory to the client; never an authorization input. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class ToolAnnotations(
+    val readOnlyHint: Boolean? = null,
+    val destructiveHint: Boolean? = null,
+    val idempotentHint: Boolean? = null,
+    val openWorldHint: Boolean? = null,
 )
 
 data class ToolsListResult(val tools: List<ToolDefinition>)

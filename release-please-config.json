@@ -302,6 +302,12 @@
         "openbank-ledger-service/src/test"
       ]
     },
+    "openbank-legal-process-service": {
+      "component": "legal-process-service",
+      "exclude-paths": [
+        "openbank-legal-process-service/src/test"
+      ]
+    },
     "openbank-lending-service": {
       "component": "lending-service",
       "exclude-paths": [
@@ -492,6 +498,12 @@
       "component": "products",
       "exclude-paths": [
         "openbank-products/src/test"
+      ]
+    },
+    "openbank-markets": {
+      "component": "markets",
+      "exclude-paths": [
+        "openbank-markets/src/test"
       ]
     }
   }

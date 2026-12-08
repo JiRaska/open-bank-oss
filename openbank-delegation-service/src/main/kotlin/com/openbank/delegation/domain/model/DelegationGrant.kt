@@ -168,9 +168,17 @@ data class DelegationGrant(
     val closedAt: OffsetDateTime? = null,
     val closedBy: UUID? = null,
     val closedReason: String? = null,
+    val grantorStatutoryOperationId: UUID? = null,
+    val granteeStatutoryOperationId: UUID? = null,
 ) {
     init {
         require(grantorPartyId != granteePartyId) { "grantor and grantee must differ" }
+        require(grantorStatutoryOperationId == null || (grantorSigningEvidence == null && grantScaSessionId == null)) {
+            "joint issuance must reference its statutory signatures"
+        }
+        require(granteeStatutoryOperationId == null || acceptScaSessionId == null) {
+            "joint acceptance must reference its statutory signatures"
+        }
         grantorSigningEvidence?.let {
             require((it.actorPartyId == grantorPartyId) == (it.soleMandateId == null)) {
                 "an organization grantor must have a human actor and a verified sole mandate"
@@ -223,6 +231,7 @@ data class DelegationGrant(
                     "a PARTY grantee id must not be a name-based UUID (that shape is reserved for MCP clients)"
                 }
             }
+
             DelegationGranteeType.MCP_CLIENT -> {
                 val clientId = requireNotNull(granteeClientId) { "an MCP_CLIENT grant must record the client id (azp)" }
                 val jkt = granteeKeyThumbprint
@@ -308,11 +317,18 @@ data class DelegationGrant(
         check(granteeType == DelegationGranteeType.PARTY) {
             "an MCP_CLIENT grant is never accepted by a party; it is activated by the SCA-bound connect flow (ADR-0383 D1)"
         }
+        return activate(scaSessionId, null, now)
+    }
+
+    fun acceptStatutorily(operationId: UUID, now: OffsetDateTime): DelegationGrant = activate(null, operationId, now)
+
+    private fun activate(scaSessionId: UUID?, operationId: UUID?, now: OffsetDateTime): DelegationGrant {
         check(status == DelegationStatus.OFFERED) { "only an OFFERED grant can be accepted (is $status)" }
         return copy(
             status = DelegationStatus.ACTIVE,
             lifecycleRevision = nextLifecycleRevision(),
             acceptScaSessionId = scaSessionId,
+            granteeStatutoryOperationId = operationId,
             updatedAt = now,
         )
     }
@@ -385,6 +401,21 @@ data class DelegationGrant(
             updatedAt = now,
             closedAt = now,
         )
+    }
+
+    /**
+     * ADR-0400 D5 — the customer moves ONE account's MCP scope to end earlier. Never later (that is
+     * a new connect, with its own SCA), never into the past, only on an ACTIVE MCP_CLIENT grant. The
+     * V54 trigger clamps the grant's spending mandate to the new end in the same transaction.
+     */
+    fun shortenValidity(newValidTo: OffsetDateTime, now: OffsetDateTime): DelegationGrant {
+        check(granteeType == DelegationGranteeType.MCP_CLIENT) {
+            "only an MCP_CLIENT grant's validity is shortened here"
+        }
+        check(isActiveOn(now)) { "only an ACTIVE grant can be shortened (is $status)" }
+        require(newValidTo.isAfter(now)) { "the new end must be in the future" }
+        require(validTo == null || newValidTo.isBefore(validTo)) { "the new end must be earlier than the current one" }
+        return copy(validTo = newValidTo, updatedAt = now)
     }
 
     private fun nextLifecycleRevision(): Long = Math.addExact(lifecycleRevision, 1)

@@ -180,6 +180,31 @@ spec:
               is answered 503. Staff and agent traffic is unaffected by design (no readiness check on
               the store), so nothing else will show this. Check the Valkey pods and mcp-service's
               connection errors.
+        # A downstream read breaker keeps opening (#18024). The breakers are per client METHOD and
+        # shared by every customer, so an open one refuses that tool for everyone: it is a downstream
+        # health signal, and only 5xx/transport failures count (4xx is excluded so customer input cannot
+        # trip it). SmallRye FT meters each breaker as ft_circuitbreaker_opened_total{method}; the method
+        # regex scopes it to mcp-service's clients (other services emit the same metric). A breaker opens,
+        # waits its delay (5s), half-opens and re-opens while the outage lasts, so a sustained outage
+        # opens it many times per 10m. The threshold is >= 3 opens in 10m held for 5m: a single blip
+        # (one open, then recovery) stays below it and never fires.
+        # COLD POD / t=0: the counter is registered when a breaker is first used and starts at 0, so an
+        # absent or zero series yields no result -> silent. Proven in mcp_customer_alerts_test.yaml.
+        - alert: McpDownstreamBreakerOpen
+          expr: |
+            sum by (method) (increase(ft_circuitbreaker_opened_total{method=~"com\\.openbank\\.mcp\\..*"}[10m])) >= 3
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpdownstreambreakeropen
+            summary: "An MCP downstream read breaker keeps opening: {{ $labels.method }}"
+            description: >-
+              The circuit breaker on {{ $labels.method }} has opened repeatedly for 5m: the downstream
+              answers 5xx or does not answer. While it is open the tool fails fast as unavailable for
+              EVERY customer and agent. Check the downstream service, not mcp-service.
         # Liveness of the channel as a whole: real customer traffic (completed tool calls plus refusals,
         # so a channel that refuses everything still counts as reached) was present in the same hour
         # yesterday and is entirely absent now. That is the signature of a broken route, gateway,

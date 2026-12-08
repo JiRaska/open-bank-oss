@@ -29,6 +29,7 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepositoryBase
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -57,6 +58,10 @@ class PanacheJournalRepository(
     private val lineRepository: JournalLineRepository,
     private val idempotencyRepository: LedgerIdempotencyRepository,
     private val outboxRepository: LedgerOutboxRepositoryImpl,
+    // OFF until Balance-funded permit issuance exists: with no production issuer, enforcing a
+    // LEGAL restriction would also stop protected (unseizable) funds. Non-legal blocks are unaffected.
+    @param:ConfigProperty(name = "openbank.ledger.restriction.legal-enforcement-enabled", defaultValue = "false")
+    private val legalEnforcement: Boolean,
 ) : JournalRepository,
     PanacheRepository<JournalEntryEntity> {
 
@@ -133,8 +138,12 @@ class PanacheJournalRepository(
 
     override suspend fun save(entry: JournalEntry, idempotencyKey: String?, outbox: List<OutboxMessage>): JournalEntry =
         Panache.withTransaction {
-            Panache.getSession().flatMap { JournalReadWatermark.lockWriter(it) }
-                .flatMap { persist(entry.toEntity()) }
+            // Restriction fence in the journal's own transaction (locks held to commit).
+            Panache.getSession().flatMap { session ->
+                JournalReadWatermark.lockWriter(session).flatMap {
+                    RestrictionPostingFence.check(session, entry, legalEnforcement)
+                }
+            }.flatMap { persist(entry.toEntity()) }
                 .flatMap { persistLines(entry) }
                 .flatMap {
                     if (idempotencyKey != null) {
@@ -167,7 +176,11 @@ class PanacheJournalRepository(
         // here serialises them and the loser matches 0 rows after the winner commits — so it
         // fails BEFORE persisting a second compensation entry and its AccountBookedChanged
         // deltas (double-credit downstream). Backstop: uq_journal_entries_reversal_of (V12).
-        Panache.getSession().flatMap { JournalReadWatermark.lockWriter(it) }.flatMap {
+        Panache.getSession().flatMap { session ->
+            JournalReadWatermark.lockWriter(session).flatMap {
+                RestrictionPostingFence.check(session, reversal, legalEnforcement)
+            }
+        }.flatMap {
             update(
                 "status = ?1, version = version + 1 where id = ?2 and entryDate = ?3 and status = ?4",
                 JournalStatus.REVERSED.name,
@@ -371,6 +384,7 @@ class PanacheJournalRepository(
         it.version = version
         it.reversalOf = reversalOf
         it.synthetic = synthetic
+        it.branchBookId = branchBookId
         it.originKind = origin?.kind?.name
         it.originRecordId = origin?.sourceRecordId
         it.originSubmitter = origin?.authenticatedSubmitter
@@ -407,6 +421,7 @@ class PanacheJournalRepository(
         version = version,
         reversalOf = reversalOf,
         synthetic = synthetic,
+        branchBookId = branchBookId,
         origin = originKind?.let { kind ->
             com.openbank.ledger.domain.model.JournalOrigin(
                 com.openbank.ledger.domain.model.JournalOriginKind.valueOf(kind),

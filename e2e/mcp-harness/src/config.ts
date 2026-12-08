@@ -46,6 +46,12 @@ export interface JourneyConfig extends HarnessConfig {
   verifyProposal?: boolean
   appSignIn?: boolean
   appCounterFile?: string
+  /** Accounts the customer granted to this connection; every returned account must be one of them. */
+  grantedAccountIds?: string[]
+  /** A second synthetic party's account: reading it must be refused with the precise error. */
+  foreignAccountId?: string
+  /** `required`: list_transactions must be offered and read; `if-offered`: unoffered is PENDING, never a pass. */
+  transactions: 'required' | 'if-offered'
 }
 
 export interface SoftwareConnectApproval {
@@ -145,7 +151,11 @@ export function loadJourneyConfig(
     MCP_HARNESS_SCOPE: env.MCP_HARNESS_SCOPE ?? (readOnly || verifyProposal ? 'openid' : undefined),
     MCP_HARNESS_RESOURCE_URL: env.MCP_HARNESS_RESOURCE_URL ?? 'https://localhost/customer/mcp',
   })
-  const cfg: JourneyConfig = { ...shared, readOnly, appSignIn, appCounterFile }
+  const transactions = env.MCP_HARNESS_TRANSACTIONS ?? 'if-offered'
+  if (transactions !== 'required' && transactions !== 'if-offered') {
+    throw new Error('MCP_HARNESS_TRANSACTIONS must be required or if-offered')
+  }
+  const cfg: JourneyConfig = { ...shared, readOnly, appSignIn, appCounterFile, transactions }
   const edgeUrl = env.MCP_HARNESS_CUSTOMER_EDGE_URL
   const appToken = env.MCP_HARNESS_APP_TOKEN
   if (softwareConnect) {
@@ -159,6 +169,7 @@ export function loadJourneyConfig(
     }
     cfg.softwareConnectApproval = { ...customerEdge, partyId: cfg.partyId, accountId, credentialId, keyFile }
   }
+  isolationConfig(cfg, env)
   if (verifyRevocation) {
     cfg.revocationVerification = revocationConfig(cfg, env)
     cfg.readToolArgs = { accountId: cfg.revocationVerification.accountId }
@@ -198,6 +209,32 @@ export function loadJourneyConfig(
     cfg.readToolArgs = { accountId: cfg.proposeArgs.debtorAccountId }
   }
   return cfg
+}
+
+/**
+ * Granted set: explicit `MCP_HARNESS_GRANTED_ACCOUNT_IDS` (JSON array), else the single account the
+ * synthetic approver selects at connect. The foreign account must lie outside it — a fixture that
+ * names a granted account as "foreign" would make the refusal check meaningless.
+ */
+function isolationConfig(cfg: JourneyConfig, env: NodeJS.ProcessEnv): void {
+  const raw = env.MCP_HARNESS_GRANTED_ACCOUNT_IDS
+  let granted: unknown = raw === undefined ? undefined : (() => {
+    try { return JSON.parse(raw) } catch { throw new Error('MCP_HARNESS_GRANTED_ACCOUNT_IDS must be a JSON array of account UUIDs') }
+  })()
+  if (granted === undefined && cfg.softwareConnectApproval) granted = [cfg.softwareConnectApproval.accountId]
+  if (granted !== undefined) {
+    if (!Array.isArray(granted) || granted.length === 0 || !granted.every((id) => typeof id === 'string' && FIXTURE_UUID.test(id))) {
+      throw new Error('MCP_HARNESS_GRANTED_ACCOUNT_IDS must be a non-empty JSON array of account UUIDs')
+    }
+    cfg.grantedAccountIds = granted as string[]
+  }
+  const foreign = env.MCP_HARNESS_FOREIGN_ACCOUNT_ID
+  if (foreign !== undefined) {
+    if (!FIXTURE_UUID.test(foreign)) throw new Error('MCP_HARNESS_FOREIGN_ACCOUNT_ID must be an account UUID')
+    if (!cfg.grantedAccountIds) throw new Error('a foreign account check needs the granted account set')
+    if (cfg.grantedAccountIds.includes(foreign)) throw new Error('MCP_HARNESS_FOREIGN_ACCOUNT_ID must not be a granted account')
+    cfg.foreignAccountId = foreign
+  }
 }
 
 function fixtureEdge(cfg: JourneyConfig, env: NodeJS.ProcessEnv): { edgeUrl: string; appToken: string } {

@@ -25,11 +25,24 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `INCENTIVE_CONFLICT` | `CONFLICT` | false | The incentive request conflicts with the current state | openbank-incentive-service.IncentiveErrorCode |
 | `INCENTIVE_NOT_FOUND` | `NOT_FOUND` | false | The incentive resource does not exist | openbank-incentive-service.IncentiveErrorCode |
 | `INTERNAL_ERROR` | `INTERNAL` | false | An unexpected error occurred | openbank-libs-domain.PlatformErrorCode |
+| `MANDATE_CHANGED` | `CONFLICT` | false | The spending mandate changed concurrently | openbank-delegation-service.McpMandateErrorCode |
+| `MANDATE_CHECK_UNAVAILABLE` | `UNAVAILABLE` | true | Spending mandate check unavailable | openbank-delegation-service.McpMandateErrorCode |
+| `MANDATE_WIDENING_REQUIRES_SCA` | `FORBIDDEN` | false | This mandate change requires strong customer authentication | openbank-delegation-service.McpMandateErrorCode |
+| `MCP_MANDATE_GRANT_NOT_FOUND` | `NOT_FOUND` | false | MCP grant not found | openbank-delegation-service.McpMandateErrorCode |
 | `NOT_FOUND` | `NOT_FOUND` | false | The resource does not exist | openbank-libs-domain.PlatformErrorCode |
 | `POLICY_DECISION_POINT_UNAVAILABLE` | `UNAVAILABLE` | true | Authorization is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
 | `PRODUCT_CODE_ALREADY_EXISTS` | `CONFLICT` | false | The product code already exists | openbank-product-catalog.CatalogErrorCode |
 | `PRODUCT_NOT_FOUND` | `NOT_FOUND` | false | The product does not exist | openbank-product-catalog.CatalogErrorCode |
+| `PROPOSAL_MANDATE_REFUSED` | `RULE_VIOLATION` | false | Refused by the customer's spending mandate | openbank-delegation-service.McpMandateErrorCode |
 | `RATE_LIMIT_EXCEEDED` | `RATE_LIMITED` | true | Too many requests | openbank-libs-domain.PlatformErrorCode |
+| `RECORD_ONLY_FACT_MISMATCH` | `CONFLICT` | false | The transaction id is recorded with different facts | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_JOURNAL_NOT_FOUND` | `UNAVAILABLE` | true | The journal is not visible in the ledger yet | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_JOURNAL_NOT_OWNED` | `RULE_VIOLATION` | false | The journal was not posted by this producer | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_JOURNAL_NOT_POSTED` | `UNAVAILABLE` | true | The journal is not posted yet | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_LEDGER_MISMATCH` | `RULE_VIOLATION` | false | The journal does not match the request | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_LEDGER_UNAVAILABLE` | `UNAVAILABLE` | true | The ledger could not be read | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_PRODUCER_CONFLICT` | `CONFLICT` | false | The transaction id belongs to another producer | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_TYPE_NOT_ALLOWED` | `RULE_VIOLATION` | false | The producer may not record this transaction type | openbank-transaction-service.RecordOnlyErrorCode |
 | `SERVICE_UNAVAILABLE` | `UNAVAILABLE` | true | The service is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
 | `TPP_ALREADY_EXISTS` | `CONFLICT` | false | The third party provider is already registered | openbank-tpp-registry-service.TppRegistryErrorCode |
 | `TPP_NOT_FOUND` | `NOT_FOUND` | false | The third party provider does not exist | openbank-tpp-registry-service.TppRegistryErrorCode |

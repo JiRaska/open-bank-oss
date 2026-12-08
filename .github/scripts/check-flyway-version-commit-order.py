@@ -45,17 +45,40 @@ rewrite (squash-merge changes each commit's SHA but preserves file-introduction 
 an actual `git rebase`/history-edit that reorders commits could, which is the same blind spot
 every other order-sensitive gate in this repo already has.
 
+PRE-MERGE MODE (--base, gate flyway-version-above-base)
+----------------------------------------------------
+The paragraph above was true when it was written and stopped being the whole truth with the
+merge train: a carrier runs full PR CI on a tree built on the CURRENT main, and ci.yml resolves
+PR_DIFF_BASE to the merge-base as it is now. So a PR/carrier CAN see what main already holds, and
+the #5628 shape becomes decidable before the merge: every migration file the diff ADDS against
+that base must carry a version strictly greater than the highest version that service already
+has on the base tree, and the added ones must be strictly increasing in INTRODUCTION order — the
+order of the commits that first added them (`git log --reverse base..HEAD`), which in a carrier is
+member order, i.e. the order the squash merges will land on main. A version set like {51, 52}
+introduced as V52 then V51 fails, because main would receive V52 first. A lower or equal number fails, naming the file and the base max to renumber above. Exempt: repeatable
+`R__` migrations (no version), renames of a file already on the base (not a new migration; the
+db-migration-gate owns that), a path listed in KNOWN_VIOLATIONS, and a service that legitimately
+enables out-of-order (`quarkus.flyway.out-of-order: true` in its application.yaml, or
+QUARKUS_FLYWAY_OUT_OF_ORDER="true" on its gitops container). Versions are compared numerically
+per Flyway's own rule (`_` separates parts, so V1_2 is 1.2; trailing zero parts are equal).
+
+The two modes are complementary, not redundant: this one prevents on PRs and carriers; the
+history mode still catches whatever reaches main by any other route.
+
 Usage:  check-flyway-version-commit-order.py [--enforce] [--selftest]
+        check-flyway-version-commit-order.py --base "$PR_DIFF_BASE" [--enforce]
 Advisory by default (prints ::warning, exits 0) per the repo convention; --enforce fails the build.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 import gatelib
 
@@ -302,6 +325,332 @@ def find_violations(
     return findings, used_baseline
 
 
+# ---------------------------------------------------------------------------------------------
+# Pre-merge mode
+# ---------------------------------------------------------------------------------------------
+MIGRATION_DIR = "src/main/resources/db/migration"
+FULL_VERSION_RE = re.compile(r"^V(\d+(?:[._]\d+)*)__.+\.sql$")
+
+
+def parse_version(name: str) -> tuple[int, ...] | None:
+    """Flyway version of a versioned migration file name, numerically comparable; None for a
+    repeatable (R__), an undo (U) or anything that is not a versioned migration."""
+    m = FULL_VERSION_RE.match(name)
+    if not m:
+        return None
+    parts = [int(x) for x in re.split(r"[._]", m.group(1))]
+    while len(parts) > 1 and parts[-1] == 0:  # Flyway: 1.0 == 1
+        parts.pop()
+    return tuple(parts)
+
+
+def fmt_version(v: tuple[int, ...]) -> str:
+    return ".".join(str(x) for x in v)
+
+
+def _git(root: pathlib.Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True,
+                          check=True).stdout
+
+
+def added_migrations(root: pathlib.Path, base: str) -> dict[str, list[str]]:
+    """{service: [repo-relative paths]} of versioned migrations ADDED by base..HEAD, in
+    INTRODUCTION ORDER — the order of the commits that first added them, oldest first (within one
+    commit, by version). A rename of a file already on the base reports as R, not A, and is
+    deliberately not returned.
+
+    The order is the point. In a merge-train carrier each member is its own commit and lands on
+    main as its own squash merge in that order, so "V52 then V51" across two members is the #5628
+    shape on main even though the SET {51, 52} looks fine; sorting by version would hide it.
+    """
+    pathspec = f"openbank-*/{MIGRATION_DIR}/*"
+    net_added: set[str] = set()
+    diff = _git(root, "diff", "--name-status", "-M", "--diff-filter=AR", base, "HEAD", "--",
+                pathspec)
+    for line in diff.splitlines():
+        fields = line.split("\t")
+        if fields and fields[0].startswith("A"):
+            net_added.add(fields[-1])
+    # Introduction order: first commit (oldest first) that added each net-added path.
+    position: dict[str, int] = {}
+    log = _git(root, "log", "--reverse", "--diff-filter=A", "--name-only", "--format=format:commit",
+               f"{base}..HEAD", "--", pathspec)
+    commit_idx = -1
+    for line in log.splitlines():
+        if line == "commit":
+            commit_idx += 1
+        elif line and line in net_added and line not in position:
+            position[line] = commit_idx
+    out: dict[str, list[str]] = {}
+    ordered = sorted(net_added, key=lambda r: (
+        position.get(r, commit_idx + 1),
+        parse_version(pathlib.PurePosixPath(r).name) or (),
+        r,
+    ))
+    for rel in ordered:
+        if parse_version(pathlib.PurePosixPath(rel).name) is None:
+            continue  # R__ repeatables and anything unversioned
+        out.setdefault(rel.split("/", 1)[0], []).append(rel)
+    return out
+
+
+def base_max_versions(root: pathlib.Path, base: str) -> dict[str, tuple[tuple[int, ...], str]]:
+    """{service: (highest version, file name)} over the BASE tree's versioned migrations."""
+    out: dict[str, tuple[tuple[int, ...], str]] = {}
+    listing = _git(root, "ls-tree", "-r", "--name-only", base, "--", ".")
+    for rel in listing.splitlines():
+        parts = rel.split("/")
+        if len(parts) < 2 or not parts[0].startswith("openbank-"):
+            continue
+        if "/".join(parts[1:-1]) != MIGRATION_DIR:
+            continue
+        v = parse_version(parts[-1])
+        if v is None:
+            continue
+        if parts[0] not in out or v > out[parts[0]][0]:
+            out[parts[0]] = (v, parts[-1])
+    return out
+
+
+def _truthy(v: object) -> bool:
+    return v is True or (isinstance(v, str) and v.strip().lower() == "true")
+
+
+def out_of_order_services(root: pathlib.Path) -> dict[str, str]:
+    """{service: where} for every service that enables Flyway out-of-order, read from the HEAD
+    tree (a PR that turns it on in the same change is legitimately covered by it)."""
+    found: dict[str, str] = {}
+    for app in sorted(root.glob("openbank-*/src/main/resources/application.yaml")):
+        try:
+            data = gatelib.load_yaml(app) or {}
+        except Exception:  # noqa: BLE001 — a malformed yaml is another gate's finding
+            continue
+        if not isinstance(data, dict):
+            continue
+        fly = (data.get("quarkus") or {}).get("flyway") if isinstance(data.get("quarkus"), dict) else None
+        if (isinstance(fly, dict) and _truthy(fly.get("out-of-order"))) or \
+                _truthy(data.get("quarkus.flyway.out-of-order")):
+            found[app.relative_to(root).parts[0]] = str(app.relative_to(root))
+    gitops = root / "openbank-infra" / "gitops"
+    for f in sorted(gitops.rglob("*.yaml")) if gitops.is_dir() else []:
+        try:
+            text = f.read_text(errors="replace")
+        except OSError:
+            continue
+        if "QUARKUS_FLYWAY_OUT_OF_ORDER" not in text:
+            continue
+        try:
+            docs = gatelib.loads_all(text)
+        except Exception:  # noqa: BLE001
+            continue
+        for doc in docs:
+            spec = ((doc or {}).get("spec") or {}) if isinstance(doc, dict) else {}
+            pod = ((spec.get("template") or {}).get("spec") or {}) if isinstance(spec, dict) else {}
+            for c in (pod.get("containers") or []) if isinstance(pod, dict) else []:
+                env = {e.get("name"): e.get("value") for e in (c.get("env") or [])
+                       if isinstance(e, dict)}
+                if not _truthy(env.get("QUARKUS_FLYWAY_OUT_OF_ORDER")):
+                    continue
+                repo = str(c.get("image", "")).split("@")[0].rsplit("/", 1)[-1].split(":")[0]
+                if repo.startswith("openbank-"):
+                    found.setdefault(repo, str(f.relative_to(root)))
+    return found
+
+
+def pre_merge_findings(
+    added: dict[str, list[str]],
+    base_max: dict[str, tuple[tuple[int, ...], str]],
+    out_of_order: dict[str, str],
+) -> tuple[list[str], set[str], list[str]]:
+    """(errors, baselined KNOWN_VIOLATIONS keys hit, notices)."""
+    findings: list[str] = []
+    used: set[str] = set()
+    notices: list[str] = []
+    for service, paths in sorted(added.items()):
+        if service in out_of_order:
+            notices.append(f"::notice::{service}: {len(paths)} added migration(s) not order-checked "
+                           f"— Flyway out-of-order is enabled ({out_of_order[service]}).")
+            continue
+        floor = base_max.get(service)
+        # `paths` arrives in INTRODUCTION order (added_migrations); never re-sort it by version,
+        # or the strictly-increasing check below collapses to a duplicate check.
+        parsed = ((parse_version(pathlib.PurePosixPath(p).name), p) for p in paths)
+        versioned = [(v, p) for v, p in parsed if v is not None]
+        prev: tuple[tuple[int, ...], str] | None = None  # highest version introduced so far
+        for v, rel in versioned:
+            name = pathlib.PurePosixPath(rel).name
+            if rel in KNOWN_VIOLATIONS:
+                used.add(rel)
+                if prev is None or v > prev[0]:
+                    prev = (v, name)
+                continue
+            if floor is not None and v <= floor[0]:
+                findings.append(
+                    f"::error file={rel}::{service}: {name} (version {fmt_version(v)}) is not "
+                    f"above the highest migration the base already holds, {floor[1]} (version "
+                    f"{fmt_version(floor[0])}). Landing it would put a lower-or-equal version "
+                    f"after a higher one has merged, and Flyway's validateOnMigrate then refuses "
+                    f"to boot ('Detected resolved migration not applied to database', #5628). "
+                    f"Renumber it above main's max: V{floor[0][0] + 1}__... (re-read main's "
+                    f"max after every rebase).")
+            elif prev is not None and v <= prev[0]:
+                findings.append(
+                    f"::error file={rel}::{service}: {name} (version {fmt_version(v)}) is added "
+                    f"AFTER {prev[1]} (version {fmt_version(prev[0])}) in this change's commit "
+                    f"order but is not higher. In a merge-train carrier each member lands as its "
+                    f"own squash merge in this order, so main would apply them out of order "
+                    f"(#5628). Added migrations must be strictly increasing in introduction "
+                    f"order; renumber {name} above main's max and above every migration added "
+                    f"before it.")
+            if prev is None or v > prev[0]:
+                prev = (v, name)
+    return findings, used, notices
+
+
+def run_pre_merge(root: pathlib.Path, base: str, enforce: bool) -> int:
+    if not base:
+        if os.environ.get("GITHUB_EVENT_NAME", "") == "push":
+            print("flyway-version-above-base: push to main — nothing left to block.")
+            gatelib.subjects(len(migration_files(root)), "migrations on main")
+            return 0
+        print("::error::PR_DIFF_BASE is empty but this gate requires it — refusing to run "
+              "vacuously.")
+        return 2
+    try:
+        base_sha = _git(root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
+        added = added_migrations(root, base_sha)
+        base_max = base_max_versions(root, base_sha)
+    except subprocess.CalledProcessError as e:
+        print(f"::error::could not read base {base!r}: {e.stderr.strip()} — refusing to report "
+              f"clean about a diff it could not compute.")
+        return 2
+    if not base_max:
+        print(f"::error::the base tree {base_sha[:9]} holds no versioned migrations at all — "
+              f"that is a wrong base, not a clean result.")
+        gatelib.subjects(0, "services with migrations on base")
+        return 2
+    ooo = out_of_order_services(root)
+    findings, _used, notices = pre_merge_findings(added, base_max, ooo)
+    for line in notices:
+        print(line)
+    for line in findings:
+        print(line if enforce else line.replace("::error", "::warning", 1))
+    n_added = sum(len(v) for v in added.values())
+    gatelib.subjects(len(base_max), "services' base max version resolved")
+    print(f"flyway-version-above-base: base {base_sha[:9]}, {n_added} added versioned "
+          f"migration(s) in {len(added)} service(s), out-of-order services: "
+          f"{', '.join(sorted(ooo)) or 'none'} — "
+          f"{'clean.' if not findings else f'{len(findings)} finding(s) above.'}")
+    return 1 if findings and enforce else 0
+
+
+def selftest_pre_merge() -> int:
+    """Real git repo, real diff: every verdict is reached through added_migrations /
+    base_max_versions / out_of_order_services, not by handing the comparator a fixture."""
+    known = next(iter(KNOWN_VIOLATIONS))
+    known_svc = known.split("/", 1)[0]
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        env = gatelib.hermetic_git_env(dict(os.environ))
+
+        def git(*a: str) -> None:
+            subprocess.run(["git", *a], cwd=root, check=True, capture_output=True, env=env)
+
+        def write(rel: str, body: str = "select 1;\n") -> None:
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body)
+
+        def mig(svc: str, name: str) -> str:
+            return f"{svc}/{MIGRATION_DIR}/{name}"
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "t@example.invalid")
+        git("config", "user.name", "t")
+        git("config", "commit.gpgsign", "false")
+        svcs = ["openbank-lower", "openbank-equal", "openbank-higher", "openbank-ooo",
+                "openbank-ooo-gitops", "openbank-rep", "openbank-ren", "openbank-multi",
+                "openbank-dotted", "openbank-dupe", "openbank-order", known_svc]
+        for svc in svcs:
+            write(mig(svc, "V1__a.sql"), f"-- {svc} 1\n")
+            write(mig(svc, "V50__b.sql"), f"-- {svc} 50 unique body {svc}\n" * 5)
+        write("openbank-ooo/src/main/resources/application.yaml",
+              "quarkus:\n  flyway:\n    out-of-order: true\n")
+        write("openbank-infra/gitops/components/x/ooo.yaml",
+              "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: ooo-gitops}\nspec:\n"
+              "  template:\n    spec:\n      containers:\n      - name: app\n"
+              "        image: reg.example/openbank-ooo-gitops:sandbox-abc\n        env:\n"
+              "        - name: QUARKUS_FLYWAY_OUT_OF_ORDER\n          value: \"true\"\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "base")
+        base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True,
+                              text=True, check=True, env=env).stdout.strip()
+        write(mig("openbank-lower", "V49__late.sql"))
+        write(mig("openbank-equal", "V50__clash.sql"), "-- different\n")
+        write(mig("openbank-higher", "V51__ok.sql"))
+        write(mig("openbank-ooo", "V2__late_but_allowed.sql"))
+        write(mig("openbank-ooo-gitops", "V3__late_but_allowed.sql"))
+        write(mig("openbank-rep", "R__view.sql"))
+        git("mv", mig("openbank-ren", "V50__b.sql"), mig("openbank-ren", "V50__b_renamed.sql"))
+        write(mig("openbank-multi", "V51__x.sql"))
+        write(mig("openbank-multi", "V52__y.sql"))
+        write(mig("openbank-dotted", "V50_1__z.sql"))
+        write(mig("openbank-dotted", "V50_0__zz.sql"))  # 50.0 == 50 → must fail
+        write(mig("openbank-dupe", "V51__p.sql"))
+        write(mig("openbank-dupe", "V51_0__q.sql"))     # 51.0 == 51 → sibling clash
+        write(known, "-- baselined\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "head")
+        # Carrier member order: one commit adds V52, a LATER commit adds V51. The set is fine;
+        # the order is the #5628 shape once the squash merges land on main.
+        write(mig("openbank-order", "V52__first_member.sql"))
+        git("add", "-A")
+        git("commit", "-q", "-m", "member 1")
+        write(mig("openbank-order", "V51__second_member.sql"))
+        git("add", "-A")
+        git("commit", "-q", "-m", "member 2")
+
+        added = added_migrations(root, base)
+        base_max = base_max_versions(root, base)
+        ooo = out_of_order_services(root)
+        findings, used, _ = pre_merge_findings(added, base_max, ooo)
+
+    def flagged(fname: str) -> bool:
+        return any(f"/{fname}::" in f for f in findings)  # the culprit is the file= target
+
+    expect_flag = {"V49__late.sql": "lower than base max", "V50__clash.sql": "equal to base max",
+                   "V50_0__zz.sql": "dotted version equal to base max",
+                   "V51__p.sql": "second of two added migrations sharing version 51 (51.0 sorts first)",
+                   "V51__second_member.sql": "V51 introduced in a commit AFTER V52's"}
+    expect_pass = {"V51__ok.sql": "higher than base max",
+                   "V2__late_but_allowed.sql": "out-of-order via application.yaml",
+                   "V3__late_but_allowed.sql": "out-of-order via gitops env",
+                   "V51__x.sql": "first of an increasing pair", "V52__y.sql": "second of the pair",
+                   "V52__first_member.sql": "first-introduced member",
+                   "V50_1__z.sql": "dotted version above base max"}
+    bad = [f"NOT flagged: {n} ({why})" for n, why in expect_flag.items() if not flagged(n)]
+    bad += [f"wrongly flagged: {n} ({why})" for n, why in expect_pass.items() if flagged(n)]
+    if any("R__view.sql" in p for ps in added.values() for p in ps):
+        bad.append("a repeatable R__ migration was treated as versioned")
+    if "openbank-ren" in added:
+        bad.append(f"a rename was treated as an added migration: {added['openbank-ren']}")
+    if known not in used or flagged(pathlib.PurePosixPath(known).name):
+        bad.append("a KNOWN_VIOLATIONS path was not recognised as baselined")
+    if set(ooo) != {"openbank-ooo", "openbank-ooo-gitops"}:
+        bad.append(f"out-of-order detection read {sorted(ooo)}")
+    if len(findings) != len(expect_flag):
+        bad.append(f"expected exactly {len(expect_flag)} findings, got {len(findings)}: {findings}")
+    if any("renumber" not in f.lower() for f in findings):
+        bad.append("a finding does not tell the author to renumber")
+    if bad:
+        print("selftest FAIL (pre-merge):\n  " + "\n  ".join(bad))
+        return 1
+    print("selftest OK (pre-merge): flags lower, equal, dotted-equal and sibling-equal added "
+          "versions and a V51 introduced after V52; passes higher, dotted-higher, increasing pairs, out-of-order services "
+          "(application.yaml and gitops), repeatables, renames and a KNOWN_VIOLATIONS path.")
+    return 0
+
+
 def selftest() -> int:
     p_early = REPO / "openbank-fake-service" / "V5__a.sql"
     p_late = REPO / "openbank-fake-service" / "V4__b.sql"
@@ -364,9 +713,15 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--enforce", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--base", default=None,
+                    help="pre-merge mode: diff base (PR_DIFF_BASE); empty = refuse on a PR")
+    ap.add_argument("--root", default=str(REPO),
+                    help="pre-merge mode: repository whose HEAD is judged (default: this repo)")
     args = ap.parse_args()
     if args.selftest:
-        return selftest()
+        return selftest() or selftest_pre_merge()
+    if args.base is not None:
+        return run_pre_merge(pathlib.Path(args.root).resolve(), args.base.strip(), args.enforce)
 
     all_files = migration_files(REPO)
     order, provenance = first_commit_order([p for p, _ in all_files])

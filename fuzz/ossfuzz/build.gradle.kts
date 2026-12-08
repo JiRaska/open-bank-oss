@@ -2,20 +2,18 @@
 // OSS-Fuzz harness module — deliberately NOT included in the root settings.gradle.kts:
 // it is built only by the OSS-Fuzz build container (fuzz/ossfuzz/ossfuzz-build.sh) and
 // by developers running the fuzzers locally. Keeping it out of the root build means no
-// impact on path-scoped CI, release-please, or the version catalog.
+// impact on the root project graph, path-scoped CI, or release-please.
 //
 // Local run (example):
 //   cd fuzz/ossfuzz && gradle shadowJar
 //   jazzer --cp=build/libs/ossfuzz-all.jar \
 //          --target_class=com.openbank.fuzz.Pacs008ReaderFuzzer
 plugins {
-    kotlin("jvm") version "2.3.0"
+    alias(libs.plugins.kotlin.jvm)
     id("com.gradleup.shadow") version "8.3.5"
 }
 
-repositories {
-    mavenCentral()
-}
+// Repositories are declared in settings.gradle.kts (mirror-first, same order as the root build).
 
 dependencies {
     // The fuzzed code: libs-domain classes, compiled by the parent build and consumed

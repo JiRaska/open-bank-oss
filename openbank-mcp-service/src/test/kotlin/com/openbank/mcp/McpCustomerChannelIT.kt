@@ -59,6 +59,12 @@ class McpCustomerChannelIT {
     @Inject
     lateinit var recorder: RecordingAuditEventPublisher
 
+    @Inject
+    lateinit var limiter: com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
+
+    @Inject
+    lateinit var meters: io.micrometer.core.instrument.MeterRegistry
+
     private val key = DpopTestProofs.newKey()
 
     @BeforeEach
@@ -109,6 +115,17 @@ class McpCustomerChannelIT {
             .body(LIST).post("/customer/mcp").then().statusCode(404)
         listOf("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/customer/mcp")
             .forEach { given().get(it).then().statusCode(404) }
+    }
+
+    @Test
+    fun `an unsupported protocol version cannot skip authentication on the customer root`() {
+        // #16629 review: the version is refused only AFTER authentication, so the RFC 9728 401 wins.
+        GatewayTls.spec().contentType(ContentType.JSON)
+            .header("Host", "mcp.test.example")
+            .header("MCP-Protocol-Version", "1999-01-01")
+            .body(LIST).post("/customer/mcp").then()
+            .statusCode(401)
+            .header("WWW-Authenticate", containsString("DPoP"))
     }
 
     @Test
@@ -273,6 +290,25 @@ class McpCustomerChannelIT {
     }
 
     @Test
+    fun `an authenticated customer with a bad version gets the version 400, runs no tool, and spends the proof`() {
+        CustomerTokenSource.claims = customerClaims()
+        val proof = DpopTestProofs.proof(key)
+        val badVersion = {
+            GatewayTls.spec().contentType(ContentType.JSON)
+                .header("Host", "mcp.test.example")
+                .header("Authorization", "DPoP ${DpopTestProofs.ACCESS_TOKEN}")
+                .header("DPoP", proof)
+                .header("MCP-Protocol-Version", "1999-01-01")
+                .body(CALL).post("/customer/mcp").then()
+        }
+        badVersion().statusCode(400).body("error.code", equalTo(-32600))
+        // Admission ran (authentication first) but nothing was dispatched: no tool-call audit.
+        assertThat(recorder.events).isEmpty()
+        // Documented cost (McpCustomerBranch.handle KDoc): the admission consumed the proof's jti.
+        post(LIST, proof = proof).statusCode(401).header("WWW-Authenticate", containsString("invalid_dpop_proof"))
+    }
+
+    @Test
     fun `a replayed proof is refused`() {
         CustomerTokenSource.claims = customerClaims()
         val proof = DpopTestProofs.proof(key)
@@ -303,6 +339,7 @@ class McpCustomerChannelIT {
 
     private companion object {
         const val CUSTOMER = "c0ffee00-0000-0000-0000-000000000001"
+        const val BURST_LIMIT = 50
         const val CONSENT = "11111111-1111-1111-1111-111111111111"
         const val LIST = """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"""
         val CALL = """{"jsonrpc":"2.0","id":1,"method":"tools/call",""" +
@@ -325,6 +362,53 @@ class McpCustomerChannelIT {
         val statuses = (1..20).map { post(LIST).extract().statusCode() }
         assertThat(statuses).contains(429)
         assertThat(statuses.first()).isEqualTo(200)
+    }
+
+    /** A shared limiter store that is down, as a refused or timed-out Valkey would be. */
+    private object DownStore : com.openbank.mcp.infrastructure.ratelimit.SharedRateLimitWindows {
+        private fun down(): Nothing =
+            throw com.openbank.mcp.infrastructure.ratelimit.RateLimitStoreUnavailableException("down")
+
+        override fun hit(key: String, windowSeconds: Long): Long = down()
+
+        override fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean = down()
+
+        override fun renewAll(held: List<Pair<String, String>>, leaseMs: Long) = down()
+
+        override fun release(key: String, token: String) = down()
+    }
+
+    @Test
+    fun `a caller over budget on the customer path is metered as throttled - exactly once per refusal`() {
+        // Positive control for the store-down test below: the same counter MUST move for a real refusal.
+        CustomerTokenSource.claims = customerClaims(sub = "metered-burst-0000-0000-000000000005")
+        val throttled = { meters.find("openbank.mcp.throttled").tag("surface", "tools_call").counter()?.count() ?: 0.0 }
+        val before = throttled()
+        var status = 200
+        var calls = 0
+        while (status != 429 && calls < BURST_LIMIT) {
+            status = post(LIST).extract().statusCode()
+            calls++
+        }
+        assertThat(status).`as`("the burst reaches a refusal").isEqualTo(429)
+        assertThat(throttled() - before).`as`("one refusal, one throttled count").isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a limiter-store failure on the customer path is a 503 with Retry-After, not a throttled caller`() {
+        CustomerTokenSource.claims = customerClaims(sub = "store-down-0000-0000-0000-000000000004")
+        val throttled = { meters.find("openbank.mcp.throttled").tag("surface", "tools_call").counter()?.count() ?: 0.0 }
+        val before = throttled()
+        limiter.shared = DownStore
+        try {
+            repeat(3) {
+                // Not 429: a client must not read a store outage as "you are over budget".
+                post(LIST).statusCode(503).header("Retry-After", "5")
+            }
+        } finally {
+            limiter.shared = null
+        }
+        assertThat(throttled()).`as`("a store outage is not callers over budget").isEqualTo(before)
     }
 
     @Test

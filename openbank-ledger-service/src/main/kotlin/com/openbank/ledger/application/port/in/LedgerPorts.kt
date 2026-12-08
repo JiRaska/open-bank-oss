@@ -43,6 +43,7 @@ data class PostJournalCommand(
      */
     val additionalOutboxMessages: (JournalEntry) -> List<OutboxMessage> = { emptyList() },
     val origin: com.openbank.ledger.domain.model.JournalOrigin? = null,
+    val branchBookId: UUID? = null,
 )
 
 data class JournalLineRequest(
@@ -110,4 +111,12 @@ interface LedgerUseCase {
     suspend fun getSubLedgerBalances(query: GetSubLedgerBalancesQuery): List<SubLedgerBalance>
     suspend fun getAccountCurrencyBalance(query: GetAccountCurrencyBalanceQuery): AccountCurrencyBalance
     suspend fun getControlAccountTieOut(query: GetControlAccountTieOutQuery): List<ControlAccountTieOut>
+}
+
+/** Result of projecting one restriction snapshot into the posting fence (ADR-0397 D2). */
+data class RestrictionProjection(val outcome: com.openbank.libs.restriction.RevisionOutcome, val accountRevision: Long)
+
+/** The only production path that enrolls an account into the ledger posting fence. */
+interface RestrictionProjectionUseCase {
+    suspend fun project(restriction: com.openbank.libs.restriction.Restriction): RestrictionProjection
 }

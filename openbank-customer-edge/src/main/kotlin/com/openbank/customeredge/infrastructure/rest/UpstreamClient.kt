@@ -127,6 +127,11 @@ class UpstreamClient {
     }
 
     companion object {
+        private val UUID_IN_TEXT = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+        /** Replaces every UUID in [text] with `{id}`, so a log line keeps the route but not the resource. */
+        internal fun redactIds(text: String): String = UUID_IN_TEXT.replace(text, "{id}")
+
         const val PARTY_HEADER = "X-Customer-Party-Id"
         const val IDEMPOTENCY_REPLAY_HEADER = "X-Idempotency-Replayed"
         private const val TOKEN_REFRESH_BUFFER_SECONDS = 60L
@@ -291,6 +296,13 @@ class UpstreamClient {
 
     fun get(url: String, partyId: String? = null): Response = get(url, partyId, requestTimeoutMs)
 
+    fun getWithHeaders(url: String, partyId: String, extraHeaders: Map<String, String>): Response = try {
+        sendGet(url, partyId, requestTimeoutMs, extraHeaders)
+    } catch (e: Exception) {
+        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
+        Response.status(502).entity("""{"error":"upstream unavailable"}""").type(MediaType.APPLICATION_JSON).build()
+    }
+
     /** GET with a fixed service authority and raw query values encoded independently of that authority. */
     fun getToService(baseUrl: String, path: String, query: Map<String, String>, partyId: String?): Response = try {
         val builder = UriBuilder.fromUri(structuredUri(baseUrl, path))
@@ -312,12 +324,19 @@ class UpstreamClient {
     fun get(url: String, partyId: String?, timeoutMs: Long): Response = try {
         sendGet(url, partyId, timeoutMs)
     } catch (e: Exception) {
-        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
+        // Identifiers in the path (connection, party, account ids) are customer-linked: log the shape
+        // of the call, never which resource it addressed (#16650). The cause is logged as a type only.
+        Log.error("upstream call to ${redactIds(url)} failed: ${e::class.qualifiedName}")
         Response.status(502).entity("""{"error":"upstream unavailable"}""")
             .type(MediaType.APPLICATION_JSON).build()
     }
 
-    private fun sendGet(url: String, partyId: String?, timeoutMs: Long): Response {
+    private fun sendGet(
+        url: String,
+        partyId: String?,
+        timeoutMs: Long,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Response {
         val destination = URI.create(url)
         val host = requireNotNull(destination.host) { "upstream host is required" }
         require(host == "localhost" || host == "127.0.0.1" || host.endsWith(".svc")) {
@@ -327,7 +346,10 @@ class UpstreamClient {
         val request = upstreamRequest()
             .uri(validatedUri(url))
             .header("Authorization", "Bearer ${serviceToken(deadline)}")
-            .apply { if (partyId != null) header(PARTY_HEADER, partyId) }
+            .apply {
+                if (partyId != null) header(PARTY_HEADER, partyId)
+                extraHeaders.forEach { (name, value) -> header(name, value) }
+            }
             .header("Accept", "application/json")
             .timeout(Duration.ofMillis(remainingMillis(deadline)))
             .GET().build()

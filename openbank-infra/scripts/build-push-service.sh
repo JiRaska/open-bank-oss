@@ -98,7 +98,10 @@ AWS_REGION="$AWS_REGION" bash "${REPO_ROOT}/.github/scripts/ensure-ecr-repositor
 # --provenance=false --sbom=false: push ONE image manifest, never an OCI index (#11573).
 # A docker-container builder otherwise attaches a provenance attestation and pushes an index,
 # which the Kyverno SBOM policy resolves as linux/amd64 and denies. cosign-attest.sh refuses it.
-docker buildx build --platform "$PLATFORM" --provenance=false --sbom=false -t "$IMAGE" --push "$CTX"
+docker buildx build --platform "$PLATFORM" --provenance=false --sbom=false \
+  --metadata-file "${CTX}/push-metadata.json" -t "$IMAGE" --push "$CTX"
+digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "${CTX}/push-metadata.json")"
+image_subject="${ECR_REGISTRY}/${ECR_REPO}@${digest}"
 echo "==> pushed ${IMAGE}"
 
 # 2b. Sign the image AND attest its SBOM (ADR-0029/0030 supply-chain), via the shared helper
@@ -111,7 +114,7 @@ echo "==> pushed ${IMAGE}"
 # only way an operator finds out at a time when it is still cheap to fix.
 . "${REPO_ROOT}/openbank-infra/scripts/lib/cosign-attest.sh"
 
-cosign_sign_and_attest "$IMAGE" "$PLATFORM" || {
+COSIGN_EMBEDDED_INVENTORY=true cosign_sign_and_attest "$image_subject" "$PLATFORM" || {
   echo "ERROR: ${IMAGE} pushed but NOT fully attested — it is NOT deployable." >&2
   echo "       Fix the provenance failure above and re-run; do not bump gitops to this tag." >&2
   exit 1

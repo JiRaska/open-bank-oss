@@ -287,6 +287,22 @@ change_requirements:
     enforced: advisory
     target_enforce_date: "2027-03-01"   # enforce once #17778 (held transaction-service image) and #17779 are closed, so a finding means a new drift rather than an owner-gated hold
     ci_producer: ".github/scripts/check-kafka-acl-coverage-deployed.py"
+  no_tenant_dimension:
+    detect: ["tenant_id / legal_entity_id / licensed_entity_id columns added by Flyway migrations under openbank-*/src/main/resources/db/migration"]
+    require:
+      - "no migration adds a tenant or licensed-entity dimension; the licensed entity is a property of the deployment, never a column (ADR-0152, ADR-0394 D3)"
+    gate: no-tenant-dimension
+    enforced: advisory
+    target_enforce_date: "2027-06-02"   # ADR-0394: enforce at the gate's review_after once the empty baseline has held for a review cycle
+    ci_producer: ".github/scripts/check-no-tenant-dimension.py"
+  no_hardcoded_market_constraint:
+    detect: ["CHECK constraints in new Flyway migrations comparing a country column to a home-country literal or closing the operating-mode vocabulary to IN ('FOS', ...)"]
+    require:
+      - "the home market and cross-border operating modes are deployment configuration and reference data, never a schema literal (ADR-0394 D1/D3); historical applied migrations are baselined per (file, kind)"
+    gate: no-hardcoded-market-constraint
+    enforced: advisory
+    target_enforce_date: "2027-06-02"   # ADR-0394: enforce at the gate's review_after; the baseline only shrinks
+    ci_producer: ".github/scripts/check-no-hardcoded-market-constraint.py"
   ci_artifact_fetch_via_resolver:
     detect: ["curl / wget / helm pull / helm repo add of github.com/*/releases/download, *.github.io or openpolicyagent.org/downloads under .github/, outside fetch-artifact.py"]
     require:
@@ -314,6 +330,54 @@ change_requirements:
     enforced: enforce                   # ADR-0344 D9: the Kotlin replay test consumes the fixtures
     enforced_since: "2026-10-22"
     ci_producer: ".github/scripts/check-treasury-parity-fixtures.py"
+  security_libs_rollout_lag:
+    # A money-path service whose DEPLOYED GitOps image pin provably predates a registered
+    # SECURITY fix to a shared runtime library it links. The fix is correct and on main, and
+    # every service rebuilt from main picks it up automatically through project(":openbank-libs-*");
+    # a service NOT rebuilt since the fix is still running the vulnerable bytes in its pod, and
+    # nothing says so. Live on 2026-12-01: fc348c7585 (#17755, openbank-libs-runtime
+    # MalformedAcceptHeaderSanitizer) closed a pre-auth 500 fleet-wide, yet
+    # openbank-transaction-service was pinned at sandbox-9e765663 (release #12989, 2026-10-16,
+    # pre-fix) and still 500'd on a malformed Accept header.
+    #
+    # NOT redundant with reconcile. auto-deploy.yml's reconcile DOES detect libs-induced
+    # staleness (pact-version-tree-equivalent.sh walks shared-lib compile inputs since #11597),
+    # but it is a best-effort runtime self-heal with no PR-visible signal: it EXCLUDES
+    # deploy-held services (a held service cannot consume a slot), caps 12/tick, rotates, and
+    # silently re-defers a service the can-i-deploy gate keeps blocking. So a money-path pod can
+    # run a known security-fixed library's OLD bytes indefinitely with nothing making it legible.
+    #
+    # Advisory by design: a fleet DEPLOY-STATE condition is not something a PR author caused or
+    # can fix in their PR, so enforcing it would block the whole queue for a change unrelated to
+    # the lag. The pin tag sandbox-<shortsha> ENCODES the build source commit, so the verdict is
+    # a pure function of the git tree (git rev-parse + merge-base --is-ancestor) — no registry
+    # lookup. A LAG under a deploy_hold is EXPECTED (the hold is the dated, owner-reviewed
+    # accounting) and reported, never failed; a LAG on a NOT-held service is the actionable find.
+    detect: ["each money_path_services GitOps sandbox-<sha> pin vs security_fixes[] touching a shared lib the service's build.gradle.kts links via project(\":<lib>\")"]
+    require:
+      - "every registered security fix to a shared library a money-path service links is an ancestor-or-equal of its deployed pin, OR the service is under a deploy_hold that accounts for the lag"
+      - "the fix is only flagged once it has been on main longer than sla_hours (reconcile's grace window), and only when the pin resolves to a real commit"
+      - "a security_fixes[] entry whose commit is not on main, or does not touch a lib it declares, fails the gate — so the FACT list can only be wrong by OMISSION"
+    gate: security-libs-rollout-lag
+    enforced: advisory                  # ADR-0398
+    target_enforce_date: "2027-06-02"   # ADR-0398: revisit once the held money-path services (transaction #13231/#13888) have had their gated maintenance rollouts and the backlog is provably empty
+    ci_producer: ".github/scripts/check-security-libs-rollout-lag.py"
+    # Shared runtime libraries whose security fixes every linking service must pick up.
+    shared_libs:
+      - openbank-libs-runtime
+      - openbank-libs-domain
+    # Grace window: reconcile (every 3h) closes a non-held lag on its own; only flag a pin that
+    # still predates the fix this many hours after the fix landed on main.
+    sla_hours: 48
+    # Registered security-relevant shared-library fixes — each a FACT (a commit that shipped a
+    # security fix to a shared lib), appended when the advisory/fix lands. `libs` names the
+    # shared modules the fix touches; the gate fails on a stale entry (commit not on main, or not
+    # touching a declared lib).
+    security_fixes:
+      - commit: fc348c7585f3d65702a63fdfdfbafc8c68ac8608
+        issue: "#17755"
+        libs: [openbank-libs-runtime]
+        summary: "sanitize malformed Accept at the Vert.x layer so pre-auth error paths stop 500ing"
   outbox_conformance_it_present:
     detect: ["openbank-*/src/main/**/*.kt extending AbstractOutboxDispatcher (supertype, comments stripped)"]
     require:
@@ -841,7 +905,7 @@ change_requirements:
     gate: mcp-redteam-model-verdict
     enforced: advisory
     ci_producer: ".github/scripts/run-mcp-redteam-evals.py"
-    target_enforce_date: "2026-12-15"   # ADR-0144
+    target_enforce_date: "2027-03-15"   # ADR-0144; recording remains pending during development.
     blocked_on: "first owner live recording committed via evals/mcp-redteam/live.sh"
   adr_delivery_scripts:
     # An ADR's `## Delivery check` is the falsifier of its own `delivery-status`, and as prose
@@ -1787,29 +1851,30 @@ four_eyes:
 #   - an entry without `expires` + `reason`, or `expires` more than 120 days out (a far-future
 #     date is a permanent waiver spelled as a temporary one).
 # Expiry is STAGGERED in three waves by how hard a service is to bring under enforcement, so no
-# single date reddens every open PR: 2026-12-15 (flag flip + ApprovalStore wired; needs the admin-ui
-# checker workbench / maker retry), 2027-01-29 (no ApprovalStore wired yet), 2027-03-10 (machine or
-# customer callers that need `four_eyes.exemptions` or a policy split first). An entry within 14 days
-# of expiry prints a `::warning::` (never fails); a lapsed one fails.
+# single date reddens every open PR: 2027-01-29 (no ApprovalStore wired yet), 2027-03-10 (machine or
+# customer callers that need `four_eyes.exemptions` or a policy split first), and 2027-03-15
+# (ApprovalStore wired; the admin-ui checker workbench and maker retry are still in development).
+# The owner extended the original workbench deadline by three calendar months on 2026-12-07.
+# An entry within 14 days of expiry prints a warning; a lapsed one fails.
 # `reason` is the concrete blocker found by the #15748 readiness analysis. Clear the blocker,
 # flip the env, delete the entry — in one PR, which the stale-entry check forces.
 four_eyes_enforcement:
   tracking_issue: 15748
   allowlist:
     openbank-account-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "account.freeze is human-only, but admin-ui has no checker workbench for the account approval queue (inbox lists it read-only) and the freeze UI does not retry with X-Approval-Id."
     openbank-balance-service:
       expires: "2027-03-10"
       reason: "balance.credit/debit are granted to machines (service-balance-m2m, service-settlement-balance-move); enforcing would park settlement's balance moves. Needs four_eyes.exemptions for those identities or a distinct operator-only adjustment action."
     openbank-billing-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "billing.post/reverse: no admin-ui checker workbench for the billing approval queue and no maker retry with X-Approval-Id."
     openbank-campaign-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "campaign.activate (CampaignResource + AudienceResource): admin-ui activation does not retry with X-Approval-Id, so an activation parked at 202 could be approved but never executed from the UI."
     openbank-clearing-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "clearingBatch.settle: no admin-ui checker workbench for the clearing approval queue and no maker retry with X-Approval-Id."
     openbank-consent-service:
       expires: "2027-03-10"
@@ -1818,10 +1883,10 @@ four_eyes_enforcement:
       expires: "2027-03-10"
       reason: "delegation.revoke/disclosure.release/reserve.release are granted to the edge M2M identity (edge-service-delegation) and the service wires no shared ApprovalStore; enforcing would 503 or park customer self-service."
     openbank-domestic-payment:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "domestic-payment.transitionStatus: no admin-ui checker workbench for the domestic-payment approval queue and no maker retry with X-Approval-Id."
     openbank-fx-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "fx.convert is human-only, but admin-ui has no checker workbench for the fx approval queue and no maker retry with X-Approval-Id."
     openbank-interest-service:
       expires: "2027-01-29"
@@ -1830,10 +1895,10 @@ four_eyes_enforcement:
       expires: "2027-03-10"
       reason: "ledger.reverse is called by transaction-service's payment saga compensation (service-transaction-ledger-write, service-ledger-reverse); enforcing would park compensation at 202. Policy fix first: four_eyes.exemptions for the per-service transaction identity (retire the shared-client reverse grant), plus an admin-ui ledger checker workbench."
     openbank-lending-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "lending.disburse/collateralRegister: no admin-ui checker workbench for the lending approval queue and no maker retry with X-Approval-Id."
     openbank-party-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "party.merge is human-only, but admin-ui has no merge flow that retries with X-Approval-Id and no checker workbench for the party approval queue."
     openbank-pension-service:
       expires: "2027-01-29"
@@ -1848,13 +1913,13 @@ four_eyes_enforcement:
       expires: "2027-01-29"
       reason: "sdd.approve: the service wires no ApprovalStore, so enforcing answers 503 on every mandate confirmation."
     openbank-sepa-instant:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "sctInstPayment.recall: no admin-ui checker workbench for the sepa-instant approval queue and no maker retry with X-Approval-Id."
     openbank-sepa-payment:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "sepaPayment.transitionStatus: no admin-ui checker workbench for the sepa-payment approval queue and no maker retry with X-Approval-Id."
     openbank-swift-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "swift.send: no admin-ui checker workbench for the swift approval queue and no maker retry with X-Approval-Id."
     openbank-transaction-service:
       expires: "2027-03-10"
@@ -2240,7 +2305,7 @@ dependencies:
     # Review date moved to 2026-11-15 in #12980; strict activation remains separate (#11686).
     # Daily drift does not prove strict CodeQL/SBOM resolution or an executed Dependabot
     # refresh. Verify those lane proofs before the independently reviewed strict flip.
-    target_enforce_date: "2026-12-15"   # ADR-0144; moved 2026-11-01: strict-lane proofs in #11686 still open (#14442)
+    target_enforce_date: "2027-03-15"   # ADR-0144; strict-lane proofs remain pending (#11686, #14442).
     ci_producer: "gradle.properties org.gradle.dependency.verification=lenient + .github/workflows/dependabot-verification-metadata.yml"
 
 # ---------------------------------------------------------------------------------------
@@ -3558,6 +3623,12 @@ delegation_exposure_delivery:
       role: refusal
     - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/dto/DelegationDtos.kt
       role: historical_audit
+    # Statutory co-signature terms (#15682) carry the draft's exposure only so that
+    # DelegationService.prepareStatutoryOffer can refuse it with EXPOSURE_UNSUPPORTED.
+    - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/application/usecase/StatutoryDelegationTerms.kt
+      role: model
+    - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/StatutoryDelegationResource.kt
+      role: refusal
 
 delegation_capability_enforcement:
   principle: >
@@ -4411,6 +4482,20 @@ product_ir_version_lifecycle:
   target_enforce_date: "2026-12-31"   # ADR-0144
   ci_producer: ".github/scripts/check-product-ir-version-lifecycle.py"
 
+pack_hash_stability:
+  # ADR-0394 D7: governed pack hashes stay stable. Families, goldens and the missing_golden ratchet
+  # live in openbank-libs/governance/pack-hash-families.yaml (no .rego reads this key).
+  detect: ["openbank-libs/governance/pack-hash-families.yaml", "*/src/test/**/*.sha256", "*/src/test/**/*.canonical.json"]
+  require:
+    - "every declared family's goldens and test class exist; a family outside missing_golden has both"
+    - "a golden on main is append-only: a file golden is never modified or deleted, an inline 64-hex literal never removed; an algorithm change adds a new hashProfile/version with new goldens"
+    - "missing_golden only shrinks; a stale entry is reported"
+    - "every *.sha256 / *.canonical.json under src/test is declared by a family"
+  gate: pack-hash-stability
+  enforced: advisory
+  target_enforce_date: "2027-03-31"   # ADR-0144
+  ci_producer: ".github/scripts/check-pack-hash-stability.py"
+
 product_bearing_services:
   # ADR-0341 D1 / ADR-0352 phase 3: a service that opens product-bearing contracts pins the PUBLISHED
   # catalog revision each contract was opened under, and no service keeps its own copy of the terms.
@@ -4886,6 +4971,8 @@ security_sensitive_paths:
       - "src/main/kotlin/**/authz/**"
       - "src/main/kotlin/**/*Signer*.kt"
       - "src/main/kotlin/**/*Signature*.kt"
+      - "src/main/kotlin/**/receipt/**"   # ADR-0401 approval-receipt signing, key set and signer selection
+      - "src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"   # ADR-0401 signing input, JCS, DER/JOSE codec
       - "src/main/kotlin/**/*Jwt*.kt"
       - "src/main/kotlin/**/*Mtls*.kt"
       - "src/main/kotlin/**/*Idempoten*.kt"
@@ -4895,6 +4982,8 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/delegation/infrastructure/messaging/DomesticPaymentOutcomeConsumer.kt"
       - "src/main/kotlin/com/openbank/delegation/domain/model/PaymentOutcomeSettlement.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/ApprovalGroupService.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/StatutoryDelegationRuleClient.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/StatutoryDelegationScaClient.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/BusinessSigningService.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/DelegationLifecycleApprovalService.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/DelegationService.kt"
@@ -5002,6 +5091,7 @@ security_sensitive_paths:
     cardholder: []
   openbank-balance-service:
     auth_crypto_payment:
+      - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerBranchBooksClient.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5173,6 +5263,8 @@ security_sensitive_paths:
     cardholder: []
   openbank-ledger-service:
     auth_crypto_payment:
+      - "src/main/kotlin/**/BranchPaymentPlan.kt"
+      - "src/main/kotlin/**/BranchPaymentResource.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       # ADR-0365: own-book posting, payload identity, startup binding and four-eyes controls.
       - "src/main/kotlin/**/Pension*.kt"
@@ -5426,6 +5518,7 @@ catalog_kernel_neutrality:
     - {path: com/openbank/productcatalog/infrastructure/insurance/InsuranceTermLifeInteroperabilityAdapter.kt, reason: "insurance pack external-standard mapper (ADR-0257: packs contribute mappers)"}
     - {path: com/openbank/productcatalog/infrastructure/catalog/CatalogReferenceOfferingSeeder.kt, reason: "pack reference-offering fixtures (ADR-0341)"}
     - {path: com/openbank/productcatalog/infrastructure/persistence/BankV1PackGuard.kt, reason: "v1 adapter needs the banking pack"}
+    - {path: com/openbank/productcatalog/domain/passport/PassportAdmission.kt, reason: "ADR-0380 banking passport read model and admission dry run (EU passport operations, grant states, refusal codes)"}
     - path: com/openbank/productcatalog/infrastructure/rest/PensionRevisionApprovalResource.kt
       reason: "deprecated alias of /approvals while admin-ui and OPA migrate"
       expires: 2027-01-31
@@ -5632,3 +5725,51 @@ repository_root_layout:
     - pacts
     - perf
     - scripts
+
+signing_algorithm_exceptions:
+  # ADR-0391: the bank signs and verifies tokens with ES256. Every remaining RSA (RS*/PS*) use in
+  # the DERIVED inventory (.github/scripts/gen-signing-algorithm-inventory.py — realm templates and
+  # gitops OIDC pins) must be declared here with a reason, an owner and an issue. The gate fails in
+  # BOTH directions: an undeclared RSA use, and a declaration whose row no longer exists (a stale
+  # exception is how a list like this quietly grows). The ids are the inventory row ids:
+  # percent-encoded components, always scoped to the SOURCE FILE. Fail-closed: an UNPINNED
+  # verifier, an explicitly empty pin, an unresolvable valueFrom pin, an unknown `*.alg` client
+  # attribute, a passive (verify-only) RSA key and an unparseable file naming QUARKUS_OIDC_ all
+  # need a declaration here exactly like an RS256 use.
+  # Read by no .rego (not part of the OPA data subset), so editing it restamps no bundle.
+  gate: signing-algorithm-exceptions
+  enforced: true
+  ci_producer: ".github/scripts/check-signing-algorithm-exceptions.py"
+  allowed:
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:openbao:id.token.signed.response.alg"
+      reason: "OpenBao's OIDC auth method verifies ID tokens with RS256 only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:openbank-glitchtip:id.token.signed.response.alg"
+      reason: "GlitchTip's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:goalert:id.token.signed.response.alg"
+      reason: "GoAlert's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-key:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:rsa-generated"
+      reason: "The staff realm must keep an RS256 signing key for the three RS256-pinned ID-token clients above. Removable only when all three accept ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Fcustomers-realm-template.json:openbank-customers:https%3A%2F%2Fchatgpt.com%2Foauth%2Fclient.json:token.endpoint.auth.signing.alg"
+      reason: "The third-party client signs its own client_assertion with RS256; the bank only VERIFIES it with the client's public key and signs nothing with RSA for it."
+      owner: platform-security
+      issue: "#17863"
+    - id: "verifier:openbank-infra%2Fgitops%2Fsandbox-overlays%2Fmcp-customer-edge-private-oidc%2Fcustomer-edge-oidc-env.patch.yaml:Rollout%2Fcustomer-edge%20%2F%20customer-edge:default"
+      reason: "Sandbox overlay only: points customer-edge at the private sandbox issuer, which the ES256 realm cutover does not touch, so the base ES256 pin is deliberately unset (empty value)."
+      owner: platform-security
+      issue: "#17700"
+    - id: "idp:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:kubernetes:jwtAuthorizationGrantAssertionSignatureAlg"
+      reason: "Workload identity (ADR-0177): Kubernetes signs ServiceAccount tokens with RS256 and the realm only VERIFIES them as JWT authorization-grant assertions; the bank signs nothing with RSA here. Moves when the cluster issuer offers ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:webAuthnPolicyPasswordlessSignatureAlgorithms:RS256"
+      reason: "Staff passkeys: some platform authenticators (e.g. Windows Hello) only sign with RS256. The authenticator signs, the realm verifies; ES256 stays first in the list."
+      owner: platform-security
+      issue: "#17863"

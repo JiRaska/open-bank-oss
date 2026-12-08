@@ -109,6 +109,35 @@ gates:
     run: |
       python3 .github/scripts/check-no-openbank-io-keys.py
 
+  # Issue #16617 layers 1 and 5: the MCP conformance lane (mcp-conformance.yml) boots the real
+  # service, so it runs only on mcp-service PRs and nightly. These keep both of its checkers
+  # falsified on EVERY PR, without network or Node: each sabotaged stub (leaky tool list, callable
+  # tool, open customer root, missing resource_metadata, a fixed deviation, a 5xx, a leaked class
+  # name, a wrong endpoint, a dead target) must turn the checker red.
+  - id: mcp-inspector-conformance-falsifiable
+    name: "MCP Inspector conformance checker stays falsifiable (#16617)"
+    group: api
+    mode: enforced
+    rationale: "The MCP conformance lane asserts the anonymous tool list is empty, no registry tool is callable without a token, and the customer root answers 401 with an RFC 9728 resource_metadata pointer. A checker that cannot go red would report a fail-open MCP server as conformant; this proves each assertion still fails against a stub built to violate it."
+    review_after: "2027-06-02"
+    budget_seconds: 30
+    min_subjects: 8
+    selftest_exempt: "is-a-test-suite - the run: IS the checker's own --self-test over sabotaged stubs, which fails when any assertion stops rejecting its violation"
+    run: |
+      python3 .github/scripts/mcp-inspector-conformance.py --self-test
+
+  - id: mcp-jsonrpc-fuzz-falsifiable
+    name: "MCP JSON-RPC fuzz invariants stay falsifiable (#16617)"
+    group: api
+    mode: enforced
+    rationale: "The tools/call fuzz run asserts no 5xx, no leaked internals and a well-formed JSON-RPC envelope, and refuses to call a run clean when the target is not the MCP endpoint at all. This proves each of those verdicts still goes red against a stub that violates it."
+    review_after: "2027-06-02"
+    budget_seconds: 30
+    min_subjects: 7
+    selftest_exempt: "is-a-test-suite - the run: IS the checker's own --self-test over sabotaged stubs, which fails when any invariant stops rejecting its violation"
+    run: |
+      python3 .github/scripts/mcp-jsonrpc-fuzz.py --self-test
+
   - id: apt-pin-verdicts-falsifiable
     name: "apt pin freshness verdicts stay reachable (#15483)"
     group: lint
@@ -189,6 +218,27 @@ gates:
     selftest_exempt: "is-a-test-suite — the gate IS the fixture harness: every refusal path runs against a fake transport and must fail for its stated reason"
     run: |
       python3 .github/scripts/verify-added-checksums.py --self-test
+
+  # Static, Gradle-free twin of services-ci.yml's `verification-metadata (<shard>)` job.
+  # That job runs only for the modules derive-verification-modules.py selects, and the
+  # catalog at openbank-libs/gradle/libs.versions.toml selected none: #17978 (aws-sdk) and
+  # #16717 (quarkus-bom) both merged without checksums and reddened every later PR. This
+  # gate is not path-scoped: it diffs the effective coordinate set base -> head on every PR.
+  - id: dependency-bump-has-verification-metadata
+    name: "Every dependency version a PR introduces has an entry in gradle/verification-metadata.xml (enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: "#17978 bumped aws-sdk 2.59.10 -> 2.59.11 with no checksums and #16717 did the same for quarkus-bom 3.40.1.2; the Gradle verification job was skipped on both because its module selector never matched the real catalog path, so main stayed green and every later awssdk/Quarkus PR went red. Replayed over the last 150 first-parent catalog/build-script commits on main this flags exactly those two."
+    review_after: "2027-06-04"
+    budget_seconds: 20
+    min_subjects: 50   # 122 referenced, versioned coordinates on 2026-12-04
+    selftest_inputs: [".github/scripts/check-dependency-bump-verification.py"]
+    selftest: python3 -I .github/scripts/check-dependency-bump-verification.py --self-test
+    selftest_expect: pass
+    run: |
+      python3 -I .github/scripts/check-dependency-bump-verification.py --base "${PR_DIFF_BASE}"
 
   - id: test-intelligence-ecosystem
     name: "Test Intelligence producer/runtime/projection contract (ADR-0273, enforced)"
@@ -1128,6 +1178,36 @@ gates:
         --baseline .github/single-replica-rollout-strategy-baseline.txt \
         --canary-baseline .github/canary-rollout-realisable-baseline.txt
 
+  - id: rbac-certificate-keys
+    name: "no gitops RBAC grant may read a Secret holding a cert-manager private key (enforced)"
+    group: gitops
+    mode: enforced
+    budget_seconds: 20
+    rationale: >-
+      RBAC cannot narrow a grant to one field, so anything that may get a Certificate's Secret to copy
+      its public ca.crt also reads tls.key. The first draft of the edge gateway's dedicated
+      client-identity CA (#16847) granted exactly that to a trust-projection identity, which would
+      have let it impersonate the gateway. Scope is derived from every cert-manager Certificate;
+      Roles, ClusterRoles reached through a RoleBinding, a ClusterRoleBinding or an aggregate-to label,
+      and aggregated ClusterRoles (reported as uncheckable) are all judged, and an unparseable
+      non-template YAML file is a finding rather than a skip.
+    review_after: "2027-06-01"
+    verified: >-
+      2026-12-02 -- 84 Certificate secrets in gitops, 0 findings and no baseline. The draft commit's
+      eso-edge-gateway-trust-reader Role (resourceNames [edge-backend-client-tls]) fails the gate with
+      exactly that one finding. The self-test (19 cases) covers Role and ClusterRole with
+      ClusterRoleBinding, RoleBinding to a ClusterRole in and outside the key's namespace, verbs
+      get/list/watch/*, resources *, apiGroups * and a foreign group, aggregate-to labels, an
+      aggregated ClusterRole bound and unbound, and an unparseable file vs a Helm template. Each of
+      nine sabotages (drop ClusterRoles, ClusterRoleBinding, RoleBinding, resources *, list/watch/*,
+      the apiGroups check, aggregate-to, aggregationRule, unparseable reporting) turns it red.
+    min_subjects: 50   # 84 Certificate secrets today (2026-12-02)
+    selftest: python3 .github/scripts/check-no-rbac-read-of-certificate-keys.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-rbac-read-of-certificate-keys.py"]
+    run: |
+      python3 .github/scripts/check-no-rbac-read-of-certificate-keys.py
+
   - id: public-workload-ha
     name: "publicly routed workloads run >= 2 replicas, a PDB and a node spread (enforced, baseline-ratcheted)"
     group: gitops
@@ -1625,6 +1705,32 @@ gates:
     run: |
       python3 .github/scripts/check-alert-window-vs-subject-period.py --enforce
 
+  # Absence-coverage ratchet (2026-12-04, #18145). An alert over a series that DISAPPEARS
+  # evaluates to an empty vector, which is "no alert" -- silent exactly when the subject is most
+  # broken. New critical/warning alerts must cover absence themselves (absent(), or `or vector()`)
+  # or declare `absence: covered-by:<Alert>` (validated against that alert's absent() metrics) or
+  # `absence: not-applicable:<reason>`. The 286 pre-existing gaps are baselined shrink-only;
+  # #18145 tracks burning that baseline down (critical / money-path first). Alert names must be
+  # unique, because the baseline and covered-by pointers key on them. ENFORCED.
+  - id: alert-absence-coverage
+    name: "critical/warning alerts declare what happens when their series vanish (#18145, enforced)"
+    group: gitops
+    budget_seconds: 24
+    mode: enforced
+    rationale: >-
+      321 critical/warning alerts on 2026-12-04, 35 covered against absence. A scrape break, a
+      deleted pod or a gauge that registers only after its first run turns every other one into
+      "no data", which Prometheus reports as healthy; the fleet audit found absence alerts only
+      where someone had already been burned. A covered-by pointer is checked against the target
+      alert's own absent() metrics, so the cheap lie (pointing at an unrelated rule) fails.
+    review_after: "2027-03-04"
+    min_subjects: 250   # 321 critical/warning alerts in gitops PrometheusRules on 2026-12-04
+    selftest_inputs: [".github/scripts/check-alert-absence-coverage.py"]
+    selftest: |
+      python3 .github/scripts/check-alert-absence-coverage.py --self-test
+    run: |
+      python3 .github/scripts/check-alert-absence-coverage.py --enforce
+
   # Alert-rule hygiene ratchet (2026-11-14). The week's top flappers were the rules whose noise
   # cannot be judged by reading them -- statistical bands and linear projections -- and none
   # had been replayed against history before it shipped. New alerts need `for:` >= 1m (or a
@@ -1852,6 +1958,29 @@ gates:
       python3 .github/scripts/check-oidc-client-secret-wiring.py --selftest
     run: |
       python3 .github/scripts/check-oidc-client-secret-wiring.py --enforce
+
+  # The INBOUND sibling: a `quarkus.oidc` block naming a client-id introspects as that client
+  # whenever a token cannot be verified locally, and without a secret Keycloak answers 401
+  # invalid_client (campaign-service, 2026-12-01). Silent until the first such token arrives.
+  - id: oidc-inbound-introspection-secret
+    name: "inbound OIDC client-id carries its secret for token introspection (issue #17800, enforced, baseline-ratcheted)"
+    group: gitops
+    mode: enforced
+    rationale: >-
+      Measured 2026-12-01 over every application[-profile].y(a)ml, flattened (nested, dotted and
+      "%profile" forms) and including named tenants: 70 services with inbound OIDC config, 7 with
+      a client-id block and no secret. One (campaign) was failing live with 401 invalid_client;
+      none of the others logged an introspection call in 7 days. Engagement is fixed with the
+      gate; the other six are baselined. Fail-closed: an unparseable file, an unparsed OIDC
+      shape, an empty walk and a stale baseline entry are all errors.
+    review_after: '2027-06-01'
+    min_subjects: 35   # 70 measured 2026-12-01; half
+    budget_seconds: 30
+    selftest: python3 .github/scripts/check-oidc-inbound-introspection-secret.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-oidc-inbound-introspection-secret.py"]
+    run: |
+      python3 .github/scripts/check-oidc-inbound-introspection-secret.py --enforce
 
   # A GitOps config that DECLARES a messaging channel must not deploy ahead of an image
   # that can SERVE it. openbank-card-issuance-service died at boot for an hour on
@@ -2453,6 +2582,7 @@ gates:
     budget_seconds: 187   # a real test suite; 187 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-11-18
     run: |
       python3 -m unittest discover -s openbank-infra/scripts -p '*_test.py' -v
+      python3 openbank-infra/scripts/lib/test-merge-image-inventory.py
       python3 -m unittest discover -s .github/scripts -p '*_test.py' -v
       python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v
       python3 -m unittest discover -s perf/tests -p 'test_*.py' -v
@@ -3051,6 +3181,29 @@ gates:
     selftest: python3 .github/scripts/check-governance-lineage.py --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-governance-lineage.py", ".github/scripts/check-event-consumer-liveness.py"]
+
+  # A money-path service whose DEPLOYED GitOps pin provably predates a registered SECURITY fix to
+  # a shared runtime library it links — the fix is on main, every rebuilt service gets it, but a
+  # service not rebuilt since is still running the vulnerable bytes. Live on 2026-12-01 for
+  # openbank-transaction-service (pin sandbox-9e765663, pre-fix) vs #17755 (openbank-libs-runtime).
+  # Reconcile detects libs-induced staleness but excludes deploy-held services and has no
+  # PR-visible signal, so the condition can persist invisibly. ADVISORY: a fleet deploy-state
+  # condition is not fixable in the PR under review, so it warns rather than blocking the queue.
+  # A lag under a deploy_hold is reported, never failed (the hold is the dated accounting).
+  - id: security-libs-rollout-lag
+    name: "money-path pin predates a shared-library security fix (advisory)"
+    group: registry
+    mode: advisory
+    verified: "2026-12-02 — on origin/main 707871bc the fix #17755 is <48h old so every lag is within the SLA grace window (0 LAG); forcing the grace to 0 reproduces the real-tree verdict — 22 non-held money-path services LAG and 5 held (transaction/billing/lending/interest/card-processing) are correctly reported HELD not failed"
+    rationale: "A security fix to a shared runtime library does not auto-redeploy its unchanged consumers; a money-path pod can keep running the pre-fix library bytes with no signal. This flags a deployed pin that provably predates a registered shared-lib security fix, exempting deploy-held services whose lag is already accounted for."
+    review_after: "2027-06-02"
+    budget_seconds: 90
+    min_subjects: 10
+    selftest: python3 .github/scripts/check-security-libs-rollout-lag.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-security-libs-rollout-lag.py", "openbank-libs/governance/rules.yaml"]
+    run: |
+      python3 .github/scripts/check-security-libs-rollout-lag.py --root .
 
   # issue #2412 (third residual). openbank-mcp-service masks PII on every tool result
   # UNCONDITIONALLY — deliberately, since a switch that can turn a declared control off is how
@@ -4414,6 +4567,34 @@ gates:
     run: |
       python3 .github/scripts/gen-ai-governance-snapshot.py --check
 
+  - id: signing-algorithm-inventory-drift
+    name: "signing-algorithm inventory is derived from realm templates + gitops OIDC pins (ADR-0391, enforced)"
+    group: registry
+    budget_seconds: 60   # CI measured 30.5s / 35.8s (self-test + full gitops + service-config scan)
+    mode: enforced
+    min_subjects: 80   # inventory rows: realm defaults/keys, client overrides, every verifier pin
+    rationale: "The admin UI's RSA-vs-EC view must be what the tree configures, not a hand-kept list; a stale derived file would show an RS256 client that was removed, or hide one that was added."
+    review_after: "2027-06-01"
+    selftest: python3 .github/scripts/gen-signing-algorithm-inventory.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/gen-signing-algorithm-inventory.py"]
+    run: |
+      python3 .github/scripts/gen-signing-algorithm-inventory.py --check
+
+  - id: signing-algorithm-exceptions
+    name: "every RSA token-signing use is a declared exception, and no declaration is stale (ADR-0391, enforced)"
+    group: registry
+    budget_seconds: 60   # CI measured 30.5s / 35.8s (self-test + full gitops + service-config scan)
+    mode: enforced
+    min_subjects: 80   # same inventory rows (the declared exception count lives in rules.yaml only)
+    rationale: "After the ES256 cutover an RS256 client or verifier pin is either a deliberate, owned exception or a regression; nothing else distinguishes the two. Stale declarations fail too, so the exception list can only shrink by being noticed."
+    review_after: "2027-06-01"
+    selftest: python3 .github/scripts/check-signing-algorithm-exceptions.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-signing-algorithm-exceptions.py", ".github/scripts/gen-signing-algorithm-inventory.py"]
+    run: |
+      python3 .github/scripts/check-signing-algorithm-exceptions.py
+
   - id: agent-merge-recorder-selftest
     name: "agent-merge recorder maps agent PRs to merge evidence and fails closed (ADR-0031 phase 3, enforced)"
     group: registry
@@ -4724,6 +4905,41 @@ gates:
     selftest_inputs: [".github/scripts/check-nonnull-jaxrs-params.py"]
     run: |
       python3 .github/scripts/check-nonnull-jaxrs-params.py --root .
+
+  - id: customer-party-header-reads
+    name: "X-Customer-Party-Id read only via CustomerContext ratchet (issue #17843, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "Ownership checks gated on the X-Customer-Party-Id header's presence fail open for a customer-acting caller that omits it. CustomerContext decides from the verified azp; this ratchet keeps new direct header reads out and shrinks the 2026-12-01 baseline as services migrate (#17843)."
+    review_after: "2027-06-01"
+    budget_seconds: 30
+    min_subjects: 1900   # 3855 measured 2026-12-01; half, so the fleet can shrink without a red
+    selftest: python3 .github/scripts/check-customer-party-header-reads.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-customer-party-header-reads.py"]
+    run: |
+      python3 .github/scripts/check-customer-party-header-reads.py --root .
+
+  # third-party-image-digest-pin: a floating tag is a pointer its owner can move. The analytics
+  # ClickHouse tag moved, a restart pulled the new image and an auth regression arrived with no
+  # commit to blame (#17797). 222 unpinned references (193 baselined keys) at introduction; the
+  # ratchet only tightens, and a baselined reference that gets pinned fails as STALE until its line
+  # is removed. In-house openbank-* images are governed by deploy pins and are out of scope.
+  - id: third-party-image-digest-pin
+    name: "third-party images under gitops are digest-pinned, baseline-ratcheted (issue #17797, enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "A tag-only third-party image can change under a running service on any pod restart, with no repo diff; a digest cannot move, and the unpinned set is fully decidable from the manifests."
+    budget_seconds: 20   # ~2s locally via run-gates.py --only; generous first setting
+    review_after: "2027-06-01"
+    selftest: python3 .github/scripts/check-third-party-image-digest-pin.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-third-party-image-digest-pin.py"]
+    # Templated refs (${REG}/x:1) with a literal tag count as unpinned (0 in the tree today); a
+    # templated tag/digest, or a ref with a space inside a template, is not judged (see script docstring).
+    min_subjects: 120   # 249 references scanned 2026-12-01; roughly half, so pinning can shrink it
+    run: |
+      python3 .github/scripts/check-third-party-image-digest-pin.py --root .
 
   # Every JAXP XML factory comes from com.openbank.libs.xml.SecureXml (openbank-libs-domain),
   # which closes every external-entity vector in one place. A parse site that builds its own
@@ -5870,7 +6086,9 @@ gates:
     review_after: "2027-04-23"
     # Re-derived 2026-11-02 (#14370) per derive-gate-observability-budgets.py, ceil(max(p95*3,
     # max*1.5, 5)): p95 ~9.8s, max 10.1s over 24 runs. 10 failed on budget alone with passing content.
-    budget_seconds: 30
+    # Raised to 60 (#18205): the self-test now also renders and expands both lane files and the
+    # synthetic over-ceiling shape; measured 32.4s locally against the old 30.
+    budget_seconds: 60
     min_subjects: 83
     selftest: |
       python3 .github/scripts/generate-service-ci-jobs.py --self-test
@@ -6202,6 +6420,27 @@ gates:
     run: |
       python3 .github/scripts/check-flyway-version-commit-order.py --enforce
 
+  # Pre-merge half of flyway-version-commit-order. Every PR and merge-train carrier is judged
+  # against PR_DIFF_BASE, the merge-base ci.yml resolves NOW (for a carrier: current main), so
+  # a migration numbered at or below what main already holds, or added after a higher one in
+  # the carrier's member order, fails before it lands instead of crash-looping the service (#5628). The history-based gate above stays as the backstop.
+  - id: flyway-version-above-base
+    name: "Added Flyway migration version must exceed the base's max for its service (issue #5628, enforced)"
+    group: data
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    budget_seconds: 20   # self-test builds one small git repo (<1 s); the gate is one diff + one ls-tree
+    min_subjects: 40     # 66 services with versioned migrations on main (2026-12-03)
+    rationale: "Two PRs racing for Flyway versions in one service each pass CI against their own base; the lower-numbered one then lands after the higher one and validateOnMigrate refuses to boot (#5628, security-scanner 4h+ CrashLoopBackOff). The merge train runs every carrier on current main, so it is decidable pre-merge: every added migration must be above the base's max AND strictly increasing in introduction order (git log --reverse base..HEAD, i.e. carrier member order, the order the squash merges land), so V52-then-V51 across two members is refused even though the set looks fine. Names the file; out-of-order services and KNOWN_VIOLATIONS are exempt."
+    review_after: "2027-06-03"
+    selftest_inputs: [".github/scripts/check-flyway-version-commit-order.py"]
+    selftest: |
+      python3 .github/scripts/check-flyway-version-commit-order.py --selftest
+    selftest_expect: pass
+    run: |
+      python3 .github/scripts/check-flyway-version-commit-order.py --base "${PR_DIFF_BASE}" --enforce
+
   # Guard the silent SmallRye Config / SnakeYAML footgun: a duplicate mapping
   # key is NOT merged — the last occurrence wins and earlier ones are silently
   # dropped to library defaults, so a boot smoke-test never catches it. Flags
@@ -6507,6 +6746,45 @@ gates:
     selftest_inputs: [".github/scripts/check-kafka-dotted-keys.py"]
     run: |
       python3 .github/scripts/check-kafka-dotted-keys.py --root .
+
+  - id: no-tenant-dimension
+    name: "no tenant / legal-entity column in migrations (ADR-0152, ADR-0394, advisory)"
+    group: data
+    mode: advisory
+    budget_seconds: 15
+    verified: "2026-12-02 — 0 findings over 804 migrations on origin/main; planted ALTER TABLE ADD COLUMN legal_entity_id fails it"
+    rationale: >-
+      ADR-0152 forbids a tenant dimension and ADR-0394 reaffirms one deployment per licensed
+      entity, so the licensed entity is a property of the deployment, never a column. An applied
+      Flyway migration is immutable, so the PR that adds tenant_id / legal_entity_id /
+      licensed_entity_id is the only cheap moment to stop it. Baseline is empty (measured).
+    review_after: '2027-06-02'
+    min_subjects: 400   # 804 migration files measured 2026-12-02
+    selftest: python3 .github/scripts/check-no-tenant-dimension.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-tenant-dimension.py"]
+    run: |
+      python3 .github/scripts/check-no-tenant-dimension.py --root .
+
+  - id: no-hardcoded-market-constraint
+    name: "no hard-coded home country / operating-mode CHECK in new migrations (ADR-0394, advisory)"
+    group: data
+    mode: advisory
+    budget_seconds: 15
+    verified: "2026-12-02 — 0 new findings over 804 migrations; 4 historical constraints baselined (product-catalog V17, account-service V37); planted CHECK fails it"
+    rationale: >-
+      ADR-0394 makes the home market and the cross-border operating modes deployment
+      configuration, not schema. A CHECK comparing a country column to a home-country literal or
+      closing the mode vocabulary to IN ('FOS', ...) bakes one entity's market into every
+      deployment. Historical applied migrations are baselined per (file, kind); a baseline entry
+      whose file no longer carries the constraint is reported stale.
+    review_after: '2027-06-02'
+    min_subjects: 400   # 804 migration files measured 2026-12-02
+    selftest: python3 .github/scripts/check-no-hardcoded-market-constraint.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-hardcoded-market-constraint.py"]
+    run: |
+      python3 .github/scripts/check-no-hardcoded-market-constraint.py --root .
 
   - id: trace-contract-heap
     name: "trace-contract modules declare an explicit test JVM heap (2026-11-18 OOMs, enforced)"
@@ -7234,6 +7512,25 @@ gates:
     selftest_inputs: [".github/scripts/check-oidc-tls-verification-profile.py"]
     run: |
       python3 .github/scripts/check-oidc-tls-verification-profile.py
+  # Quarkus OIDC checks `aud` on a bearer token only when `token.audience` is set; the tenant's
+  # client-id is never the expected audience. A tenant without it accepts every token its realm
+  # signs, whoever it was minted for (issue #17835). Only 2 of 72 tenants set it, and the `openbank`
+  # realm has no per-service audience mapper, so this is a RATCHET: the fleet is baselined, new
+  # tenants must declare an audience, a baselined tenant that gains one must leave the list.
+  - id: oidc-inbound-token-audience
+    name: "inbound OIDC tenant declares token.audience (issue #17835, enforced, baseline-ratcheted)"
+    group: security
+    budget_seconds: 20
+    mode: enforced
+    rationale: "Without `token.audience` an inbound tenant accepts any validly signed token of its realm - the issuer binds the token to the realm, nothing binds it to this service. Setting the key before the realm issues the audience turns every call into a 401, so the existing 70 tenants are baselined and only new ones are gated; fail-closed on unparseable YAML, unparsed OIDC shapes, an empty walk and a stale baseline entry."
+    review_after: "2027-06-01"
+    verified: "2026-12-01 -- real tree: PASS with 70 baselined tenants; removing fetch-broker's `token.audience` turns it red with a finding naming the tenant. Self-test falsifies: a missing audience (default, dotted, named, profile-file, %prod-only, public-key, hybrid, blank-value), a stale baseline entry (compliant or gone), a new tenant next to baselined ones, an unparseable file, an unparsed shape and an empty walk, against compliant controls (audience set, list, expression, tenant-enabled false, enabled false, web-app, %dev/%test-only, env entry vs a comment mention). Sabotaging the audience check or the offender collection makes the self-test fail."
+    min_subjects: 35   # 70 services with inbound oidc config measured 2026-12-01; half
+    selftest: python3 .github/scripts/check-oidc-inbound-token-audience.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-oidc-inbound-token-audience.py"]
+    run: |
+      python3 .github/scripts/check-oidc-inbound-token-audience.py --enforce
   - id: pr-build-cloud-credentials
     name: "reusable PR build lane carries no cloud credentials (enforced)"
     group: security
@@ -8682,6 +8979,27 @@ gates:
     run: |
       python3 .github/scripts/check-product-revision-pinned.py --root .
 
+
+  # ADR-0394 D7 - governed pack hashes (fincrime packs, fraud thresholds, filed returns, ledger year
+  # close, and the baselined product IR / catalog / compliance / AML / schedule families) are signed or
+  # pinned on live contracts; a refactor that changes one breaks them silently. Families + goldens are
+  # declared in openbank-libs/governance/pack-hash-families.yaml; each module's own test asserts
+  # input -> hash, this gate keeps the goldens declared and append-only.
+  - id: pack-hash-stability
+    name: "governed pack-hash goldens are declared, present and append-only (ADR-0394 D7, advisory)"
+    group: kotlin
+    mode: advisory
+    rationale: "A pinned or signed content hash breaks every contract carrying it when its canonical form changes; the module test catches the change only until someone rewrites the golden to match, which is the edit this gate reports."
+    review_after: "2027-03-31"
+    verified: "2026-12-02 - 10 families, 5 with goldens and 5 baselined missing_golden, 0 findings on the real tree. --self-test 12 cases (modified/deleted file golden, changed inline literal, undeclared golden, stale and re-entering baseline, unreadable base); disabling the file-golden comparison turns the self-test red; modifying fraud-count-pack.sha256 in a scratch commit on the real tree is red (--enforce exit 1)"
+    budget_seconds: 10
+    min_subjects: 5   # 10 declared families at introduction (2026-12-02)
+    needs_base: optional
+    selftest: python3 .github/scripts/check-pack-hash-stability.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-pack-hash-stability.py"]
+    run: |
+      python3 .github/scripts/check-pack-hash-stability.py --root . --base "${PR_DIFF_BASE:-}"
 
   - id: dr-restore-orchestration
     name: "DR restore transport, result validation and owned cleanup"
