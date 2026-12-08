@@ -301,9 +301,26 @@ The edge forwards the active profile as the grantee and the authenticated
 human as the accepting actor. For an organization, delegation-service verifies
 the human's sole mandate before consuming their acceptance challenge.
 
+## Assistant limits (ADR-0400)
+
+`/customer/v1/mcp/grants/{grantId}/spending-mandate` (GET, PUT, DELETE) and
+`/customer/v1/mcp/grants/{grantId}/validity` (PUT) let the customer read and change the spending
+mandate of one connected assistant's access to one account, and end that access earlier. Personal
+app session only. Lowering a limit needs no SCA; creating a first mandate, raising or removing one
+needs an SCA challenge whose dynamic linking covers `mcp-mandate:` + the new mandate's
+`mandateSha256`, which delegation-service consumes.
+
 ## Payee directory account lookup
 
 `POST /customer/v1/directory/payee` picks the account a contact payment lands on from
 account-service's account list for the payee. That list is a paged object (`data` plus
 `pagination`); a bare array and an `items` envelope are read the same way, so a change of
 envelope upstream cannot silently turn every lookup into "no payee for that number".
+
+### Statutory delegation collection
+
+A customer uses the verified company profile for
+`/customer/v1/delegations/statutory-operations`. The edge forwards the resolved company and
+authenticated human separately. It creates a device approval from the current frozen operation
+after the customer reads the terms. The app supplies its own idempotency keys for starting a
+collection or device approval. The edge serves these responses with `Cache-Control: no-store`.

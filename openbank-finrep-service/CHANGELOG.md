@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v0.20.0...finrep-service-v0.21.0) (2026-12-08)
+
+
+### Features
+
+* **ledger,balance:** book inter-branch payments and reconcile branch books ([#17054](https://github.com/JiRaska/open-bank-oss/issues/17054)) ([80cd852](https://github.com/JiRaska/open-bank-oss/commit/80cd852c0bd4063efc29bef961b72e470ff3a416))
+
 ## [0.20.0](https://github.com/JiRaska/open-bank-oss/compare/finrep-service-v0.19.2...finrep-service-v0.20.0) (2026-11-20)
 
 

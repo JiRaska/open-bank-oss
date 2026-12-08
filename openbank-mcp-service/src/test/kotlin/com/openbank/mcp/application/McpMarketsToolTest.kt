@@ -35,11 +35,16 @@ class McpMarketsToolTest {
         }
         override fun getGrant(grantId: String): JsonNode {
             calls += "get" to grantId
-            return mapper.readTree("""{"grantId":"$grantId","hostCountry":"SK","state":"ACTIVE"}""")
+            return mapper.readTree(
+                """{"grantId":"$grantId","hostCountry":"SK","state":"ACTIVE","evidenceRef":"synthetic evidence"}""",
+            )
         }
         override fun simulateAdmission(request: JsonNode): JsonNode {
             calls += "simulate" to request
-            return mapper.readTree("""{"admitted":true,"reasons":[]}""")
+            return mapper.readTree(
+                """{"wouldAdmit":true,"decision":"ADMIT_IF_SUBJECT_EVIDENCE","matchingGrantIds":["$GRANT"],
+                   "candidates":[{"grantId":"$GRANT","checks":[{"check":"GRANT_APPROVED","outcome":"PASSED"}]}]}""",
+            )
         }
     }
 
@@ -67,7 +72,7 @@ class McpMarketsToolTest {
         assertThat(calls.single()).isEqualTo(
             "list" to mapOf("hostCountry" to "SK", "state" to "ACTIVE", "limit" to "10"),
         )
-        assertThat(result.content.single().text).contains("ACTIVE")
+        assertThat(result.content.single().text).contains("\"items\"", "\"grantId\":\"$GRANT\"", "\"state\":\"ACTIVE\"")
         // Comes back through the shared shaping path: wrapped as untrusted data, like every other tool.
         assertThat(result.content.single().text).startsWith(McpUntrustedData.wrap("").substringBefore("\n"))
     }
@@ -77,6 +82,8 @@ class McpMarketsToolTest {
         val result = registry.call("markets.get_grant", mapper.readTree("""{"grantId":"$GRANT"}"""), ctx)
         assertThat(result.isError).isFalse()
         assertThat(calls.single()).isEqualTo("get" to GRANT)
+        assertThat(result.content.single().text).contains("\"grantId\":\"$GRANT\"")
+            .doesNotContain("evidenceRef", "synthetic evidence")
 
         assertThatThrownBy { registry.call("markets.get_grant", mapper.readTree("""{"grantId":"../x"}"""), ctx) }
             .isInstanceOf(IllegalArgumentException::class.java)
@@ -95,7 +102,7 @@ class McpMarketsToolTest {
         assertThat(sent.fieldNames().asSequence().toSet()).isEqualTo(
             setOf("bankId", "establishmentId", "hostCountry", "mode", "revisionId", "channel", "customerSegment"),
         )
-        assertThat(result.content.single().text).contains("admitted")
+        assertThat(result.content.single().text).contains("\"wouldAdmit\":true", "\"matchingGrantIds\":[\"$GRANT\"]")
     }
 
     @Test

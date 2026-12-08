@@ -1,0 +1,10 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://open-bank.tech/vex/markets",
+  "author": "OpenBank Security",
+  "version": 1,
+  "notes": [
+    "Initial overlay for the Markets content module (ADR-0394 D7, PR #18070). Release findings stay under investigation until component-specific triage is recorded here."
+  ],
+  "statements": []
+}
