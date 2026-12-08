@@ -27,6 +27,15 @@ reference/counterparty/amount/date). Holds customer financial movement data.
 
 ### Outbound reversal evidence for complaint investigations
 
+Branch reversal status, durable counterpayment intent and both lifecycle events commit in one
+database transaction. The original version/status check serialises competing reversal requests;
+a failed insert/event rolls back every effect. Accounts and booking contexts are swapped from
+the original immutable payment, so a current account/market outage cannot reroute a refund.
+Reversal idempotency is bound to the original subject. Existing patient branch recovery and
+bank/digest-bound Ledger receipts cover caller loss before dispatch and lost acknowledgements.
+`REVERSED` is acceptance of the durable intent, not a claim of completed settlement; the linked
+reversal's terminal event proves completion. Original synthetic origin is retained.
+
 `TransactionInitiated` may now include `reversalOf`, copied from the persisted reversal row.
 It is an internal transaction identifier, not a free-text reason or a claim that the reversal
 completed. The existing transactional outbox publishes it on the already protected transaction
@@ -755,3 +764,45 @@ revert the change.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## Account booking projection rollout — #16356
+
+A forged, replayed or conflicting AccountCreated context can attribute a payment to
+the wrong company, FOS perimeter or branch. The projection accepts the versioned
+booking-context shape and retains its evidence. Conflicting evidence for an existing
+account is rejected. The Kafka producer identity and its topic write ACL remain a
+trust boundary; payload validation alone does not authenticate the source.
+
+The initial rollout keeps account booking projection and attributed posting disabled.
+Before enabling them, verify the trusted admission producer, account/catalog receipt
+flow, projection reconciliation and historical backfill. Legacy accounts with unknown
+attribution must remain explicit in the source controls.
+
+A stopped consumer must remain observable and recoverable. The changed input channel
+declares retry/dead-letter handling with its service topic and write ACL. Recovery
+tests cover the Kafka projection; the reporting worker separately verifies the frozen
+source digest and replays without querying customer services.
+
+## ADR-0380 B2 — Ledger trusts Transaction as the synthetic-origin relay for branch payments
+
+Ledger grants Transaction's verified service-account client synthetic-origin relay only on `/api/v1/journals/branch-payments/synthetic`. The branch-payment workflow forwards the origin persisted with the payment. The OPA action set and service-wide synthetic allowlist stay unchanged.
+
+**Spoofing / tampering.** A stolen Transaction credential could mark a branch payment synthetic and so
+drop it from Ledger's BUSINESS aggregates. The matched resource method checks the verified client, and
+the receipt binds the origin so a retry with a different origin conflicts. Residual risk: the credential
+remains the control for this route. Rotate it on suspicion. Rollback: removing the matched-method grant
+makes the synthetic path refuse the claim.
+
+## ADR-0380 B2: attributed cash and inter-branch clearing
+
+Transaction pins the authoritative account contexts before starting its payment workflow. A known branch cannot be paired with an unknown account or another bank. The same Account response must supply a denomination matching the payment currency for each branch leg: missing or different currency refuses before persistence, including incoming credits that have no source hold. Real HTTP tests prove both refusals leave no transaction or Ledger request. The new Account reader uses the named Transaction M2M client; its OPA grant is read-only and the adapter exposes only the id and booking context. Recovered activities use the stored route. Branch FX and transfers to unattributed legacy/home accounts fail closed pending their own route evidence.
+
+Only the named Transaction principal can call the Ledger branch-payment endpoint. A durable key binds the bank, both account/book legs, dates, currency, amount, actor and synthetic origin. A row lock serialises competing retries; both journals, booked events and receipt commit in one transaction. A failed second book leaves neither money nor receipt. Receipt bindings and final journal ids are immutable. Ledger book registration rejects another bank. Existing journal reversals preserve book provenance; a generic reversal of just one clearing side creates a detectable reconciliation break and is not an approved inter-branch reversal workflow.
+
+Independent reconciliation checks every book and bank, native-currency clearing positions and each payment pair's elimination; opposite corrupt pairs cannot hide in the bank net. Synthetic journals are excluded from BUSINESS controls. Reader/schema deployment precedes writers, no historic attribution is inferred, existing projection and branch launch restrictions remain. Rollback stops new writers and retains contexts, receipts, journals and evidence.
+
+The branch workflow is a new Temporal type: dispatch is asynchronous and recoverable from a persisted pending row. Its holds do not expire during an uncertain posting; hold/post/complete retries remain durable. This deliberately retains the reservation while operational stuck-saga controls report an unresolved operation, rather than returning funds that Ledger may already have booked.
+
+ADR-0380 B2 accounting-capability admission uses the same `BranchPaymentCurrency` contract as Ledger. Valid but unbacked ISO denominations (for example PLN/HUF/CHF) refuse before persistence and before the non-expiring branch reservation. Ledger validates the capability before its receipt transaction and maps the closed capability exhaustively, so extending admission without implementing the posting mapping fails compilation. Real HTTP tests assert refusal, no durable transaction and no hold/Ledger request.
+
+A confirmed `422 INSUFFICIENT_FUNDS` from Balance terminates branch payment cover and durably records the failed transaction. Temporary errors and uncertain outcomes keep retrying the same operation. This prevents a refused payment from settling when money arrives later.

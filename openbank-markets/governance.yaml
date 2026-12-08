@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# Per-module governance manifest (ADR-0071). openbank-markets is the Market as Code content module
+# (ADR-0394 D7): market manifests (bills of materials over signed domain packs), their loader and
+# validator. A library, not a service: no datastore, no endpoint, no deployment, no customer data.
+# Schema: openbank-libs/governance/governance.schema.json
+dataDomain: products
+primaryDatastore: none
+ownsNoDatabase: true
+dataLineageRole: internal
+dataClassification: public
+retentionPolicy: not applicable (no data; market manifests are source code)
+evidenceExported: false

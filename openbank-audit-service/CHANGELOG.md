@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.33.0...audit-service-v0.34.0) (2026-12-08)
+
+
+### Features
+
+* **delegation:** customer MCP operator controls and connection lifecycle events ([#17995](https://github.com/JiRaska/open-bank-oss/issues/17995)) ([dd3d372](https://github.com/JiRaska/open-bank-oss/commit/dd3d372534a7c65e8b29091ba2f2cc08f0297c47))
+
 ## [0.33.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.32.2...audit-service-v0.33.0) (2026-12-05)
 
 

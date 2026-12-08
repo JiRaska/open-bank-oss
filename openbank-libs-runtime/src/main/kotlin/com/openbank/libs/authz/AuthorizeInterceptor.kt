@@ -255,7 +255,7 @@ class AuthorizeInterceptor {
                 decision.reason ?: "unspecified",
             )
             m2mDecisionLine(annotation.action, query.principal.id, "deny", decision.reason)?.let(log::info)
-            throw PolicyDeniedException(decision.reason ?: "policy denied")
+            throw PolicyDeniedException(decision.reason ?: "policy denied", decision.attributes)
         }
         record(annotation.action, "allow", query.principal.type, decision.reason ?: "unspecified")
         m2mDecisionLine(annotation.action, query.principal.id, "allow", decision.reason)?.let(log::info)
@@ -432,7 +432,9 @@ class AuthorizeInterceptor {
         val resource = annotation.resource.takeIf { it.isNotEmpty() }?.let { expr ->
             extractResource(ctx, annotation, expr)
         }
-        val attrs = resolveAttributes(annotation) + customerTokenAttributes(annotation.action, identity.get().principal)
+        val attrs = resolveAttributes(annotation) +
+            customerTokenAttributes(annotation.action, identity.get().principal) +
+            stepUpTokenAttributes(identity.get().principal)
         return AuthzQuery(principal = principal, action = annotation.action, resource = resource, attributes = attrs)
     }
 
@@ -529,6 +531,41 @@ internal fun customerTokenAttributes(action: String, principal: java.security.Pr
         azp?.let { put(TOKEN_AZP_ATTRIBUTE, it) }
         put(TOKEN_ACT_ATTRIBUTE, act != null)
     }
+}
+
+private const val TOKEN_ACR_ATTRIBUTE = "token_acr"
+private const val TOKEN_AUTH_TIME_ATTRIBUTE = "token_auth_time"
+
+/**
+ * ADR-0399 staff step-up: the verified access token's authentication-context class (`acr`) and
+ * the epoch second of the authentication it records (`auth_time`), for every action, so
+ * `rest.rego` can decide whether a `rules.yaml: step_up.actions` entry was reached with a fresh
+ * passkey assertion. Additive: a policy that does not read them is unaffected. An absent or
+ * unreadable claim is simply omitted, which the policy treats as a step-up miss (fail closed).
+ */
+internal fun stepUpTokenAttributes(principal: java.security.Principal?): Map<String, Any?> {
+    val jwt = principal as? JsonWebToken ?: return emptyMap()
+    val acr = runCatching { jwt.getClaim<Any?>("acr") }.getOrNull()?.let(::stringClaimOf)
+    val authTime = runCatching { jwt.getClaim<Any?>("auth_time") }.getOrNull()?.let(::epochSecondsOf)
+    return buildMap {
+        acr?.let { put(TOKEN_ACR_ATTRIBUTE, it) }
+        authTime?.let { put(TOKEN_AUTH_TIME_ATTRIBUTE, it) }
+    }
+}
+
+/** smallrye-jwt may surface a string claim as a String or a JsonString. */
+private fun stringClaimOf(raw: Any): String? = when (raw) {
+    is String -> raw
+    is jakarta.json.JsonString -> raw.string
+    else -> null
+}
+
+/** smallrye-jwt may surface a numeric claim as a Number or a JsonNumber. */
+private fun epochSecondsOf(raw: Any): Long? = when (raw) {
+    is Number -> raw.toLong()
+    is jakarta.json.JsonNumber -> raw.longValue()
+    is String -> raw.toLongOrNull()
+    else -> null
 }
 
 /**

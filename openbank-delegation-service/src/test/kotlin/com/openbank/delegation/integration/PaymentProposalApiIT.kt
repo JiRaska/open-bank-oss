@@ -5,9 +5,11 @@ package com.openbank.delegation.integration
 
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
+import com.openbank.delegation.application.usecase.McpOperatorService
 import com.openbank.delegation.application.usecase.PaymentProposalService
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.domain.model.McpOperatorReasonCode
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
@@ -83,6 +85,9 @@ class PaymentProposalApiIT {
 
     @Inject
     lateinit var meters: MeterRegistry
+
+    @Inject
+    lateinit var operator: McpOperatorService
 
     private fun count(stage: String, synthetic: Boolean = false): Double = meters.get("openbank.mcp.customer.proposals")
         .tags("stage", stage, "client", CLIENT, "synthetic", synthetic.toString()).counter().count()
@@ -384,6 +389,37 @@ class PaymentProposalApiIT {
             Claim(key = "preferred_username", value = MCP),
         ],
     )
+    fun `a suspended client's hosted create and status answer 409 CLIENT_SUSPENDED, distinct from a missing scope`() {
+        val connection = seedConnection(thumbprint = null, proposalScope = true)
+        val grant = seedGrant(connection, thumbprint = null)
+        val id = seedProposal(grant = grant, hashOverride = "0".repeat(64))
+        val noScope = seedConnection(thumbprint = null)
+        seedGrant(noScope, thumbprint = null)
+        val before = proposalCount()
+
+        upsertClientSuspension("SUSPENDED")
+        try {
+            createHosted(connection, UUID.randomUUID().toString()).statusCode(409)
+                .body("code", equalTo("CLIENT_SUSPENDED"))
+            hostedStatus(id, connection).statusCode(409).body("code", equalTo("CLIENT_SUSPENDED"))
+            // A connection without the proposal scope is still refused as before, not as suspended.
+            createHosted(noScope, UUID.randomUUID().toString()).statusCode(403)
+            assertThat(proposalCount()).isEqualTo(before)
+        } finally {
+            upsertClientSuspension("ACTIVE")
+        }
+        hostedStatus(id, connection).statusCode(200).body("status", equalTo("PENDING"))
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `hosted status projects only lifecycle metadata after checking the original grant`() {
         val connection = seedConnection(thumbprint = null, proposalScope = true)
         val grant = seedGrant(connection, thumbprint = null)
@@ -473,6 +509,56 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `an approval racing a suspension waits for it and is refused`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        // A bare JDBC transaction holds the client lock. The SHIPPED suspend path (McpOperatorService) queues
+        // on it first; approve, on the test thread (it carries the test identity), queues behind it. Once
+        // both wait, the holder commits and Postgres grants them in queue order: the suspension commits
+        // first, so approve must see it.
+        val holder = jdbc()
+        holder.autoCommit = false
+        try {
+            holder.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").use {
+                it.setString(1, "mcp-client:$CLIENT")
+                it.executeQuery().close()
+            }
+            val suspension = java.util.concurrent.CompletableFuture.supplyAsync {
+                onEventLoop { operator.suspendClient(CLIENT, "it-operator", McpOperatorReasonCode.SUSPECTED_ABUSE) }
+            }
+            awaitLockWaiters(1)
+            val committer = Thread {
+                awaitLockWaiters(2)
+                holder.commit()
+            }
+            committer.start()
+            val response = decide(id, "approve", hash, party).extract()
+            committer.join(RACE_TIMEOUT_SECONDS * 1_000)
+            assertThat(suspension.get(RACE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS).changed).isTrue()
+            assertThat(response.statusCode()).isEqualTo(409)
+            assertThat(response.path<String>("code")).isEqualTo("CLIENT_SUSPENDED")
+            assertThat(rowStatus(id)).isEqualTo("PENDING")
+        } finally {
+            holder.close()
+            jdbc().use { c ->
+                c.prepareStatement("UPDATE mcp_client_suspensions SET state = 'ACTIVE' WHERE client_id = ?").use {
+                    it.setString(1, CLIENT)
+                    it.executeUpdate()
+                }
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `a signature that does not verify under the published key is never stored`() {
         val id = seedProposal()
         decide(id, "approve", hashOf(id), party).statusCode(200)
@@ -494,6 +580,51 @@ class PaymentProposalApiIT {
         assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
         assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
         assertThat(onEventLoop { signing.sign(id) }).isTrue() // the right key still signs it
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `kill switch - a suspended client's proposal is not approvable until lifted`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        fun setSuspension(state: String) = jdbc().use { c ->
+            c.prepareStatement(
+                "INSERT INTO mcp_client_suspensions " +
+                    "(client_id, state, revision, changed_by, reason_code, changed_at) " +
+                    "VALUES (?, ?, 1, 'it', 'SUSPECTED_ABUSE', now()) " +
+                    "ON CONFLICT (client_id) DO UPDATE SET state = EXCLUDED.state, " +
+                    "revision = mcp_client_suspensions.revision + 1",
+            ).use { s ->
+                s.setString(1, CLIENT)
+                s.setString(2, state)
+                s.executeUpdate()
+            }
+        }
+        setSuspension("SUSPENDED")
+        try {
+            decide(id, "approve", hash, party).statusCode(409).body("code", equalTo("CLIENT_SUSPENDED"))
+            assertThat(rowStatus(id)).isEqualTo("PENDING")
+        } finally {
+            setSuspension("ACTIVE")
+        }
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        // The retry of an APPROVED proposal (the step before a payment is initiated) is gated too.
+        setSuspension("SUSPENDED")
+        try {
+            decide(id, "approve", hash, party).statusCode(409).body("code", equalTo("CLIENT_SUSPENDED"))
+            assertThat(rowStatus(id)).isEqualTo("APPROVED")
+        } finally {
+            setSuspension("ACTIVE")
+        }
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
     }
 
     @Test
@@ -1375,6 +1506,40 @@ class PaymentProposalApiIT {
 
     private fun hashOf(id: UUID) = PaymentProposal.canonicalSha256(id, party, payload())
 
+    private fun upsertClientSuspension(state: String) = jdbc().use { c ->
+        c.prepareStatement(
+            "INSERT INTO mcp_client_suspensions (client_id, state, revision, changed_by, reason_code, changed_at) " +
+                "VALUES (?, ?, 1, 'it', 'SUSPECTED_ABUSE', now()) " +
+                "ON CONFLICT (client_id) DO UPDATE SET state = EXCLUDED.state, " +
+                "revision = mcp_client_suspensions.revision + 1",
+        ).use {
+            it.setString(1, CLIENT)
+            it.setString(2, state)
+            it.executeUpdate()
+        }
+    }
+
+    /** Waits until [count] transactions are queued on the test client's advisory lock. */
+    private fun awaitLockWaiters(count: Int) {
+        val deadline = System.nanoTime() + RACE_TIMEOUT_SECONDS * 1_000_000_000L
+        while (lockWaiters() < count) {
+            check(System.nanoTime() < deadline) { "fewer than $count waiters queued on the client lock" }
+            Thread.sleep(RACE_POLL_MILLIS)
+        }
+    }
+
+    private fun lockWaiters(): Int = jdbc().use { c ->
+        // Closing the connection closes the statement and result set.
+        val query = c.prepareStatement(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted " +
+                "AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(?, 0)",
+        )
+        query.setString(1, "mcp-client:$CLIENT")
+        val rows = query.executeQuery()
+        rows.next()
+        rows.getInt(1)
+    }
+
     private fun jdbc(): Connection = DriverManager.getConnection(
         ConfigProvider.getConfig().getValue("quarkus.datasource.jdbc.url", String::class.java),
         "openbank",
@@ -2133,6 +2298,8 @@ class PaymentProposalApiIT {
     }
 
     private companion object {
+        const val RACE_POLL_MILLIS = 20L
+        const val RACE_TIMEOUT_SECONDS = 30L
         const val MCP = "service-account-openbank-mcp"
         const val EDGE = "service-account-openbank-edge"
         const val SUB = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"

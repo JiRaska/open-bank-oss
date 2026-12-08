@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/_service-ci.yml").read_text())
+WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/_service-ci-build.yml").read_text())
 STEPS = WORKFLOW["jobs"]["build"]["steps"]
 BUILD = next(step for step in STEPS if step.get("name", "").startswith("Build + test"))
 
