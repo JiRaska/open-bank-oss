@@ -361,6 +361,7 @@ services-ci.yml|job:contract_build_other_openbank_libs_domain|id-token
 services-ci.yml|job:contract_build_other_openbank_libs_finance|id-token
 services-ci.yml|job:contract_build_other_openbank_libs_fincrime|id-token
 services-ci.yml|job:contract_build_other_openbank_libs_iso20022|id-token
+services-ci.yml|job:contract_build_other_openbank_libs_legal|id-token
 services-ci.yml|job:contract_build_other_openbank_libs_lending|id-token
 services-ci.yml|job:contract_build_other_openbank_libs_market|id-token
 services-ci.yml|job:contract_build_other_openbank_libs_restriction|id-token
@@ -452,6 +453,7 @@ services-ci.yml|job:publish_build_other_openbank_libs_domain|id-token
 services-ci.yml|job:publish_build_other_openbank_libs_finance|id-token
 services-ci.yml|job:publish_build_other_openbank_libs_fincrime|id-token
 services-ci.yml|job:publish_build_other_openbank_libs_iso20022|id-token
+services-ci.yml|job:publish_build_other_openbank_libs_legal|id-token
 services-ci.yml|job:publish_build_other_openbank_libs_lending|id-token
 services-ci.yml|job:publish_build_other_openbank_libs_market|id-token
 services-ci.yml|job:publish_build_other_openbank_libs_restriction|id-token
