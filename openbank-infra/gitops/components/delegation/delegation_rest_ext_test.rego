@@ -353,6 +353,20 @@ test_renamed_machine_may_not_resolve_mcp_client_grants if {
 	not allow with input as object.union(resolve, {"principal": object.union(mcp_m2m, {"client_id": "openbank-services"})})
 }
 
+record_activity := {"action": "delegation.mcp-client.activity.record"}
+
+test_mcp_service_may_record_connection_activity if {
+	"mcp-connection-activity-record" in allowed_reasons with input as object.union(record_activity, {"principal": mcp_m2m})
+	allow with input as object.union(record_activity, {"principal": mcp_m2m})
+}
+
+test_other_callers_may_not_record_connection_activity if {
+	not allow with input as object.union(record_activity, {"principal": services_m2m})
+	not allow with input as object.union(record_activity, {"principal": edge})
+	not allow with input as object.union(record_activity, {"principal": operator})
+	not allow with input as object.union(record_activity, {"principal": {"type": "HUMAN", "id": "service-account-openbank-mcp", "roles": ["ROLE_API"]}})
+}
+
 # machine_named's legacy branch admits a marker-less principal by name; this grant must not.
 test_mcp_name_without_service_account_marker_may_not_resolve if {
 	not allow with input as object.union(resolve, {"principal": {"type": "HUMAN", "id": "service-account-openbank-mcp", "roles": ["ROLE_API"]}})
@@ -435,6 +449,21 @@ test_mcp_connect_customer_actions_require_verified_edge if {
     every action in {"delegation.mcp-connect.customer.read", "delegation.mcp-connect.customer.select"} {
         "mcp-connect-customer-edge" in allowed_reasons with input as {"action": action, "principal": edge}
         prohibited with input as {"action": action, "principal": object.remove(edge, {"service_account"})}
+    }
+}
+
+test_mcp_mandate_customer_actions_require_verified_edge if {
+    edge := {
+        "id": "service-account-openbank-edge",
+        "type": "HUMAN",
+        "client_id": "openbank-edge",
+        "service_account": true,
+        "roles": ["ROLE_API"],
+    }
+    every action in {"delegation.mcp-mandate.customer.read", "delegation.mcp-mandate.customer.write"} {
+        "mcp-connect-customer-edge" in allowed_reasons with input as {"action": action, "principal": edge}
+        prohibited with input as {"action": action, "principal": object.remove(edge, {"service_account"})}
+        not allow with input as {"action": action, "principal": object.union(edge, {"id": "service-account-openbank-mcp"})}
     }
 }
 

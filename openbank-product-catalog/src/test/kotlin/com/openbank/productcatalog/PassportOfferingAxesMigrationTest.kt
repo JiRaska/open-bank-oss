@@ -58,6 +58,31 @@ class PassportOfferingAxesMigrationTest {
     }
 
     @Test
+    fun `the old writer still creates a Czech direct grant during rollout`() {
+        dataSource.connection.use { db ->
+            val offering = db.seedOffering()
+            val id = UUID.randomUUID()
+            db.update(
+                """
+                INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
+                    channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, effective_from, effective_until)
+                VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, 'synthetic-proof', ?,
+                    CURRENT_TIMESTAMP - interval '1 day', CURRENT_TIMESTAMP + interval '1 day')
+                """.trimIndent(),
+                id,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                offering,
+                HASH,
+                UUID.randomUUID(),
+            )
+            assertEquals("CZ", db.scalar("SELECT home_country FROM passport_grants WHERE id = ?", id))
+            assertEquals("DIRECT", db.scalar("SELECT distribution_arrangement FROM passport_grants WHERE id = ?", id))
+            assertNull(db.scalar("SELECT programme_id FROM passport_grants WHERE id = ?", id))
+        }
+    }
+
+    @Test
     fun `a programme grant into any host other than home is admitted and its scope is immutable`() {
         dataSource.connection.use { db ->
             val offering = db.seedOffering()

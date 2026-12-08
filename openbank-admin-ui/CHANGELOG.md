@@ -1,5 +1,42 @@
 # Changelog
 
+## [4.34.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.33.0...admin-ui-v4.34.0) (2026-12-05)
+
+
+### Features
+
+* **admin-ui:** signing algorithms & crypto agility on /security/keys ([#17922](https://github.com/JiRaska/open-bank-oss/issues/17922)) ([6da6407](https://github.com/JiRaska/open-bank-oss/commit/6da6407a11f80fab4d4632c57c927a3c51818a0a))
+
+## [4.33.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.32.1...admin-ui-v4.33.0) (2026-12-05)
+
+
+### Features
+
+* **admin-ui:** legal cases area with legal roles and work-queue primitives ([#17945](https://github.com/JiRaska/open-bank-oss/issues/17945)) ([4dc2b44](https://github.com/JiRaska/open-bank-oss/commit/4dc2b442d95ec30f477f2cc6730bf5532a79d596))
+
+## [4.32.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.32.0...admin-ui-v4.32.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **admin-ui:** read SLO and alert inputs from Micrometer HTTP metrics, not span-metrics ([#17936](https://github.com/JiRaska/open-bank-oss/issues/17936)) ([9260488](https://github.com/JiRaska/open-bank-oss/commit/9260488988c69485c88fe1c979420b21e23482e7)), closes [#17923](https://github.com/JiRaska/open-bank-oss/issues/17923)
+* **admin-ui:** reject backslash return URLs and constrain prompt reason codes ([#18121](https://github.com/JiRaska/open-bank-oss/issues/18121)) ([9e2ccf1](https://github.com/JiRaska/open-bank-oss/commit/9e2ccf18cf934dcf7917f2a14c9bf1183f760602)), closes [#17999](https://github.com/JiRaska/open-bank-oss/issues/17999) [#18044](https://github.com/JiRaska/open-bank-oss/issues/18044)
+
+## [4.32.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.31.0...admin-ui-v4.32.0) (2026-12-03)
+
+
+### Features
+
+* **admin-ui:** add grounded "Ask the guide" to the markets guide ([#17967](https://github.com/JiRaska/open-bank-oss/issues/17967)) ([e4c30a2](https://github.com/JiRaska/open-bank-oss/commit/e4c30a21d02a1a0d8b88da6632b36fc35ceb39ac))
+* **admin-ui:** add Markets and distribution guide derived from the passport contract ([#17947](https://github.com/JiRaska/open-bank-oss/issues/17947)) ([5fede18](https://github.com/JiRaska/open-bank-oss/commit/5fede18c5679ca01cbde2cefc49923ccf1f07889))
+* **admin-ui:** customer MCP channel operator console ([#17996](https://github.com/JiRaska/open-bank-oss/issues/17996)) ([2241136](https://github.com/JiRaska/open-bank-oss/commit/2241136d866bb85daa2bf96efb4f8f2f500023ae))
+* **admin-ui:** explain passport admission simulation results in plain language ([#18044](https://github.com/JiRaska/open-bank-oss/issues/18044)) ([986991b](https://github.com/JiRaska/open-bank-oss/commit/986991b2fe6d1cb6f6619948a934aa1fe9c49148))
+
+
+### Security
+
+* **admin-ui:** passkey step-up re-authentication for step_up_required (ADR-0399 D3) ([#17999](https://github.com/JiRaska/open-bank-oss/issues/17999)) ([1fd95c8](https://github.com/JiRaska/open-bank-oss/commit/1fd95c82e92cb7a6bec343ddadde71259c7f70f6)), closes [#16327](https://github.com/JiRaska/open-bank-oss/issues/16327)
+
 ## [4.31.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.30.0...admin-ui-v4.31.0) (2026-12-02)
 
 

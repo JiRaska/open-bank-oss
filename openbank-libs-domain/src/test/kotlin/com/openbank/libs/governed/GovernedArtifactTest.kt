@@ -214,6 +214,31 @@ class GovernedArtifactTest {
     }
 
     @Test
+    fun `a declared approval policy with no approval is refused`() {
+        val a = signed(goldenArtifact().copy(approval = null))
+        val r = GovernedArtifactVerifier.verify(a, registry, verifier, from)
+        assertThat(refusal(r)).isEqualTo(GovernedRefusal.APPROVAL_MISSING)
+        assertThat(GovernedRefusal.APPROVAL_MISSING.code).isEqualTo("governed.approval_missing")
+    }
+
+    @Test
+    fun `an approval recorded under another policy is refused`() {
+        val other =
+            ArtifactApproval("single-approver/v1", "maker-1", "checker-1", Instant.parse("2026-12-01T09:30:00Z"))
+        val a = signed(goldenArtifact().copy(approval = other))
+        val r = GovernedArtifactVerifier.verify(a, registry, verifier, from)
+        assertThat(refusal(r)).isEqualTo(GovernedRefusal.APPROVAL_POLICY_MISMATCH)
+        assertThat(GovernedRefusal.APPROVAL_POLICY_MISMATCH.code).isEqualTo("governed.approval_policy_mismatch")
+    }
+
+    @Test
+    fun `no declared approval policy means approval is not required`() {
+        val a = signed(goldenArtifact().copy(approvalPolicy = null, approval = null))
+        assertThat(GovernedArtifactVerifier.verify(a, registry, verifier, from))
+            .isEqualTo(GovernedVerification.Verified(a.envelopeHash()))
+    }
+
+    @Test
     fun `refusal codes are stable and unique`() {
         val codes = GovernedRefusal.entries.map { it.code }
         assertThat(codes).doesNotHaveDuplicates().allMatch { it.matches(Regex("^governed\\.[a-z_]+$")) }

@@ -7,6 +7,7 @@ import KeycloakProvider from "next-auth/providers/keycloak"
 import type { JWT } from "next-auth/jwt"
 import { extractCatalogScopeRoles } from '@/lib/auth/catalogScopes'
 import { requireSecurePublicUrl } from '@/lib/auth/publicUrl'
+import { extractAuthContext } from '@/lib/auth/authContext'
 
 // Public URL is what the browser and OIDC issuer metadata should see.
 // Internal URL is what the NextAuth server uses for discovery/token refresh inside Docker.
@@ -119,7 +120,7 @@ const REFRESH_SKEW_MS = 60_000
  */
 const ROTATION_CACHE_TTL_MS = 120_000
 
-type Rotation = Pick<JWT, "accessToken" | "accessTokenExpires" | "refreshToken" | "roles">
+type Rotation = Pick<JWT, "accessToken" | "accessTokenExpires" | "refreshToken" | "roles" | "acr" | "authTime">
 
 /**
  * Keyed by the refresh token that was SPENT, not by user.
@@ -169,6 +170,10 @@ async function requestRotation(refreshToken: string): Promise<Rotation> {
   return {
     // Re-extract roles from new access token
     roles: extractRoles(refreshed.access_token),
+    // ADR-0399: a refresh keeps the SSO session's acr/auth_time; re-read so a step-up shows up.
+    acr: undefined,
+    authTime: undefined,
+    ...extractAuthContext(refreshed.access_token),
     accessToken: refreshed.access_token,
     accessTokenExpires: Date.now() + refreshed.expires_in * 1000,
     refreshToken: refreshed.refresh_token ?? refreshToken,
@@ -253,6 +258,10 @@ export const authOptions: NextAuthConfig = {
             ? account.expires_at * 1000
             : Date.now() + 3600 * 1000,
           roles,
+          // ADR-0399: hint only — never an authorization input in the UI (OPA decides).
+          acr: undefined,
+          authTime: undefined,
+          ...extractAuthContext(account.access_token),
           // Also try profile as fallback
           ...(roles.length === 0 && profile ? (() => {
             const kc = profile as Record<string, unknown>
@@ -273,6 +282,8 @@ export const authOptions: NextAuthConfig = {
         roles: (token.roles as string[]) ?? [],
         accessToken: token.accessToken as string,
         error: token.error as string | undefined,
+        acr: token.acr,
+        authTime: token.authTime,
       }
       return session
     },

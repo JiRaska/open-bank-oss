@@ -11,7 +11,8 @@
 --    invariant; dropping it to application code would weaken it. Chosen over a registry table
 --    because ADR-0394 D3 gives each licensed entity its own deployment, so the home country is
 --    deployment configuration (`openbank.catalog.home-country`) recorded on each row it governs,
---    and a CHECK cannot read another table.
+--    and a CHECK cannot read another table. Defaults preserve the historical CZ/DIRECT writer
+--    during mixed-version rollout. Require explicit writers before enabling another home country.
 -- 3. Grants and permits gain nullable distribution_arrangement and programme_id. Null programme
 --    means DIRECT distribution, never "unknown". A permit inherits both from its grant.
 --
@@ -24,8 +25,8 @@
 -- Rollback note: before any grant with a new home country, arrangement or programme is written,
 -- drop the permit inheritance and immutability triggers, restore preserve_passport_booking_scope from V22, drop
 -- the new FKs/columns and the two reference tables, and re-add V17's two CHECKs. After such rows
--- exist, the old CHECKs cannot be restored without deleting evidence: revert writers instead and
--- retain rows for reconciliation and audit.
+-- exist, retain the rows and schema for reconciliation and audit. Only use the old writer in the
+-- historical CZ/DIRECT deployment. Pause grant writes before rolling back elsewhere.
 
 CREATE TABLE operating_models (
     code TEXT PRIMARY KEY CHECK (code ~ '^[A-Z_]{2,40}$'),
@@ -71,6 +72,8 @@ UPDATE passport_account_permits p SET distribution_arrangement = g.distribution_
 
 ALTER TABLE passport_grants
     ALTER COLUMN home_country SET NOT NULL,
+    ALTER COLUMN home_country SET DEFAULT 'CZ',
+    ALTER COLUMN distribution_arrangement SET DEFAULT 'DIRECT',
     ADD CONSTRAINT passport_grants_home_country_format CHECK (home_country ~ '^[A-Z]{2}$'),
     ADD CONSTRAINT passport_grants_host_differs_from_home CHECK (host_country <> home_country),
     DROP CONSTRAINT passport_grants_host_country_check,

@@ -10,6 +10,8 @@ import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.domestic.domain.model.DomesticTransferScope
 import com.openbank.domestic.domain.model.HoldDecision
+import com.openbank.domestic.domain.model.InitiationChannel
+import com.openbank.domestic.domain.model.InitiationOrigin
 import com.openbank.domestic.domain.model.RecordedFraudScore
 import com.openbank.domestic.infrastructure.persistence.entity.DomesticPaymentEntity
 import com.openbank.libs.domain.money.Money
@@ -47,6 +49,11 @@ fun DomesticPayment.toEntity() = DomesticPaymentEntity().also {
     it.requestFingerprint = requestFingerprint
     it.customerSubmissionScope = customerSubmissionScope
     it.originalSubmissionKeyDigest = originalSubmissionKeyDigest
+    it.originChannel = initiationOrigin?.channel?.name
+    it.originProposalId = initiationOrigin?.proposalId
+    it.originMcpClientId = initiationOrigin?.mcpClientId
+    it.originMandateId = initiationOrigin?.mandateId
+    it.originMandateRevision = initiationOrigin?.mandateRevision
     it.delegationId = delegationId
     it.reservationId = reservationId
     it.aggregateRevision = aggregateRevision
@@ -95,6 +102,15 @@ fun DomesticPaymentEntity.toDomain() = DomesticPayment(
     requestFingerprint = requestFingerprint,
     customerSubmissionScope = customerSubmissionScope,
     originalSubmissionKeyDigest = originalSubmissionKeyDigest,
+    initiationOrigin = originChannel?.let {
+        InitiationOrigin(
+            channel = InitiationChannel.valueOf(it),
+            proposalId = requireNotNull(originProposalId),
+            mcpClientId = requireNotNull(originMcpClientId),
+            mandateId = originMandateId,
+            mandateRevision = originMandateRevision,
+        )
+    },
     delegationId = delegationId,
     reservationId = reservationId,
     aggregateRevision = aggregateRevision,

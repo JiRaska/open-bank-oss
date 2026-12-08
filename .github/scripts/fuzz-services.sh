@@ -186,15 +186,20 @@ classify_boot_failure () {
 
 # Content-negotiation probe for issue #17597; each request must produce an HTTP response.
 cneg_probe () {
-  local base="$1" rc=0 code bad path
+  local base="$1" rc=0 code bad target method path
   for bad in ';' '@@@' ','; do
-    for path in '/q/health' '/__cneg_probe_404__'; do
+    # Two of these must live under the REST root (/api/v1): the framework's own 404/405 answers are
+    # produced INSIDE Quarkus REST, a path the JAX-RS-only filter of #17658 never reached, and a
+    # probe that only asks outside /api/v1 (/q/health, a root 404) is answered by other handlers
+    # and stays green while every real route 500s (#17597).
+    for target in 'GET /q/health' 'GET /__cneg_probe_404__' 'GET /api/v1/__cneg_probe_404__' 'POST /api/v1/info'; do
+      method="${target%% *}"; path="${target#* }"
       if ! code="$(curl --silent --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' \
-        -H "Accept: ${bad}" "${base}${path}")"; then
-        echo "::error::content-negotiation: request failed on ${path} (#17597)"
+        -X "${method}" -H "Accept: ${bad}" "${base}${path}")"; then
+        echo "::error::content-negotiation: request failed on ${method} ${path} (#17597)"
         rc=1
       elif [[ ! "${code}" =~ ^[2-4][0-9][0-9]$ ]]; then
-        echo "::error::content-negotiation: expected a non-5xx HTTP response on ${path}, got ${code:-none} (#17597)"
+        echo "::error::content-negotiation: expected a non-5xx HTTP response on ${method} ${path}, got ${code:-none} (#17597)"
         rc=1
       fi
     done
@@ -399,8 +404,9 @@ PY
      (curl () { printf 500; } ; cneg_probe http://127.0.0.1) >/dev/null ||
      (curl () { printf 000; return 7; } ; cneg_probe http://127.0.0.1) >/dev/null ||
      (curl () { printf 101; } ; cneg_probe http://127.0.0.1) >/dev/null ||
-     (curl () { printf 000; } ; cneg_probe http://127.0.0.1) >/dev/null; then
-    echo "SELF-TEST FAIL 8: content-negotiation probe did not distinguish HTTP success, 5xx and transport failure"
+     (curl () { printf 000; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { case "${*: -1}" in */api/v1/*) printf 500 ;; *) printf 404 ;; esac; } ; cneg_probe http://127.0.0.1) >/dev/null; then
+    echo "SELF-TEST FAIL 8: content-negotiation probe did not distinguish HTTP success, 5xx (incl. 5xx ONLY under /api/v1) and transport failure"
     ST_RC=1
   fi
   [ "${ST_RC}" = 0 ] && echo "self-test OK (8 controls)" || echo "self-test FAILED"

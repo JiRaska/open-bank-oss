@@ -242,7 +242,49 @@ class Rfc8785ConformanceTest {
         assertThat(limitOf { Rfc8785HashProfile.hashBytes(over) }).isEqualTo(JcsLimit.INPUT_SIZE)
         assertThat(JcsLimitExceeded(JcsLimit.INPUT_SIZE, "x")).isInstanceOf(IllegalArgumentException::class.java)
         assertThat(JcsLimit.entries.map { it.code })
-            .containsExactly("jcs.max_depth_exceeded", "jcs.max_input_size_exceeded")
+            .containsExactly("jcs.max_depth_exceeded", "jcs.max_input_size_exceeded", "jcs.invalid_utf8")
+    }
+
+    /** Sabotage-verified: with `String(json, UTF_8)` restored this goes red (0xC3 becomes U+FFFD). */
+    @Test
+    fun `malformed UTF-8 is refused, never replaced with U+FFFD`() {
+        val loneC3 = byteArrayOf(0x22, 0xC3.toByte(), 0x22) // "<0xC3>" - truncated 2-byte sequence
+        assertThat(limitOf { Jcs.canonicalizeJson(loneC3) }).isEqualTo(JcsLimit.INVALID_UTF8)
+        assertThat(
+            limitOf {
+                Rfc8785HashProfile.hashBytes(byteArrayOf(0xC3.toByte()))
+            },
+        ).isEqualTo(JcsLimit.INVALID_UTF8)
+        // Without strict decoding these two distinct inputs would share one hash.
+        val replacement = "\"�\"".toByteArray(Charsets.UTF_8)
+        assertThat(Rfc8785HashProfile.hashBytes(replacement)).matches("^[0-9a-f]{64}$")
+        // Well-formed multi-byte input is still accepted.
+        assertThat(
+            Jcs.canonicalizeJson("\"é\"".toByteArray(Charsets.UTF_8)),
+        ).isEqualTo("\"é\"".toByteArray(Charsets.UTF_8))
+    }
+
+    @Test
+    fun `malformed UTF-8 on the verify path is a refusal, not an exception`() {
+        val bytesProfile = object : HashProfile {
+            override val id = "test-bytes-v1"
+
+            override fun hash(payload: GovernedPayload): String = hashBytes(payload.canonicalValue() as ByteArray)
+
+            override fun hashBytes(bytes: ByteArray): String = Rfc8785HashProfile.hashBytes(bytes)
+        }
+        val payload = GovernedPayload { byteArrayOf(0x22, 0xC3.toByte(), 0x22) }
+        val a = GovernedArtifact("t", "i", 1, java.time.Instant.EPOCH, "0".repeat(64), bytesProfile.id, payload)
+        val r = GovernedArtifactVerifier.verify(
+            a,
+            HashProfileRegistry(listOf(bytesProfile)),
+            SignatureVerifier { _, _ -> SignatureVerdict.VALID },
+            a.effectiveFrom,
+        )
+        assertThat(r)
+            .isEqualTo(
+                GovernedVerification.Refused(GovernedRefusal.PAYLOAD_NOT_CANONICALISABLE, JcsLimit.INVALID_UTF8.code),
+            )
     }
 
     @Test
