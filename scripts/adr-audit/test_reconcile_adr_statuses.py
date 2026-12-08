@@ -141,7 +141,7 @@ class ReviewCoverageTest(unittest.TestCase):
         self.assertIn("0368", UNCHANGED_REVIEW)
         self.assertIn("PENDING_BUILD", UNCHANGED_REVIEW["0368"]["evidence"])
 
-    def test_check_accepts_historical_before_status_after_reconciliation(self):
+    def _run_check(self, *, with_evidence: bool) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             audit = root / "scripts/adr-audit"
@@ -154,7 +154,9 @@ class ReviewCoverageTest(unittest.TestCase):
                 "file": filename,
                 "delivery_status": "partial",
             }]
-            (audit / "evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+            if with_evidence:
+                (audit / "evidence.json").write_text(json.dumps(evidence), encoding="utf-8")
+            (adr_dir / "index.json").write_text(json.dumps({"adrs": evidence}), encoding="utf-8")
             reviewed = build_decisions(evidence)
             reviewed["9999"]["before"] = "planned"
             (audit / "review-decisions.json").write_text(json.dumps(reviewed), encoding="utf-8")
@@ -163,13 +165,21 @@ class ReviewCoverageTest(unittest.TestCase):
                 encoding="utf-8",
             )
             script = pathlib.Path(__file__).with_name("reconcile_adr_statuses.py")
-            result = subprocess.run(
+            return subprocess.run(
                 [sys.executable, str(script), "--root", str(root), "--check"],
                 text=True,
                 capture_output=True,
             )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("1 decisions verified", result.stdout)
+
+    def test_check_accepts_historical_before_status_after_reconciliation(self):
+        result = self._run_check(with_evidence=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 decisions verified", result.stdout)
+
+    def test_check_uses_committed_index_without_evidence_file(self):
+        result = self._run_check(with_evidence=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 decisions verified", result.stdout)
 
 
 if __name__ == "__main__":

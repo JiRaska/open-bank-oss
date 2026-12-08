@@ -554,13 +554,13 @@ def main() -> int:
     args = parser.parse_args()
     root = pathlib.Path(args.root)
     audit = root / "scripts/adr-audit"
-    evidence = json.loads((audit / "evidence.json").read_text(encoding="utf-8"))
-    decisions = build_decisions(evidence)
     decision_path = audit / "review-decisions.json"
     if args.check:
+        registry = json.loads((root / "docs/adr/index.json").read_text(encoding="utf-8"))
+        decisions = build_decisions(registry["adrs"])
         expected = json.loads(decision_path.read_text(encoding="utf-8"))
-        # "before" is historical review metadata. Fresh evidence necessarily contains
-        # the reconciled status, so it cannot reproduce the original value.
+        # "before" is historical review metadata. The committed registry necessarily
+        # contains the reconciled status, so it cannot reproduce the original value.
         current_review = {
             number: {key: value for key, value in decision.items() if key != "before"}
             for number, decision in decisions.items()
@@ -578,6 +578,8 @@ def main() -> int:
                 raise SystemExit(f"ADR-{number} status differs from review-decisions.json")
         print(f"ADR reconciliation: {len(decisions)} decisions verified")
         return 0
+    evidence = json.loads((audit / "evidence.json").read_text(encoding="utf-8"))
+    decisions = build_decisions(evidence)
     decision_path.write_text(json.dumps(decisions, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if args.apply:
         for number, change in CHANGES.items():
