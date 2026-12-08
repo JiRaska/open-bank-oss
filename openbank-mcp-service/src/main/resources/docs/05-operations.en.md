@@ -792,6 +792,28 @@ shared account reference key for stable pseudonyms across replicas and restarts.
 synthetic request carries its classification from the outbox row to the Kafka header. The same
 audit controls and delivery path apply to synthetic and ordinary requests.
 
+### Customer tool-call telemetry facts
+
+For each admitted customer-channel `tools/call` that reaches a decision, the request offers a
+bounded `mcp.customer.tool-call.v1` fact (ADR-0384 D2) to a 2,000-entry in-memory queue. A scheduled
+worker writes at most 100 per second to `mcp_tool_call_outbox` (Flyway V10). This telemetry is not
+sampled. A full queue or a failed database batch drops facts without delaying the response. The
+separate hash-linked audit event remains the record of the action. The fact holds the client id,
+party id, registered tool or unmapped marker, capability, outcome and reason enums, latency,
+response text size in bytes and the synthetic flag. It never holds arguments or response text.
+
+- A separate relay publishes to `openbank.mcp.customer.tool-calls`. The party key routes each party
+  to the same partition. Consumers that need call time use `occurredAt`. The topic and producer's
+  Write ACL are in GitOps. The consumer provides its own Read ACL and dead-letter topic.
+- `openbank_outbox_oldest_age_seconds{service="mcp-tool-call"}` tracks the relay backlog. A row
+  becomes DEAD after the kernel's bounded attempts. The telemetry-only retention sweep expires
+  undelivered and DEAD rows after seven days in bounded batches, skipping live claims. Published
+  rows follow fleet SENT retention, and the topic also retains records for seven days.
+- `openbank_mcp_tool_call_fact_dropped_total{reason}` reports `queue_full`, `write_failed`,
+  `retention_expired` or `disabled`. On shutdown the in-memory queue is discarded; rely on the
+  audit chain for evidence. Grant lookup refusals after admission are included. Admission
+  denials are covered by the existing bounded audit and metrics paths.
+
 ### Independent hosted balance consent
 
 The optional balance-only lifecycle records one 90-day deadline on activation after
