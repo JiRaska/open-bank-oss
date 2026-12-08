@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.29.2...mcp-service-v0.30.0) (2026-12-08)
+
+
+### Features
+
+* **transaction:** clear inter-branch payments through Ledger branch books ([#17055](https://github.com/JiRaska/open-bank-oss/issues/17055)) ([51d7f28](https://github.com/JiRaska/open-bank-oss/commit/51d7f28236e54cc184032fd35d503a4a2871c867))
+
 ## [0.29.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.29.1...mcp-service-v0.29.2) (2026-12-08)
 
 
