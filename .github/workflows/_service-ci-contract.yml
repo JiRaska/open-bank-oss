@@ -1,0 +1,255 @@
+name: _service-ci
+permissions:
+  contents: read
+jobs:
+  contract:
+    name: ${{ inputs.service }} (contract)
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/main'
+    runs-on: openbank-build
+    timeout-minutes: ${{ fromJSON(vars.SERVICE_CI_CONTRACT_TIMEOUT_MINUTES || '45')
+      }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      EXPECTED_CONSUMER_SOURCE: ${{ inputs.ref || github.sha }}
+      PACT_BROKER_URL: ${{ vars.PACT_BROKER_URL }}
+      PACT_BROKER_USERNAME: ${{ vars.PACT_BROKER_USERNAME }}
+      PACT_BROKER_PASSWORD: ${{ secrets.PACT_BROKER_PASSWORD }}
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      if: inputs.provider_version != ''
+      with:
+        ref: ${{ github.sha }}
+        path: provider-proof-source
+        fetch-depth: 1
+    - name: Save trusted provider proof runner outside the P workspace
+      if: inputs.provider_version != ''
+      run: "set -euo pipefail\ncp provider-proof-source/.github/scripts/prove-pact-provider-version.sh\
+        \ \\\n  \"$RUNNER_TEMP/prove-pact-provider-version.sh\"\n# The equivalence\
+        \ proof the runner calls must be the trusted one too: P's own copy may\n#\
+        \ predate --own-test-overlay, and P must never get to judge its own equivalence.\n\
+        cp provider-proof-source/.github/scripts/pact-version-tree-equivalent.sh \\\
+        \n  \"$RUNNER_TEMP/pact-version-tree-equivalent.sh\"\ncp provider-proof-source/.github/scripts/service-ci-pact-modules.sh\
+        \ \\\n  \"$RUNNER_TEMP/service-ci-pact-modules.sh\"\ncp provider-proof-source/.github/scripts/runtime_resource_inputs.py\
+        \ \\\n  \"$RUNNER_TEMP/runtime_resource_inputs.py\"\ncp provider-proof-source/.github/scripts/library_dependency_graph.py\
+        \ \\\n  \"$RUNNER_TEMP/library_dependency_graph.py\"\nchmod 700 \"$RUNNER_TEMP/prove-pact-provider-version.sh\"\
+        \ \"$RUNNER_TEMP/pact-version-tree-equivalent.sh\"\n"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: ${{ inputs.ref == '' && inputs.provider_version == '' && 1 ||
+          0 }}
+    - name: Stage trusted service CI step helpers
+      run: 'set -euo pipefail
+
+        helper_dir="$(mktemp -d "${RUNNER_TEMP}/service-ci-helpers.XXXXXX")"
+
+        cp .github/scripts/service-ci-steps/*.sh "$helper_dir/"
+
+        cp .github/scripts/heal-gradle-verification-failure.sh "$helper_dir/"
+
+        chmod 600 "$helper_dir/"*.sh
+
+        echo "SERVICE_CI_HELPERS=$helper_dir" >> "$GITHUB_ENV"
+
+        '
+    - name: Stage trusted Pact Broker retry helper
+      run: "set -euo pipefail\ncp .github/scripts/pact-broker-post.sh \"$RUNNER_TEMP/pact-broker-post.sh\"\
+        \ncp .github/scripts/service-ci-provider-task-list.sh \"$RUNNER_TEMP/service-ci-provider-task-list.sh\"\
+        \ncp .github/scripts/service-ci-discover-provider-pact-task.sh \"$RUNNER_TEMP/service-ci-discover-provider-pact-task.sh\"\
+        \nchmod 700 \"$RUNNER_TEMP/pact-broker-post.sh\" \\\n  \"$RUNNER_TEMP/service-ci-provider-task-list.sh\"\
+        \ \\\n  \"$RUNNER_TEMP/service-ci-discover-provider-pact-task.sh\"\nbash \"\
+        $RUNNER_TEMP/pact-broker-post.sh\" --self-test\ncp .github/scripts/resolve-historical-service-ref.sh\
+        \ \\\n  \"$RUNNER_TEMP/resolve-historical-service-ref.sh\"\nchmod 700 \"$RUNNER_TEMP/resolve-historical-service-ref.sh\"\
+        \nbash .github/scripts/tests/test-resolve-historical-service-ref.sh\n"
+    - name: Check out a requested provider version only after proving it is on main
+      if: inputs.ref != '' || inputs.provider_version != ''
+      env:
+        REF: ${{ inputs.provider_version != '' && inputs.provider_version || inputs.ref
+          }}
+      run: bash -e "$SERVICE_CI_HELPERS/checkout-provider-ref.sh"
+    - name: Check out P and overlay the provider test tree from F (equivalence-proven)
+      env:
+        SERVICE: ${{ inputs.service }}
+        REQUESTED_FIXTURE_REF: ${{ inputs.ref }}
+        REQUESTED_PROVIDER_VERSION: ${{ inputs.provider_version }}
+      run: bash -e "$SERVICE_CI_HELPERS/prepare-provider-overlay.sh"
+    - name: Validate historical admin-ui Pact request
+      if: ${{ inputs.historical_admin_ui_version != '' }}
+      env:
+        SERVICE: ${{ inputs.service }}
+        REQUESTED_REF: ${{ inputs.ref }}
+        REQUESTED_PROVIDER_VERSION: ${{ inputs.provider_version }}
+        HISTORICAL_ADMIN_UI_VERSION: ${{ inputs.historical_admin_ui_version }}
+      run: python3 .github/scripts/historical-admin-ui-pact.py configure
+    - name: Resolve GRADLE_USER_HOME
+      run: "if [ -n \"${GRADLE_USER_HOME_NODE_CACHE:-}\" ]; then\n  echo \"GRADLE_USER_HOME=${GRADLE_USER_HOME_NODE_CACHE}/${{\
+        \ inputs.service }}\" >> \"$GITHUB_ENV\"\nelse\n  echo \"GRADLE_USER_HOME=${{\
+        \ github.workspace }}/../../.gradle-svc/${{ inputs.service }}\" >> \"$GITHUB_ENV\"\
+        \nfi\n"
+    - name: Configure Gradle cache retention
+      run: bash -e "$SERVICE_CI_HELPERS/configure-gradle-cache-retention.sh"
+    - name: Normalize DOCKER_HOST for Testcontainers (#873)
+      run: bash -e "$SERVICE_CI_HELPERS/normalize-docker-host.sh"
+    - name: Raise fs.aio-max-nr for Testcontainers (best-effort, Linux)
+      continue-on-error: true
+      timeout-minutes: 1
+      run: bash -e "$SERVICE_CI_HELPERS/raise-aio-max-nr.sh"
+    - name: Authenticate to ECR via OIDC
+      id: ecr_auth
+      continue-on-error: true
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
+        aws-region: eu-north-1
+    - name: Login to Amazon ECR
+      id: ecr_login
+      if: ${{ steps.ecr_auth.outcome == 'success' }}
+      continue-on-error: true
+      uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783
+    - name: Pre-warm Testcontainers image cache via ECR
+      continue-on-error: true
+      env:
+        ECR: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+        ECR_LOGIN_OUTCOME: ${{ steps.ecr_login.outcome }}
+      run: bash -e "$SERVICE_CI_HELPERS/prewarm-images.sh"
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        distribution: temurin
+        java-version: '21
+
+          25
+
+          '
+    - name: Probe Reposilite in-cluster Maven mirror
+      run: bash -e "$SERVICE_CI_HELPERS/probe-reposilite-mirror.sh"
+    - name: Configure CodeArtifact Maven mirror
+      continue-on-error: true
+      run: bash -e "$SERVICE_CI_HELPERS/configure-maven-mirror.sh"
+      env:
+        AWS_DEFAULT_REGION: eu-north-1
+    - name: Validate Gradle wrapper
+      uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c
+    - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      with:
+        cache-disabled: true
+        gradle-home-cache-strict-match: false
+    - name: Install pinned Gradle distribution
+      run: bash -e "$SERVICE_CI_HELPERS/install-gradle-distribution.sh"
+    - name: Warm Gradle dependency cache (self-heal corrupted entries)
+      continue-on-error: true
+      env:
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/warm-gradle-cache.sh"
+    - name: Download build's consumer-pact artifact
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: consumer-pacts-${{ inputs.service }}
+        path: pact-handoff
+    - name: Stage handed-off consumer pacts into pacts/
+      env:
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/stage-handed-off-pacts.sh"
+    - name: Publish consumer pacts to broker
+      if: ${{ env.PACT_BROKER_URL != '' }}
+      env:
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/publish-consumer-pacts.sh"
+    - name: Discover provider Pact task
+      id: provider_pact_task
+      env:
+        SERVICE: ${{ inputs.service }}
+        REQUIRE_PROVIDER_PACT_TEST: ${{ inputs.require_provider_pact_test }}
+      run: bash -e "$SERVICE_CI_HELPERS/discover-provider-task.sh"
+    - name: Preflight exact historical admin-ui Pact
+      if: ${{ inputs.historical_admin_ui_version != '' }}
+      run: python3 .github/scripts/historical-admin-ui-pact.py preflight
+    - name: Preflight Pact Broker selector/HAL response
+      if: ${{ steps.provider_pact_task.outputs.available == 'true' && env.PACT_BROKER_URL
+        != '' && inputs.historical_admin_ui_version == '' }}
+      env:
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/preflight-pact-broker.sh"
+    - name: Provider verification (:${{ inputs.service }}:providerPactTest)
+      if: ${{ steps.provider_pact_task.outputs.available == 'true' }}
+      env:
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+        PACT_CONSUMER: ${{ inputs.consumer }}
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/verify-provider.sh"
+    - name: Require historical broker verifier interactions
+      if: ${{ inputs.historical_admin_ui_version != '' }}
+      run: python3 .github/scripts/historical-admin-ui-pact.py check-result
+    - name: Explain a Docker registry pull failure (diagnostic)
+      if: failure()
+      run: "python3 .github/scripts/check-testcontainers-registry-failure.py \\\n\
+        \  --service \"${{ inputs.service }}\"\n"
+    - name: Upload test reports
+      if: failure()
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: contract-test-reports-${{ inputs.service }}-a${{ github.run_attempt
+          }}
+        path: ${{ inputs.service }}/build/reports/tests/providerPactTest
+        if-no-files-found: ignore
+        retention-days: 7
+    - name: "Upload JUnit XML (every run \u2014 flake accounting)"
+      if: always()
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: contract-junit-xml-${{ inputs.service }}-a${{ github.run_attempt }}
+        path: ${{ inputs.service }}/build/test-results/providerPactTest/**/*.xml
+        if-no-files-found: ignore
+        retention-days: 3
+'on':
+  workflow_call:
+    inputs:
+      service:
+        description: Service directory, e.g. openbank-ledger-service
+        required: true
+        type: string
+      ref:
+        description: Commit to check out and publish the verification against. Blank
+          = the triggering ref.
+        required: false
+        default: ''
+        type: string
+      provider_version:
+        description: Provider version to publish. Blank = checked-out ref.
+        required: false
+        default: ''
+        type: string
+      consumer:
+        description: Optional consumer name; blank verifies every consumer.
+        required: false
+        default: ''
+        type: string
+      historical_admin_ui_version:
+        description: Validated one-off admin-ui version for product-catalog; blank
+          keeps normal selection.
+        required: false
+        default: ''
+        type: string
+      require_provider_pact_test:
+        description: Fail when this targeted verification has no providerPactTest.
+        required: false
+        default: false
+        type: boolean
+    outputs:
+      platform_results:
+        description: Typed platform job results; callers strictly validate the result-only
+          schema.
+        value: ${{ toJSON(jobs) }}
+    secrets:
+      PACT_BROKER_PASSWORD:
+        description: "Pact Broker password (ADR-0092) \u2014 publishing pacts + verification\
+          \ results."
+        required: false

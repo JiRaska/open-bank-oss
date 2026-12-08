@@ -955,14 +955,18 @@
         "basic",
         "profile",
         "email",
-        "roles"
+        "roles",
+        "acr"
       ],
       "optionalClientScopes": [
         "catalog:read",
         "pension:legal-approve",
         "pension:product-approve"
       ],
-      "secret": "__ADMINUI_CLIENT_SECRET__"
+      "secret": "__ADMINUI_CLIENT_SECRET__",
+      "authenticationFlowBindingOverrides": {
+        "browser": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e01"
+      }
     },
     {
       "clientId": "openbank-mcp-service",
@@ -2667,7 +2671,7 @@
     }
   ],
   "attributes": {
-    "acr.loa.map": "{\"pwd\":1,\"mfa\":2}"
+    "acr.loa.map": "{\"pwd\":1,\"mfa\":2,\"passkey-stepup\":3}"
   },
   "identityProviders": [
     {
@@ -2714,6 +2718,22 @@
   "dockerAuthenticationFlow": "docker auth",
   "firstBrokerLoginFlow": "first broker login",
   "authenticatorConfig": [
+    {
+      "id": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e06",
+      "alias": "admin-ui-loa1",
+      "config": {
+        "loa-condition-level": "1",
+        "loa-max-age": "36000"
+      }
+    },
+    {
+      "id": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e07",
+      "alias": "admin-ui-loa3",
+      "config": {
+        "loa-condition-level": "3",
+        "loa-max-age": "0"
+      }
+    },
     {
       "alias": "amr-pwd",
       "config": {
@@ -2811,6 +2831,162 @@
     ]
   },
   "authenticationFlows": [
+    {
+      "id": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e01",
+      "alias": "admin-ui-step-up",
+      "description": "Staff browser login with ADR-0399 step-up: acr passkey-stepup only via a WebAuthn passwordless assertion in the current authentication",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "identity-provider-redirector",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 25,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 26,
+          "autheticatorFlow": true,
+          "flowAlias": "Organization",
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 30,
+          "autheticatorFlow": true,
+          "flowAlias": "admin-ui-step-up-forms",
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e02",
+      "alias": "admin-ui-step-up-forms",
+      "description": "",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 10,
+          "autheticatorFlow": true,
+          "flowAlias": "admin-ui-step-up-level-1",
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "autheticatorFlow": true,
+          "flowAlias": "admin-ui-step-up-level-3",
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e03",
+      "alias": "admin-ui-step-up-level-1",
+      "description": "Today's staff login (password, then OTP if configured): acr pwd",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorConfig": "admin-ui-loa1",
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "autheticatorFlow": true,
+          "flowAlias": "admin-ui-step-up-conditional-otp",
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e05",
+      "alias": "admin-ui-step-up-conditional-otp",
+      "description": "",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-configured",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e04",
+      "alias": "admin-ui-step-up-level-3",
+      "description": "ADR-0399: WebAuthn passwordless assertion, never reused (max age 0): acr passkey-stepup",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorConfig": "admin-ui-loa3",
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "webauthn-authenticator-passwordless",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    },
     {
       "id": "c56cb5f4-ef3b-42ad-9a5f-4e82c8b9a9e2",
       "alias": "Account verification options",

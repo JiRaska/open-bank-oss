@@ -28,14 +28,18 @@ def fixture(selected=None, event='pull_request', ref='refs/pull/1/merge', module
     for branch in (lane,):
         for module in modules:
             active = branch == lane and module in selected
-            needs[graph.job_id(module, branch)] = {
-                'result': 'success' if active else 'skipped',
-                'outputs': {'platform_results': json.dumps({name: result for name, result in {
-                    'build': {'result': 'success', 'outputs': {}},
-                    'contract': {'result': 'success' if event in {'push', 'workflow_dispatch'} and ref == 'refs/heads/main' else 'skipped', 'outputs': {}},
-                    'publish-evidence': {'result': 'success' if event == 'push' and ref == 'refs/heads/main' else 'skipped', 'outputs': {}},
-                }.items() if name == 'build' or branch != 'pr'})} if active else {},
-            }
+            key = graph.job_id(module, branch)
+            def record(child, enabled):
+                return {
+                    'result': 'success' if enabled else 'skipped',
+                    'outputs': {'platform_results': json.dumps({
+                        child: {'result': 'success', 'outputs': {}},
+                    })} if enabled else {},
+                }
+            needs[key] = record('build', active)
+            if lane == 'other':
+                contract_active = active and event in {'push', 'workflow_dispatch'} and ref == 'refs/heads/main'
+                needs[f'contract_{key}'] = record('contract', contract_active)
     return needs
 
 
@@ -142,7 +146,7 @@ class ResultsTest(unittest.TestCase):
                                      ('workflow_dispatch', 'refs/heads/feature', False)]:
             needs = fixture(event=event, ref=ref)
             self.assertEqual(self.check(needs, event=event, ref=ref), [])
-            change_result(needs, MODULES[0], 'other', 'contract', 'skipped' if required else 'success')
+            needs[f"contract_{graph.job_id(MODULES[0], 'other')}"]['result'] = 'skipped' if required else 'success'
             self.assertTrue(self.check(needs, event=event, ref=ref))
 
     def test_inactive_branch_and_unselected_callers_must_skip(self):
@@ -166,7 +170,7 @@ class ResultsTest(unittest.TestCase):
                 needs = fixture(event=event, ref=ref)
                 record = needs[graph.job_id(MODULES[0], lane)]
                 body = json.loads(record['outputs']['platform_results'])
-                self.assertEqual(set(body), {'build'} if lane == 'pr' else {'build', 'contract', 'publish-evidence'})
+                self.assertEqual(set(body), {'build'})
                 body['build'] = {}
                 record['outputs']['platform_results'] = json.dumps(body)
                 self.assertTrue(self.check(needs, event=event, ref=ref))
@@ -184,7 +188,7 @@ class ResultsTest(unittest.TestCase):
         self.assertTrue(self.check(fixture(), event='unknown'))
 
     def test_negative_control_detects_removed_build_result_check(self):
-        text = Path(results.__file__).read_text().replace("if jobs['build']['result'] != 'success':", 'if False:')
+        text = Path(results.__file__).read_text().replace("if jobs != {child: {'result': 'success', 'outputs': {}}}:", 'if False:')
         self.assertNotEqual(text, Path(results.__file__).read_text())
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'mutant.py'
@@ -291,10 +295,10 @@ class GraphTest(unittest.TestCase):
         graph.validate_callee(graph.ROOT)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            path = root / '.github/workflows/_service-ci.yml'
+            path = root / graph.CANONICAL_CALLEE
             path.parent.mkdir(parents=True)
             import yaml
-            document = yaml.safe_load((graph.ROOT / '.github/workflows/_service-ci.yml').read_text())
+            document = yaml.safe_load((graph.ROOT / graph.CANONICAL_CALLEE).read_text())
             document['jobs']['build']['outputs'] = {'sensitive': '${{ steps.x.outputs.value }}'}
             path.write_text(yaml.safe_dump(document))
             with self.assertRaises(ValueError):
@@ -321,7 +325,7 @@ class GraphTest(unittest.TestCase):
         self.assertNotEqual(old_graph, regenerated)
         self.assertEqual(graph.generated(regenerated, modules), regenerated)
         callers = yaml.safe_load(graph.caller_block(modules))
-        self.assertEqual(len(callers), 2 * len(modules))
+        self.assertEqual(len(callers), 4 * len(modules))
         for lane in graph.LANES:
             self.assertIn(graph.job_id('openbank-products', lane), callers)
         self.assertEqual(results.verify(['openbank-libs'],
@@ -336,20 +340,25 @@ class GraphTest(unittest.TestCase):
         spec.loader.exec_module(policy)
         modules = graph.inventory(graph.ROOT)
         jobs = yaml.safe_load(graph.caller_block(modules))
-        for job in jobs.values():
-            self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read', 'id-token': 'write'})
+        for key, job in jobs.items():
+            if key.startswith(('publish_', 'contract_')):
+                self.assertEqual(job['permissions'], {'contents': 'read', 'id-token': 'write'})
+            else:
+                self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read', 'id-token': 'write'})
         files = {'pr': 'services-ci-pr.yml', 'other': 'services-ci.yml'}
         self.assertEqual({lane: str(path.name) for lane, path in graph.WORKFLOWS.items()}, files)
         expected = {line for line in policy.WRITE_BASELINE.read_text().splitlines()
-                    if any(line.startswith(f'{name}|job:build') for name in files.values())}
+                    if any(line.startswith(f'{name}|job:build') for name in files.values())
+                    or line.startswith(('services-ci.yml|job:publish_build_other_', 'services-ci.yml|job:contract_build_other_'))}
         def grants(callers):
             found = set()
             for lane, name in files.items():
                 found |= policy.write_grants(name, {'jobs': {k: v for k, v in callers.items()
-                                                             if k.startswith(f'build_{lane}_')}})
+                                                             if k.startswith(f'build_{lane}_')
+                                                             or (lane == 'other' and k.startswith(('publish_build_other_', 'contract_build_other_')))}})
             return found
         actual = grants(jobs)
-        self.assertEqual(len(expected), 2 * len(modules))
+        self.assertEqual(len(expected), 4 * len(modules))
         self.assertEqual(policy.grant_drift(actual, expected), [])
         unexpected = 'services-ci.yml|job:foreign|id-token'
         self.assertEqual(policy.grant_drift(actual | {unexpected}, expected),
@@ -359,7 +368,7 @@ class GraphTest(unittest.TestCase):
                          [f'stale workflow write baseline entry: {removed}'])
         expanded = yaml.safe_load(graph.caller_block(modules + ['openbank-zz-fixture']))
         new_grants = grants(expanded)
-        self.assertEqual(len(policy.grant_drift(new_grants, expected)), 2)
+        self.assertEqual(len(policy.grant_drift(new_grants, expected)), 4)
         changed = copy.deepcopy(jobs)
         changed[next(iter(changed))]['permissions']['contents'] = 'write'
         self.assertEqual(len(policy.grant_drift(
@@ -368,7 +377,7 @@ class GraphTest(unittest.TestCase):
     def test_exact_pr_projection_and_forbidden_drift(self):
         import yaml
         graph.validate_callee(graph.ROOT)
-        full_path = graph.ROOT / graph.CALLEES['other']
+        full_path = graph.ROOT / graph.CANONICAL_CALLEE
         pr_path = graph.ROOT / graph.CALLEES['pr']
         full = yaml.safe_load(full_path.read_text())
         projected = yaml.safe_load(pr_path.read_text())
@@ -381,7 +390,9 @@ class GraphTest(unittest.TestCase):
                 root = Path(tmp)
                 directory = root / '.github/workflows'
                 directory.mkdir(parents=True)
-                (root / graph.CALLEES['other']).write_text(full_path.read_text())
+                (root / graph.CANONICAL_CALLEE).write_text(full_path.read_text())
+                for path in (graph.EVIDENCE_CALLEE, graph.CALLEES['other'], '.github/workflows/_service-ci-contract.yml'):
+                    (root / path).write_bytes((graph.ROOT / path).read_bytes())
                 candidate = copy.deepcopy(projected)
                 build = candidate['jobs']['build']
                 if mutation == 'timeout':
@@ -401,6 +412,50 @@ class GraphTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     graph.validate_callee(root)
 
+    def test_contract_caller_overrides_implicit_success_and_fails_closed(self):
+        import ast
+        import yaml
+        module = MODULES[0]
+        source = graph.job_id(module, 'other')
+        callers = yaml.safe_load(graph.caller_block(MODULES))
+        caller = callers[f'contract_{source}']
+        self.assertEqual(caller['needs'], [source, 'changes'])
+        condition = caller['if']
+        self.assertIn('!cancelled()', condition)
+        self.assertIn("needs.changes.result == 'success'", condition)
+        self.assertIn(f"needs.{source}.result == 'success'", condition)
+
+        expression = condition.removeprefix('${{ ').removesuffix(' }}')
+        for original, replacement in {
+            '!cancelled()': 'not_cancelled',
+            'github.event_name': 'event_name',
+            'github.ref': 'ref',
+            'needs.changes.result': 'changes_result',
+            f'needs.{source}.result': 'build_result',
+            '&&': 'and',
+            '||': 'or',
+        }.items():
+            expression = expression.replace(original, replacement)
+        tree = ast.parse(expression, mode='eval')
+        allowed = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.Compare, ast.Eq,
+                   ast.Name, ast.Load, ast.Constant)
+        self.assertTrue(all(isinstance(node, allowed) for node in ast.walk(tree)))
+
+        def permits(event='push', ref='refs/heads/main', changes='success', build='success', cancelled=False):
+            variables = {'event_name': event, 'ref': ref, 'changes_result': changes,
+                         'build_result': build, 'not_cancelled': not cancelled}
+            return bool(eval(compile(tree, '<caller-if>', 'eval'), {'__builtins__': {}}, variables))
+
+        self.assertTrue(permits())
+        self.assertTrue(permits(event='workflow_dispatch'))
+        for build in ['skipped', 'failure', 'cancelled']:
+            self.assertFalse(permits(build=build))
+        for changes in ['skipped', 'failure', 'cancelled']:
+            self.assertFalse(permits(changes=changes))
+        self.assertFalse(permits(cancelled=True))
+        self.assertFalse(permits(event='schedule'))
+        self.assertFalse(permits(ref='refs/heads/feature'))
+
     def test_full_canonical_inventory(self):
         modules = graph.inventory(graph.ROOT)
         self.assertEqual(results.verify(modules, fixture(modules=modules), 'pull_request', 'refs/pull/1/merge', modules), [])
@@ -412,7 +467,16 @@ class GraphTest(unittest.TestCase):
         import yaml
         modules = graph.inventory(graph.ROOT)
         jobs = yaml.safe_load(graph.caller_block(modules))
-        self.assertEqual(len(jobs), 2 * len(modules))
+        self.assertEqual(len(jobs), 4 * len(modules))
+        for module in modules:
+            build = graph.job_id(module, 'other')
+            evidence = jobs['publish_' + build]
+            self.assertEqual(evidence['needs'], [build, 'changes'])
+            self.assertEqual(evidence['with'], {'service': module})
+            self.assertEqual(evidence['uses'], './' + graph.EVIDENCE_CALLEE)
+            self.assertIn("github.event_name == 'push'", evidence['if'])
+            self.assertIn("github.ref == 'refs/heads/main'", evidence['if'])
+            self.assertIn(f"needs.{build}.result != 'skipped'", evidence['if'])
         for branch, width in graph.LANES.items():
             for i, module in enumerate(modules):
                 job = jobs[graph.job_id(module, branch)]
@@ -420,10 +484,10 @@ class GraphTest(unittest.TestCase):
                 self.assertEqual(job['with']['service'], module)
                 self.assertEqual(job['uses'], './' + graph.CALLEES[branch])
                 self.assertEqual(job['needs'][:2], ['changes', 'publication-ready'])
-                self.assertLessEqual(len(job['needs']), 3)
+                self.assertLessEqual(len(job['needs']), 4)
                 if branch == 'other':
                     expected = [graph.job_id(modules[i-width], branch)] if i >= width else []
-                    self.assertEqual(job['needs'][2:], expected)
+                    self.assertEqual(job['needs'][2:], expected + [f'contract_{k}' for k in expected])
                 self.assertIn("|| 'Not selected (", job['name'])
                 self.assertNotIn('strategy', job)
             # Reconstruct the actual emitted paths. No fork, cycle, orphan or
@@ -512,7 +576,7 @@ class ThinCalleeTest(unittest.TestCase):
         import subprocess
 
         import yaml
-        workflow = yaml.safe_load((graph.ROOT / '.github/workflows/_service-ci.yml').read_text())
+        workflow = yaml.safe_load((graph.ROOT / graph.CANONICAL_CALLEE).read_text())
         folder = graph.ROOT / '.github/scripts/service-ci-steps'
         self.assertEqual({p.name for p in folder.glob('*.sh')}, set(self.BODIES) | {'coverage-evidence.sh', 'diagnostic-actions.sh'})
         shared = folder / 'coverage-evidence.sh'
@@ -602,7 +666,7 @@ class ThinCalleeTest(unittest.TestCase):
 
     def test_helpers_staged_before_historical_checkout(self):
         import yaml
-        workflow = yaml.safe_load((graph.ROOT / '.github/workflows/_service-ci.yml').read_text())
+        workflow = yaml.safe_load((graph.ROOT / graph.CANONICAL_CALLEE).read_text())
         for job in ['build', 'contract']:
             steps = workflow['jobs'][job]['steps']
             stage = next(i for i, s in enumerate(steps)
@@ -616,14 +680,14 @@ class ThinCalleeTest(unittest.TestCase):
                     self.assertLess(stage, i)
             checkout = next(s for s in steps[:stage] if 'actions/checkout@' in s.get('uses', ''))
             self.assertIn('github.sha', checkout['with']['ref'])
-        self.assertEqual(set(workflow['jobs']), {'build', 'contract', 'publish-evidence'})
+        self.assertEqual(set(workflow['jobs']), {'build', 'contract'})
 
     def test_staged_helpers_survive_historical_workspace_replacement(self):
         import os
         import subprocess
 
         import yaml
-        workflow = yaml.safe_load((graph.ROOT / '.github/workflows/_service-ci.yml').read_text())
+        workflow = yaml.safe_load((graph.ROOT / graph.CANONICAL_CALLEE).read_text())
         stage = next(s['run'] for s in workflow['jobs']['contract']['steps']
                      if s.get('name') == 'Stage trusted service CI step helpers')
         with tempfile.TemporaryDirectory() as tmp:
@@ -1027,7 +1091,7 @@ sys.exit(int(os.environ['RESULT']))
 
     def test_workflow_requires_render_success_before_public_coverage(self):
         import yaml
-        document = yaml.safe_load((graph.ROOT / '.github/workflows/_service-ci.yml').read_text())
+        document = yaml.safe_load((graph.ROOT / graph.CANONICAL_CALLEE).read_text())
         steps = document['jobs']['build']['steps']
         step = lambda name: next(item for item in steps if item.get('name') == name)
         self.assertEqual(step('Generate Kover XML report')['id'], 'coverage_report')

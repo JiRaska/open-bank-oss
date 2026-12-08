@@ -42,7 +42,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-transaction-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "594fd6787f7cc534" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "8861218e7dd9a95a" # transaction-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -146,6 +146,8 @@ spec:
             # Downstream money-path dependencies. Without these the rest-clients fall back to the
             # application.yaml localhost defaults, so the payment saga's ledger posting and balance
             # credit/debit silently fail and every transaction lands in COMPENSATED/FAILED.
+            - name: ACCOUNT_SERVICE_URL
+              value: http://account-service.accounts.svc:8100
             - name: LEDGER_SERVICE_URL
               value: http://ledger-service.ledger.svc:8101
             - name: BALANCE_SERVICE_URL
@@ -430,7 +432,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-payment-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "09dca5a4a06a3cf2"
+        openbank.tech/policy-checksum: "c5b545ca9e65a99c"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -458,7 +460,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-40e48fb4@sha256:d38dca50b755e999edb90450730a31a88607dc7bb2b1ac98c602133c488d654b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-6b7d7c21@sha256:ab8b504ef2dd5325e7d87d4b85c72ec3f33df84d08e393fb8806db66a9acdb0a
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -836,7 +838,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-domestic-payment-opa-bundle.sh via the trailing marker
         # comment (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "ed65ff205241e58f" # domestic-payment-opa-bundle
+        openbank.tech/policy-checksum: "b71200161747cce1" # domestic-payment-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1246,7 +1248,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-instant-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "247d65e9f04654a0"
+        openbank.tech/policy-checksum: "b6300ce61b0ef27b"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1590,7 +1592,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-clearing-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "5a1131f551644fa1" # clearing-opa-bundle
+        openbank.tech/policy-checksum: "d40c7f6da89e9e47" # clearing-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1924,7 +1926,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (ADR-0034). Value is stamped by
         # gen-standing-order-opa-bundle.sh — do not hand-edit.
-        openbank.tech/policy-checksum: "99a995ea592b9ba7" # standing-order-opa-bundle
+        openbank.tech/policy-checksum: "4ac1461cea8219e2" # standing-order-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2246,7 +2248,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-card-issuance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "9b7fe11fa6248889"
+        openbank.tech/policy-checksum: "568f4a55cb781c34"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2549,7 +2551,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-card-processing-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "57f38fca6a69b38e"
+        openbank.tech/policy-checksum: "8b13dc20a541be9a"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2822,7 +2824,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-settlement-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "77e5b133acc5fc13" # settlement-opa-bundle
+        openbank.tech/policy-checksum: "39b7da62837298a2" # settlement-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3299,7 +3301,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-swift-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "fb4a4d112c56a94c"
+        openbank.tech/policy-checksum: "099cab968fad93c5"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3644,7 +3646,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-vop-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "f78d378868be18bb"
+        openbank.tech/policy-checksum: "74b3814657765648"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3657,7 +3659,7 @@ spec:
       containers:
         - name: vop-service
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-40e48fb4@sha256:f4e3c42e94de865ffe96dc5f695250292cafc7f8a55649544080b5b9d20910ca
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-6b4aab2d@sha256:bac2b235b66a2261eedba39292cdc2d9ba938145a81be0e84d58c01b8b26da44
 
           imagePullPolicy: IfNotPresent
           ports:

@@ -31,7 +31,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-audit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "d27e6828e22e2f34"
+        openbank.tech/policy-checksum: "d186d871144af9ea"
     spec:
       serviceAccountName: audit-service
       securityContext:
@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: audit-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-40e48fb4@sha256:ee9e6a8b1f316085d3361cfd3216c553a2e3d76b1d6b1ad27a0065686cb2412d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-f67d6704@sha256:aab7a737adc192e20bc18e57bd0b2550b90f35072f651b9bef8911fb89d9c898
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

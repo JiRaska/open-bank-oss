@@ -631,7 +631,7 @@ jobs:
       # token.actions.githubusercontent.com for repo:JiRaska/open-bank-oss:*) — no per-pod webhook
       # dependency, deterministic. configure-aws-credentials exports the creds to the job env.
       - name: Configure AWS credentials (GitHub OIDC)
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with: &build-aws-credentials
           role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
           aws-region: eu-north-1
@@ -781,6 +781,10 @@ jobs:
               "${ctx}/Dockerfile"
             # Bake the SBOM just validated against the packaged original libraries.
             # The live endpoint serves inventory, not deployment attestation.
+            if [ ! -s "${svc}/build/reports/bom.json" ]; then
+              echo "::error::[${svc}] verified build inventory missing before publication"
+              return 1
+            fi
             if [ -f "${svc}/build/reports/bom.json" ]; then
               mkdir -p "${ctx}/sbom"
               cp "${svc}/build/reports/bom.json" "${ctx}/sbom/bom.json"
@@ -888,7 +892,7 @@ jobs:
       # cosign v2 is pinned on purpose: kyverno 3.2.6 finds only the legacy sha256-<digest>.sig
       # tag scheme; cosign v3 writes OCI-referrer sigs it cannot read (see #770).
       - name: Refresh AWS credentials before image signing
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with: *build-aws-credentials
 
       - name: Sign images (cosign v2 + KMS)
@@ -1041,7 +1045,7 @@ jobs:
       # An unattested image cannot be admitted, so a deploy that "succeeds" while producing one
       # is not a successful deploy — it is a time bomb with a green check. Fail here instead.
       - name: Refresh AWS credentials before image attestations
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with: *build-aws-credentials
 
       - name: Attest image SBOMs + SLSA provenance (cosign + KMS)
@@ -1063,7 +1067,7 @@ jobs:
           # `verify-attestation` passes if ANY envelope verifies — so it could not tell that
           # THIS run's SBOM landed, only that some envelope on the image was good. The helper
           # sanity-checks the SBOM (parses, bomFormat, non-zero components) and binds the
-          # verify to the CycloneDX serialNumber trivy mints per run.
+          # verify to this run's complete CycloneDX predicate and the image digest.
           . openbank-infra/scripts/lib/cosign-attest.sh
           rc=0
           for svc in $(echo "$SERVICES" | jq -r '.[]'); do
@@ -1075,7 +1079,13 @@ jobs:
             image="${ECR_REGISTRY}/${svc}@${digest}"
             # Per-service rc rather than an early exit: report EVERY broken image in one run,
             # so a second failure is not hidden behind the first.
-            if ! cosign_attest_sbom "$image" "linux/arm64"; then
+            embedded_inventory=false
+            case " ${SELF_BUILT_SERVICES} " in
+              *" ${svc} "*) ;;
+              *) embedded_inventory=true ;;
+            esac
+            if ! COSIGN_EMBEDDED_INVENTORY="$embedded_inventory" COSIGN_REMOVE_PULLED_INVENTORY_IMAGE=true \
+                 cosign_attest_sbom "$image" "linux/arm64"; then
               echo "::error::[${svc}] SBOM attestation failed — image UNATTESTED and undeployable"
               rc=1; continue
             fi

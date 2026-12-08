@@ -107,6 +107,11 @@ internal fun paymentReplayClientOptions(): WorkflowClientOptions {
     }
 }
 
-private fun replayEnvironment(): TestWorkflowEnvironment = TestWorkflowEnvironment.newInstance(
-    TestEnvironmentOptions.newBuilder().setWorkflowClientOptions(paymentReplayClientOptions()).build(),
-)
+private fun replayEnvironment(): TestWorkflowEnvironment {
+    val options = paymentReplayClientOptions()
+    // Warm the same production converter before the workflow thread's deadlock timer starts.
+    options.dataConverter.toPayload(SagaState.COMPLETED)
+    return TestWorkflowEnvironment.newInstance(
+        TestEnvironmentOptions.newBuilder().setWorkflowClientOptions(options).build(),
+    )
+}

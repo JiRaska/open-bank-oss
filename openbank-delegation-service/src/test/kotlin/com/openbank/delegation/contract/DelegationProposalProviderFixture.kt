@@ -73,6 +73,29 @@ abstract class DelegationProposalProviderFixture {
         }
     }
 
+    /**
+     * ADR-0400: the fixed MCP grant, ACTIVE with no end date (a previous replay may have shortened
+     * it), and — when [withMandate] — exactly one known spending mandate at revision 0.
+     */
+    protected fun seedMandateGrant(withMandate: Boolean) {
+        seed("PENDING")
+        jdbc().use { c ->
+            c.createStatement().use { s ->
+                s.executeUpdate("delete from mcp_spending_mandates where grant_id = '$GRANT'")
+                s.executeUpdate("update delegation_grants set valid_to = null where id = '$GRANT'")
+                if (withMandate) {
+                    s.executeUpdate(
+                        """
+                        insert into mcp_spending_mandates (id, grant_id, currency, max_per_payment, max_per_period,
+                            period_seconds, payee_policy, expires_at, revision, updated_at)
+                        values ('$MANDATE', '$GRANT', 'CZK', 5000.00, 20000.00, 604800, 'KNOWN_PAYEES', null, 0, now())
+                        """.trimIndent(),
+                    )
+                }
+            }
+        }
+    }
+
     /** The provider's OWN canonical hash; the pact pins the consumer's, so the replay compares the two. */
     private fun hash() = PaymentProposal.canonicalSha256(
         PROPOSAL,
@@ -104,6 +127,7 @@ abstract class DelegationProposalProviderFixture {
         val PARTY: UUID = UUID.fromString("c0ffee00-2222-4333-8444-555566667777")
         val ACCOUNT: UUID = UUID.fromString("c0ffee00-3333-4444-8555-666677778888")
         val GRANT: UUID = UUID.fromString("c0ffee00-6666-4777-8888-9999aaaabbbb")
+        val MANDATE: UUID = UUID.fromString("c0ffee00-7777-4888-8999-aaaabbbbcccc")
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val IBAN = "CZ6508000000192000145399"

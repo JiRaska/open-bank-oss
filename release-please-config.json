@@ -500,6 +500,12 @@
         "openbank-products/src/test"
       ]
     },
+    "openbank-markets": {
+      "component": "markets",
+      "exclude-paths": [
+        "openbank-markets/src/test"
+      ]
+    },
     "openbank-regulatory-obligations-watcher": {
       "component": "regulatory-obligations-watcher",
       "exclude-paths": [
