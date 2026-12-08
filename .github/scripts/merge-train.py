@@ -16782,7 +16782,23 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.g("commit", "-q", "-m", "main drifts: a source changes, its derived file is not regenerated")
                 gh.main_override = {"derived": "success"}
                 open_only("p1")
-                drain()
+                drift_sha = gh.main_sha()
+                existing = set(gh.carriers)
+                _, first_publish = tick()
+                first_carriers = set(gh.carriers) - existing
+                first_settle, second_publish = tick()
+                second_carriers = set(gh.carriers) - existing - first_carriers
+                second_settle = settle_once()
+                check("#18097: two carriers publish and settle independently on the same drifting main",
+                      first_publish == second_publish == "published"
+                      and len(first_carriers) == len(second_carriers) == 1
+                      and all(gh.carriers[n]["state"] == "closed"
+                              and gh.app_statuses(gh.carriers[n]["head"]["sha"]).get(MAIN_DRIFT_CONTEXT, (None,))[0]
+                              == "success" for n in first_carriers | second_carriers)
+                      and all(s["inconclusive"] == sorted(carriers) and not s["culprits"] and not s["bisected"]
+                              for s, carriers in ((first_settle, first_carriers), (second_settle, second_carriers)))
+                      and gh.main_sha() == drift_sha,
+                      f"{first_publish} {second_publish} {first_settle} {second_settle}")
                 gh.main_override = {}
                 st = gh.app_statuses(gh.prs[1]["head"]["sha"]).get(STATUS_CONTEXT, ("", ""))
                 check("#18097: regeneration from main drift alone -> no culprit, nothing named, nothing merged",
