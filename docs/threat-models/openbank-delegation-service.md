@@ -949,3 +949,21 @@ operation with frozen terms and, for acceptance, the offered grant revision. Dif
 humans must fill the current quorum and office slots. Each receipt can commit only its company,
 actor, challenge and payload. PostgreSQL locks the operation and grant, and writes signatures,
 provenance and the lifecycle event in one transaction. Collection defaults to disabled.
+
+
+## 2026-12-08 — Proposal approval fraud evidence (ADR-0384)
+
+**Tampering, repudiation and information disclosure.** Wrong payload hashes and expired proposals
+are refused before the payee can leave the service on a fraud call. A live first approval calls the
+existing fraud scoring route under the dedicated `openbank-delegation` M2M client and relays only
+the authenticated synthetic taint. Timeout, transport error and malformed response become explicit
+unavailable evidence, never an ALLOW or UNKNOWN verdict; caller cancellation is not swallowed.
+
+The checked mandate and minimised common/shadow evidence are written by the same one-shot
+PENDING-to-APPROVED update as the lifecycle outbox, hash-linked audit and receipt enqueue. V65 makes
+the flat evidence shape all-or-nothing and write-once while allowing legacy null evidence during a
+rolling deployment. The APPROVED retry returns stored evidence without another fraud call. The
+additive event contains no proposal, party, amount, IBAN or reference inside its evidence object.
+Neither observation changes approval, execution, grants or the ordinary verdict. Rollback: revert
+the caller and additive mapping; retain or archive the V65 approval evidence rather than rewriting
+an approved proposal's history.

@@ -27,6 +27,7 @@ import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.delegation.domain.model.ProposalActor
+import com.openbank.delegation.domain.model.ProposalFraudEvidence
 import com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter
 import com.openbank.delegation.infrastructure.audit.PaymentProposalAudit
 import com.openbank.delegation.infrastructure.persistence.entity.PaymentProposalEntity
@@ -509,12 +510,32 @@ class PaymentProposalRepositoryImpl(
             "a proposal transition cannot change its identity or instruction"
         }
         require(next.revision == current.revision + 1) { "a proposal transition advances the revision by one" }
-        val update = if (checked == null) {
-            session.createNativeQuery<Any>(UPDATE_SQL)
+        val approvalWrite = current.status == PaymentProposalStatus.PENDING &&
+            next.status == PaymentProposalStatus.APPROVED
+        val evidence = next.fraudEvidence
+        val assessed = evidence as? ProposalFraudEvidence.Assessed
+        val unavailable = evidence as? ProposalFraudEvidence.Unavailable
+        val update = if (approvalWrite) {
+            session.createNativeQuery<Any>(UPDATE_APPROVAL_SQL)
+                .setParameter("mandate", checked?.id)
+                .setParameter("mandateRevision", checked?.revision)
+                .setParameter(
+                    "fraudStatus",
+                    when (evidence) {
+                        is ProposalFraudEvidence.Assessed -> "ASSESSED"
+                        is ProposalFraudEvidence.Unavailable -> "VERDICT_UNAVAILABLE"
+                        null -> null
+                    },
+                )
+                .setParameter("fraudVerdict", assessed?.verdict?.name)
+                .setParameter("fraudRuleVersion", assessed?.ruleVersion)
+                .setParameter("fraudShadowVerdict", assessed?.shadowVerdict?.name)
+                .setParameter("fraudShadowScore", assessed?.shadowScore)
+                .setParameter("fraudShadowReasons", assessed?.shadowReasons?.joinToString(","))
+                .setParameter("fraudShadowModelVersion", assessed?.shadowModelVersion)
+                .setParameter("fraudUnavailableCause", unavailable?.cause?.name)
         } else {
-            session.createNativeQuery<Any>(UPDATE_WITH_CHECKED_MANDATE_SQL)
-                .setParameter("mandate", checked.id)
-                .setParameter("mandateRevision", checked.revision)
+            session.createNativeQuery<Any>(UPDATE_SQL)
         }
         return update
             .setParameter("status", next.status.name)
@@ -643,10 +664,15 @@ class PaymentProposalRepositoryImpl(
         """
         const val FIND_BY_PARTY_SQL =
             "select * from delegation_payment_proposals where party_id = :party order by created_at desc, id"
-        const val UPDATE_WITH_CHECKED_MANDATE_SQL = """
+        const val UPDATE_APPROVAL_SQL = """
             update delegation_payment_proposals
                set status = :status, revision = :revision, decided_at = :decidedAt, executed_payment_id = :paymentId,
-                   checked_mandate_id = :mandate, checked_mandate_revision = :mandateRevision
+                   checked_mandate_id = :mandate, checked_mandate_revision = :mandateRevision,
+                   fraud_evidence_status = :fraudStatus, fraud_verdict = :fraudVerdict,
+                   fraud_rule_version = :fraudRuleVersion, fraud_shadow_verdict = :fraudShadowVerdict,
+                   fraud_shadow_score = :fraudShadowScore, fraud_shadow_reasons = :fraudShadowReasons,
+                   fraud_shadow_model_version = :fraudShadowModelVersion,
+                   fraud_unavailable_cause = :fraudUnavailableCause
              where id = :id and revision = :expectedRevision
         """
         const val UPDATE_SQL = """

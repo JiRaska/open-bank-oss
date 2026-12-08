@@ -117,6 +117,10 @@ quarkus:
         service.name: openbank-delegation-service
 
   rest-client:
+    fraud-service:
+      url: ${FRAUD_SERVICE_URL:http://localhost:8133}
+      connect-timeout: 2000
+      read-timeout: 2000
     sca-service:
       url: ${SCA_SERVICE_URL:http://localhost:8110}
       connect-timeout: 2000
