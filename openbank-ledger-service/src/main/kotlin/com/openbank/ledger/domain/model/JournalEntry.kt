@@ -32,6 +32,7 @@ data class JournalEntry(
     val synthetic: Boolean = false,
     /** Optional, immutable caller-attributed raw source facts; legacy journals remain unknown. */
     val origin: JournalOrigin? = null,
+    val bookingAttribution: JournalBookingAttribution? = null,
     val branchBookId: UUID? = null,
 ) {
     init {
@@ -121,6 +122,7 @@ data class JournalEntry(
             // globally (the same shape as the #939 status-filter defect, which is why that class
             // of break is invisible to the balanced check).
             synthetic = synthetic,
+            bookingAttribution = bookingAttribution,
         )
     }
 }
