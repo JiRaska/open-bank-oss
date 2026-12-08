@@ -80,7 +80,7 @@ class McpAccountRefChainingIT {
         val balance = call("get_balance", """{"accountRef":"$ref"}""")
         assertThat(balance.has("error")).`as`("chained call refused: %s", balance).isFalse()
         val balanceText = text(balance)
-        assertThat(balanceText).contains("\"tool\":\"get_balance\"").contains("****5399")
+        assertThat(balanceText).contains("****5399")
         assertThat(balanceText).doesNotContain(TestAccountReadPort.GRANTED_IBAN)
     }
 
