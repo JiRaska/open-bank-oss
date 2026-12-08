@@ -1,7 +1,8 @@
 ---
 date: 2026-11-18
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#16805 — five baselined modules still need the trace-contract heap burn-down"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "A trace contract is a hermetic profile contract (pinned sampler, isola
 ---
 
 # ADR-0388 — Trace contract evidence conventions and the test-JVM heap budget
+
+**Delivery audit (2026-12-08).** The hermetic trace contract and ratchet are delivered. The baseline has shrunk from six to five, but the remaining entries prevent marking the sweep shipped.
 
 ## Context
 
@@ -53,9 +56,9 @@ conventions, two of them machine-enforced:
 2. Every module whose test tree contains a `*TraceContractIT` declares an explicit
    test heap — `tasks.test { maxHeapSize = "2g" }` (the statement-service
    convention), unless a local measurement justifies otherwise — **enforced by the
-   `trace-contract-heap` ratchet gate**. Six modules are baselined under issue
-   #16805; a new occurrence fails CI, and a covered baseline entry is reported so
-   the list shrinks in one direction only.
+   `trace-contract-heap` ratchet gate**. Six modules were baselined under issue
+   #16805 at decision time; five remain in the 2026-12-08 audit. A new occurrence
+   fails CI, and a covered baseline entry is reported so the list shrinks in one direction only.
 3. The heap budget is documented in the module's authored docs (the
    `check-service-docs-freshness` gate already enforces the edit; the content is a
    "Test JVM heap budget" section next to the resilience bounds, stating what was
@@ -103,6 +106,13 @@ conventions, two of them machine-enforced:
 - The baseline under #16805 is a small standing debt with a defined burn-down;
   it is visible in the gate's summary line, not hidden in a spreadsheet.
 
+## Delivery check
+
+```bash
+test -f .github/scripts/check-trace-contract-heap.py && echo check-trace-contract-heap.py  # trace/heap ratchet
+git grep -n -E '^    "openbank-(anacredit-service|incentive-service|onboarding-service|security-scanner|vop-service)"' -- .github/scripts/check-trace-contract-heap.py  # prints nothing when the five remaining baseline modules are drained
+```
+
 ## Compliance impact
 
 - PCI DSS: not applicable — internal test-infrastructure decision; no cardholder-data flow changes.
@@ -116,6 +126,6 @@ conventions, two of them machine-enforced:
 - `openbank-libs-testing/.../TraceContractProfile.kt` — the profile whose isolation motivates the second boot.
 - `.github/scripts/check-trace-contract-heap.py` — the ratchet gate (with inline self-test).
 - Issue #16768 — default sampler dropping root spans; the pin's root cause is still open.
-- Issue #16805 — the fleet sweep burning down the six baselined modules.
+- Issue #16805 — the fleet sweep burning down the six originally baselined modules (five remain at the 2026-12-08 audit).
 - CI runs 44293166069 (loyalty), 44293183518 (copilot), 44302517242 (referral) — the measured OOMs.
 - ADR-0273 — test-layer applicability, whose trace row this sweep fills.
