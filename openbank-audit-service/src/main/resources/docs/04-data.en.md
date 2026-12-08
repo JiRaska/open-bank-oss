@@ -92,3 +92,16 @@ audit-service also subscribes to `openbank.delegation.payment-proposal-events` (
 audit-service also subscribes to `openbank.delegation.mcp-client-events` (ADR-0384 D2, #16605): MCP_CLIENT connection lifecycle facts and the per-client kill switch. Rows are attributed to `delegation-service` through `TopicProducers`, and the audit KafkaUser holds Read on the topic. The bank's operator who acted is recorded by delegation-service's own audit event; this topic carries the fact.
 
 The central audit indexes new MCP records received on `openbank.agent.audit.events` under `ingress:mcp`. The producer envelope identifies the emitting service. When investigating records from before the channel index was populated, also include `unscoped:mcp` and match the producer event ID.
+
+## delegation-service audit chain
+
+`delegation-audit-chain-in` stores delegation-service's hash-linked audit envelopes from
+`openbank.delegation.audit-chain` (ADR-0323, ADR-0401 D5). There is one envelope per
+payment-proposal state change. It uses the same strict path as `agent-audit-events-in`:
+
+- A record is acknowledged only after append-only persistence.
+- Transient failures retry through `openbank.retry.audit.delegation-audit-chain-in_retry_*`.
+- Poison records go to `openbank.dlq.audit.delegation-audit-chain-in`.
+
+Each envelope names its own producer in `sourceService`, so attribution does not depend on the
+topic.

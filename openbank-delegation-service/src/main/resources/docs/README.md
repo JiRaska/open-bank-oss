@@ -33,6 +33,10 @@ The generated `00-build` page in this same documentation index reports the relea
 
 Consumer Pact tests exercise delegation-service's outbound REST interactions, including calls to SCA, PID, account, and card-issuance services. Their expected paths are literal values kept separate from the client annotations used to form requests, so an incorrect client route can fail the contract test. Run them with `./gradlew :openbank-delegation-service:consumerPactTest`.
 
+
+The committed pacts this service provides (`pacts/*-openbank-delegation-service.json`) are declared
+inputs of the `test` task. A pull request that changes only a pact therefore re-runs the
+`@PactFolder` provider replays instead of reusing a cached result from `main` (#16650).
 ## Customer recertification caller
 
 Recertification confirmation accepts only the customer-edge workload acting for the matching grantor party. The workload must present its own verified service-account JWT (`azp`, subject and matching Keycloak username); a matching principal name or `ROLE_API` alone is insufficient. The grantor equality check also applies to an already recorded idempotent confirmation.
@@ -110,6 +114,27 @@ the refusal must stay, the sealed path's row lock must stay, every file referenc
 must be classified in `rules.yaml: delegation_exposure_delivery.referenced_in`, and `role:
 enforcement` is refused outright.
 
+### Joint statutory representation
+
+The statutory issue and acceptance routes collect separate device-backed signatures under an
+exact Party rule and KYB attestation. An operation fixes its grant terms, target revision, company,
+representatives, office slots, quorum, and expiry. Every receipt binds one human and the frozen
+operation. The last qualifying signature, the OFFERED or ACTIVE transition, its provenance, and the
+existing lifecycle outbox event commit in one database transaction.
+
+`openbank.delegation.statutory-collection-enabled` defaults to false. Ordinary individual and
+verified sole-signature flows use their existing routes. New joint issues use the existing SOLO
+usage policy. The statutory quorum governs creating or accepting a grant, while any existing
+approval-group policy governs later use of that grant.
+
+Delegation verifies the current KYB attestation over private-CA mTLS with its existing client
+certificate and the named `openbank-delegation` bearer. The KYB provider route and policy
+from #15662 must be present in the verified image before configuring the 8443 listener.
+The sandbox collection switch stays off during this rollout.
+
+The V63 migration adds operations, receipts, and grant provenance. Rollback disables collection and
+retains these rows for audit. Deploy the sole issuer provenance guard and the named Party, KYB, and
+SCA contracts before enabling collection in a test environment.
 
 ### Hosted MCP proposal status
 

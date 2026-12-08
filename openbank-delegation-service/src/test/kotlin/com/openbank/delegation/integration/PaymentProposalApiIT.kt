@@ -14,6 +14,7 @@ import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
+import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.delegation.infrastructure.client.RestResourceOwnershipClient
 import com.openbank.delegation.it.PostgresTestResource
 import io.micrometer.core.instrument.MeterRegistry
@@ -29,7 +30,9 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
+import io.vertx.core.Vertx
 import jakarta.inject.Inject
+import kotlinx.coroutines.future.await
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
@@ -43,6 +46,7 @@ import java.sql.Timestamp
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.Callable
 
 /**
  * ADR-0383 D6 over real HTTP + PostgreSQL: who may create, who may decide, and that an approval
@@ -60,6 +64,11 @@ class PaymentProposalApiIT {
             "openbank.delegation.mcp-connect-enabled" to "true",
             "openbank.delegation.mcp-metric-clients" to CLIENT,
             "openbank.synthetic.trusted-principals" to EDGE,
+            // The scheduled receipt signer would race the tests that sign or back off by hand.
+            "openbank.delegation.receipt.signing-enabled" to "false",
+            // Shared with McpConnectionActivityIT and the MCP connection pact replay (#16650): one
+            // profile, one Quarkus boot, instead of a near-identical second profile.
+            "openbank.delegation.mcp-client-display-names" to "mcp-hosted-reference=Reference Assistant",
         )
     }
 
@@ -68,6 +77,7 @@ class PaymentProposalApiIT {
             io.smallrye.reactive.messaging.memory.InMemoryConnector.switchOutgoingChannelsToInMemory(
                 "delegation-events-out",
                 "payment-proposal-events-out",
+                "delegation-audit-out",
             ) + mapOf("openbank.outbox.dispatch-enabled" to "false")
 
         override fun stop() = io.smallrye.reactive.messaging.memory.InMemoryConnector.clear()
@@ -125,6 +135,79 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
         ],
     )
+    fun `a create that expires stale rows never deadlocks with a revoke of their grant`() {
+        // #18009 review: create (expire stale rows, then insert) and a grant revoke (reject that
+        // grant's pending rows) touch the same rows and both append to the audit chain. With rows
+        // locked in id order and the chain head last, neither can wait on the other in a cycle:
+        // no 40P01 (a 500 here), and the revoke always lands.
+        repeat(DEADLOCK_ROUNDS) {
+            val revokedGrant = seedGrant()
+            val staleAt = Instant.now().minus(25, ChronoUnit.HOURS)
+            repeat(STALE_ROWS) { seedProposal(createdAt = staleAt, grant = revokedGrant) }
+            repeat(2) { seedProposal(grant = revokedGrant) }
+            seedGrant() // a second active grant, so the create can still proceed after the revoke
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val revoke = pool.submit {
+                    val revoked = onEventLoop { grants.findById(revokedGrant) }!!
+                        .revoke(party, "deadlock probe", java.time.OffsetDateTime.now())
+                    onEventLoop { grants.save(revoked, TestGrantEvent(revokedGrant)) }
+                }
+                val createStatus = pool.submit<Int> { create().extract().statusCode() }
+                // A deadlock victim throws here.
+                revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+                assertThat(createStatus.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS))
+                    .describedAs("create must not fail as a deadlock victim").isLessThan(SERVER_ERROR)
+            } finally {
+                pool.shutdownNow()
+            }
+            assertThat(grantStatus(revokedGrant)).isEqualTo("REVOKED")
+        }
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    @Test
+    fun `a connection revoke over several grants never deadlocks with a create expiring their rows`() {
+        // #18009 re-review: a connection revoke rejects the pending rows of EVERY grant bound to the
+        // connection in one transaction. Looping per grant locked grant 2's rows while already
+        // holding the chain head from grant 1, against a create that locks all stale rows (across
+        // both grants, in id order) and then waits for the head: a cycle. One set-based lock over
+        // all the grants' rows, taken before the first head write, cannot form one.
+        repeat(DEADLOCK_ROUNDS) {
+            val connection = seedConnection()
+            val connected = List(CONNECTION_GRANTS) { seedGrant(connectionId = connection) }
+            val staleAt = Instant.now().minus(25, ChronoUnit.HOURS)
+            connected.forEach { grant ->
+                repeat(STALE_ROWS) { seedProposal(createdAt = staleAt, grant = grant) }
+                repeat(2) { seedProposal(grant = grant) }
+            }
+            seedGrant() // an unconnected active grant, so the create can still proceed
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val revoke = pool.submit<Boolean> { onEventLoop { connectStore.revoke(party, connection) } }
+                val createStatus = pool.submit<Int> { create().extract().statusCode() }
+                // A deadlock victim throws here.
+                assertThat(revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+                assertThat(createStatus.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS))
+                    .describedAs("create must not fail as a deadlock victim").isLessThan(SERVER_ERROR)
+            } finally {
+                pool.shutdownNow()
+            }
+            connected.forEach { grant -> assertThat(grantStatus(grant)).isEqualTo("REVOKED") }
+        }
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `mcp creates a PENDING proposal under an active grant, deduplicates, and records an event`() {
         val grant = seedGrant()
         val created = unknown("created")
@@ -132,8 +215,10 @@ class PaymentProposalApiIT {
         val provenSynthetic = count("created", synthetic = true)
         val expired = count("expired", synthetic = true)
         seedProposal(createdAt = Instant.now().minus(25, ChronoUnit.HOURS), grant = grant, synthetic = true)
+        val createFrom = Instant.now()
         val first = create(synthetic = true).statusCode(201).body("status", equalTo("PENDING"))
             .extract().path<String>("proposalId")
+        val createTo = Instant.now()
         create(synthetic = true).statusCode(200).body("deduplicated", equalTo(true)).body("proposalId", equalTo(first))
         assertThat(unknown("created")).isEqualTo(created + 1)
         assertThat(unknown("deduplicated")).isEqualTo(duplicate + 1)
@@ -142,6 +227,9 @@ class PaymentProposalApiIT {
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated", synthetic = false)).isEqualTo(1)
         assertThat(rowStatus(UUID.fromString(first))).isEqualTo("PENDING")
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated")).isEqualTo(1)
+        // Created by the MCP client, never attributed to the customer or the bank.
+        assertActor(UUID.fromString(first), "payment-proposal.created", "AI_AGENT", CLIENT)
+        assertOccurredBetween(UUID.fromString(first), "payment-proposal.created", createFrom, createTo)
     }
 
     @Test
@@ -471,6 +559,39 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `a signature that does not verify under the published key is never stored`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val signing = receiptSigning
+        val wrongKey = object : com.openbank.delegation.application.port.out.ReceiptSigner {
+            private val real = receiptSigner
+            private val other = com.openbank.delegation.infrastructure.receipt.LocalReceiptSigner()
+            override val kid: String get() = real.kid
+            override fun signDer(input: ByteArray): ByteArray = other.signDer(input) // a different key
+            override fun publicKeyDer(): ByteArray = real.publicKeyDer()
+        }
+        val mismatched = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
+            wrongKey,
+            lifecycleOutbox,
+            com.fasterxml.jackson.databind.ObjectMapper(),
+        )
+        org.assertj.core.api.Assertions.assertThatThrownBy { onEventLoop { mismatched.sign(id) } }
+            .hasMessageStartingWith("signature_mismatch")
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
+        assertThat(onEventLoop { signing.sign(id) }).isTrue() // the right key still signs it
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `kill switch - a suspended client's proposal is not approvable until lifted`() {
         val id = seedProposal()
         val hash = hashOf(id)
@@ -504,6 +625,437 @@ class PaymentProposalApiIT {
             setSuspension("ACTIVE")
         }
         decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a receipt row for a proposal that was never approved is never signed`() {
+        val id = seedProposal() // PENDING, never approved
+        jdbc().use { c ->
+            c.createStatement().execute(
+                "insert into delegation_approval_receipts (proposal_id, receipt_id, payload_sha256, mcp_client_id, " +
+                    "grant_id, approved_at, audit_producer, audit_seq, audit_hash) values ('$id', " +
+                    "'${UUID.randomUUID()}', '${"a".repeat(64)}', 'x', '${grantOf(id)}', now(), " +
+                    "'delegation-service', 1, '${"b".repeat(64)}')",
+            )
+        }
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isFalse()
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+    }
+
+    @Test
+    fun `a disabled signer reports no liveness series, so it can never look stale`() {
+        // This profile sets openbank.delegation.receipt.signing-enabled=false.
+        val metric = com.openbank.libs.observability.WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SECONDS
+        val gauge = meters.find(metric).tag("workflow", "delegation-receipt-signer").gauge()
+        assertThat(gauge).isNull()
+    }
+
+    @Inject
+    lateinit var lifecycleOutbox: com.openbank.delegation.application.port.out.DelegationOutboxRepository
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `two concurrent signers produce exactly one signature and one event`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val results = try {
+            List(2) { pool.submit<Boolean> { onEventLoop { receiptSigning.sign(id) } } }
+                .map { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+        assertThat(results.count { it }).isEqualTo(1)
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a failing receipt backs off on its own row and never blocks another`() {
+        // Only this test's receipts may be due, so all are in the job's first lease batch.
+        // Receipts refuse DELETE, so earlier tests' rows are parked out of the lease window instead.
+        parkPendingReceipts()
+        val bad = seedProposal()
+        decide(bad, "approve", hashOf(bad), party).statusCode(200)
+        val good = seedProposal()
+        decide(good, "approve", hashOf(good), party).statusCode(200)
+        val stale = seedProposal()
+        decide(stale, "approve", hashOf(stale), party).statusCode(200)
+        val replacement = UUID.randomUUID()
+        val signing =
+            io.mockk.mockk<com.openbank.delegation.infrastructure.receipt.ReceiptSigningService>(relaxed = true)
+        io.mockk.coEvery { signing.sign(bad, any()) } throws
+            com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException("signer_unavailable: test")
+        io.mockk.coEvery { signing.sign(good, any()) } returns true
+        io.mockk.coEvery { signing.sign(stale, any()) } coAnswers {
+            // The JDBC change runs on a worker; failure handling resumes on the original Vert.x context.
+            Vertx.currentContext().executeBlocking(
+                Callable {
+                    jdbc().use { c ->
+                        c.prepareStatement(
+                            "UPDATE delegation_approval_receipts SET lease_owner = ? WHERE proposal_id = ?",
+                        ).use { statement ->
+                            statement.setObject(1, replacement)
+                            statement.setObject(2, stale)
+                            statement.executeUpdate()
+                        }
+                    }
+                },
+                false,
+            ).toCompletionStage().await()
+            throw com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException(
+                "signer_unavailable: test",
+            )
+        }
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(signing, true)
+
+        onEventLoop { job.signDue() }
+        io.mockk.coVerify(exactly = 1) { signing.sign(good, any()) }
+        assertThat(receiptColumn(bad, "attempt_count")).isEqualTo("1")
+        assertThat(receiptColumn(bad, "last_error")).isEqualTo("signer_unavailable")
+        assertThat(receiptColumn(bad, "lease_owner")).isNull()
+        assertThat(receiptColumn(stale, "lease_owner")).isEqualTo(replacement.toString())
+        assertThat(receiptColumn(stale, "attempt_count")).isEqualTo("0")
+        assertThat(receiptColumn(stale, "last_error")).isNull()
+        assertThat(receiptColumn(bad, "case when next_attempt_at > now() then 'later' end")).isEqualTo("later")
+
+        // Backed off: the next pass does not lease the failed row again.
+        onEventLoop { job.signDue() }
+        io.mockk.coVerify(exactly = 1) { signing.sign(bad, any()) }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a PENDING receipt can be leased and signed, and a SIGNED receipt can never be changed`() {
+        // Only this test's receipt may be due, so the job's lease takes it.
+        parkPendingReceipts()
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        // Evidence is frozen even while the work queue may lease and retry this PENDING row.
+        jdbc().use { c ->
+            c.prepareStatement(
+                "UPDATE delegation_approval_receipts SET audit_seq = audit_seq + 1 WHERE proposal_id = ?",
+            ).use { statement ->
+                statement.setObject(1, id)
+                org.assertj.core.api.Assertions.assertThatThrownBy { statement.executeUpdate() }
+                    .hasMessageContaining("approved receipt statement is immutable")
+            }
+        }
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(receiptSigning, true)
+        onEventLoop { job.signDue() }
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        val signature = receiptColumn(id, "signature")
+        // SIGNED is evidence: no column of it may change, not even the work-queue ones.
+        jdbc().use { c ->
+            listOf(
+                "update delegation_approval_receipts set signature = 'forged' where proposal_id = '$id'",
+                "update delegation_approval_receipts set status = 'PENDING', signature = null where proposal_id = '$id'",
+                "update delegation_approval_receipts set last_error = 'x' where proposal_id = '$id'",
+            ).forEach { sql ->
+                org.assertj.core.api.Assertions.assertThatThrownBy { c.createStatement().executeUpdate(sql) }
+                    .hasMessageContaining("signed approval receipt is immutable")
+            }
+        }
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a managed key that cannot be reached leaves the receipt PENDING as signer_unavailable`() {
+        // Only this test's receipt may be due, so the job's lease takes it.
+        parkPendingReceipts()
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        // The kid and public key are fetched lazily from the managed key; an SDK failure there is the
+        // signer being unavailable, exactly like a failed Sign call.
+        val kms = io.mockk.mockk<software.amazon.awssdk.services.kms.KmsClient>()
+        io.mockk.every { kms.getPublicKey(any<software.amazon.awssdk.services.kms.model.GetPublicKeyRequest>()) } throws
+            software.amazon.awssdk.core.exception.SdkClientException.create("unreachable")
+        val unreachable = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
+            com.openbank.delegation.infrastructure.receipt.KmsReceiptSigner(kms, "alias/test"),
+            lifecycleOutbox,
+            com.fasterxml.jackson.databind.ObjectMapper(),
+        )
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(unreachable, true)
+
+        onEventLoop { job.signDue() }
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(receiptColumn(id, "last_error")).isEqualTo("signer_unavailable")
+        assertThat(receiptColumn(id, "attempt_count")).isEqualTo("1")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `with no managed key configured an approval still succeeds and its receipt waits as signer_unconfigured`() {
+        // The merged default is signer=none until the managed key is applied. Approval only enqueues
+        // the receipt row and never calls the signer, so it must not be blocked by a missing key.
+        parkPendingReceipts()
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200).body("status", equalTo("APPROVED"))
+        assertThat(rowStatus(id)).isEqualTo("APPROVED")
+        val unconfigured = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
+            com.openbank.delegation.infrastructure.receipt.UnconfiguredReceiptSigner,
+            lifecycleOutbox,
+            com.fasterxml.jackson.databind.ObjectMapper(),
+        )
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(unconfigured, true)
+
+        onEventLoop { job.signDue() }
+        assertThat(rowStatus(id)).isEqualTo("APPROVED")
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(receiptColumn(id, "last_error")).isEqualTo("signer_unconfigured")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `an approval enqueues a PENDING receipt that the relay signs over the approval's own chain position`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        decide(id, "approve", hash, party).statusCode(200)
+        val approvalRecord = auditEnvelopes().single {
+            it["resourceId"] == id.toString() && it["operation"] == "payment-proposal.approved"
+        }
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(receiptColumn(id, "audit_seq")).isEqualTo(approvalRecord["seq"].toString())
+        assertThat(receiptColumn(id, "audit_hash")).isEqualTo(approvalRecord["hash"])
+
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isTrue()
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        val body = receiptColumn(id, "signed_body")!!
+        val signature = receiptColumn(id, "signature")!!
+        val verifier = java.security.Signature.getInstance("SHA256withECDSA").apply {
+            initVerify(
+                java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(java.security.spec.X509EncodedKeySpec(receiptSigner.publicKeyDer())),
+            )
+            update("openbank.mcp.proposal.receipt.v1".toByteArray() + byteArrayOf(0) + body.toByteArray())
+        }
+        assertThat(verifier.verify(com.openbank.delegation.domain.model.ApprovalReceipts.joseToDer(signature))).isTrue()
+        assertThat(body).contains("\"payloadSha256\":\"$hash\"").doesNotContain(IBAN)
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+        // A second pass leaves the single committed signature and event intact.
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isFalse()
+        assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    @Inject
+    lateinit var receiptSigning: com.openbank.delegation.infrastructure.receipt.ReceiptSigningService
+
+    @Inject
+    lateinit var receiptSigner: com.openbank.delegation.application.port.out.ReceiptSigner
+
+    /** Moves every PENDING receipt out of the lease window: the table refuses DELETE (V62). */
+    private fun parkPendingReceipts() = jdbc().use { c ->
+        c.createStatement().executeUpdate(
+            "update delegation_approval_receipts set next_attempt_at = now() + interval '1 day' " +
+                "where status = 'PENDING'",
+        )
+    }
+
+    private fun receiptColumn(proposal: UUID, column: String): String? = jdbc().use { c ->
+        c.createStatement()
+            .executeQuery("select $column from delegation_approval_receipts where proposal_id = '$proposal'")
+            .use { if (it.next()) it.getString(1)?.trim() else null }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `the chain-head lock under contention - concurrent approvals during a bulk revoke`() {
+        // #18009 review: every proposal write takes the producer's chain-head lock last in its
+        // transaction. Measure what that costs when decisions race a set-based revoke.
+        val approvals = List(CONTENDED_WRITES) { seedProposal() }
+        val firstRevoked = seedProposal()
+        val revokedGrant = grantOf(firstRevoked)
+        val revokedRows = listOf(firstRevoked) + List(CONTENDED_WRITES - 1) { seedProposal(grant = revokedGrant) }
+        val probe = (approvals + revokedRows).map { it.toString() }.toSet()
+        val before = chainHeadSeq()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(CONTENDED_WRITES + 1)
+        val (approveMs, revokeMs) = try {
+            val revoke = pool.submit<Long> {
+                timedMs {
+                    val revoked = onEventLoop { grants.findById(revokedGrant) }!!
+                        .revoke(party, "contention probe", java.time.OffsetDateTime.now())
+                    onEventLoop { grants.save(revoked, TestGrantEvent(revokedGrant)) }
+                }
+            }
+            val decisions = approvals.map { id ->
+                pool.submit<Long> { timedMs { decide(id, "approve", hashOf(id), party).statusCode(200) } }
+            }
+            decisions.map { it.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS) } to
+                revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            pool.shutdownNow()
+        }
+        val sorted = approveMs.sorted()
+        println(
+            "AUDIT-HEAD-LOCK writes=${CONTENDED_WRITES * 2} approve_p50_ms=${sorted[sorted.size / 2]} " +
+                "approve_max_ms=${sorted.last()} bulk_revoke_ms=$revokeMs",
+        )
+        // Correctness under contention: one link per change, the head never runs ahead or forks.
+        // Counted per probe proposal: the scheduled sweeps of the same JVM may append their own
+        // links in this window, so the head delta alone is not this probe's.
+        val window = auditEnvelopes().filter { (it["seq"] as Number).toLong() > before }
+        window.filter { it["resourceId"] !in probe }.forEach {
+            println(
+                "AUDIT-HEAD-FOREIGN seq=${it["seq"]} resource=${it["resourceType"]}/${it["resourceId"]} " +
+                    "op=${it["operation"]} actor=${it["actorType"]}/${it["actorId"]}",
+            )
+        }
+        // EXACTLY one link per (proposal, transition): a double write on any path fails here.
+        val links = window.filter { it["resourceId"] in probe }
+            .groupingBy { it["resourceId"] to it["operation"] }.eachCount()
+        val expected = approvals.associate { (it.toString() to "payment-proposal.approved") to 1 } +
+            revokedRows.associate { (it.toString() to "payment-proposal.system_rejected") to 1 }
+        assertThat(links).isEqualTo(expected)
+        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    private fun timedMs(block: () -> Unit): Long {
+        val start = System.nanoTime()
+        block()
+        return (System.nanoTime() - start) / NANOS_PER_MS
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `an approval commits exactly one hash-linked audit envelope that binds the instruction and nothing else`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        val before = auditEnvelopes()
+        val approveFrom = Instant.now()
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        val approveTo = Instant.now()
+        decide(id, "approve", hash, party).statusCode(200) // the idempotent retry writes no second record
+
+        val all = auditEnvelopes()
+        val mine = all.drop(before.size)
+        assertThat(mine).hasSize(1)
+        // The whole producer chain still verifies, so the new link extends it rather than forking it.
+        assertThat(com.openbank.libs.audit.AuditChain.verify(all).intact).isTrue()
+        val envelope = mine.single()
+        assertThat(envelope).containsEntry("producer", "delegation-service")
+            .containsEntry("operation", "payment-proposal.approved")
+            .containsEntry("resourceId", id.toString())
+        @Suppress("UNCHECKED_CAST")
+        assertThat(envelope["payload"] as Map<String, Any?>).containsEntry("payloadSha256", hash)
+        val raw = com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(envelope)
+        listOf(IBAN, "Elektrárna", "1250.50").forEach { assertThat(raw).doesNotContain(it) }
+        assertActor(id, "payment-proposal.approved", "HUMAN", party.toString())
+
+        Thread.sleep(OCCURRED_AT_GAP_MS) // so an execution stamped with the approval time is distinguishable
+        val executeFrom = Instant.now()
+        decide(id, "execution", hash, party, UUID.randomUUID()).statusCode(200)
+        val executeTo = Instant.now()
+        // Each record carries the time of ITS OWN transition (#18009 review): the execution outcome
+        // must not inherit the approval's decidedAt.
+        assertOccurredBetween(id, "payment-proposal.approved", approveFrom, approveTo)
+        assertOccurredBetween(id, "payment-proposal.executed", executeFrom, executeTo)
+        // The recorded execution outcome is the bank's, not the customer's.
+        assertActor(id, "payment-proposal.executed", "SYSTEM", "delegation-service")
+        // Every link of the chain has exactly one persisted record: the head never runs ahead.
+        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+    }
+
+    private fun assertActor(proposal: UUID, operation: String, actorType: String, actorId: String) {
+        val records = auditEnvelopes().filter {
+            it["resourceId"] == proposal.toString() && it["operation"] == operation
+        }
+        assertThat(records).describedAs("$operation for $proposal").hasSize(1)
+        assertThat(records.single()).containsEntry("actorType", actorType).containsEntry("actorId", actorId)
+    }
+
+    private fun assertOccurredBetween(proposal: UUID, operation: String, from: Instant, to: Instant) {
+        val record = auditEnvelopes().single { it["resourceId"] == proposal.toString() && it["operation"] == operation }
+        // The envelope keeps microseconds; the window bounds are taken around the HTTP call.
+        assertThat(Instant.parse(record["occurredAt"] as String))
+            .describedAs("%s occurredAt", operation)
+            .isBetween(from.minusMillis(1), to.plusMillis(1))
+    }
+
+    private fun chainHeadSeq(): Long = jdbc().use { c ->
+        c.createStatement().executeQuery("select seq from delegation_audit_chain_head").use {
+            it.next()
+            it.getLong(1)
+        }
     }
 
     @Test
@@ -722,16 +1274,31 @@ class PaymentProposalApiIT {
     }
 
     @Test
-    fun `the proposal table refuses TRUNCATE and DELETE`() {
-        seedProposal()
+    fun `the proposal and receipt tables refuse TRUNCATE and DELETE`() {
+        val approved = seedProposal()
         jdbc().use { c ->
+            // A receipt row seeded directly: this test has no security context to approve through.
+            c.createStatement().execute(
+                "insert into delegation_approval_receipts (proposal_id, receipt_id, payload_sha256, mcp_client_id, " +
+                    "grant_id, approved_at, audit_producer, audit_seq, audit_hash) values ('$approved', " +
+                    "'${UUID.randomUUID()}', '${"a".repeat(64)}', 'x', '${grantOf(approved)}', now(), " +
+                    "'delegation-service', 1, '${"b".repeat(64)}')",
+            )
             org.assertj.core.api.Assertions.assertThatThrownBy {
                 c.createStatement().execute("truncate delegation_payment_proposals")
             }.hasMessageContaining("append-only")
             org.assertj.core.api.Assertions.assertThatThrownBy {
                 c.createStatement().execute("delete from delegation_payment_proposals where party_id = '$party'")
             }.hasMessageContaining("append-only")
+            // A receipt is evidence of what the bank approved, so it is append-only too (V62).
+            org.assertj.core.api.Assertions.assertThatThrownBy {
+                c.createStatement().execute("truncate delegation_approval_receipts")
+            }.hasMessageContaining("append-only")
+            org.assertj.core.api.Assertions.assertThatThrownBy {
+                c.createStatement().execute("delete from delegation_approval_receipts where proposal_id = '$approved'")
+            }.hasMessageContaining("append-only")
         }
+        assertThat(receiptColumn(approved, "status")).isEqualTo("PENDING")
     }
 
     // ---- the grant's own write path ----
@@ -744,6 +1311,12 @@ class PaymentProposalApiIT {
 
     @Inject
     lateinit var proposalService: PaymentProposalService
+
+    @Inject
+    lateinit var mandateStore: com.openbank.delegation.application.port.out.McpSpendingMandateRepository
+
+    @Inject
+    lateinit var connectStore: com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 
     private fun <T> onEventLoop(block: suspend () -> T): T = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait {
         io.smallrye.mutiny.coroutines.uni(
@@ -773,6 +1346,10 @@ class PaymentProposalApiIT {
         assertThat(rowStatus(malformed)).isEqualTo("REJECTED")
         assertThat(outboxCount(malformed, "PaymentProposalRejected")).isEqualTo(1)
         assertThat(grantStatus(grant)).isEqualTo("REVOKED")
+        // The bulk path is audited too: one SYSTEM rejection per changed row, never the customer's.
+        listOf(good, malformed).forEach {
+            assertActor(it, "payment-proposal.system_rejected", "SYSTEM", "delegation-service")
+        }
     }
 
     private fun grantOf(proposal: UUID): UUID = jdbc().use { c ->
@@ -969,6 +1546,612 @@ class PaymentProposalApiIT {
         "openbank_secret",
     )
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 the spending mandate refuses at create with the rule and no numbers`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "1000.00")
+        val body = create().statusCode(422)
+            .body("code", equalTo("PROPOSAL_MANDATE_REFUSED"))
+            .body("violations[0].code", equalTo("PER_PAYMENT_LIMIT"))
+            .extract().asString()
+        assertThat(body).doesNotContain("1000.00").doesNotContain(IBAN)
+        assertThat(proposalCount()).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 the create precheck uses the binding period total - approved only`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPeriod = "2000.00")
+        seedProposal(grant = grant) // PENDING: never counted
+        create(name = "Another beneficiary").statusCode(201)
+        seedProposal(grant = grant, status = "APPROVED")
+        create(name = "Third beneficiary").statusCode(422).body("violations[0].code", equalTo("PERIOD_LIMIT"))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a mandate lowered after creation refuses the approval and leaves it PENDING`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "1000.00")
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PER_PAYMENT_LIMIT"))
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 approvals of one grant cannot together pass the rolling total`() {
+        val grant = seedGrant()
+        val first = seedProposal(grant = grant)
+        val second = seedProposal(grant = grant)
+        seedMandate(grant, perPeriod = "2000.00")
+        decide(first, "approve", hashOf(first), party).statusCode(200).body("status", equalTo("APPROVED"))
+        decide(second, "approve", hashOf(second), party).statusCode(422)
+            .body("violations[0].code", equalTo("PERIOD_LIMIT"))
+        assertThat(rowStatus(second)).isEqualTo("PENDING")
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 KNOWN payees are read at create - an untrusted payee is refused`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        create().statusCode(422).body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
+        seedTrustedPayee(IBAN)
+        create().statusCode(201)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 approval re-reads KNOWN payees - a payee no longer trusted is refused`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
+        seedTrustedPayee(IBAN)
+        decide(id, "approve", hashOf(id), party).statusCode(200).body("status", equalTo("APPROVED"))
+            // ADR-0400 D7: the approve answer names the mandate it was checked against.
+            .body("mandateId", org.hamcrest.Matchers.notNullValue())
+            .body("mandateRevision", equalTo(0))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 shortening a grant clamps its mandate expiry and publishes one clamp event`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        jdbc().use { c ->
+            c.createStatement().executeUpdate(
+                "update delegation_grants set valid_to = now() + interval '1 hour' where id = '$grant'",
+            )
+            c.createStatement().executeQuery(
+                "select m.expires_at = g.valid_to from mcp_spending_mandates m join delegation_grants g " +
+                    "on g.id = m.grant_id where m.grant_id = '$grant'",
+            ).use {
+                it.next()
+                assertThat(it.getBoolean(1)).isTrue()
+            }
+            // D8: the clamp is a mandate change, so it publishes exactly one event saying why.
+            c.createStatement().executeQuery(
+                "select count(*), min(payload::jsonb ->> 'reason'), min(payload::jsonb ->> 'mandateId') " +
+                    "from delegation_outbox where aggregate_id = '$grant' and event_type = 'McpSpendingMandateChanged'",
+            ).use {
+                it.next()
+                assertThat(it.getInt(1)).isEqualTo(1)
+                assertThat(it.getString(2)).isEqualTo("GRANT_EXPIRY_CLAMP")
+                assertThat(it.getString(3)).isNotBlank()
+            }
+        }
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 an unreadable trusted-payee set at create admits nothing and answers a stable 503`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        withTrustedPayeesUnreadable {
+            create().statusCode(503).body("code", equalTo("MANDATE_CHECK_UNAVAILABLE"))
+        }
+        assertThat(proposalCount()).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 an unreadable trusted-payee set at approval leaves the proposal PENDING with a stable 503`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        withTrustedPayeesUnreadable {
+            decide(id, "approve", hashOf(id), party).statusCode(503).body("code", equalTo("MANDATE_CHECK_UNAVAILABLE"))
+        }
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
+    @Test
+    fun `ADR-0400 the mandate expiry clamp trigger exists after migration`() {
+        jdbc().use { c ->
+            c.createStatement().executeQuery(
+                "select count(*) from pg_trigger t join pg_class r on r.oid = t.tgrelid " +
+                    "where t.tgname = 'trg_mcp_spending_mandate_clamp_to_grant' and r.relname = 'delegation_grants' " +
+                    "and not t.tgisinternal and t.tgenabled <> 'D'",
+            ).use {
+                it.next()
+                assertThat(it.getInt(1)).isEqualTo(1)
+            }
+        }
+    }
+
+    /** Fault injection: the trusted-payee table is unreachable for the duration of [block]. */
+    private fun withTrustedPayeesUnreadable(block: () -> Unit) {
+        jdbc().use { it.createStatement().executeUpdate("alter table trusted_payees rename to trusted_payees_fault") }
+        try {
+            block()
+        } finally {
+            jdbc().use {
+                it.createStatement().executeUpdate("alter table trusted_payees_fault rename to trusted_payees")
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the first mandate needs SCA even while mandates are not required`() {
+        val grant = seedGrant()
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("currency" to "CZK", "maxPerPayment" to 100, "payeePolicy" to "KNOWN_PAYEES"))
+            .put("/api/v1/delegations/mcp/grants/$grant/spending-mandate")
+            .then().statusCode(403).body("code", equalTo("MANDATE_WIDENING_REQUIRES_SCA"))
+        jdbc().use { c ->
+            c.createStatement().executeQuery("select count(*) from mcp_spending_mandates where grant_id = '$grant'")
+                .use {
+                    it.next()
+                    assertThat(it.getInt(1)).isZero()
+                }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a payee trusted at create and removed before approval is refused at approval`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        val id = seedProposal(grant = grant) // admitted while the payee was trusted
+        jdbc().use {
+            it.createStatement().executeUpdate(
+                "update trusted_payees set status = 'REMOVED', removed_at = now() where entity_party_id = '$party'",
+            )
+        }
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the customer ends one account's scope earlier - mandate clamped, both events, never later`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "5000.00")
+        val end = java.time.OffsetDateTime.now().plusHours(2).withNano(0)
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("validTo" to end.toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(200).body("grantId", equalTo(grant.toString()))
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isEqualTo(1)
+        assertThat(outboxCount(grant, "McpSpendingMandateChanged")).isEqualTo(1)
+        // Later than the current end is a new connect, never a customer-session edit.
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("validTo" to end.plusDays(1).toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(400)
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 another customer cannot shorten a grant - 404 and nothing changes`() {
+        val grant = seedGrant()
+        given().contentType(ContentType.JSON).header(HDR, UUID.randomUUID())
+            .body(mapOf("validTo" to java.time.OffsetDateTime.now().plusHours(2).withNano(0).toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(404)
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isZero()
+    }
+
+    @Test
+    fun `ADR-0400 the approve answer carries the revision it was checked against, not a later edit`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        // A mandate edit committed by another session WHILE the approval's transaction is open, after
+        // the enforcer has checked revision 0. A read of the mandate after the approval (the bug this
+        // pins) would see revision 1 and stamp it as the approval's evidence.
+        val approved = onEventLoop {
+            val actor = ProposalActor.Customer(party)
+            proposalRepository.approveWithinMandate(id, actor, mandateRequired = false) { current ->
+                jdbc().use { c ->
+                    c.prepareStatement("update mcp_spending_mandates set revision = 1 where grant_id = ?").use {
+                        it.setObject(1, grant)
+                        it.executeUpdate()
+                    }
+                }
+                current.approve(hashOf(id), java.time.OffsetDateTime.now())
+            }
+        }
+        assertThat(approved?.proposal?.status?.name).isEqualTo("APPROVED")
+        assertThat(approved?.checkedMandateRevision).isEqualTo(0L)
+        assertThat(mandateRevision(grant)).isEqualTo(1L)
+    }
+
+    @Test
+    fun `ADR-0400 the approval holds the grant lock while it checks the mandate`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        var lockFree: Boolean? = null
+        onEventLoop {
+            val actor = ProposalActor.Customer(party)
+            proposalRepository.approveWithinMandate(id, actor, mandateRequired = false) { current ->
+                // Another session asks for the grant row the way every mandate writer does. While the
+                // approval is open it must not get it, or an edit could commit between check and commit.
+                lockFree = grantLockAvailable(grant)
+                current.approve(hashOf(id), java.time.OffsetDateTime.now())
+            }
+        }
+        assertThat(lockFree).isFalse()
+        assertThat(grantLockAvailable(grant)).isTrue()
+    }
+
+    @Test
+    fun `ADR-0400 a mandate write waits for the grant lock an approval holds`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "5000.00")
+        jdbc().use { holder ->
+            holder.autoCommit = false
+            holder.prepareStatement("select id from delegation_grants where id = ? for update").use {
+                it.setObject(1, grant)
+                it.executeQuery().close()
+            }
+            val write = java.util.concurrent.CompletableFuture.supplyAsync {
+                onEventLoop {
+                    mandateStore.write(0L, grant, null) { stored ->
+                        com.openbank.delegation.domain.event.McpSpendingMandateChanged(
+                            aggregateId = grant,
+                            mandateId = stored?.id,
+                            partyId = party,
+                            mcpClientId = CLIENT,
+                            revision = -1,
+                            payeePolicy = null,
+                            removed = true,
+                            widened = true,
+                            scaConsumed = false,
+                            occurredAt = java.time.Instant.now(),
+                        )
+                    }
+                }
+            }
+            // Proven, not timed: the write's session is observed WAITING on a lock on the grant row.
+            assertThat(awaitBlockedBy(holder))
+                .describedAs { "the write must wait for the grant lock; write done=${write.isDone}" }
+                .isTrue()
+            assertThat(write.isDone).isFalse()
+            holder.commit()
+            write.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val left = jdbc().use { c ->
+            c.prepareStatement("select count(*) from mcp_spending_mandates where grant_id = ?").use {
+                it.setObject(1, grant)
+                it.executeQuery().use { r ->
+                    r.next()
+                    r.getInt(1)
+                }
+            }
+        }
+        assertThat(left).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a retried approval answers with the mandate revision of the first approval`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        val first = decide(id, "approve", hashOf(id), party).statusCode(200).extract().jsonPath()
+        // The mandate moves on after the approval; the retry must still report what bound it.
+        jdbc().use { c ->
+            c.prepareStatement("update mcp_spending_mandates set revision = 7 where grant_id = ?").use {
+                it.setObject(1, grant)
+                it.executeUpdate()
+            }
+        }
+        val retry = decide(id, "approve", hashOf(id), party).statusCode(200).extract().jsonPath()
+        assertThat(first.getString("mandateId")).isNotNull()
+        assertThat(retry.getString("mandateId")).isEqualTo(first.getString("mandateId"))
+        assertThat(first.getLong("mandateRevision")).isZero()
+        assertThat(retry.getLong("mandateRevision")).isEqualTo(first.getLong("mandateRevision"))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the checked mandate is write-once - a later update cannot rewrite the evidence`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        decide(id, "approve", hashOf(id), party).statusCode(200).body("mandateRevision", equalTo(0))
+        // An otherwise legal transition (APPROVED -> EXECUTION_FAILED, revision + 1) that also rewrites the
+        // evidence: only the write-once guard can refuse it.
+        val refused = jdbc().use { c ->
+            runCatching {
+                c.prepareStatement(
+                    "update delegation_payment_proposals set status = 'EXECUTION_FAILED', revision = revision + 1, " +
+                        "checked_mandate_revision = 99 where id = ?",
+                ).use {
+                    it.setObject(1, id)
+                    it.executeUpdate()
+                }
+            }.exceptionOrNull()
+        }
+        assertThat(refused).isNotNull().hasMessageContaining("write-once")
+        assertThat(rowStatus(id)).isEqualTo("APPROVED")
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a validity shortening that loses its compare-and-set answers 409 MANDATE_CHANGED`() {
+        val grant = seedGrant()
+        val end = java.time.OffsetDateTime.now().plusHours(2).withNano(0)
+        jdbc().use { holder ->
+            holder.autoCommit = false
+            // Another writer moves the grant's end and holds the row: the PUT reads the old end, then
+            // its compare-and-set waits behind this lock and re-checks against the committed value.
+            holder.prepareStatement("update delegation_grants set valid_to = now() + interval '3 hours' where id = ?")
+                .use {
+                    it.setObject(1, grant)
+                    it.executeUpdate()
+                }
+            // The release runs off the test thread; the HTTP call stays ON it (RestAssured's object
+            // mapping needs the test classloader).
+            val released = onTestClassLoaderThread {
+                try {
+                    awaitBlockedBy(holder)
+                } finally {
+                    holder.commit()
+                }
+            }
+            val answer = given().contentType(ContentType.JSON).header(HDR, party)
+                .body(mapOf("validTo" to end.toString()))
+                .put("/api/v1/delegations/mcp/grants/$grant/validity")
+                .then().extract()
+            assertThat(released.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS))
+                .describedAs("the PUT must have waited at its compare-and-set").isTrue()
+            assertThat(answer.statusCode()).describedAs(answer.asString()).isEqualTo(409)
+            assertThat(answer.asString()).contains("MANDATE_CHANGED")
+        }
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isZero()
+    }
+
+    /**
+     * Bounded poll: is some session BLOCKED BY [holder]? The blocker relation comes from
+     * pg_blocking_pids (the lock manager), so no query text is matched; the candidate sessions are
+     * still enumerated from pg_stat_activity, which lists every backend's pid to any role (the app
+     * and this test also connect as the same role). Each poll uses a FRESH autocommit connection,
+     * because pg_stat_activity is snapshotted once per transaction.
+     */
+    private fun awaitBlockedBy(holder: Connection): Boolean {
+        val holderPid = backendPid(holder)
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(LOCK_RELEASE_SECONDS)
+        while (System.nanoTime() < deadline) {
+            if (sessionsBlockedBy(holderPid) > 0) return true
+            Thread.sleep(LOCK_POLL_MS)
+        }
+        return false
+    }
+
+    /** Off the test thread but WITH its context classloader (JDBC driver lookup needs it). */
+    private fun <T> onTestClassLoaderThread(block: () -> T): java.util.concurrent.CompletableFuture<T> {
+        val loader = Thread.currentThread().contextClassLoader
+        val result = java.util.concurrent.CompletableFuture<T>()
+        Thread {
+            Thread.currentThread().contextClassLoader = loader
+            runCatching(block).fold(result::complete, result::completeExceptionally)
+        }.start()
+        return result
+    }
+
+    private fun backendPid(c: Connection): Int {
+        val rows = c.prepareStatement("select pg_backend_pid()").executeQuery()
+        check(rows.next())
+        return rows.getInt(1)
+    }
+
+    /** Closing the connection closes its statement and result set; kept flat for detekt. */
+    private fun sessionsBlockedBy(holderPid: Int): Int {
+        val observer = jdbc()
+        try {
+            val query = observer.prepareStatement(BLOCKED_BY_SQL)
+            query.setInt(1, holderPid)
+            val rows = query.executeQuery()
+            return if (rows.next()) rows.getInt(1) else 0
+        } finally {
+            observer.close()
+        }
+    }
+
+    private fun grantLockAvailable(grant: UUID): Boolean = jdbc().use { c ->
+        c.autoCommit = false
+        try {
+            c.prepareStatement("select id from delegation_grants where id = ? for update nowait").use {
+                it.setObject(1, grant)
+                it.executeQuery().close()
+            }
+            true
+        } catch (e: java.sql.SQLException) {
+            check(e.sqlState == "55P03") { "unexpected ${e.sqlState}: ${e.message}" }
+            false
+        } finally {
+            c.rollback()
+        }
+    }
+
+    private fun mandateRevision(grant: UUID): Long = jdbc().use { c ->
+        c.prepareStatement("select revision from mcp_spending_mandates where grant_id = ?").use { s ->
+            s.setObject(1, grant)
+            s.executeQuery().use { r ->
+                check(r.next())
+                r.getLong(1)
+            }
+        }
+    }
+
+    private fun seedTrustedPayee(iban: String) = jdbc().use { c ->
+        c.prepareStatement(
+            "insert into trusted_payees (id, entity_party_id, iban, name, status, added_at, added_by_approval_id) " +
+                "values (?, ?, ?, 'Payee', 'ACTIVE', now(), ?)",
+        ).use { s ->
+            s.setObject(1, UUID.randomUUID())
+            s.setObject(2, party)
+            s.setString(3, iban)
+            s.setObject(4, UUID.randomUUID())
+            s.executeUpdate()
+        }
+    }
+
+    private fun seedMandate(
+        grant: UUID,
+        perPayment: String? = null,
+        perPeriod: String? = null,
+        policy: String = "ANY_PAYEE",
+    ) = jdbc().use { c ->
+        c.prepareStatement(
+            """
+            insert into mcp_spending_mandates (id, grant_id, currency, max_per_payment, max_per_period,
+                period_seconds, payee_policy, expires_at, revision, updated_at)
+            values (?, ?, 'CZK', ?, ?, ?, ?, null, 0, now())
+            """.trimIndent(),
+        ).use { s ->
+            s.setObject(1, UUID.randomUUID())
+            s.setObject(2, grant)
+            s.setBigDecimal(3, perPayment?.let { BigDecimal(it) })
+            s.setBigDecimal(4, perPeriod?.let { BigDecimal(it) })
+            if (perPeriod == null) s.setNull(5, java.sql.Types.BIGINT) else s.setLong(5, SEVEN_DAYS)
+            s.setString(6, policy)
+            s.executeUpdate()
+        }
+    }
+
     private fun seedGrant(
         connectionId: UUID? = null,
         thumbprint: String? = JKT,
@@ -1041,6 +2224,7 @@ class PaymentProposalApiIT {
         grant: UUID = seedGrant(),
         hashOverride: String? = null,
         synthetic: Boolean = false,
+        status: String = "PENDING",
     ): UUID {
         val id = UUID.randomUUID()
         jdbc().use { c ->
@@ -1048,8 +2232,9 @@ class PaymentProposalApiIT {
                 """
                 insert into delegation_payment_proposals
                     (id, party_id, grant_id, mcp_client_id, operation_type, debtor_account_id, creditor_iban,
-                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic)
-                values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, 'PENDING', ?, ?, ?)
+                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic,
+                     decided_at)
+                values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { s ->
                 s.setObject(1, id)
@@ -1060,9 +2245,11 @@ class PaymentProposalApiIT {
                 s.setString(6, IBAN)
                 s.setString(7, "Elektrárna Praha a.s.")
                 s.setString(8, hashOverride ?: hashOf(id))
-                s.setTimestamp(9, Timestamp.from(createdAt))
-                s.setTimestamp(10, Timestamp.from(createdAt.plus(24, ChronoUnit.HOURS)))
-                s.setBoolean(11, synthetic)
+                s.setString(9, status)
+                s.setTimestamp(10, Timestamp.from(createdAt))
+                s.setTimestamp(11, Timestamp.from(createdAt.plus(24, ChronoUnit.HOURS)))
+                s.setBoolean(12, synthetic)
+                s.setTimestamp(13, if (status == "PENDING") null else Timestamp.from(Instant.now()))
                 s.executeUpdate()
             }
         }
@@ -1084,6 +2271,22 @@ class PaymentProposalApiIT {
         }
     }
 
+    /** The producer's chain in sequence order, decoded the way an offline verifier reads it. */
+    private fun auditEnvelopes(): List<Map<String, Any?>> = jdbc().use { c ->
+        // The links are rows of the lifecycle outbox under the producer's chain aggregate id.
+        val chain = com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter.AGGREGATE_ID
+        val sql = "select payload from delegation_outbox where aggregate_id = '$chain'"
+        c.createStatement().executeQuery(sql).use { rs ->
+            val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+            buildList {
+                while (rs.next()) {
+                    @Suppress("UNCHECKED_CAST")
+                    add(mapper.readValue(rs.getString(1), Map::class.java) as Map<String, Any?>)
+                }
+            }.sortedBy { (it["seq"] as Number).toLong() }
+        }
+    }
+
     private fun outboxCount(id: UUID, type: String, synthetic: Boolean? = null): Int = jdbc().use { c ->
         c.createStatement().executeQuery(
             "select count(*) from delegation_outbox where aggregate_id = '$id' and event_type = '$type'" +
@@ -1101,8 +2304,20 @@ class PaymentProposalApiIT {
         const val EDGE = "service-account-openbank-edge"
         const val SUB = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"
         const val HDR = "X-Customer-Party-Id"
+        const val LOCK_POLL_MS = 50L
+        const val BLOCKED_BY_SQL = "select count(*) from pg_stat_activity where ? = any(pg_blocking_pids(pid))"
+        const val LOCK_RELEASE_SECONDS = 10L
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val IBAN = "CZ6508000000192000145399"
+        const val OCCURRED_AT_GAP_MS = 50L
+        const val CONTENDED_WRITES = 20
+        const val CONTENTION_TIMEOUT_S = 60L
+        const val NANOS_PER_MS = 1_000_000L
+        const val DEADLOCK_ROUNDS = 5
+        const val CONNECTION_GRANTS = 3
+        const val STALE_ROWS = 3
+        const val SERVER_ERROR = 500
+        const val SEVEN_DAYS = 604_800L
     }
 }

@@ -4,12 +4,10 @@
 
 - **Engine:** PostgreSQL (reactive `pg-client` for runtime, JDBC for Flyway).
 - **Database:** `openbank_mcp`.
-- **Generation:** `hibernate-orm.database.generation: none` — the schema is owned by Flyway, never by Hibernate DDL. `flyway.migrate-at-start: true`, so a deployed pod applies pending migrations on boot.
-- **Classification:** `confidential` (`governance.yaml`). **Retention:** 13 months. `evidenceExported: false` — nothing here is part of a regulatory evidence set.
+- **Generation:** `quarkus.hibernate-orm.schema-management.strategy: none` — the schema is owned by Flyway, never by Hibernate DDL. `flyway.migrate-at-start: true`, so a deployed pod applies pending migrations on boot.
+- **Classification:** `confidential` (`governance.yaml`). **Staff-session audit trail retention:** 13 months.
 
-## Tables
-
-### `agent_session`
+## Staff sessions (`agent_session`)
 
 ADR-0224 D2: a staff on-behalf-of session issued after step-up, bounding the operator's roles to a ceiling with a purpose and an expiry. Revocation must be instant, so the resolver validates the session **live on every OBO call** rather than trusting a token's lifetime.
 
@@ -25,16 +23,14 @@ ADR-0224 D2: a staff on-behalf-of session issued after step-up, bounding the ope
 | `expires_at` | `TIMESTAMPTZ` NOT NULL | |
 | `revoked_at` | `TIMESTAMPTZ` | NULL means active |
 
-There is no outbox table: this service publishes no domain events.
-
-## Indexes
+## Staff-session indexes
 
 | Index | Shape |
 |---|---|
 | `idx_agent_session_subject` | `(subject) WHERE revoked_at IS NULL` — partial, matching the "active sessions for this operator" read |
 | `idx_agent_session_jti` | `UNIQUE (jti) WHERE jti IS NOT NULL` — one session per exchanged token, and rows predating the binding are not forced to collide on NULL |
 
-## Flyway migrations
+## Staff-session Flyway migrations
 
 | Version | File | Purpose | Rollback |
 |---|---|---|---|
@@ -43,13 +39,19 @@ There is no outbox table: this service publishes no domain events.
 
 The two rollbacks differ in blast radius, and it is worth being precise about which is which. **V1 discards every session** — acceptable rather than alarming: a session is a short-lived authorization grant, so losing one costs an operator a re-authentication, not data. **V2 discards only the token binding**; the sessions survive, but every row loses its `jti`, so the resolver can no longer tie an exchanged token to its session and each affected session must be re-established. **Never rewrite an applied migration** — Flyway checksums the whole file, comments included, so an edit turns into a `checksum mismatch` at the next boot (repository-wide rule).
 
+## Other Flyway-managed schemas
+
+V3 through V8 cover hosted OAuth transactions, grant custody and vendor binding, dynamic
+client registration, approved scope, and absolute consent expiry. V9 creates
+`mcp_audit_chain_head` for the audit chain head and `mcp_audit_outbox` for audit events.
+
 ## Write path
 
 `id` is assigned by the application, not by `@GeneratedValue`. Hibernate cannot tell a transient entity from a detached one when the id is already set, so `persist()` schedules an INSERT for **every** save and any lifecycle transition (bind, revoke) fails at flush with `duplicate key value violates ... _pkey`. `AgentSessionRepository` therefore uses `merge` on the update path, and says so at the call site.
 
 This is invisible to a test that mocks the repository — the fleet has shipped exactly this defect more than once and only a real-database integration test caught it.
 
-## PII inventory
+## Personal data in staff sessions
 
 | Field | Classification | Handling |
 |---|---|---|
@@ -70,9 +72,15 @@ With the customer MCP channel on and `mcp.customer.shared-store=valkey` (require
 
 | Key | Value | TTL | Purpose |
 |---|---|---|---|
-| `mcp:customer:dpop:<H(jkt)>:<jti>` | `1` | the DPoP proof window (`DpopPolicy.replayTtl`, 365 s by default) | one-time use of a DPoP proof across every replica (`SET NX PX`) |
+| `mcp:customer:dpop:<H(jkt)>:<H(jti)>` | `1` | the DPoP proof window (`DpopPolicy.replayTtl`, 365 s by default) | one-time use of a DPoP proof across every replica (`SET NX PX`) |
+| `mcp:customer:dpop-epoch` | `<master_replid>\|<millis>\|<key version>` | none (noeviction) | the replay epoch fence: a new epoch on every promotion or empty restart |
+| `mcp:customer:dpop-hw` | latest accept time (millis) | none (noeviction) | high-water mark the next epoch must start after; clamped to the store clock + margin |
 | `mcp:customer:rl:<bucket>:<H(...)>:m:<minute>` / `:d:<day>` | counter | window + 10 s | ADR-0383 D5.3 budgets per proof key, per client, per (subject, client) |
 
-`H` is HMAC-SHA-256 under the deployment secret `mcp.customer.key-hmac-secret` (at least 32 bytes), over length-prefixed fields. No key carries the customer-realm `sub`, the proof-key thumbprint or the client id in clear, and a key dump cannot be joined back to a customer without that secret. The `jti` stays readable: it is a random, single-use proof id with no meaning outside its 365 s window. Rotating the secret orphans live entries, so rotate only with the channel drained, or accept one proof window of reopened replay.
+`H` is HMAC-SHA-256 under the deployment secret `mcp.customer.key-hmac-secret` (at least 32 bytes), over length-prefixed fields. No key carries the customer-realm `sub`, the proof-key thumbprint or the client id in clear, and a key dump cannot be joined back to a customer without that secret. The proof identifier `jti` is also HMAC-hashed. Drain the customer channel before rotating the secret so that replicas with different key versions do not serve concurrently. The new key version starts a new epoch.
 
 **Required Valkey configuration:** `maxmemory-policy noeviction`. Under any evicting policy a full Valkey silently deletes live replay entries, which reopens their replay window without any error; with `noeviction` a full store refuses writes and the channel answers 503 instead. `memory` keeps the same state per pod and is for tests and dev only.
+
+The consent gate treats the account list in a consent-service `/validate` answer as authoritative. A named account is admitted only when it appears in `grantedAccounts`; an absent or empty list admits no account, matching consent-service's own rule that a consent without an explicit account list covers none (#16877).
+
+A statement entry's `detail` is payer-typed free text, so the PII masker redacts it wholesale, like `description` (#16620): a person's name inside free text has no shape a substring mask could match. The account-service client this service uses extends the read-only `AccountReadApi` subset of the generated client (#16600), so it does not declare any of the `Accounts` tag's write operations, and the propose-only gate's inherited-write baseline is empty.

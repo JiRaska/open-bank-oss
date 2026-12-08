@@ -23,7 +23,9 @@ label from the taxonomy and service governance declarations packaged with this i
 (ADR-0364), rather than an independently maintained MCP category. Account, balance and
 statement reads therefore report **Accounts & deposits**; transaction reads report
 **Financial accounting**, and consent reads report **Open banking**. The local proposal
-orchestration belongs to **Channels**; this label does not make the proposal executable.
+orchestration belongs to **Channels**; this label does not make the proposal executable. The three
+`markets.*` tools read product-catalog, whose declared data domain is `products`, so they
+report **Products & pricing**; the taxonomy has no separate markets domain.
 
 Payment confirmation spans the SEPA and domestic rails. It retains a null single-service
 identity and reports **Payments** only while both source owners agree. Missing, unknown
@@ -37,6 +39,39 @@ resources when investigating metadata drift; do not replace the image metadata w
 another hand-written domain map. Redeploy or roll back through the normal signed-image
 and GitOps workflow. No database migration, consent grant, event replay, capability
 change or payment execution is part of this ownership correction.
+
+## Markets read tools and the product-catalog client (#16327)
+
+Three read-only tools serve the `market-analyst` charter: `markets.list_grants`
+(`GET /api/v2/passport-grants`), `markets.get_grant` (`GET /api/v2/passport-grants/{grantId}`) and
+`markets.simulate_admission` (`POST /api/v2/passport-grants/simulate`). The simulate call is a POST
+only because it carries a structured question; product-catalog documents it as a pure read that
+writes no permit, refusal, outbox or audit row. There is no approve, activate or revoke tool, and
+`agents.yaml` keeps those names in `tool_tiers.deny`.
+
+**Transport.** In the cluster the client calls `https://product-catalog.accounts.svc:8443`, the
+catalog's private-CA mTLS listener, which requires a client certificate. mcp-service presents
+`mcp-service-internal-tls` (mounted at `/mnt/internal-tls`; the Certificate carries both
+`server auth` and `client auth` usages). The TLS bucket `product-catalog-authority` (client pair,
+fleet CA trust, TLSv1.3, 1h reload) is defined only in the `mcp-bound-read-tls` ConfigMap's
+`runtime.properties`, which the pod mounts as `/app/config/application.properties`. The rest-client
+names it through `MCP_CATALOG_TLS_CONFIGURATION`, which the gitops Deployment sets. Locally and in
+tests that variable is empty and the client speaks plain HTTP to `localhost:8104`. Keep the bucket
+out of `application.yaml`: every named bucket there is validated at a production-mode boot, and
+`CustomerChannelBootGuardIT` starts the production jar without the certificate files.
+
+**Identity.** The client mints its token from the named `m2m` OIDC client `openbank-mcp`, so the
+catalog sees `service-account-openbank-mcp`. That client needs the `catalog:read` default client
+scope. product-catalog maps the scope to `CATALOG_SCOPE_READ`, which both its `@RolesAllowed` check
+and its OPA grant require. The realm templates declare it, but a realm is imported only on a cold
+start: on a running Keycloak, add `catalog:read` as a **Default** client scope of `openbank-mcp` in
+the `openbank` realm by hand. Its OPA grant (`service-mcp-catalog-read`) covers only
+`catalog.passportGrant.list` and `catalog.passportGrant.read`, never the rest of the catalog.
+
+**Symptoms.** A 403 from the catalog on every markets call means the token lacks `catalog:read`
+(decode it and read the `scope` claim). A TLS handshake failure means the client pair is missing or
+the bucket is not named: check that `MCP_CATALOG_TLS_CONFIGURATION` is set and `/mnt/internal-tls`
+is mounted. A 401 means the `openbank-mcp` client secret is not seeded.
 
 ## Tool-result sanitisation (ADR-0383 D7)
 
@@ -145,9 +180,48 @@ The test JVM heap is set to 2g in the module build because the corpus sends 1 Mi
 11 MiB bodies; the default worker heap runs out of memory inside the HTTP test client. This
 affects test execution only, not the service image.
 
-Known deviations from the specification are kept as named disabled tests rather than fixed
-here. Input hardening (NUL handling, reflected input, argument bounds) is tracked in #16628;
-specification revision 2026-07-28 and the HTTP authorization behaviour are tracked in #16629.
+Input hardening (NUL handling, reflected input, argument bounds) is tracked in #16628.
+
+## Protocol revisions: 2025-06-18 and 2026-07-28 (#16629)
+
+The server speaks both revisions. `McpProtocolProfile` holds every behaviour that differs, so
+the endpoint only dispatches. A request's revision is taken from the `MCP-Protocol-Version`
+header, else from `params._meta.protocolVersion`, else, for `initialize` only, from
+negotiation on the proposed version. If none of these is present, the request is treated as
+2025-06-18. A header naming any other revision gets HTTP 400 and is never silently downgraded.
+The 400 is decided after authentication. The legacy profile is not byte-for-byte frozen: it also
+gains the empty `resources/list`, tool `annotations`, `additionalProperties: false` on parameterless
+tools, and the -32700 parse error — all additive.
+
+`initialize` echoes a supported proposal. For any other proposal it answers the newest
+supported revision that is not newer than the proposal. If no supported revision is that old,
+or the proposal is not a date, it answers the newest supported revision.
+
+| Behaviour | 2025-06-18 (legacy) | 2026-07-28 |
+|---|---|---|
+| Notification | 204 | 202; any request without an `id` is a notification and is not answered |
+| Envelope (`jsonrpc`, string `method`, non-null `id`) | not validated | -32600 Invalid Request |
+| `ping` | `{"pong":true}` | `{}` |
+| Unknown method | HTTP 200 + -32601 | HTTP 404 + -32601 |
+| Unknown tool / `tools/call` without a string `name` | `isError` result | -32602 (an unknown tool is decided after caller resolution and audit, so it does not let an unauthenticated caller tell an unknown tool from a denied one) |
+| Invalid tool arguments | -32602 | `isError` result the model can correct |
+
+Both revisions get: `resources/list` (empty, which backs the advertised capability), tool
+`annotations` (`readOnlyHint`; `propose_payment` is not read-only and not destructive),
+`additionalProperties: false` on parameterless tools, JSON-RPC -32700 in a 400 for a body
+that is not JSON, and the `Origin` guard. The guard refuses a request that carries an `Origin`
+not listed in `mcp.http.allowed-origins` (env `MCP_HTTP_ALLOWED_ORIGINS`) with 403. A request
+without an `Origin` is not affected, and server-side clients do not send one.
+
+**Deprecation.** 2025-06-18 may be removed after **2027-06-30**
+(`McpProtocolProfile.LEGACY_DEPRECATED_AFTER`).
+`openbank_mcp_protocol_requests_total{protocol_version}` counts requests by revision. The tag
+is a supported revision string or `unsupported`, never a value the caller sent. Remove the
+legacy profile only once that series has read zero for `2025-06-18` long enough to be sure.
+
+The staff root's unauthenticated posture (200 with an empty tool list) is deliberate. The
+RFC 9728 401 challenge and metadata document belong to the customer root (ADR-0383 D1), so
+`McpHttpConformanceIT` keeps H1/H2 disabled on `/mcp`.
 
 ## Token audience on /mcp
 
@@ -263,16 +337,133 @@ evidence for ChatGPT only.
 - **Audit.** The durable record uses separate keyed references for the customer and the grant. An
   allowed account read includes the grant's consent reference.
 
+## Staff/agent rate limiter on Valkey (scaling)
+
+`McpRateLimiter` (per-caller minute/day windows, the anonymous bucket and the in-flight cap on the
+staff `/mcp` path) counts in `mcp-valkey` when `MCP_RATE_LIMIT_STORE=valkey`. Keys are
+HMAC'd with the customer-store key secret (`mcp:staff:rl:*`). The configured limits are therefore
+totals at any replica count in shared mode. The sandbox Deployment starts with two fixed replicas
+and the existing reduced per-pod limits: 30/minute, 500/day, 5/minute for the anonymous bucket and
+2 in-flight calls per caller. The application release adds Valkey support while keeping those settings.
+
+**Enable the shared limiter in a separate GitOps change.**
+
+1. Verify the pinned image includes shared-limiter support and every serving replica runs that image.
+   Keep two fixed replicas and the existing four overrides.
+2. Set `MCP_RATE_LIMIT_STORE=valkey` with those overrides still in place. During the roll, each
+   old in-process pod and the shared limiter use the reduced limits. Wait for rollout completion
+   and verify calls through both replicas consume the same window and use the same in-flight cap.
+   Monitor the store failure counters and the two staff limiter alerts below.
+3. After that verification, remove the four overrides to use the fleet totals of 60/minute,
+   1000/day, 10/minute anonymous and four in flight. Add any HPA in that follow-up or later. If an
+   HPA takes replica ownership, update both the password rotation drain procedure below and the
+   Argo replica ownership settings in the same change.
+
+**Rollback after adopting shared mode.** Remove any HPA and restore GitOps ownership of the fixed
+replica count. Restore and verify two replicas with the reduced overrides while the shared store
+is still selected. Then roll back to `memory` or to the previous image. Keep the reduced overrides
+throughout any rollout containing an in-process limiter.
+
+- **Store outage:** staff tool calls are refused ("rate limit store unavailable") rather than
+  admitted unthrottled. Same fail-closed rule as the customer channel. `McpCustomerReplayStoreDown`
+  fires for the same Valkey.
+- **In-flight slots are leases:** a sorted set per caller, scored by expiry (`mcp:staff:rl:f:*`). Each
+  slot is a token generated before the store call. It is renewed every 10 s while the call runs
+  (`openbank.mcp.rate-limit.in-flight-lease-ms`, 30 s), and released by token in `finally`, also when
+  the store's reply was lost after it acquired. A slot whose holder died stops being renewed and frees
+  at most 30 s later, regardless of other traffic on the same caller. If a renewal fails while the
+  store is down, a long call's slot can lapse, so the concurrency cap is briefly loose (never the rate
+  windows).
+- **Max hold** (`openbank.mcp.rate-limit.in-flight-max-hold-ms`, 120 s): past it a slot is no longer
+  renewed and is released, even if its call has not returned. Every tool call is bounded by its
+  downstream timeouts (seconds), so a call still holding a slot after 120 s is stuck by definition;
+  the max hold only stops such a call from pinning its caller's cap.
+- **Releases off the request path** (a lost acquire reply, a max-hold expiry) are queued and returned
+  in one batched call on the next renewal tick. The queue is bounded (1024): past it the oldest is
+  dropped and metered as `slot_release_dropped`; the slot is not leaked, it expires with its lease.
+  A renewal tick never stops: each stage is guarded, so a failing release cannot cancel renewals.
+- **Same Valkey client as the customer channel** (`quarkus.redis.*`, backed by Sentinel). The
+  limiter keys carry no replay epoch fence, deliberately. A failover can forget a window or a slot,
+  which loosens a rate limit for at most one window; it never admits a replayed credential.
+- **Bounded keys:** customer budgets are keyed by allowlisted client ids only (admission refuses an
+  unlisted `azp` before any budget), staff keys by the resolved agent id, all HMAC'd.
+- **`memory`** keeps the existing in-process limits. A production launch in this mode logs a WARN.
+- **Store failures** are refused (fail closed). On the staff path the refusal is a throttled tool
+  error; on the customer path it is `503` with `Retry-After: 5` (one breaker pause), never a `429`, so
+  a client does not read a store outage as "over budget". They are metered as
+  `openbank_mcp_rate_limit_store_unavailable_total{operation}` (window, slot_acquire, slot_renew,
+  slot_release, slot_release_dropped), not as `openbank_mcp_throttled`. Alerts: `McpRateLimitStoreUnavailable` (critical,
+  window/acquire failures for 5m) and `McpRateLimitLeaseRenewalFailing` (warning, 10m). The WARN log
+  is at most once a minute per operation.
+- **Brownout breaker:** after 3 consecutive failures of caller-facing calls (window, acquire) the
+  store is not called for 5 s, and every call is refused at once, so a slow Valkey cannot hold
+  JAX-RS workers for the 250 ms timeout each. Background work (releases, renewals) never counts toward
+  it and never takes the half-open probe; it is refused fast while the breaker is open. A release
+  refused that way leaves its slot held for at most one lease (30 s), after which it expires. An
+  acquire refused by the open breaker never touched the store, so it queues no release. One call
+  probes after the pause; a success closes the breaker (only the state that call observed).
+- **Windows use the store's clock** (server TIME inside the script), never a pod clock.
+- **Lease renewal is batched:** one Lua call per 500 held slots per tick (every 10 s), on one daemon
+  thread with a fixed delay.
+- **Keyspace sizing** (`mcp:staff:rl:*`). Each active staff/agent caller has up to 2 window counters
+  (minute, day) and one in-flight sorted set (at most `max-in-flight` members). The anonymous bucket
+  and each refusing subject's audit window add one short-lived counter (70 s). At roughly 150 B per
+  key, 10 000 active callers come to about 30 000 keys, around 5 MB against `maxmemory 128mb`.
+  The customer channel's own budgets were already in Valkey (`mcp:customer:rl:*`, #16791). This
+  limiter adds only the refusal audit-window counters on that path.
+
 ## Customer-channel Valkey (`mcp-valkey`)
 
 The customer MCP channel's shared DPoP replay store and D5.3 budgets live in `mcp-valkey`
-(namespace `platform`, `openbank-infra/gitops/components/mcp/valkey.yaml`). It is deliberately
-ephemeral, so:
+(namespace `platform`, `openbank-infra/gitops/components/mcp/valkey.yaml`): a StatefulSet of three
+Valkey nodes (one primary, two replicas) with a Sentinel beside each (master name `mcp`, quorum 2,
+`down-after` 5 s). mcp-service connects through `mcp-valkey-sentinel:26379`
+(`quarkus.redis.client-type=sentinel`, `role=master`) and follows a failover by itself.
 
-- **A restart, reschedule or OOM-kill empties it.** For up to 365 s afterwards a proof that was
-  already used can be accepted once more, and every customer budget restarts from zero. Do not roll
-  it during customer traffic; if it restarts unexpectedly, treat the next 365 s as a reduced-assurance
-  window and check `mcp-valkey` for OOM (`kubectl -n platform describe pod -l app.kubernetes.io/name=mcp-valkey`).
+- **Replay stays closed across failover: the epoch fence.** Every claim is one Lua call. It reads
+  the store's epoch (`mcp:customer:dpop-epoch`, bound to the primary's `master_replid`). When the
+  primary changed or was emptied, it starts a new epoch at
+  `max(primary TIME, pod clock, high-water mark) + mcp.customer.replay-epoch-margin-ms` (5 s).
+  Inside `iat <= epoch + futureSkew` a proof needs a server nonce of the current epoch; otherwise the
+  answer is 401 `error="use_dpop_nonce"` with a `DPoP-Nonce`, and the client retries once. Never
+  delete the epoch or high-water key by hand: deleting either only starts a new epoch (safe), but
+  every client then takes the nonce round trip. `WAIT 1` (`mcp.customer.shared-store-replica-acks=1`,
+  required in prod) and `min-replicas-to-write 1` are a best effort on top.
+- **Clock drift is the fence's one assumption, and it is MEASURED, not assumed.**
+  - Each mcp-service pod samples its own offset against the store's clock every 30 s:
+    `openbank_mcp_customer_replay_clock_offset_seconds`, pod minus Valkey `TIME`, taken at the round-trip
+    midpoint. `MCPReplayClockOffset` (critical) fires above 2.5 s.
+  - The high-water mark's lead over the store clock (`openbank_mcp_customer_replay_high_water_lead_seconds`)
+    is clamped to the margin in the claim script, so a fast pod cannot ratchet it.
+  - `MCPReplayHighWaterAhead` fires if the lead ever exceeds the margin anyway.
+  - The margin itself is refused at boot outside 2.5 s to 30 s.
+- **Node clocks (chrony).** `MCPNodeClockDrift` (critical) fires when a node's
+  kernel clock max-error (`node_timex_maxerror_seconds`) exceeds 2.5 s, or its clock is
+  unsynchronised, for 10m. Do not alert on `node_timex_offset_seconds`: under chrony it reads 0
+  on every node. `MCPNodeClockSignalMissing` warns if the timex metrics disappear. Fix chrony or
+  cordon the node; raise the margin only with the threat model.
+- **What a failover looks like:** ~5-15 s of 503 on the customer channel (primary gone, Sentinel
+  electing, client reconnecting). Then, for up to `futureSkew` (60 s) after the new epoch, each
+  client's first request gets `use_dpop_nonce`, and its retry with the nonce succeeds. No proof
+  admitted before can be admitted again.
+- **Still ephemeral (no persistence).** A node restarts empty and resyncs. A former primary that
+  Sentinel still names waits up to 60 s for a failover to a replica holding the data instead of
+  wiping it. Only when no other node answers does it start as an empty primary. Losing all three
+  nodes at once is that case:
+  - Replay stays closed, ON ONE PRECONDITION: the mcp-service pod clocks and the new primary's clock
+    agree within the epoch margin (5 s). The empty primary has a new `master_replid` and no epoch
+    key, so its first claim starts a new epoch, and every earlier proof falls inside the fence.
+    But the high-water key `mcp:customer:dpop-hw` is lost with the data, so the new epoch rests
+    only on the new primary's `TIME` and the clamped pod clock. A primary whose clock is behind by
+    more than the margin could start the epoch early enough to admit a proof from before the
+    loss. `MCPNodeClockDrift` and `MCPReplayClockOffset` watch exactly that. Proven (with agreeing
+    clocks) by `ValkeyReplayFailoverIT` "an emptied primary starts a new epoch".
+  - Clients get one `use_dpop_nonce` round trip.
+  - What is lost is the D5.3 budgets, which restart from zero.
+- **Which node is primary:**
+  `kubectl -n platform exec mcp-valkey-0 -c sentinel -- sh -c 'REDISCLI_AUTH=$(cat /secrets/valkey/valkey_password) valkey-cli -p 26379 SENTINEL get-master-addr-by-name mcp'`.
+- **Rolling it** (image bump, config): the StatefulSet rolls one pod at a time, highest ordinal first;
+  each primary restart is one failover window above. The PDB allows one node down at a time.
 - **Full store:** `--maxmemory 128mb` with `noeviction` makes writes fail rather than evict; the channel
   then answers 503 `replay_store_unavailable`. Never change the policy to an evicting one — eviction
   silently reopens replay.
@@ -288,21 +479,54 @@ ephemeral, so:
   `exec`s `valkey-server`: they are in neither the process arguments, the container environment, nor
   the node's disk. The exporter's least-privilege `metrics` password is an env var in its own
   container (redis_exporter has no single-target password file).
-- **Rollout:** merging this restarts the live mcp-service pod once (its env gains the Valkey host,
-  password and HMAC refs; terminate-first, ~160 s unavailable). mcp-valkey is created fresh.
+- **Cut-over to Sentinel (2026-12-02):** the single-pod Deployment is replaced by the StatefulSet,
+  so the store starts empty once (the 365 s window above) and mcp-service rolls onto the Sentinel
+  client. Do it outside customer traffic.
 - **Exporter:** the `redis_exporter` sidecar uses the `metrics` ACL user (own generated password in
   `mcp-customer-store-metrics`, introspection commands only, no `CONFIG GET`), its `/scrape`
   multi-target endpoint is disabled, and port 9121 admits only the Prometheus pods.
-- **Alerts:** `MCPValkeyMemoryNearMax` (> 80% of maxmemory for 5m, warning) and
-  `MCPValkeyMemoryFull` (> 95% for 2m, critical) from the redis_exporter sidecar.
-- **Rotation** (customer channel drained):
+- **Alerts:** `MCPValkeyMemoryNearMax` (> 80% of maxmemory for 5m, warning),
+  `MCPValkeyMemoryFull` (> 95% for 2m, critical), `MCPValkeyReplicaDegraded` (one replica attached
+  for 10m, warning) and `MCPValkeyNoReplica` (none for 2m, critical: every claim is refused) from the
+  redis_exporter sidecars.
+- **Drain / undrain the customer channel** (every rotation below starts drained). Replica counts and
+  env changes go through a git commit: Argo CD `selfHeal` reverts a `kubectl scale` or `kubectl set
+  env` within minutes.
+  - Drain: commit the `MCP_CUSTOMER_ENABLED` env value `"false"` in `gitops/components/mcp/mcp-service.yaml`. The
+    pods roll, and with the channel off nothing under `/customer/*` is served and a customers-realm
+    token is refused.
+  - Verify drained, with a control reading first. Before committing, run
+    `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].env[?(@.name=="MCP_CUSTOMER_ENABLED")].value}{"\n"}{end}'`
+    and confirm it prints `true` for every pod (if it does not, the check cannot see the switch and
+    proves nothing). After the commit, wait for `kubectl -n platform rollout status deploy/mcp-service`
+    to succeed and the Argo app `mcp` to be Synced and Healthy, then run the same command: it must
+    print `false` for every pod and list exactly the expected number of pods. Do not use a plain-HTTP
+    request to `/customer/mcp` as the check: that path answers 404 off the mTLS listener whether or
+    not the channel is enabled, so it cannot fail.
+  - Undrain: revert that commit (`"true"`), then check the same command prints `true` for each pod.
+- **Rotation** (customer channel drained, as above):
   - Valkey password: delete Secret `platform/mcp-customer-store-valkey` (ESO regenerates it), then
-    restart `mcp-valkey` and every mcp-service pod. The Valkey restart empties the store: live replay
+    restart every `mcp-valkey` pod at once (`kubectl -n platform delete pod -l app.kubernetes.io/name=mcp-valkey`) and every mcp-service pod: replication and Sentinel share the one password, so a rolling change cannot work. This empties the store: live replay
     entries and budgets reset.
   - Metrics password: delete Secret `platform/mcp-customer-store-metrics`, then restart `mcp-valkey`
     (same store-emptying effect).
-  - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, then restart every mcp-service
-    pod. Keys hashed with the old secret are orphaned until they expire (at most a day).
+  - Key HMAC secret. Pods on the old and the new secret must NEVER serve together: each derives a
+    different epoch key version, so they would keep replacing each other's epoch (epoch thrash), and
+    clients would loop on `use_dpop_nonce`. The procedure:
+    1. Drain the customer channel (above).
+    2. Scale mcp-service to 0 by commit: `replicas: 0` in `gitops/components/mcp/mcp-service.yaml`.
+       Verify no pod remains (`kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`).
+    3. Delete Secret `platform/mcp-customer-store-hmac` and wait for ESO to regenerate it.
+    4. Delete the key `mcp:customer:dpop-epoch`; this forces a new replay epoch.
+    5. Scale back by commit: restore `replicas`, and wait until every pod is Ready.
+    6. Undrain (above).
+    - What breaks: keys hashed with the old secret become unreachable. Replay claims live for
+      `replayTtl` (365 s), the D5.3 budget windows for up to a day.
+    - Why the replay window stays closed: the epoch is bound to a version derived from this secret,
+      so the new pods start a NEW epoch even without the manual delete. Proofs claimed under the old
+      secret are fenced, not replayable. Deleting the epoch key makes this explicit and immediate.
+    - The epoch NONCE MAC uses the same secret, so outstanding `use_dpop_nonce` nonces (60 s life)
+      also stop verifying. Clients get one more challenge and retry.
 
 ### McpCustomerReplayStoreDown
 
@@ -581,3 +805,35 @@ connection revocation path before restoring older service code.
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Spending-mandate refusals (ADR-0400)
+
+When delegation-service refuses a `propose_payment` with `422 PROPOSAL_MANDATE_REFUSED`, the tool
+returns one fixed sentence per closed reason (`PER_PAYMENT_LIMIT`, `PERIOD_LIMIT`,
+`CURRENCY_NOT_ALLOWED`, `PAYEE_NOT_ALLOWED`, `MANDATE_EXPIRED`, `MANDATE_REQUIRED`). A reason outside
+that set is dropped and the generic sentence is used. The model never receives the limit, the
+remaining room, the period total or any payee; the cached grant is kept, because the grant is
+still valid — only this payment is outside the customer's mandate.
+A `503 MANDATE_CHECK_UNAVAILABLE` (the store could not read a fact the mandate needs; nothing was
+created) is relayed as "The bank could not check this payment against your limits right now; try
+again later." Every other 5xx from the store remains a transport failure.
+
+### Advertised capabilities and dev mode
+
+`initialize` advertises exactly the method families the server dispatches: `tools`
+(`tools/list`, `tools/call`) and `resources`, backed by a `resources/list` that returns an
+empty list because this server exposes no resources. `McpSpecConformanceTest` probes every
+known capability family both ways and fails if one is advertised without its method, or served
+without being advertised. The hosted vendor path keeps narrowing the bank's handshake to `tools`.
+
+The `business-domains/` resources (every module's `governance.yaml` and the domain taxonomy) are
+staged into a generated resource root by `stageBusinessDomains`, never added to
+`processResources` from the repository root: Quarkus treats the parent of every first-level
+`processResources` entry as a resource root, so a repository-root source made `quarkusDev` copy
+the whole repository, including this module's build output, and fail with a duplicate
+`HostedOAuthConfiguration` synthetic bean. `verifyQuarkusResourceRoots` (part of `check`) fails
+if any such root lies outside the module.

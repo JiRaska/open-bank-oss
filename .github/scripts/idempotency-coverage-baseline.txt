@@ -162,3 +162,4 @@ openbank-pension-fund-service POST /api/v1/strategies/{strategyId}/changes  # ba
 openbank-pension-fund-service POST /api/v1/strategy-changes/{changeId}/approve  # lifecycle/action endpoint on an addressed resource — replay refused 409 by StrategyChange state — ADR-0334
 openbank-pension-fund-service POST /api/v1/strategy-changes/{changeId}/reject  # lifecycle/action endpoint on an addressed resource — replay refused 409 by StrategyChange state — ADR-0334
 openbank-pension-fund-service POST /api/v1/strategy-changes/{changeId}/apply  # lifecycle/action endpoint on an addressed resource — replay refused 409 by StrategyChange state — ADR-0334
+openbank-transaction-service POST /api/v1/transactions/record-only  # natural-key replay on (producer from authenticated identity, transactionId) — ADR-0392; a replay returns the existing row, never a second one

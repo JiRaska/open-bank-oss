@@ -29,7 +29,7 @@ class TokenlessRefusalSourceTest {
 
     @Test
     fun `a 64 rotation shares ONE audit window - the rotated call is suppressed`() {
-        val limiter = McpRateLimiter(true, 60, 1000, 10, 4)
+        val limiter = McpRateLimiter(true, 60, 1000, 10, 4, McpRateLimiter.DEFAULT_LEASE_MS)
         val prefix = CUSTOMER_REFUSAL_KEY_PREFIX
         assertThat(limiter.shouldAuditThrottle(prefix + source("2001:db8:aa:bb::1"))).isTrue()
         assertThat(limiter.shouldAuditThrottle(prefix + source("2001:db8:aa:bb::2"))).isFalse()

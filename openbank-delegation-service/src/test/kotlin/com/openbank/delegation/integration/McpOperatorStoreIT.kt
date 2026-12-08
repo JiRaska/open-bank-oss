@@ -233,9 +233,11 @@ class McpOperatorStoreIT {
 
         service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
         assertThat(requests.activeFamily(staged.binding, family)).isNull()
+        assertThat(requests.activate(staged, family, null)).isNull()
 
         setSuspension(client, "ACTIVE")
         assertThat(requests.activeFamily(staged.binding, family)).isNotNull()
+        assertThat(requests.activate(staged, family, null)).isNotNull()
     }
 
     @Test

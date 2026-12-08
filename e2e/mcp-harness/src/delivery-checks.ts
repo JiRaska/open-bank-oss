@@ -16,7 +16,7 @@ export const DELIVERY_CHECKS: DeliveryCheck[] = [
   { adr: '0383', line: 'DPoP binding: no proof / other key / replayed jti → 401', cases: ['dpop-proof-missing-401', 'dpop-proof-other-key-401', 'dpop-bad-signature-401', 'dpop-jti-replay-401', 'dpop-htu-mismatch-401', 'dpop-htm-mismatch-401', 'dpop-stale-iat-401', 'dpop-ath-mismatch-401'] },
   { adr: '0383', line: 'Cross-customer isolation (downstream IT + MCP)', cases: ['cross-customer-isolation-at-mcp'], layer: 'downstream ITs per service (P5)' },
   { adr: '0383', line: 'Throttle ordering: tokenless flood, zero OPA calls', layer: 'mcp-service IT (counts PDP calls; not observable black-box)' },
-  { adr: '0383', line: 'Proposal approval after consumed SCA; second approval refused', cases: ['proposal-executes-only-after-consumed-sca', 'unauth-propose-payment-refused'] },
+  { adr: '0383', line: 'Proposal approval after consumed SCA; second approval refused', cases: ['proposal-executes-only-after-consumed-sca', 'unauth-propose-payment-refused', 'synthetic-proposal-ledger-propagation-and-regulatory-exclusion'] },
   { adr: '0383', line: 'Exposure last (no route)', layer: 'kubectl check in the rollout runbook' },
   { adr: '0385', line: 'Unauthenticated tools/list → 401, no tools', cases: ['unauth-tools-list-empty', 'unauth-read-tool-no-data', 'unauth-401-resource-metadata'] },
   { adr: '0385', line: 'An openbank-app token at MCP → 401', cases: ['openbank-app-token-401', 'forged-token-401', 'other-audience-token-401'] },

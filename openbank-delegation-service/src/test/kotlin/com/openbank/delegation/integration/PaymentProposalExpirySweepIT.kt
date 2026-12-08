@@ -58,6 +58,8 @@ class PaymentProposalExpirySweepIT {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "quarkus.scheduler.enabled" to "true",
             "openbank.delegation.payment-proposals.expiry-cron" to "*/2 * * * * ?",
+            // Shared with McpConnectionActivityRetentionIT (#16650): one scheduler-enabled boot.
+            "openbank.delegation.mcp-activity-retention.every" to "2s",
             "openbank.outbox.dispatch-enabled" to "false",
         )
     }

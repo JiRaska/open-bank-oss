@@ -6,6 +6,7 @@ package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.MandateCheckedApproval
 import com.openbank.delegation.application.port.out.McpClientSuspensionQuery
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel
@@ -27,6 +28,7 @@ import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalStateException
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -104,12 +106,22 @@ class PaymentProposalService(
 
     /**
      * ADR-0384 D4 kill switch for money movement: while a proposal's MCP client is suspended, nothing
-     * approves, retries or records its execution. Refused with no state change, so lifting the
-     * suspension restores exactly what existed. Field-injected so the constructors (and every test
+     * approves or retries an approval. Recording an execution already initiated remains allowed.
+     * Refused with no state change, so lifting the suspension restores the prior behavior.
+     * Field-injected so the constructors (and every test
      * that builds this class by hand) are unchanged; an unset field fails loudly, never "not suspended".
      */
     @Inject
     lateinit var suspensions: McpClientSuspensionQuery
+
+    /**
+     * ADR-0400 D6 rollout switch. Field-injected so the constructor stays under detekt's
+     * LongParameterList threshold (the fleet's documented pattern for one extra dependency).
+     */
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.required", defaultValue = "false")
+    var mandateRequired: Boolean = false
+
+    private val effectiveLimits: ProposalLimits get() = limits.copy(mandateRequired = mandateRequired)
 
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
@@ -130,7 +142,7 @@ class PaymentProposalService(
             createdAt = now,
             expiresAt = now.plus(ttl),
         )
-        return when (val outcome = proposals.create(candidate, limits, now)) {
+        return when (val outcome = proposals.create(candidate, effectiveLimits, now)) {
             is ProposalCreateOutcome.Created -> CreatedPaymentProposal(outcome.proposal, deduplicated = false)
             is ProposalCreateOutcome.Deduplicated -> CreatedPaymentProposal(outcome.proposal, deduplicated = true)
             is ProposalCreateOutcome.LimitReached -> throw PaymentProposalLimitException(outcome.reason)
@@ -155,19 +167,24 @@ class PaymentProposalService(
      * A proposal is only as alive as the grant it was made under. If that grant is no longer
      * ACTIVE (revoked, suspended, expired, renounced) a PENDING proposal is REJECTED — persisted,
      * with its event — before anyone can read it as approvable. The revoke/suspend path also
-     * rejects pending proposals in its own transaction ([PaymentProposalRepository.rejectPendingForGrant]);
+     * rejects pending proposals in its own transaction ([PaymentProposalRepository.rejectPendingForGrants]);
      * this is the read-side half for grants that lapsed without a write (validTo passing).
      */
     private suspend fun reconcileGrant(proposal: PaymentProposal, now: OffsetDateTime): PaymentProposal {
         if (proposal.effectiveStatus(now) != PaymentProposalStatus.PENDING) return proposal
         val live = grants.findById(proposal.grantId)?.isActiveOn(now) == true
         if (live) return proposal
-        return proposals.transition(proposal.id) { current ->
+        return proposals.transition(proposal.id, ProposalActor.System) { current ->
             if (current.effectiveStatus(now) == PaymentProposalStatus.PENDING) current.reject(now) else current
         } ?: proposal
     }
 
-    suspend fun approve(id: UUID, partyId: UUID, payloadSha256: String): PaymentProposal {
+    /**
+     * Answers also with the mandate revision the approval was checked against inside its own
+     * transaction (ADR-0400 D7). A retry answers with the revision stored by that first approval,
+     * so a retried payment is stamped with the same evidence.
+     */
+    suspend fun approve(id: UUID, partyId: UUID, payloadSha256: String): MandateCheckedApproval {
         val current = get(id, partyId)
         // Before both branches: a first approval and an APPROVED retry are each a step towards money
         // moving, and neither may be taken for a suspended client.
@@ -181,20 +198,22 @@ class PaymentProposalService(
             }
             // Authoritative check under the client lock suspend takes (no write on this branch).
             proposals.requireClientActive(id)
-            return current.confirmRetry(payloadSha256, now)
+            val retried = current.confirmRetry(payloadSha256, now)
+            val stored = proposals.checkedMandate(id)
+            return MandateCheckedApproval(retried, stored?.checkedMandateId, stored?.checkedMandateRevision)
         }
-        // The fast check above answers the common case without a lock; this is the authoritative one,
-        // under the client lock suspend takes, so a suspension committing concurrently cannot slip past.
-        val approved = proposals.transitionWhileClientActive(id) { proposal ->
-            proposal.approve(payloadSha256, now)
-        } ?: throw PaymentProposalNotFoundException()
-        return approved.also { funnel.record(Stage.APPROVED, it) }
+        // The repository checks suspension under the client lock, then the mandate under the grant lock.
+        return (
+            proposals.approveWithinMandate(id, ProposalActor.Customer(partyId), mandateRequired) {
+                it.approve(payloadSha256, now)
+            } ?: throw PaymentProposalNotFoundException()
+            ).also { funnel.record(Stage.APPROVED, it.proposal) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
         get(id, partyId)
         val now = OffsetDateTime.now(clock)
-        return mutate(id) { it.reject(now) }.also { funnel.record(Stage.REJECTED, it) }
+        return mutate(id, ProposalActor.Customer(partyId)) { it.reject(now) }.also { funnel.record(Stage.REJECTED, it) }
     }
 
     suspend fun recordExecution(id: UUID, partyId: UUID, payloadSha256: String, paymentId: UUID?): PaymentProposal {
@@ -204,7 +223,7 @@ class PaymentProposalService(
         // calls before it initiates the payment.
         get(id, partyId)
         val now = OffsetDateTime.now(clock)
-        return mutate(id) {
+        return mutate(id, ProposalActor.System) {
             if (paymentId != null) {
                 it.recordExecuted(payloadSha256, paymentId, now)
             } else {
@@ -213,8 +232,11 @@ class PaymentProposalService(
         }
     }
 
-    private suspend fun mutate(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal =
-        proposals.transition(id, transition) ?: throw PaymentProposalNotFoundException()
+    private suspend fun mutate(
+        id: UUID,
+        actor: ProposalActor,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal = proposals.transition(id, actor, transition) ?: throw PaymentProposalNotFoundException()
 
     /** A cached V2 receipt still requires live consent for this exact connection and account. */
     suspend fun requireLiveCreateGrant(command: CreatePaymentProposalCommand) {
@@ -226,10 +248,13 @@ class PaymentProposalService(
         val thumbprint = command.keyThumbprint
         val candidates = when {
             connection == null && thumbprint != null -> grants.findByGrantorId(command.partyId)
+
             connection != null && thumbprint == null ->
                 mcpGrants.resolveHostedConnection(command.partyId, command.mcpClientId, connection)
+
             connection != null && thumbprint != null ->
                 mcpGrants.resolveForConnection(command.partyId, command.mcpClientId, thumbprint, connection)
+
             else -> emptyList()
         }
         val eligible = candidates.filter { it.coversProposal(command, now) }
@@ -278,7 +303,7 @@ private fun DelegationGrant.coversProposal(command: CreatePaymentProposalCommand
         resourceType == DelegationResourceType.ACCOUNT &&
         resourceId == command.payload.debtorAccountId
 
-/** Fast path of the proposal kill switch; [PaymentProposalRepository.transitionWhileClientActive] is authoritative. */
+/** Fast suspension check; the repository also checks under the client lock for both approval paths. */
 private suspend fun McpClientSuspensionQuery.requireNotSuspended(proposal: PaymentProposal) {
     if (isSuspended(proposal.mcpClientId)) throw PaymentProposalClientSuspendedException(proposal.id)
 }

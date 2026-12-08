@@ -32,8 +32,11 @@ dependencies {
     implementation(libs.quarkus.scheduler)
 
     implementation(project(":openbank-libs-domain"))
+    implementation(project(":openbank-libs-market"))
     implementation(project(":openbank-libs-iso20022"))
     implementation(project(":openbank-libs-runtime"))
+    // Shared account-restriction model enforced by the posting fence.
+    implementation(project(":openbank-libs-restriction"))
 
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)

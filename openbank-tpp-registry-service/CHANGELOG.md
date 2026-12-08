@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/JiRaska/open-bank-oss/compare/tpp-registry-service-v0.12.0...tpp-registry-service-v0.12.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **fleet:** apply trace sampling ratios to PSD2, TPP and VoP ([#17944](https://github.com/JiRaska/open-bank-oss/issues/17944)) ([6b4aab2](https://github.com/JiRaska/open-bank-oss/commit/6b4aab2deac0530c4342f21896be1241106602f2))
+
 ## [0.12.0](https://github.com/JiRaska/open-bank-oss/compare/tpp-registry-service-v0.11.0...tpp-registry-service-v0.12.0) (2026-11-30)
 
 

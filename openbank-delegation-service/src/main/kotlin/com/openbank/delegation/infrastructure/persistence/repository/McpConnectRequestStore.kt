@@ -9,7 +9,9 @@ import com.openbank.delegation.domain.event.McpClientGrantActivated
 import com.openbank.delegation.domain.event.McpClientGrantRevoked
 import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.MandatePayeePolicy
 import com.openbank.delegation.domain.model.McpClientLock
+import com.openbank.delegation.domain.model.McpSpendingMandate
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -19,8 +21,11 @@ import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
+import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -35,11 +40,37 @@ class McpConnectRequestStore(
     private val pool: Pool,
     private val proposals: PaymentProposalRepository,
     private val lifecycle: McpLifecycleOutbox,
+    private val clientNames: McpClientDisplayNames,
     private val clock: Clock,
 ) {
     @Inject
-    constructor(pool: Pool, proposals: PaymentProposalRepository, lifecycle: McpLifecycleOutbox) :
-        this(pool, proposals, lifecycle, Clock.systemUTC())
+    constructor(
+        pool: Pool,
+        proposals: PaymentProposalRepository,
+        lifecycle: McpLifecycleOutbox,
+        clientNames: McpClientDisplayNames,
+    ) : this(pool, proposals, lifecycle, clientNames, Clock.systemUTC())
+
+    /**
+     * ADR-0400 D4/D6: while mandates are required, activation also creates the DEFAULT spending
+     * mandate for every propose-capable grant it creates, in the same transaction and under the
+     * same connect SCA challenge, and publishes one McpSpendingMandateChanged (reason
+     * CONNECT_DEFAULT) per mandate. Field-injected so the constructor and its callers are unchanged.
+     */
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.required", defaultValue = "false")
+    var mandateRequired: Boolean = false
+
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.default.currency", defaultValue = "CZK")
+    var defaultMandateCurrency: String = "CZK"
+
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.default.max-per-payment", defaultValue = "5000.00")
+    var defaultMaxPerPayment: BigDecimal = BigDecimal("5000.00")
+
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.default.max-per-period", defaultValue = "20000.00")
+    var defaultMaxPerPeriod: BigDecimal = BigDecimal("20000.00")
+
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.default.period-days", defaultValue = "7")
+    var defaultPeriodDays: Long = DEFAULT_PERIOD_DAYS
 
     data class Request(
         val requestRef: String,
@@ -120,12 +151,24 @@ class McpConnectRequestStore(
     ): ActivationReceipt? = pool.withTransaction { connection ->
         val args = stage.parameters().addString(refreshFamilyRef)
         val grantee = DelegationGrant.mcpClientGranteeId(stage.binding.clientId)
-        // The same transaction-scoped lock the kill switch and bulk revoke take: once a suspension is
-        // committed no activation can pass the NOT EXISTS check below, and one in flight finishes first.
+        // Serialize activation with operator suspend and bulk revoke on the same client.
         connection.preparedQuery(LOCK_CLIENT).execute(Tuple.of(McpClientLock.key(stage.binding.clientId)))
             .flatMap {
-                connection.preparedQuery(ACTIVATE)
-                    .execute(args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest))
+                connection.preparedQuery(ACTIVATE).execute(
+                    args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest)
+                        .addString(clientNames.of(stage.binding.clientId)),
+                )
+            }
+            .flatMap { activated ->
+                val activatedCount = activated.rowCount()
+                defaultMandates(connection, stage, activatedCount).flatMap {
+                    // A replay can still read the receipt, but only a new activation emits events.
+                    if (activatedCount == 0) {
+                        Uni.createFrom().voidItem()
+                    } else {
+                        emitActivated(connection, stage.requestRef)
+                    }
+                }
             }
             .flatMap {
                 connection.preparedQuery(ACTIVATION_RECEIPT)
@@ -135,14 +178,6 @@ class McpConnectRequestStore(
                         ).addString(hosted?.subject).addString(hosted?.digest),
                     )
             }.map { rows -> rows.firstOrNull()?.activationReceipt() }
-            .flatMap { receipt ->
-                // ADR-0384 D2: one McpClientGrantActivated per committed grant, in this transaction.
-                if (receipt == null) {
-                    Uni.createFrom().nullItem<ActivationReceipt>()
-                } else {
-                    emitActivated(connection, stage.requestRef).replaceWith(receipt)
-                }
-            }
     }.awaitSuspending()
 
     private fun emitActivated(connection: SqlConnection, requestRef: String): Uni<Void> =
@@ -153,6 +188,33 @@ class McpConnectRequestStore(
                 lifecycle.persist(connection, facts.map { McpClientGrantActivated(it, at) }, synthetic)
             }
         }
+
+    /** Only when this call activated the request (a replayed activation inserts nothing). */
+    private fun defaultMandates(connection: SqlConnection, stage: StageBinding, activatedRows: Int): Uni<Unit> {
+        if (!mandateRequired || activatedRows == 0) return Uni.createFrom().item(Unit)
+        // Built through the aggregate first, so a misconfigured default fails the activation
+        // (fail closed) instead of writing a mandate the domain would reject.
+        val defaults = McpSpendingMandate(
+            id = UUID(0, 0),
+            grantId = UUID(0, 0),
+            currency = defaultMandateCurrency,
+            maxPerPayment = defaultMaxPerPayment,
+            maxPerPeriod = defaultMaxPerPeriod,
+            period = Duration.ofDays(defaultPeriodDays),
+            payeePolicy = MandatePayeePolicy.KNOWN_PAYEES,
+            listedPayeeIbans = emptySet(),
+            expiresAt = null,
+        )
+        // NUMERIC parameters are bound as BigDecimal: the server describes $3/$4 as numeric, and the
+        // Vert.x client refuses to coerce a String into one.
+        val parameters = Tuple.of(
+            stage.requestRef,
+            defaults.currency,
+            requireNotNull(defaults.maxPerPayment),
+            requireNotNull(defaults.maxPerPeriod),
+        ).addLong(requireNotNull(defaults.period).seconds)
+        return connection.preparedQuery(DEFAULT_MANDATES).execute(parameters).replaceWith(Unit)
+    }
 
     suspend fun rotateHostedRefresh(
         binding: Binding,
@@ -218,15 +280,11 @@ class McpConnectRequestStore(
 
     internal fun rejectPending(rows: List<Array<Any?>>): Uni<Boolean> {
         if (rows.isEmpty()) return Uni.createFrom().item(false)
-        var closed = Uni.createFrom().voidItem()
-        rows.forEach { row ->
-            val grantId = row[0]?.let { it as UUID }
-            val revokedAt = OffsetDateTime.parse(row[1] as String)
-            if (grantId != null) {
-                closed = closed.flatMap { proposals.rejectPendingForGrant(grantId, revokedAt) }
-            }
-        }
-        return closed.replaceWith(true)
+        // One set-based call: every grant's rows are locked before the first chain-head write.
+        // All rows carry the same connection revocation time.
+        val grantIds = rows.mapNotNull { row -> row[0]?.let { it as UUID } }
+        val revokedAt = OffsetDateTime.parse(rows.first()[1] as String)
+        return proposals.rejectPendingForGrants(grantIds, revokedAt).replaceWith(true)
     }
 
     data class AccountSelection(val accountId: UUID, val capabilities: Set<String>)
@@ -253,6 +311,10 @@ class McpConnectRequestStore(
         val expiresAtEpochSecond: Long,
         val status: McpConnectionStatus,
         val accounts: List<AccountSelection>,
+        /** Display name captured when the connection's grants were created (#16650); null if none was known. */
+        val clientName: String? = null,
+        /** Coalesced last tool call (at most 5 minutes stale, #16650); null = never used. */
+        val lastUsedAtEpochSecond: Long? = null,
     )
 
     /** What a hosted connection may do with payment proposals right now. */
@@ -290,6 +352,8 @@ class McpConnectRequestStore(
                     row.getOffsetDateTime("grant_valid_until").toEpochSecond(),
                     McpConnectionStatus.valueOf(row.getString("connection_status")),
                     group.mapNotNull { it.accountSelection() },
+                    row.getString("client_name"),
+                    row.getOffsetDateTime("last_used_at")?.toEpochSecond(),
                 )
             }
         }.awaitSuspending()
@@ -449,7 +513,7 @@ class McpConnectRequestStore(
                 UPDATE mcp_connect_requests
                 SET refresh_family_ref = $8, connection_id = gen_random_uuid(),
                     activated_at = statement_timestamp(),
-                    hosted_refresh_subject = $10, hosted_refresh_sha256 = $11,
+                    hosted_refresh_subject = $10, hosted_refresh_sha256 = $11, client_name = $12,
                     grant_valid_until = statement_timestamp() +
                         CASE WHEN $11::text IS NOT NULL THEN interval '2160 hours' ELSE interval '180 days' END
                 WHERE request_ref = $1 AND party_id = $2 AND client_id = $3 AND par_jkt IS NOT DISTINCT FROM $4
@@ -482,6 +546,51 @@ class McpConnectRequestStore(
             FROM grants AS g JOIN selection AS s ON s.grant_id = g.id
             WHERE a.request_ref = s.request_ref AND a.account_id = s.account_id
         """
+        const val DEFAULT_PERIOD_DAYS = 7L
+
+        /**
+         * ADR-0400 D4/D6/D8: one default mandate per propose-capable grant of the connection this
+         * request just activated (expiry = the grant's own valid_to, payees = KNOWN), and one
+         * McpSpendingMandateChanged outbox row per mandate, ids from Hibernate's pooled
+         * delegation_outbox_seq. ON CONFLICT keeps an existing mandate untouched.
+         */
+        const val DEFAULT_MANDATES = """
+            WITH g AS (
+                SELECT d.id, d.grantor_party_id, d.grantee_client_id, d.valid_to
+                FROM mcp_connect_requests AS r JOIN delegation_grants AS d ON d.mcp_connection_id = r.connection_id
+                WHERE r.request_ref = $1
+                  AND EXISTS (
+                    SELECT 1 FROM delegation_capabilities AS k
+                    WHERE k.grant_id = d.id AND k.capability = 'ACCOUNT_PROPOSE_PAYMENT'
+                  )
+            ), m AS (
+                INSERT INTO mcp_spending_mandates (
+                    id, grant_id, currency, max_per_payment, max_per_period, period_seconds, payee_policy,
+                    expires_at, revision, updated_at
+                )
+                SELECT gen_random_uuid(), g.id, $2, $3::numeric, $4::numeric, $5, 'KNOWN_PAYEES', g.valid_to, 0,
+                       statement_timestamp()
+                FROM g
+                ON CONFLICT (grant_id) DO NOTHING
+                RETURNING id, grant_id, revision, payee_policy
+            ), e AS (
+                SELECT m.*, gen_random_uuid() AS event_id, g.grantor_party_id, g.grantee_client_id
+                FROM m JOIN g ON g.id = m.grant_id
+            )
+            INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at)
+            SELECT nextval('delegation_outbox_seq'), e.event_id, e.grant_id, 'McpSpendingMandateChanged',
+                   jsonb_build_object(
+                       'eventId', e.event_id, 'eventType', 'McpSpendingMandateChanged',
+                       'aggregateType', 'McpSpendingMandate', 'version', 1, 'aggregateId', e.grant_id,
+                       'mandateId', e.id, 'partyId', e.grantor_party_id, 'mcpClientId', e.grantee_client_id,
+                       'revision', e.revision, 'payeePolicy', e.payee_policy, 'removed', FALSE,
+                       'widened', FALSE, 'scaConsumed', TRUE, 'reason', 'CONNECT_DEFAULT',
+                       'occurredAt', to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                   )::text,
+                   statement_timestamp()
+            FROM e
+        """
+
         const val ACTIVATION_RECEIPT = """
             SELECT r.connection_id, r.activated_at, r.grant_valid_until FROM mcp_connect_requests AS r
             WHERE r.request_ref = $1 AND r.party_id = $2 AND r.client_id = $3 AND r.par_jkt IS NOT DISTINCT FROM $4
@@ -489,6 +598,8 @@ class McpConnectRequestStore(
               AND r.refresh_family_ref = $8 AND r.revoked_at IS NULL AND r.grant_valid_until > statement_timestamp()
               AND r.hosted_refresh_subject IS NOT DISTINCT FROM $9
               AND r.hosted_refresh_sha256 IS NOT DISTINCT FROM $10
+              AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                              WHERE s.client_id = r.client_id AND s.state = 'SUSPENDED')
               AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
                           WHERE a.request_ref = r.request_ref AND a.grant_id IS NOT NULL)
         """
@@ -552,7 +663,8 @@ class McpConnectRequestStore(
               AND $4 = ANY(scopes)
         """
         const val LIST_CONNECTIONS = """
-            SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, a.account_id, a.capabilities,
+            SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, r.client_name, r.last_used_at,
+                a.account_id, a.capabilities,
                 CASE
                     WHEN r.revoked_at IS NOT NULL THEN 'REVOKED'
                     WHEN r.grant_valid_until <= statement_timestamp() THEN 'EXPIRED'

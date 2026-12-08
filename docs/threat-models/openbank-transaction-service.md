@@ -306,6 +306,36 @@ Numbered 4h: #8874 took §4d, self-hosted merchant logos took §4e, and main has
 | **D**oS | Unbounded override rows per account | Rows are keyed `(account_id, counterparty_key)`, so an account has at most one row per counterparty it has actually transacted with; there is no path that mints keys without a matching transaction |
 | **E**oP | An M2M service account recategorises a customer's spending | **Not mitigated.** `transaction.categorise` sits in the `ROLE_OPERATOR` matrix, which the shared M2M service account holds, and is declared in `shared_m2m_matrix_write_grants` (#3765). Declaring is an acknowledgement, not a control. No money moves, but the statement's description of the customer's own spending can be changed by a non-human caller. The narrower fix is an identity-scoped rule naming the caller, which does not exist for operator writes fleet-wide |
 
+## 4i. Record-only transactions (ADR-0392, #17821) — STRIDE supplement
+
+`POST /api/v1/transactions/record-only` (`transaction.record`) creates a COMPLETED transaction for
+a customer-pocket journal that interest-service or billing-service has **already posted** to the
+ledger. It is a new write path into the statement source of record (ADR-0035), so the property
+that matters is that it can never create a transaction for money that did not move, and never
+move money itself.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing | Another service (or the customer edge) records a transaction under a producer's name | Two independent gates. OPA grants `transaction.record` only to `service-account-openbank-interest` and `-billing` via `machine_named` (settlement deferred to #17837: one journal, two customer pockets under one transactionId; policy and code both refuse it) (which also binds `client_id`); policy tests deny the shared `openbank-services`/`openbank-edge` identities, every other per-service identity and human operators/admins. In code, always (OPA shadow mode included): the producer is derived from the verified client id and any other client is 403 before anything is read; the body carries no producer field. |
+| **T**ampering | A producer records an amount, pocket, currency or direction the ledger did not book | The journal is read back by id (`GET /api/v1/journals/{journalId}`, transaction-service's own `ledger.read` identity). It must be `POSTED`, carry the same entry-level `transactionId`, and contain a line with the request's `subAccountId`, `side` and `amount` in `currencyCode` (never `baseAmount`). Any difference is a terminal 422 and nothing is written. Booking and value date come from the journal, not the caller. |
+| **T**ampering | Re-attribution of a recorded row to another producer or journal | `record_only_producer` and `ledger_journal_id` are `updatable = false` and guarded by the V26 `BEFORE UPDATE` trigger; a CHECK keeps them both-or-neither and the producer within the closed set. |
+| **R**epudiation | A producer denies having asserted a posting | The producer and journal id are stored on the row; the identity is the verified client id, not a body field. |
+| **I**nformation disclosure | The 4xx/5xx body leaks journal content | Refusals are the shared typed error (ADR-0326): a fixed title per closed `RECORD_ONLY_*` code and `retryable`; the internal detail is logged, never returned; no amounts or account ids. |
+| **D**enial of service | A producer double-books by replaying | Idempotent on the composite (producer from the authenticated identity, `transactionId`): global key `record-only:<producer>:<id>` in the V22 registry. An identical replay returns the existing row without touching the ledger. The same id from another producer is 409 `producer_conflict` and never overwrites: V26 `record_only_transaction_ids` claims the id across producers and partitions, so a concurrent cross-producer race loses at the database too. A `producer` body field is ignored. |
+| **S**poofing | A producer records a journal another producer posted (billing recording an interest journal) | The ledger's `origin.submitter` (stamped from the authenticated poster, ledger API 1.36.0) must equal `service-account-openbank-<producer>`; any other submitter is a terminal 422 `journal_not_owned`, always. A journal with no origin is accepted and counted (`journal_origin_missing`, warning alert) until `require-journal-origin` is flipped after every producer sends origin; residual until then: a producer could record an origin-less journal it did not post, if the pocket line also matches. |
+| **T**ampering | A producer books its posting as a misleading type (interest recorded as a fee, a fee reversal as interest) | Each producer is bound to its own types in code (`RecordOnlyProducer.allowedTypes`): interest `INTEREST`; billing `FEE`, `REVERSAL` (fee reversal). Anything else is a terminal 422 `type_not_allowed`, checked before the ledger is read, and counted. DEBIT, CREDIT, TRANSFER and ADJUSTMENT are recordable by nobody. |
+| **E**oP | The operation becomes a back door to post or to start a payment | `RecordOnlyTransactionService` depends on a read-only `LedgerJournalPort` and no posting client, guard or Temporal client (asserted by reflection in `LedgerJournalAdapterTest`, which also asserts zero journal POSTs). It emits `transaction.completed` only, never `transaction.initiated`, so fraud velocity and AML do not see interest or fees as customer initiations. |
+
+Failure semantics (ADR-0392 3a): ledger 404, PENDING journal and ledger 5xx/timeout are 503 with
+`Retry-After` (the producer's outbox retries with capped backoff); mismatch is 422 and
+producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer). Every refusal increments
+`openbank_record_only_failures_total{producer,reason}` (closed labels, all series registered at
+0 at boot); `RecordOnlyTransactionTerminalFailure` pages on any terminal increase and
+`RecordOnlyTransactionRetrying` warns when retryable refusals persist 30 minutes.
+
+Residual: the check proves the journal exists and matches, and the type is bound per producer; it cannot prove the customer-facing `description` is right (the text is the producer's). transaction-service is under deploy holds (#13231, #13888), so the code can merge
+while deployment follows the holds' release conditions.
+
 ## 5. Residual risks / assumptions
 
 The v1 dispatcher claims rows from `transaction_outbox` with an explicit mapped-column projection. This keeps the existing dispatcher available across additive schema expansion. The claim and acknowledgement semantics stay the same.
@@ -341,6 +371,7 @@ The v1 dispatcher claims rows from `transaction_outbox` with an explicit mapped-
 
 ## 6. Change log
 
+- **2026-12-01** — **New inbound write path: record-only transactions (ADR-0392, #17821), §4i.** A COMPLETED row for a journal interest or billing already posted; posts nothing, refuses any journal the ledger cannot confirm by id (transactionId, pocket line, side, amount in line currency), idempotent on (producer, transactionId) with the producer taken from the authenticated identity and stored immutably, cross-producer reuse of an id refused (V26). New action `transaction.record`, granted only to the two named producer identities; the code derives the producer from the verified client id independently of OPA. Rollback: revert the application; keep V26 once any record-only row exists (see the migration note).
 - **2026-10-17** — **Dead `payment.scheme-accepted` event path removed** (ADR-0108 REST path unchanged). SchemeAcceptedConsumer consumed a topic no service ever produced to; the four rails settle over REST. Removed the consumer, channel, topic, DLQ, rail Write ACLs, transaction-service Read ACL and the msg-override ConfigMap. §2a is retired: the forged-event settlement vector no longer exists, the REST initiate path (OIDC + OPA, §3) is the sole settlement entry. Residual risk: none added.
 - **2026-10-03** — **SENT outbox rows are purged after 7 days** (ADR-0329, ADR-0327 D8). `transaction_outbox` kept every SENT row, payload included, indefinitely: `purgeSent` existed and nothing called it. The shared libs-runtime `OutboxSentRetentionJob` now deletes SENT rows whose `sent_at` is older than `openbank.outbox.retention.sent-days` (default 7) nightly in bounded batches; its v1 repository opts in by delegating `SentOutboxRetention` to `PanacheOutboxRetention`. PENDING, FAILED, DISPATCHING and DEAD rows are never touched. Information disclosure: shrinks the window in which a database read (replica, backup, operator query) exposes past event payloads. No new endpoint, caller or privilege; replaying an event older than 7 days now comes from the broker or audit-service, not this table.
 
@@ -724,3 +755,13 @@ revert the change.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## ADR-0380 B2 — Ledger trusts Transaction as the synthetic-origin relay for branch payments
+
+Ledger grants Transaction's verified service-account client synthetic-origin relay only on `/api/v1/journals/branch-payments/synthetic`. The branch-payment workflow forwards the origin persisted with the payment. The OPA action set and service-wide synthetic allowlist stay unchanged.
+
+**Spoofing / tampering.** A stolen Transaction credential could mark a branch payment synthetic and so
+drop it from Ledger's BUSINESS aggregates. The matched resource method checks the verified client, and
+the receipt binds the origin so a retry with a different origin conflicts. Residual risk: the credential
+remains the control for this route. Rotate it on suspicion. Rollback: removing the matched-method grant
+makes the synthetic path refuse the claim.

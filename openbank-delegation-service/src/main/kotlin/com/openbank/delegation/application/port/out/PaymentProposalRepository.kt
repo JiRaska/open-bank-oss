@@ -6,6 +6,7 @@ package com.openbank.delegation.application.port.out
 
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -19,7 +20,12 @@ sealed interface ProposalCreateOutcome {
     data class LimitReached(val reason: String) : ProposalCreateOutcome
 }
 
-data class ProposalLimits(val maxOpenPerParty: Int, val maxCreatedPerPartyPerDay: Int)
+data class ProposalLimits(
+    val maxOpenPerParty: Int,
+    val maxCreatedPerPartyPerDay: Int,
+    /** ADR-0400 D6: refuse a proposal whose grant carries no spending mandate. */
+    val mandateRequired: Boolean = false,
+)
 
 data class PaymentProposalStatusProjection(
     val grantId: UUID,
@@ -29,9 +35,20 @@ data class PaymentProposalStatusProjection(
 )
 
 /**
+ * ADR-0400 D7: an approval and the mandate it was checked against, read in the same transaction
+ * and stored on the proposal row with it. Both mandate fields are null when no mandate bound it.
+ */
+data class MandateCheckedApproval(
+    val proposal: PaymentProposal,
+    val checkedMandateId: UUID? = null,
+    val checkedMandateRevision: Long? = null,
+)
+
+/**
  * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
  * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
  */
+@Suppress("TooManyFunctions") // the one port of the proposal aggregate; each write keeps its outbox row with it
 interface PaymentProposalRepository : PaymentProposalKillSwitch {
     /**
      * Under a per-party transaction lock: expire this party's stale PENDING rows, return an
@@ -51,8 +68,33 @@ interface PaymentProposalRepository : PaymentProposalKillSwitch {
 
     suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal>
 
-    /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
-    suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
+    /**
+     * ADR-0384 D4 / ADR-0400 D2: take the client's shared lock, re-check suspension, then lock the
+     * grant and proposal in that order. Re-evaluate the mandate against what is already approved
+     * in the period, then apply [transition] with the hash-linked audit record attributed to [actor].
+     * Refuses with MandateRefusedException; null when absent. The answer carries the mandate
+     * revision the enforcer CHECKED inside that transaction, never a later read, so a concurrent
+     * mandate edit cannot be stamped as the approval's evidence (ADR-0400 D7).
+     */
+    suspend fun approveWithinMandate(
+        id: UUID,
+        actor: ProposalActor,
+        mandateRequired: Boolean,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): MandateCheckedApproval?
+
+    /** ADR-0400 D7: the mandate id + revision stored by [approveWithinMandate]; null when the row is absent. */
+    suspend fun checkedMandate(id: UUID): MandateCheckedApproval?
+
+    /**
+     * Lock the row, apply [transition], persist + outbox + hash-linked audit record attributed to
+     * [actor]. Null when the row does not exist.
+     */
+    suspend fun transition(
+        id: UUID,
+        actor: ProposalActor,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal?
 
     /**
      * Parties holding at least one PENDING proposal whose expiry has passed at [now], the party
@@ -76,11 +118,13 @@ interface PaymentProposalRepository : PaymentProposalKillSwitch {
     suspend fun expireOne(partyId: UUID, id: UUID, now: OffsetDateTime): ExpireOneOutcome
 
     /**
-     * REJECT every PENDING proposal made under [grantId], with events, inside the CALLER's open
-     * transaction (the grant's revoke/suspend write), so a grant can never leave ACTIVE while a
-     * proposal made under it stays approvable.
+     * REJECT every PENDING proposal made under [grantIds], with events, inside the CALLER's open
+     * transaction (the grant's revoke/suspend write, or a connection revoke spanning several
+     * grants), so a grant can never leave ACTIVE while a proposal made under it stays approvable.
+     * One set-based call locks every row before the first audit-chain head write; never call it
+     * once per grant in a loop.
      */
-    fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
+    fun rejectPendingForGrants(grantIds: Collection<UUID>, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
 }
 
 /** What [PaymentProposalRepository.expireOne] did. */
@@ -94,8 +138,7 @@ sealed interface ExpireOneOutcome {
     data object NotDue : ExpireOneOutcome
 }
 
-/** A deduplication probe shared by the repository and its tests. */
-/** Scoped to the same client and grant: another client's identical proposal is its own record. */
+/** Deduplicates within the client and grant. Another client's identical proposal is its own record. */
 fun List<PaymentProposal>.openDuplicateOf(candidate: PaymentProposal, now: OffsetDateTime): PaymentProposal? =
     firstOrNull {
         it.isOpen(now) &&
@@ -112,22 +155,4 @@ interface PaymentProposalKillSwitch {
      * suspended. Lock order: client lock only (no proposal row is locked).
      */
     suspend fun requireClientActive(id: UUID)
-
-    /**
-     * ADR-0384 D4: [transition] under the kill switch. In one transaction: take the proposal's client
-     * lock in SHARED mode (suspend takes the same key EXCLUSIVE), re-check the client's suspension,
-     * then lock and move the row. A suspension committed first is seen; one in flight waits for this
-     * transition to commit. Throws PaymentProposalClientSuspendedException, changing nothing, when
-     * the client is suspended. Lock order today: client lock, then proposal row. When #18040 lands,
-     * its grant lock goes between the two (client lock, grant lock, proposal row).
-     * Operator paths: suspend takes the client lock, then the suspension row. Activation takes the
-     * client lock, then the connect-request row; it reads the suspension in its NOT EXISTS predicate
-     * without locking that row. Decide takes the approval row, then the client lock, then the
-     * suspension row. No path takes a client lock after a proposal or suspension row, so these
-     * orders cannot cycle.
-     */
-    suspend fun transitionWhileClientActive(
-        id: UUID,
-        transition: (PaymentProposal) -> PaymentProposal,
-    ): PaymentProposal?
 }

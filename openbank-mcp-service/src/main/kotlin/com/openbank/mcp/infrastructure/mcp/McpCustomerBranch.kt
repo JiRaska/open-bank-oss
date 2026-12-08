@@ -22,6 +22,7 @@ import com.openbank.mcp.infrastructure.customer.CustomerGrantCache
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools
 import com.openbank.mcp.infrastructure.customer.GrantKey
 import com.openbank.mcp.infrastructure.customer.GrantLookupUnavailable
+import com.openbank.mcp.infrastructure.customer.SharedStoreUnavailableException
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
 import jakarta.json.JsonString
 import jakarta.ws.rs.core.Response
@@ -58,7 +59,15 @@ internal class McpCustomerBranch(
 ) {
     private val log = Logger.getLogger(McpCustomerBranch::class.java)
 
-    /** Returns null only for an admitted protocol method that continues through MCP dispatch. */
+    /**
+     * Returns null only for an admitted protocol method that continues through MCP dispatch. With
+     * [dispatch] false it is admission ONLY — the same refusals (401 challenge, non-customer token,
+     * DPoP and budget refusals) and null once admitted, never a tool call. That is how a request with
+     * an unsupported protocol version is authenticated before its 400 (#16629 review).
+     * Accepted cost: that admission is real, so it consumes the DPoP proof's `jti` and the subject's
+     * budget; a retry with the same proof is then refused as REPLAYED. A bad version is a client
+     * error and the client must send a fresh proof, exactly as after any other refused request.
+     */
     @Suppress("ReturnCount")
     fun handle(
         jwt: JsonWebToken,
@@ -67,6 +76,7 @@ internal class McpCustomerBranch(
         id: JsonNode,
         params: JsonNode,
         observation: McpRequestObservation,
+        dispatch: Boolean = true,
     ): Response? {
         if (jwt.subject == null && authorization.isNullOrBlank()) {
             return Response.status(Response.Status.UNAUTHORIZED)
@@ -77,7 +87,10 @@ internal class McpCustomerBranch(
         val outcome = runBlocking { admission.admit(jwt, authorization, dpop, throttles) }
         return when (outcome) {
             is Outcome.Refused -> refuse(outcome, jwt.subject, observation.method, params)
-            is Outcome.Admitted -> {
+
+            is Outcome.Admitted -> if (!dispatch) {
+                null
+            } else {
                 observation.channel = observation.channel.copy(client = outcome.client.clientId)
                 admitted(outcome, jwt, authorization, dpop.singleOrNull(), id, params, observation)
             }
@@ -98,37 +111,25 @@ internal class McpCustomerBranch(
      */
     private val throttles = object : CustomerChannelAdmission.Throttles {
         // With a shared store configured the local limiter is never consulted, not even as a fallback:
-        // a shared-store failure throws (503), it does not degrade to per-pod budgets.
-        override suspend fun proofKey(thumbprint: String) = metered(
-            if (shared != null) {
-                shared.proofKey(thumbprint)
-            } else {
-                reason(deps.limiter.check(CustomerChannelAdmission.proofKeyThrottleKey(thumbprint)))
-            },
-        )
+        // a shared-store failure throws (503 + Retry-After), it does not degrade to per-pod budgets. A
+        // limiter-store failure on the local path throws the same way (see metered).
+        override suspend fun proofKey(thumbprint: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.proofKey(thumbprint))
+        } else {
+            deps.metrics.metered(deps.limiter.check(CustomerChannelAdmission.proofKeyThrottleKey(thumbprint)))
+        }
 
-        override suspend fun client(clientId: String) = metered(
-            if (shared != null) {
-                shared.client(clientId)
-            } else {
-                reason(deps.limiter.checkShared(CustomerChannelAdmission.clientThrottleKey(clientId)))
-            },
-        )
+        override suspend fun client(clientId: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.client(clientId))
+        } else {
+            deps.metrics.metered(deps.limiter.checkShared(CustomerChannelAdmission.clientThrottleKey(clientId)))
+        }
 
-        override suspend fun subject(subject: String, clientId: String) = metered(
-            if (shared != null) {
-                shared.subject(subject, clientId)
-            } else {
-                reason(deps.limiter.check(CustomerChannelAdmission.throttleKey(subject, clientId)))
-            },
-        )
-    }
-
-    private fun metered(reason: String?): String? = reason?.also {
-        deps.metrics.requestThrottled(
-            McpMetricsPort.ThrottleSurface.TOOLS_CALL,
-            McpMetricsPort.ThrottleCaller.AUTHENTICATED,
-        )
+        override suspend fun subject(subject: String, clientId: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.subject(subject, clientId))
+        } else {
+            deps.metrics.metered(deps.limiter.check(CustomerChannelAdmission.throttleKey(subject, clientId)))
+        }
     }
 
     /**
@@ -145,6 +146,8 @@ internal class McpCustomerBranch(
         val builder = Response.status(outcome.status)
         outcome.challenge?.let { builder.header(WWW_AUTHENTICATE, it) }
         outcome.resourceNonce?.let { builder.header("DPoP-Nonce", it) }
+        // A store outage is transient: tell the client when to come back (one breaker pause).
+        if (outcome.status == STATUS_UNAVAILABLE) builder.header("Retry-After", RETRY_AFTER_SECONDS)
         return builder.build()
     }
 
@@ -218,6 +221,7 @@ internal class McpCustomerBranch(
         )
         val result = deps.tools.call(tool, args, caller, known.grants)
         deps.recordToolCall(tool, result.auditDecision(), outcome.client.clientId, startedAt)
+        deps.recordActivity(known.key, tool, result)
         return respond(result, known.key, ctx, tool, params, id)
     }
 
@@ -243,12 +247,14 @@ internal class McpCustomerBranch(
             )
             Response.ok(McpResponse(id = id, result = result.result)).build()
         }
+
         is CustomerReadTools.Outcome.Refused -> {
             if (result.invalidateGrant) deps.grantCache.invalidate(key)
             val decision = result.auditDecision()
             audit(ctx.agentId, tool, params, result.reason, ctx.actChain, decision, result.capability)
             toolError(id, result.message ?: if (result.unavailable) AUTHZ_UNAVAILABLE else NOT_PERMITTED)
         }
+
         is CustomerReadTools.Outcome.DownstreamRejected -> {
             // The grant may have been revoked since it was cached: forget it, so the next call asks again.
             deps.grantCache.invalidate(key)
@@ -291,7 +297,9 @@ internal class McpCustomerBranch(
             when {
                 grants is Grants.Unknown && grants.decision == UNAVAILABLE ->
                     McpMetricsPort.ToolsListOutcome.GRANT_UNAVAILABLE
+
                 offered.isEmpty() -> McpMetricsPort.ToolsListOutcome.GRANT_DENIED
+
                 else -> McpMetricsPort.ToolsListOutcome.OK
             },
         )
@@ -330,6 +338,10 @@ internal class McpCustomerBranch(
     }
 
     private companion object {
+        const val STATUS_UNAVAILABLE = 503
+
+        /** One brownout-breaker pause ([com.openbank.mcp.infrastructure.ratelimit.ValkeyRateLimitWindows]). */
+        const val RETRY_AFTER_SECONDS = "5"
         const val WWW_AUTHENTICATE = "WWW-Authenticate"
         const val TOOLS_CALL = "tools/call"
         const val UNKNOWN = "unknown"
@@ -373,11 +385,13 @@ private fun reason(outcome: McpRateLimiter.Outcome): String? =
 
 private fun CustomerReadTools.Outcome.auditDecision(): McpCallAuditor.Decision = when (this) {
     is CustomerReadTools.Outcome.Allowed -> McpCallAuditor.Decision.ALLOW
+
     is CustomerReadTools.Outcome.Refused -> if (unavailable) {
         McpCallAuditor.Decision.UNAVAILABLE
     } else {
         McpCallAuditor.Decision.DENY
     }
+
     is CustomerReadTools.Outcome.DownstreamRejected -> McpCallAuditor.Decision.DENY
 }
 
@@ -392,3 +406,25 @@ private fun sessionOf(jwt: JsonWebToken): String? {
     }
     return session?.takeIf(SESSION_SHAPE::matches)
 }
+
+/**
+ * Meters a local-limiter refusal by its [McpRateLimiter.Outcome], never by its text. A limiter-store
+ * failure ([McpRateLimiter.Outcome.UNAVAILABLE]) is NOT a caller over budget: it throws
+ * [SharedStoreUnavailableException], which admission answers 503 with `Retry-After` (never a 429 a
+ * client would read as "you are over budget"). The limiter meters it as `rate_limit_store_unavailable`.
+ */
+private fun McpMetricsPort.metered(outcome: McpRateLimiter.Outcome): String? {
+    if (outcome == McpRateLimiter.Outcome.UNAVAILABLE) {
+        throw SharedStoreUnavailableException("rate-limit store unavailable")
+    }
+    if (outcome != McpRateLimiter.Outcome.ALLOWED) meterThrottled()
+    return reason(outcome)
+}
+
+/** The customer shared store's refusals are always over budget: its failures throw (503) instead. */
+private fun McpMetricsPort.meteredRefusal(reason: String?): String? = reason?.also { meterThrottled() }
+
+private fun McpMetricsPort.meterThrottled() = requestThrottled(
+    McpMetricsPort.ThrottleSurface.TOOLS_CALL,
+    McpMetricsPort.ThrottleCaller.AUTHENTICATED,
+)

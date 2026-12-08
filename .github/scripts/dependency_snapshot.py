@@ -195,7 +195,7 @@ def generate(repo, output, env, extra_arguments=()):
                 'DEPENDENCY_GRAPH_INCLUDE_CONFIGURATIONS'):
         if env.get(key):
             raise ValueError('fleet resolution cannot use partial graph filters')
-    excluded = '^(detachedConfiguration.*|classpath)$'
+    excluded = '^(detachedConfiguration.*|classpath|quarkusDev.*)$'
     if env.get('DEPENDENCY_GRAPH_EXCLUDE_CONFIGURATIONS') != excluded:
         raise ValueError('unexpected dependency configuration policy')
     modules = inventory(repo)

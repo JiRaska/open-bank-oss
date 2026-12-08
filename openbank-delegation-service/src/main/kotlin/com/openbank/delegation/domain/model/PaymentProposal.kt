@@ -328,3 +328,18 @@ class PaymentProposalNotPermittedException(message: String) : RuntimeException(m
 internal fun proposalSha256(canonical: String): String = MessageDigest.getInstance("SHA-256")
     .digest(canonical.toByteArray(StandardCharsets.UTF_8))
     .joinToString("") { "%02x".format(it) }
+
+/**
+ * Who caused a proposal state change, for its audit record (ADR-0401 D5). Every status-changing
+ * repository write takes one, so no transition can be recorded with a guessed actor.
+ */
+sealed interface ProposalActor {
+    /** The customer deciding their own proposal (approve / reject), from the authenticated caller. */
+    data class Customer(val partyId: UUID) : ProposalActor
+
+    /** The MCP client that created the proposal under its grant. */
+    data class McpClient(val clientId: String) : ProposalActor
+
+    /** delegation-service itself: expiry, grant-driven rejection, recorded execution outcomes. */
+    data object System : ProposalActor
+}

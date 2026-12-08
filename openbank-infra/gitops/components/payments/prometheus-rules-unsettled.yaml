@@ -47,6 +47,7 @@ spec:
             severity: critical
             service: sepa-payment
           annotations:
+            absence: "covered-by:SepaPaymentUnsettledMetricsAbsent"
             subject_period: 30s
             summary: "SEPA payment accepted by the scheme but its debit is unbooked for over 30 minutes"
             description: >-
@@ -69,6 +70,7 @@ spec:
             severity: critical
             service: sepa-payment
           annotations:
+            absence: "covered-by:SepaPaymentUnsettledMetricsAbsent"
             subject_period: 30s
             summary: "SEPA return received but the customer refund is unproven for over an hour"
             description: >-
@@ -76,6 +78,25 @@ spec:
               is held out of RETURNED because no reversal was proven. Read the outcome under
               sepa-reversal-<paymentId> in transaction-service, then reconcile or re-drive the return.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-refund-reversal"
+        # Absence companion (#18145). The alert(s) above compare a gauge, so a gauge that is
+        # never exported leaves them silent. The @Startup gauge bean registers the age gauge in
+        # @PostConstruct and its workflow-liveness series at StartupEvent, so on a healthy pod
+        # both exist from the first scrape; gating on the liveness series keeps an undeployed
+        # service quiet. Limits: absent() is fleet-wide (one replica of several losing the gauge
+        # stays silent) and losing the whole scrape drops the gate series too.
+        - alert: SepaPaymentUnsettledMetricsAbsent
+          expr: |
+            (absent(openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SEPA"}) and on() (count(openbank_workflow_last_success_age_seconds{workflow="sepa-booking-age"}) > 0))
+              or (absent(openbank_payment_refund_unsettled_oldest_age_seconds{rail="SEPA", operation="refund"}) and on() (count(openbank_workflow_last_success_age_seconds{workflow="sepa-refund-unsettled-age"}) > 0))
+          for: 15m
+          labels:
+            severity: warning
+            service: sepa-payment
+          annotations:
+            summary: "sepa-payment reports booking-age liveness but not the age gauge: unsettled-booking alerts are blind"
+            description: "The age-gauge sweep is registered (workflow liveness exists) but the gauge read by SepaPaymentBookingUnsettled or SepaPaymentRefundUnsettled is missing (renamed, retagged or no longer registered while the sweep still runs), so a payment with an unbooked debit cannot page. Compare the gauge bean's metric name and rail label with the alert expression."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md"
+
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -105,6 +126,7 @@ spec:
             severity: critical
             service: domestic-payment
           annotations:
+            absence: "covered-by:DomesticPaymentUnsettledMetricsAbsent"
             subject_period: 30s
             summary: "Domestic payment sent to clearing but its debit is unbooked for over an hour"
             description: >-
@@ -113,6 +135,24 @@ spec:
               outcome under domestic-settlement-<paymentId> in transaction-service, then reconcile, reverse
               or re-drive. openbank_payment_unsettled_total{rail="DOMESTIC_CZK"} says which answer it got.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#domestic-payment-outbound-booking"
+        # Absence companion (#18145). The alert(s) above compare a gauge, so a gauge that is
+        # never exported leaves them silent. The @Startup gauge bean registers the age gauge in
+        # @PostConstruct and its workflow-liveness series at StartupEvent, so on a healthy pod
+        # both exist from the first scrape; gating on the liveness series keeps an undeployed
+        # service quiet. Limits: absent() is fleet-wide (one replica of several losing the gauge
+        # stays silent) and losing the whole scrape drops the gate series too.
+        - alert: DomesticPaymentUnsettledMetricsAbsent
+          expr: |
+            (absent(openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="DOMESTIC_CZK"}) and on() (count(openbank_workflow_last_success_age_seconds{workflow="domestic-booking-age"}) > 0))
+          for: 15m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            summary: "domestic-payment reports booking-age liveness but not the age gauge: unsettled-booking alerts are blind"
+            description: "The age-gauge sweep is registered (workflow liveness exists) but the gauge read by DomesticPaymentBookingUnsettled is missing (renamed, retagged or no longer registered while the sweep still runs), so a payment with an unbooked debit cannot page. Compare the gauge bean's metric name and rail label with the alert expression."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#domestic-payment-outbound-booking"
+
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -142,6 +182,7 @@ spec:
             severity: critical
             service: swift-service
           annotations:
+            absence: "covered-by:SwiftUnsettledMetricsAbsent"
             subject_period: 30s
             summary: "SWIFT message accepted by the scheme but its debit is unbooked for over 30 minutes"
             description: >-
@@ -150,4 +191,21 @@ spec:
               which cannot fix a deterministic answer. Read the outcome
               under swift-settlement-<messageId> in transaction-service, then reconcile or reverse.
               openbank_payment_unsettled_total{rail="SWIFT"} says which answer it got.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking"
+        # Absence companion (#18145). The alert(s) above compare a gauge, so a gauge that is
+        # never exported leaves them silent. The @Startup gauge bean registers the age gauge in
+        # @PostConstruct and its workflow-liveness series at StartupEvent, so on a healthy pod
+        # both exist from the first scrape; gating on the liveness series keeps an undeployed
+        # service quiet. Limits: absent() is fleet-wide (one replica of several losing the gauge
+        # stays silent) and losing the whole scrape drops the gate series too.
+        - alert: SwiftUnsettledMetricsAbsent
+          expr: |
+            (absent(openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SWIFT"}) and on() (count(openbank_workflow_last_success_age_seconds{workflow="swift-booking-age"}) > 0))
+          for: 15m
+          labels:
+            severity: warning
+            service: swift-service
+          annotations:
+            summary: "swift-service reports booking-age liveness but not the age gauge: unsettled-booking alerts are blind"
+            description: "The age-gauge sweep is registered (workflow liveness exists) but the gauge read by SwiftBookingUnsettled is missing (renamed, retagged or no longer registered while the sweep still runs), so a payment with an unbooked debit cannot page. Compare the gauge bean's metric name and rail label with the alert expression."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking"

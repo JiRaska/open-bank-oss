@@ -84,3 +84,15 @@ audit-service odebírá také `openbank.delegation.payment-proposal-events` (ADR
 audit-service odebírá také `openbank.delegation.mcp-client-events` (ADR-0384 D2, #16605): fakta o životním cyklu MCP_CLIENT připojení a nouzové pozastavení klienta. `TopicProducers` je přiřazuje službě `delegation-service` a KafkaUser auditu má na topicu Read. Kterého operátora banky se akce týkala, zaznamenává vlastní auditní událost delegation-service; tento topic nese samotné fakty.
 
 Centrální audit zařazuje nové záznamy MCP z tématu `openbank.agent.audit.events` do kanálu `ingress:mcp`. Vydávající službu určuje obálka události. Při dohledávání starších záznamů zahrňte i kanál `unscoped:mcp` a porovnejte identifikátor události od vydávající služby.
+
+## Auditní řetězec delegation-service
+
+`delegation-audit-chain-in` ukládá hašovaně provázané auditní obálky delegation-service z
+`openbank.delegation.audit-chain` (ADR-0323, ADR-0401 D5). Na každou změnu stavu návrhu platby
+připadá jedna obálka. Používá stejnou přísnou cestu jako `agent-audit-events-in`:
+
+- Záznam se potvrdí až po uložení do tabulky, do které se jen přidává.
+- Přechodná selhání se opakují přes `openbank.retry.audit.delegation-audit-chain-in_retry_*`.
+- Nezpracovatelné záznamy jdou do `openbank.dlq.audit.delegation-audit-chain-in`.
+
+Každá obálka uvádí svého producenta v `sourceService`, takže přiřazení nezávisí na tématu.

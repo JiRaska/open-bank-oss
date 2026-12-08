@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.20.2](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.20.1...customer-edge-v1.20.2) (2026-12-08)
+
+
+### Security
+
+* **customer-edge:** assistant limits routes and agent-origin stamping ([#18043](https://github.com/JiRaska/open-bank-oss/issues/18043)) ([e1cab42](https://github.com/JiRaska/open-bank-oss/commit/e1cab42f2d1f2374ab3dc810b310a062fc9fb1c1))
+
+## [1.20.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.20.0...customer-edge-v1.20.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **customer-edge:** read the paged account list in the payee directory lookup ([#18222](https://github.com/JiRaska/open-bank-oss/issues/18222)) ([df6b85b](https://github.com/JiRaska/open-bank-oss/commit/df6b85bad7f874301173277c0513b7813dc65ddf))
+
+## [1.20.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.19.0...customer-edge-v1.20.0) (2026-12-05)
+
+
+### Features
+
+* **customer-edge:** show MCP connection activity to the customer ([#18013](https://github.com/JiRaska/open-bank-oss/issues/18013)) ([a003ed6](https://github.com/JiRaska/open-bank-oss/commit/a003ed6152052f4b65221000d05f36f9f303a927))
+
 ## [1.19.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.18.2...customer-edge-v1.19.0) (2026-12-03)
 
 

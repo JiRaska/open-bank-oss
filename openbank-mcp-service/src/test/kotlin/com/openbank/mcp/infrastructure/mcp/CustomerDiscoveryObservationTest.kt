@@ -60,7 +60,6 @@ class CustomerDiscoveryObservationTest {
         mapper,
         "mcp",
         "1",
-        "test",
     ).apply {
         customerDeps = deps
         metrics = deps.metrics

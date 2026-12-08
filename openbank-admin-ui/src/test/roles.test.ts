@@ -8,7 +8,9 @@ describe('hasPermission', () => {
   // treasury-rbac.guard.test.ts ties these to the Kotlin annotations.
   // #10896: NostroResource's upload endpoint is method-level APPROVER only, same shape as the
   // treasury deal writes above — ADMIN sits in the class-level @RolesAllowed but not this method's.
-  const ADMIN_EXCLUDED_BY_SERVICE = new Set(['treasury:deal:create', 'treasury:deal:approve', 'treasury:deal:cancel', 'treasury:deal:override-limit', 'treasury:nostro:upload', 'catalog:revision-approve:LEGAL_COUNSEL', 'catalog:revision-approve:PRODUCT_OWNER', 'statutory-returns:operate', 'markets:grant:propose', 'markets:grant:revoke'])
+  const ADMIN_EXCLUDED_BY_SERVICE = new Set(['treasury:deal:create', 'treasury:deal:approve', 'treasury:deal:cancel', 'treasury:deal:override-limit', 'treasury:nostro:upload', 'catalog:revision-approve:LEGAL_COUNSEL', 'catalog:revision-approve:PRODUCT_OWNER', 'statutory-returns:operate', 'markets:grant:propose', 'markets:grant:revoke',
+    // #16324 / ADR-0397 D5: ADMIN holds nothing in the legal area; the service denies it too.
+    'legal:view', 'legal:intake', 'legal:evidence', 'legal:act', 'legal:approve', 'legal:restricted', 'legal:admin-packs-view'])
 
   it('returns true for admin except specialist-only treasury and pension approvals', () => {
     const admin = [ROLES.ADMIN]

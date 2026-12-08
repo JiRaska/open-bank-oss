@@ -62,7 +62,11 @@ class McpThrottleTest {
         }
     }
 
-    private fun endpoint(pdp: PolicyDecisionPoint, jwt: TestJsonWebToken = agentJwt()): McpEndpoint {
+    private fun endpoint(
+        pdp: PolicyDecisionPoint,
+        jwt: TestJsonWebToken = agentJwt(),
+        rl: McpRateLimiter = limiter,
+    ): McpEndpoint {
         val registry = McpToolRegistry(
             accounts,
             mockk<StatementReadPort>(relaxed = true),
@@ -85,11 +89,10 @@ class McpThrottleTest {
             mapper = mapper,
             serverName = "openbank-mcp",
             serverVersion = "0.1.0",
-            protocolVersion = "2025-06-18",
         ).apply {
             httpRequest = TestHttpRequests.withHeaders()
             metrics = McpMetricsAdapter(meters)
-            rateLimiter = limiter
+            rateLimiter = rl
             toolsCatalog = PolicyFilteredToolCatalog(registry, pdp, 0)
         }
     }
@@ -221,13 +224,13 @@ class McpThrottleTest {
         val pdp = RecordingPdp()
         val ep = endpoint(pdp)
         limiter.maxInFlight = 1
-        assertThat(limiter.tryAcquire(AGENT_ID)).isTrue()
+        val held = checkNotNull(limiter.acquire(AGENT_ID).slot)
 
         assertThat(text(ep.handle(listAccountsCall))).contains("too many concurrent calls")
         assertThat(pdp.queries).isEmpty()
         assertThat(audit.events.last().result).isEqualTo(AuditResult.DENIED)
 
-        limiter.release(AGENT_ID)
+        limiter.release(held)
         repeat(3) { assertThat(text(ep.handle(listAccountsCall))).doesNotContain("Rate limit") }
         assertThat(pdp.queries).hasSize(3)
     }
@@ -253,6 +256,48 @@ class McpThrottleTest {
         assertThat(text(ep.handle(listAccountsCall))).isEqualTo("tool error")
 
         assertThat(text(ep.handle(listAccountsCall))).doesNotContain("Rate limit")
+    }
+
+    /** A shared store that is down: every operation fails, as a refused or timed-out Valkey would. */
+    private object DownStore : com.openbank.mcp.infrastructure.ratelimit.SharedRateLimitWindows {
+        private fun down(): Nothing =
+            throw com.openbank.mcp.infrastructure.ratelimit.RateLimitStoreUnavailableException("down")
+
+        override fun hit(key: String, windowSeconds: Long): Long = down()
+
+        override fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean = down()
+
+        override fun renewAll(held: List<Pair<String, String>>, leaseMs: Long) = down()
+
+        override fun release(key: String, token: String) = down()
+    }
+
+    @Test
+    fun `with the shared store down no tool executes, and the refusal is metered as a store failure`() {
+        val pdp = RecordingPdp()
+        val metered = McpRateLimiter(
+            enabled = true,
+            callsPerMinute = 60,
+            callsPerDay = 1000,
+            anonymousCallsPerMinute = 10,
+            maxInFlight = 4,
+            inFlightLeaseMs = McpRateLimiter.DEFAULT_LEASE_MS,
+        ).also {
+            it.shared = DownStore
+            it.meterRegistry = meters
+        }
+        val ep = endpoint(pdp, rl = metered)
+
+        repeat(3) {
+            assertThat(text(ep.handle(listAccountsCall))).contains("rate limit store unavailable")
+        }
+
+        assertThat(pdp.queries).`as`("refused before any policy call").isEmpty()
+        io.mockk.verify(exactly = 0) { accounts.listAccounts(any()) }
+        assertThat(throttled("tools_call", "authenticated")).`as`("not metered as a throttled caller").isEqualTo(0.0)
+        val storeDown = meters.find("openbank.mcp.rate_limit_store_unavailable").tag("operation", "window").counter()
+        // Each refused call fails the window check, then the audit de-duplication window: both metered.
+        assertThat(storeDown?.count()).isEqualTo(6.0)
     }
 
     private companion object {

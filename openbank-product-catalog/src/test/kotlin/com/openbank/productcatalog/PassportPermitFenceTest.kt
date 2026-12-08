@@ -549,9 +549,9 @@ class PassportPermitFenceTest {
                 """
                 INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
                     channel, customer_segment, pack_set_digest, evidence_ref, proposed_by,
-                    effective_from, effective_until)
+                    effective_from, effective_until, home_country, distribution_arrangement)
                 VALUES (?, ?, ?, ?, ?, ?, 'WEB', 'RETAIL', ?, 'synthetic-proof', ?,
-                    CURRENT_TIMESTAMP - interval '1 day', CURRENT_TIMESTAMP + interval '1 day')
+                    CURRENT_TIMESTAMP - interval '1 day', CURRENT_TIMESTAMP + interval '1 day', 'CZ', 'DIRECT')
                 """.trimIndent(),
                 request.grant,
                 request.bank,

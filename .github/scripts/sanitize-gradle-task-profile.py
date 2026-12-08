@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Retain only allowlisted task timings from Gradle 9.8.1's local profile.
+"""Retain allowlisted task timings from Gradle 9.8.1 and 9.9.3 profiles.
 
 ProfileReportRenderer's tab4 has Task/Duration/Result columns, project total
 rows, and task rows marked indentPath. All other tables and free text are
@@ -15,7 +15,9 @@ import json
 from pathlib import Path
 import re
 
-VERSION = "9.8.1"
+SUPPORTED_DISTRIBUTION = re.compile(
+    r"^distributionUrl=.*?/gradle-(9\.8\.1|9\.9\.3)-bin\.zip$", re.MULTILINE,
+)
 TASK_PATH = re.compile(r"(?::[A-Za-z0-9_-]+)+", re.ASCII)
 DURATION = re.compile(r"(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(\d+(?:\.\d{1,3})?)s", re.ASCII)
 OUTCOMES = {"": "work_performed", "Did No Work": "no_work", "UP-TO-DATE": "up_to_date",
@@ -117,14 +119,18 @@ class TaskTable(HTMLParser):
 
 
 def report(directory, wrapper):
-    result = {"schemaVersion": 1, "gradleVersion": VERSION,
+    result = {"schemaVersion": 1, "gradleVersion": "unknown",
               "scope": "available_profile_task_durations", "criticalPathAvailable": False,
               "precision": "gradle_profile_display_rounding", "status": "incomplete",
               "reasonEnum": "invalid_profile", "profiles": []}
     try:
-        if not re.search(r"^distributionUrl=.*?/gradle-9\.8\.1-bin\.zip$", wrapper.read_text(), re.MULTILINE):
+        wrapper_text = wrapper.read_text()
+        distribution = SUPPORTED_DISTRIBUTION.search(wrapper_text)
+        declarations = re.findall(r"^\s*distributionUrl\b", wrapper_text, re.MULTILINE)
+        if distribution is None or len(declarations) != 1:
             result["reasonEnum"] = "unsupported_gradle"
             return result
+        result["gradleVersion"] = distribution.group(1)
         files = sorted(directory.glob("profile-*.html"))
         if not files:
             result["reasonEnum"] = "profile_missing"

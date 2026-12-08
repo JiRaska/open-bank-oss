@@ -278,6 +278,22 @@ test_operator_is_prohibited_from_business_signing if {
 	prohibited with input as {"principal": operator, "action": "delegation.signing.approval.sign"}
 }
 
+test_statutory_delegation_admits_the_named_edge_for_each_action if {
+    every action in ["issue", "accept", "read", "sign", "close"] {
+        allow with input as {"principal": edge, "action": concat("", ["delegation.statutory.", action])}
+    }
+}
+
+test_statutory_delegation_denies_human_operator_and_shared_machine if {
+    every caller in [
+        {"type": "HUMAN", "id": "synthetic-staff", "roles": ["ROLE_OPERATOR", "ROLE_API"]},
+        {"type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR", "ROLE_API"], "service_account": true},
+    ] {
+        not allow with input as {"principal": caller, "action": "delegation.statutory.read"}
+        not allow with input as {"principal": caller, "action": "delegation.statutory.sign"}
+    }
+}
+
 # --- ADR-0383 D6 customer MCP payment proposals ---
 
 mcp := {"service_account": true, "client_id": "openbank-mcp", "type": "HUMAN", "id": "service-account-openbank-mcp", "roles": ["ROLE_API"]}
@@ -351,6 +367,20 @@ test_staff_operator_may_not_resolve_mcp_client_grants if {
 # A machine wearing mcp-service's principal name on another client's token borrows nothing.
 test_renamed_machine_may_not_resolve_mcp_client_grants if {
 	not allow with input as object.union(resolve, {"principal": object.union(mcp_m2m, {"client_id": "openbank-services"})})
+}
+
+record_activity := {"action": "delegation.mcp-client.activity.record"}
+
+test_mcp_service_may_record_connection_activity if {
+	"mcp-connection-activity-record" in allowed_reasons with input as object.union(record_activity, {"principal": mcp_m2m})
+	allow with input as object.union(record_activity, {"principal": mcp_m2m})
+}
+
+test_other_callers_may_not_record_connection_activity if {
+	not allow with input as object.union(record_activity, {"principal": services_m2m})
+	not allow with input as object.union(record_activity, {"principal": edge})
+	not allow with input as object.union(record_activity, {"principal": operator})
+	not allow with input as object.union(record_activity, {"principal": {"type": "HUMAN", "id": "service-account-openbank-mcp", "roles": ["ROLE_API"]}})
 }
 
 # machine_named's legacy branch admits a marker-less principal by name; this grant must not.
@@ -438,6 +468,21 @@ test_mcp_connect_customer_actions_require_verified_edge if {
     }
 }
 
+test_mcp_mandate_customer_actions_require_verified_edge if {
+    edge := {
+        "id": "service-account-openbank-edge",
+        "type": "HUMAN",
+        "client_id": "openbank-edge",
+        "service_account": true,
+        "roles": ["ROLE_API"],
+    }
+    every action in {"delegation.mcp-mandate.customer.read", "delegation.mcp-mandate.customer.write"} {
+        "mcp-connect-customer-edge" in allowed_reasons with input as {"action": action, "principal": edge}
+        prohibited with input as {"action": action, "principal": object.remove(edge, {"service_account"})}
+        not allow with input as {"action": action, "principal": object.union(edge, {"id": "service-account-openbank-mcp"})}
+    }
+}
+
 test_mcp_connect_issuer_actions_require_keycloak_machine if {
     issuer := {
         "id": "service-account-openbank-keycloak-mcp",
@@ -511,4 +556,3 @@ test_shared_backend_is_prohibited_from_mcp_operator_actions if {
 test_edge_is_prohibited_from_mcp_operator_revoke if {
 	prohibited with input as {"principal": edge, "action": "delegation.operatorRevoke"}
 }
-

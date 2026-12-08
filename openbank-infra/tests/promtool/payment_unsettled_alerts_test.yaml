@@ -29,6 +29,7 @@ tests:
               subject_period: 30s
               summary: "SEPA payment accepted by the scheme but its debit is unbooked for over 30 minutes"
               description: "The oldest SEPA payment with an open booking clock has waited at least 41m 0s. It is held in PROCESSING and nothing retries it. Read the outcome under sepa-settlement-<paymentId> in transaction-service, then reconcile, reverse or re-drive. openbank_payment_unsettled_total{rail=\"SEPA\"} says which answer it got."
+              absence: "covered-by:SepaPaymentUnsettledMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-outbound-booking"
 
   - interval: 1m
@@ -91,6 +92,7 @@ tests:
               subject_period: 30s
               summary: "SEPA return received but the customer refund is unproven for over an hour"
               description: "The oldest unresolved SEPA return has waited at least 1h 11m 0s. The payment is held out of RETURNED because no reversal was proven. Read the outcome under sepa-reversal-<paymentId> in transaction-service, then reconcile or re-drive the return."
+              absence: "covered-by:SepaPaymentUnsettledMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-refund-reversal"
 
   - interval: 1m
@@ -121,6 +123,7 @@ tests:
               subject_period: 30s
               summary: "Domestic payment sent to clearing but its debit is unbooked for over an hour"
               description: "The oldest domestic payment with an open booking clock has waited at least 1h 11m 0s. Temporal keeps retrying with the same key, which cannot fix a deterministic answer. Read the outcome under domestic-settlement-<paymentId> in transaction-service, then reconcile, reverse or re-drive. openbank_payment_unsettled_total{rail=\"DOMESTIC_CZK\"} says which answer it got."
+              absence: "covered-by:DomesticPaymentUnsettledMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#domestic-payment-outbound-booking"
 
   # ---------------------------------------------------------------- SWIFT outbound booking (30m)
@@ -141,6 +144,7 @@ tests:
               subject_period: 30s
               summary: "SWIFT message accepted by the scheme but its debit is unbooked for over 30 minutes"
               description: "The oldest SWIFT message with an open booking clock has waited at least 41m 0s. It is held in SENT and the re-drive sweep has not proven it either; it retries the same key, which cannot fix a deterministic answer. Read the outcome under swift-settlement-<messageId> in transaction-service, then reconcile or reverse. openbank_payment_unsettled_total{rail=\"SWIFT\"} says which answer it got."
+              absence: "covered-by:SwiftUnsettledMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking"
 
   - interval: 1m
