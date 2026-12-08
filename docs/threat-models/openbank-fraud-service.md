@@ -415,3 +415,18 @@ epoch. The live threshold rules read their existing table.
 ## 2026-12-02 — Model-card enforcement switch reaches the bean (ADR-0141)
 
 **Tampering.** `openbank.ml.require-signature` now reaches `OnnxFraudModel` through an explicit `@Inject` constructor with no Kotlin default; before, a defaulted sole parameter meant the bean could be built through a generated no-arg constructor and the configured value did not apply. Default and deployed behaviour are unchanged (advisory; no environment sets the flag). A booted test with the flag `true` proves a missing or mismatched model card is refused and the shipped card loads. No new endpoint, caller, data or event. Rollback: revert.
+
+## 2026-12-08 — MCP proposal origin, shadow evidence and staff aggregate (ADR-0384)
+
+**Spoofing and information disclosure.** The existing scoring route accepts a closed instruction
+origin, bounded client id and non-negative proposal age. The dedicated
+`service-account-openbank-delegation` identity may call only `fraud.score`; the customer-edge veto
+and the staff-only review/summary reads remain in force. Synthetic classification is derived from
+the authenticated service-to-service taint, never a caller-supplied boolean.
+
+The ordinary rule result is unchanged. The additive channel observation uses closed reason codes,
+a capped score and a pinned model version. Its staff summary aggregates by verdict, reason and model
+version over a bounded window and excludes synthetic rows. It returns no account, party, proposal,
+amount or payee value. Fraud history queries are restricted to the same account and prior MCP-origin
+rows. Rollback: remove the new caller and summary route and revert the additive response mapping;
+archive the V14 evidence columns rather than deleting recorded audit history.
