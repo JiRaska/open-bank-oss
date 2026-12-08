@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.3.0...transaction-service-v2.4.0) (2026-12-08)
+
+
+### Features
+
+* **finrep:** generate scoped reports from immutable booking sources ([#16693](https://github.com/JiRaska/open-bank-oss/issues/16693)) ([9e826b2](https://github.com/JiRaska/open-bank-oss/commit/9e826b2d53fb906c8d86b475b65d4d66fe6e29eb))
+
 ## [2.3.0](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.2.4...transaction-service-v2.3.0) (2026-12-05)
 
 

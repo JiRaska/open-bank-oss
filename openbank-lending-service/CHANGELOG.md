@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.53.0...lending-service-v0.54.0) (2026-12-08)
+
+
+### Features
+
+* **lending:** recover branch loan disbursement with verified ledger receipts ([#16594](https://github.com/JiRaska/open-bank-oss/issues/16594)) ([ee70e96](https://github.com/JiRaska/open-bank-oss/commit/ee70e960b7e69bfdebd8883fa8510c78fa1306bc))
+
 ## [0.53.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.52.0...lending-service-v0.53.0) (2026-11-22)
 
 

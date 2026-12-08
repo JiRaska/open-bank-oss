@@ -80,25 +80,26 @@ class McpRateLimiterTest {
         val limiter = limiterAt(start)
         limiter.maxInFlight = 2
 
-        assertThat(limiter.tryAcquire("agent:a")).isTrue()
-        assertThat(limiter.tryAcquire("agent:a")).isTrue()
-        assertThat(limiter.tryAcquire("agent:a")).isFalse()
-        assertThat(limiter.tryAcquire("agent:b")).isTrue()
+        val first = limiter.acquire("agent:a").slot
+        assertThat(first).isNotNull()
+        assertThat(limiter.acquire("agent:a").slot).isNotNull()
+        assertThat(limiter.acquire("agent:a").slot).isNull()
+        assertThat(limiter.acquire("agent:b").slot).isNotNull()
 
-        limiter.release("agent:a")
-        assertThat(limiter.tryAcquire("agent:a")).isTrue()
+        limiter.release(checkNotNull(first))
+        assertThat(limiter.acquire("agent:a").slot).isNotNull()
     }
 
     @Test
     fun `a refused in-flight attempt does not leak a slot`() {
         val limiter = limiterAt(start)
         limiter.maxInFlight = 1
-        assertThat(limiter.tryAcquire("agent:a")).isTrue()
-        repeat(5) { assertThat(limiter.tryAcquire("agent:a")).isFalse() }
+        val held = checkNotNull(limiter.acquire("agent:a").slot)
+        repeat(5) { assertThat(limiter.acquire("agent:a").slot).isNull() }
 
-        limiter.release("agent:a")
+        limiter.release(held)
 
-        assertThat(limiter.tryAcquire("agent:a")).isTrue()
+        assertThat(limiter.acquire("agent:a").slot).isNotNull()
     }
 
     @Test
