@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3](https://github.com/JiRaska/open-bank-oss/compare/ap2-service-v0.4.2...ap2-service-v0.4.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **fleet:** apply trace sampling ratios (batch 3 of 19) ([#18394](https://github.com/JiRaska/open-bank-oss/issues/18394)) ([075f439](https://github.com/JiRaska/open-bank-oss/commit/075f439649b40bd3f26b4aa8c82c5ef95fa58ee5))
+
 ## [0.4.2](https://github.com/JiRaska/open-bank-oss/compare/ap2-service-v0.4.1...ap2-service-v0.4.2) (2026-10-13)
 
 

@@ -150,6 +150,10 @@ quarkus:
     # ADR-0383 D3: the customer's MCP_CLIENT grant lookup (mcp-service's own m2m identity).
     delegation-service:
       url: http://localhost:8126
+      # ADR-0383 D3: the separate GitOps HTTPS switch selects delegation-mtls after verifying
+      # ingress on delegation-service. The TLS bucket comes from mounted configuration alongside
+      # its certificate files. Standalone production boots have no dependency on these mounts.
+      tls-configuration-name: ${MCP_DELEGATION_TLS_CONFIGURATION:}
       connect-timeout: 2000
       read-timeout: 3000
     # ADR-0383 D4: the customers-realm token endpoint for the RFC 8693 exchange.
