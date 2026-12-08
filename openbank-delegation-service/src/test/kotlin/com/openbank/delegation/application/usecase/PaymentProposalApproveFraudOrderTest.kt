@@ -124,7 +124,7 @@ class PaymentProposalApproveFraudOrderTest {
         }
         coEvery { proposals.approveWithinMandate(proposal.id, any(), any(), any()) } answers {
             calls += "approval"
-            val transition = fourthArg<(PaymentProposal) -> PaymentProposal>()
+            val transition = arg<(PaymentProposal) -> PaymentProposal>(3)
             MandateCheckedApproval(transition(proposal))
         }
 

@@ -5,7 +5,6 @@ package com.openbank.delegation.integration
 
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
-import com.openbank.delegation.application.port.out.ProposalFraudAssessmentPort
 import com.openbank.delegation.application.usecase.McpOperatorService
 import com.openbank.delegation.application.usecase.PaymentProposalService
 import com.openbank.delegation.domain.model.DelegationGrant
@@ -1108,7 +1107,7 @@ class PaymentProposalApiIT {
             listOf("NEW_PAYEE", "HASTY_APPROVAL"),
             "mcp-channel-rules-v1",
         )
-        val fraud = mockk<ProposalFraudAssessmentPort>()
+        val fraud = mockk<FraudProposalAssessmentAdapter>()
         coEvery { fraud.assess(any(), any()) } returns evidence
         QuarkusMock.installMockForType(fraud, FraudProposalAssessmentAdapter::class.java)
         val id = seedProposal(grant = seedGrant().also { seedMandate(it) })
