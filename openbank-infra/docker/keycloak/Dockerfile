@@ -54,6 +54,7 @@ RUN set -eu; cd /src; \
     java -cp '/out/test:/out/main:/kc/main/*:/kc/boot/*' com.openbank.keycloak.mcp.McpBalancePermitClientTests; \
     java -cp '/out/test:/out/main:/kc/main/*:/kc/boot/*' com.openbank.keycloak.mcp.McpReadDelegationFactoryTests; \
     java -cp '/out/test:/out/main:/kc/main/*:/kc/boot/*' com.openbank.keycloak.mcp.McpConnectAuthorityClientTests; \
+    java -cp '/out/test:/out/main:/kc/main/*:/kc/boot/*' com.openbank.keycloak.mcp.McpFamilyRevocationListenerTests; \
     jar --create --file /out/openbank-keycloak-mcp.jar -C /out/main .
 
 # The jar alone, for the live-Keycloak IT (`docker buildx build --target extension-jar -o ...`).

@@ -1,7 +1,9 @@
 {
   "realm": "openbank-customers",
   "eventsEnabled": true,
-  "eventsListeners": [],
+  "eventsListeners": [
+    "openbank-mcp-family-revocation"
+  ],
   "eventsExpiration": 2592000,
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": false,

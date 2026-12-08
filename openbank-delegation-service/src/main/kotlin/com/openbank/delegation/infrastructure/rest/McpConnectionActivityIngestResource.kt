@@ -52,6 +52,7 @@ class McpConnectionActivityIngestResource(
 
     @POST
     @RolesAllowed("ROLE_API")
+    @McpTransportOnly
     @Authorize(action = "delegation.mcp-client.activity.record")
     suspend fun record(
         request: RecordActivityRequest?,
