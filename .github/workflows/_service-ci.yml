@@ -487,7 +487,7 @@ jobs:
           path: ${{ runner.temp }}/evidence
 
       - name: Assume the evidence-writer role (GitHub OIDC)
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::265175468565:role/openbank-sandbox-test-evidence-writer
           aws-region: eu-north-1
@@ -654,7 +654,7 @@ jobs:
       - name: Authenticate to ECR via OIDC
         id: ecr_auth
         continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
           aws-region: eu-north-1
