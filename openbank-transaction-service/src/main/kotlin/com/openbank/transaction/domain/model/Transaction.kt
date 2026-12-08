@@ -66,6 +66,8 @@ data class Transaction(
     val recordOnlyProducer: RecordOnlyProducer? = null,
     /** ADR-0392: the ledger journal a record-only transaction was verified against. */
     val ledgerJournalId: UUID? = null,
+    val sourceBookingContext: com.openbank.libs.market.BookingContext? = null,
+    val targetBookingContext: com.openbank.libs.market.BookingContext? = null,
 ) {
     fun complete(clock: Clock): Transaction {
         check(status == TransactionStatus.PENDING || status == TransactionStatus.PROCESSING) {

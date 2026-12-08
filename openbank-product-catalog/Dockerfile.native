@@ -20,7 +20,7 @@
 # Mandrel builder image: native-image is already on its PATH, so no nested
 # Docker-in-Docker is needed inside a `docker build`. Functionally equivalent output;
 # simpler to reason about inside a multi-stage build.
-FROM quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:jdk-25@sha256:72e23330e05bd2fc41d982bb8092c6643cdaa23ee376ee061673059d7726e8da AS build
+FROM quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:jdk-25@sha256:46e5525873892ed20ac0793cfec299aff76b0f6e26bad4232ce22133025babf8 AS build
 WORKDIR /build
 
 # Same full-repo-root context rationale as the JVM Dockerfile: settings.gradle.kts
@@ -62,7 +62,7 @@ RUN chmod +x gradlew && \
 # "/lib64/libc.so.6: version `GLIBC_2.34' not found" (verified locally). ubi9/ubi-minimal
 # matches the builder's RHEL9 base; it is the "ubi-minimal" alternative ADR-0083 names
 # alongside quarkus-micro-image, so this stays within the ADR's own recipe.
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:5b61e076a4f213441175e0b7b48f4c0ddd574760d78fddb098c426e0417d1fe3
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:8f9823218c47955ba8bb32eb9840a3c0ee5c95a026f301cc96d041afa9fec411
 WORKDIR /work
 
 RUN chown 1001 /work \

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.51.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.50.0...ledger-service-v1.51.0) (2026-12-08)
+
+
+### Features
+
+* **finrep:** generate scoped reports from immutable booking sources ([#16693](https://github.com/JiRaska/open-bank-oss/issues/16693)) ([9e826b2](https://github.com/JiRaska/open-bank-oss/commit/9e826b2d53fb906c8d86b475b65d4d66fe6e29eb))
+
+## [1.50.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.49.0...ledger-service-v1.50.0) (2026-12-08)
+
+
+### Features
+
+* **ledger,balance:** book inter-branch payments and reconcile branch books ([#17054](https://github.com/JiRaska/open-bank-oss/issues/17054)) ([80cd852](https://github.com/JiRaska/open-bank-oss/commit/80cd852c0bd4063efc29bef961b72e470ff3a416))
+
 ## [1.49.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.48.0...ledger-service-v1.49.0) (2026-12-05)
 
 

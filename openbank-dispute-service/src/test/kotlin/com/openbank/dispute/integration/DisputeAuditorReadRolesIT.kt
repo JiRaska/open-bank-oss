@@ -6,7 +6,6 @@ package com.openbank.dispute.integration
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Given
@@ -21,13 +20,9 @@ import org.junit.jupiter.api.Test
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
-@TestProfile(DisputeAuditorReadRolesIT.AuthzOffProfile::class)
+@TestProfile(DisputeIntegrationAuthzOffProfile::class)
 @TestSecurity(user = "auditor", roles = ["ROLE_AUDITOR"])
 class DisputeAuditorReadRolesIT {
-
-    class AuthzOffProfile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf("authz.enforce" to "false")
-    }
 
     @Test
     fun `an auditor can list disputes`() {

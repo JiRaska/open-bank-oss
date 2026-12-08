@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.40.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.39.0...delegation-service-v0.40.0) (2026-12-08)
+
+
+### Features
+
+* **delegation:** customer MCP operator controls and connection lifecycle events ([#17995](https://github.com/JiRaska/open-bank-oss/issues/17995)) ([dd3d372](https://github.com/JiRaska/open-bank-oss/commit/dd3d372534a7c65e8b29091ba2f2cc08f0297c47))
+
+## [0.39.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.38.0...delegation-service-v0.39.0) (2026-12-08)
+
+
+### Features
+
+* **delegation:** sign approval receipts after commit (ADR-0401) ([#18015](https://github.com/JiRaska/open-bank-oss/issues/18015)) ([c96e476](https://github.com/JiRaska/open-bank-oss/commit/c96e476abe92d51fae0b42b76cc16100ef277270))
+
 ## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.37.0...delegation-service-v0.38.0) (2026-12-05)
 
 

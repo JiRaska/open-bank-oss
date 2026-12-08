@@ -59,6 +59,7 @@ MODES
 from __future__ import annotations
 
 import argparse
+import atexit
 import base64
 import contextlib
 import datetime
@@ -3185,10 +3186,113 @@ class ApiAbort(Exception):
         self.kind, self.detail, self.reset = kind, detail, reset
 
 
+def _canonical_github_api(url):
+    target = urllib.parse.urlsplit(url)
+    return target.scheme == "https" and target.netloc in ("api.github.com", "api.github.com:443")
+
+
+class _ScopedApiRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and not (_canonical_github_api(req.full_url) and _canonical_github_api(newurl)):
+            redirected.remove_header("Authorization")
+        return redirected
+
+
+class _DirectApiReadHandler(urllib.request.HTTPSHandler):
+    def __init__(self, factory=http.client.HTTPSConnection):
+        super().__init__()
+        self.factory = factory
+        self.connection = None
+        self.timeout = None
+
+    def close(self):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
+
+    def https_open(self, req):
+        if (
+            req.get_method() != "GET"
+            or req.data is not None
+            or not _canonical_github_api(req.full_url)
+            or req.has_proxy()
+            or req._tunnel_host
+            or req.has_header("Connection")
+        ):
+            self.close()
+            return super().https_open(req)
+
+        try:
+            if self.connection is None or self.timeout != req.timeout:
+                self.close()
+                self.connection = self.factory("api.github.com", timeout=req.timeout)
+                self.timeout = req.timeout
+            headers = dict(req.header_items())
+            self.connection.request("GET", req.selector, headers=headers)
+            response = self.connection.getresponse()
+        except OSError as exc:
+            self.close()
+            raise urllib.error.URLError(exc) from exc
+        except http.client.HTTPException:
+            self.close()
+            raise
+        response.url = req.full_url
+        response.msg = response.reason
+        return response
+
+
+class _ApiReadTransport:
+    def __init__(self, factory=http.client.HTTPSConnection):
+        self.handler = _DirectApiReadHandler(factory)
+        self.opener = urllib.request.build_opener(self.handler, _ScopedApiRedirect())
+
+    def close(self):
+        self.handler.close()
+
+    def __call__(self, request, timeout):
+        if request.get_method() != "GET" or not _canonical_github_api(request.full_url):
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.status, response.read(), response.headers
+        try:
+            with self.opener.open(request, timeout=timeout) as response:
+                return response.status, response.read(), response.headers
+        except urllib.error.HTTPError as error:
+            try:
+                # api() emits at most 300 decoded characters. The socket is
+                # retired even when the response has more diagnostic bytes.
+                payload = error.read(1200)
+            except (OSError, http.client.HTTPException):
+                # An unreadable diagnostic must not turn a known rate limit
+                # into a generic transport failure and lose Retry-After.
+                payload = b"HTTP error response body unavailable"
+            finally:
+                error.close()
+                self.close()
+            raise urllib.error.HTTPError(
+                error.url, error.code, error.reason, error.headers, io.BytesIO(payload)
+            ) from error
+        except OSError as exc:
+            self.close()
+            raise urllib.error.URLError(exc) from exc
+        except http.client.HTTPException:
+            self.close()
+            raise
+
+
+_api_read_transport = None
+
+
 def _http_open(req, timeout):
-    """(status, body bytes, headers) for a 2xx/3xx; raises urllib errors otherwise. Replaced in self-test."""
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.status, r.read(), r.headers
+    """Read with urllib's processors and reuse direct GitHub GET connections."""
+    global _api_read_transport
+    if req.get_method() == "GET" and _canonical_github_api(req.full_url):
+        if _api_read_transport is None:
+            _api_read_transport = _ApiReadTransport()
+            atexit.register(_api_read_transport.close)
+        return _api_read_transport(req, timeout)
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return response.status, response.read(), response.headers
 
 
 def _api_sleep(s: float) -> None:
@@ -5235,7 +5339,10 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     pending_carrier = None   # the one ordinary carrier still running CI, the only one the expedite lane overtakes
     # Expedite carriers first (ADR-0343 amendment 2026-11-13): a green one merges in this tick before the
     # carrier it overtook is judged, and that one then fails "main moved" with no verdict.
-    for p in sorted([p for p in gh.open_prs() if is_carrier(p, repo)], key=lambda p: not is_expedite_carrier(gh, p)):
+    with settle_measure("ordinary-carrier-list"):
+        ordinary_carriers = sorted([p for p in gh.open_prs() if is_carrier(p, repo)],
+                                   key=lambda p: not is_expedite_carrier(gh, p))
+    for p in ordinary_carriers:
         sha, branch, carrier = p["head"]["sha"], p["head"]["ref"], p["number"]
         # Speculative stacking: judged BEFORE any verdict on the carrier's own CI, so a red stacked carrier
         # over a holder without a verdict can never blame, bisect or halve anything.
@@ -5607,9 +5714,10 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     admissible = {m.number: m.head_sha for m in cands}
     admissible.update({v["number"]: v["head_sha"] for st, v in strict if st == "green"})
     # None = not wired (direct callers); main() always passes the validated int, and 0 still revokes.
-    hotfix = set() if hotfix_cap is None else hotfix_lane(
-        gh, git, repo, base, main_red, strict_busy, hotfix_cap, shadow, summary,
-        admissible=admissible, marked=main_cache.get(HOTFIX_MARKED_KEY)) - {holder}
+    with settle_measure("owner-hotfix"):
+        hotfix = set() if hotfix_cap is None else hotfix_lane(
+            gh, git, repo, base, main_red, strict_busy, hotfix_cap, shadow, summary,
+            admissible=admissible, marked=main_cache.get(HOTFIX_MARKED_KEY)) - {holder}
     if hotfix:
         strict[:] = [sv for sv in strict if sv[1]["number"] not in hotfix]
         cands = [m for m in cands if m.number not in hotfix]
@@ -5626,8 +5734,9 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     urgent_stamp(gh, strict, urgent_now, time.time(), shadow)
     if urgent_now is not None:
         summary["urgent_pick"] = urgent_now
-    fragments = regen_inventory_fragments(regen_text)
-    fast, train_waiting = partition(git, base, cands, fragments)
+    with settle_measure("candidate-partition"):
+        fragments = regen_inventory_fragments(regen_text)
+        fast, train_waiting = partition(git, base, cands, fragments)
     # While main is red no train is built (plan_train serves only fixes), so the train's turn after a strict
     # merge would hold the strict lane, which is the lane that serves the fix, for TRAIN_TURN_S with nobody
     # using it; every further strict or bot merge restarted that wait (2026-11-13: fixes #15991/#15987 sat
@@ -10973,6 +11082,57 @@ def run_real_tree_self_test() -> int:
     return 1 if fails or not ran else 0
 
 
+def api_read_transport_self_test(check):
+    from unittest.mock import Mock, patch
+
+    url = "https://api.github.com/repos/o/r"
+    request = urllib.request.Request(url, headers={"Authorization": "Bearer synthetic-test"})
+    redirect = _ScopedApiRedirect()
+    elsewhere = redirect.redirect_request(request, None, 302, "Found", {}, "https://example.invalid/")
+    same = redirect.redirect_request(request, None, 302, "Found", {}, url + "/next")
+    check("API reads: redirect keeps same-origin bearer only",
+          same.has_header("Authorization") and not elsewhere.has_header("Authorization"))
+
+    connection = Mock()
+    factory = Mock(return_value=connection)
+    reply = Mock(status=200, reason="OK")
+    connection.getresponse.return_value = reply
+    handler = _DirectApiReadHandler(factory)
+    request.timeout = 3
+    try:
+        handler.https_open(request)
+        handler.https_open(request)
+        check("API reads: sequential GETs share connection, both sent",
+              factory.call_count == 1 and connection.request.call_count == 2)
+        connection.getresponse.side_effect = http.client.RemoteDisconnected()
+        try:
+            handler.https_open(request)
+        except urllib.error.URLError as error:
+            check("API reads: broken socket retired without retry",
+                  isinstance(error.reason, http.client.RemoteDisconnected)
+                  and handler.connection is None and connection.request.call_count == 3)
+        else:
+            check("API reads: broken socket is reported", False)
+    finally:
+        handler.close()
+
+    transport = _ApiReadTransport()
+    for code, headers in ((403, {"X-RateLimit-Remaining": "0"}), (429, {"Retry-After": "9"})):
+        body = Mock()
+        body.read.side_effect = TimeoutError()
+        failure = urllib.error.HTTPError(url, code, "test", headers, body)
+        with patch.object(transport.opener, "open", side_effect=failure):
+            try:
+                transport(request, 3)
+            except urllib.error.HTTPError as error:
+                with error:
+                    check(f"API reads: {code} metadata survives a body timeout",
+                          error.code == code and error.headers == headers and bool(error.read())
+                          and body.read.call_args.args == (1200,) and body.close.call_count == 1)
+            else:
+                check(f"API reads: {code} remains an HTTP error", False)
+
+
 def self_test(shard: tuple[int, int] | None = None) -> int:
     """The synthetic self-test; `shard=(i, n)` runs only the scenarios shard i of n owns."""
     fails: list[str] = []
@@ -11014,6 +11174,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
     _sc = _scenario(0)
     if _sc:
         retry_planner_self_test(check)
+        api_read_transport_self_test(check)
         train_turn_main_red_self_test(check)
         fix_preempts_strict_self_test(check)
         urgent_strict_self_test(check)
@@ -16483,7 +16644,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             _sc = _scenario(151)
             if _sc:
                 gh.updates.clear()
-                saved_http = (urllib.request.urlopen, globals()["_api_sleep"], os.environ.get("GITOPS_APP_ID"))
+                saved_http = (urllib.request.urlopen, globals()["_api_sleep"], os.environ.get("GITOPS_APP_ID"),
+                              globals()["_http_open"])
                 slept: list[float] = []
                 os.environ["GITOPS_APP_ID"] = "4242"
                 globals()["_api_sleep"] = slept.append
@@ -16491,7 +16653,12 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             def with_http(faults=None):
                 fx = HttpFixture(gh, faults)
                 fx.sync_refs()
-                urllib.request.urlopen = fx
+                def fixture_open(req, timeout):
+                    with fx(req, timeout=timeout) as response:
+                        return response.status, response.read(), response.headers
+
+                urllib.request.urlopen = fx   # separate artifact download path
+                globals()["_http_open"] = fixture_open
                 _GET_MEMO.clear()
                 _api_slept[0] = 0.0
                 slept.clear()
@@ -16765,6 +16932,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                     reset()
                 finally:
                     urllib.request.urlopen, globals()["_api_sleep"] = saved_http[0], saved_http[1]
+                    globals()["_http_open"] = saved_http[3]
                     if saved_http[2] is None:
                         os.environ.pop("GITOPS_APP_ID", None)
                     else:
