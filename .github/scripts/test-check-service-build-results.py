@@ -412,6 +412,50 @@ class GraphTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     graph.validate_callee(root)
 
+    def test_contract_caller_overrides_implicit_success_and_fails_closed(self):
+        import ast
+        import yaml
+        module = MODULES[0]
+        source = graph.job_id(module, 'other')
+        callers = yaml.safe_load(graph.caller_block(MODULES))
+        caller = callers[f'contract_{source}']
+        self.assertEqual(caller['needs'], [source, 'changes'])
+        condition = caller['if']
+        self.assertIn('!cancelled()', condition)
+        self.assertIn("needs.changes.result == 'success'", condition)
+        self.assertIn(f"needs.{source}.result == 'success'", condition)
+
+        expression = condition.removeprefix('${{ ').removesuffix(' }}')
+        for original, replacement in {
+            '!cancelled()': 'not_cancelled',
+            'github.event_name': 'event_name',
+            'github.ref': 'ref',
+            'needs.changes.result': 'changes_result',
+            f'needs.{source}.result': 'build_result',
+            '&&': 'and',
+            '||': 'or',
+        }.items():
+            expression = expression.replace(original, replacement)
+        tree = ast.parse(expression, mode='eval')
+        allowed = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.Compare, ast.Eq,
+                   ast.Name, ast.Load, ast.Constant)
+        self.assertTrue(all(isinstance(node, allowed) for node in ast.walk(tree)))
+
+        def permits(event='push', ref='refs/heads/main', changes='success', build='success', cancelled=False):
+            variables = {'event_name': event, 'ref': ref, 'changes_result': changes,
+                         'build_result': build, 'not_cancelled': not cancelled}
+            return bool(eval(compile(tree, '<caller-if>', 'eval'), {'__builtins__': {}}, variables))
+
+        self.assertTrue(permits())
+        self.assertTrue(permits(event='workflow_dispatch'))
+        for build in ['skipped', 'failure', 'cancelled']:
+            self.assertFalse(permits(build=build))
+        for changes in ['skipped', 'failure', 'cancelled']:
+            self.assertFalse(permits(changes=changes))
+        self.assertFalse(permits(cancelled=True))
+        self.assertFalse(permits(event='schedule'))
+        self.assertFalse(permits(ref='refs/heads/feature'))
+
     def test_full_canonical_inventory(self):
         modules = graph.inventory(graph.ROOT)
         self.assertEqual(results.verify(modules, fixture(modules=modules), 'pull_request', 'refs/pull/1/merge', modules), [])
