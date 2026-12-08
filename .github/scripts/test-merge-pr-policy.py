@@ -228,8 +228,8 @@ class PolicyEvidenceTests(unittest.TestCase):
             proof.app_authorization(copy.deepcopy(github.pull), old.REPO, github)
 
 
-    def test_reviewed_4185b04b_source_preserves_bounded_policy_chain(self):
-        self.assert_reviewed_source_chain('4185b04b2187275d75321549c49e3205a256e9e9')
+    def test_reviewed_aa03a3ca_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('aa03a3ca048fe282375857cd6edcadc5ec2f8a53')
 
     def assert_reviewed_source_chain(self, identity):
         # Complete public controller source is inert data; never import or execute it.
