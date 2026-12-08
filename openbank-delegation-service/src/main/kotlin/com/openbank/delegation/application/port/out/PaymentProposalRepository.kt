@@ -49,7 +49,7 @@ data class MandateCheckedApproval(
  * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
  */
 @Suppress("TooManyFunctions") // the one port of the proposal aggregate; each write keeps its outbox row with it
-interface PaymentProposalRepository {
+interface PaymentProposalRepository : PaymentProposalKillSwitch {
     /**
      * Under a per-party transaction lock: expire this party's stale PENDING rows, return an
      * identical open proposal if one exists, enforce [limits], otherwise insert [candidate].
@@ -69,9 +69,9 @@ interface PaymentProposalRepository {
     suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal>
 
     /**
-     * ADR-0400 D2: lock the proposal's GRANT for update (serialising every approval of that grant),
-     * re-evaluate its spending mandate against what is already approved in the period, then apply
-     * [transition] like [transition], with the hash-linked audit record attributed to [actor].
+     * ADR-0384 D4 / ADR-0400 D2: take the client's shared lock, re-check suspension, then lock the
+     * grant and proposal in that order. Re-evaluate the mandate against what is already approved
+     * in the period, then apply [transition] with the hash-linked audit record attributed to [actor].
      * Refuses with MandateRefusedException; null when absent. The answer carries the mandate
      * revision the enforcer CHECKED inside that transaction, never a later read, so a concurrent
      * mandate edit cannot be stamped as the approval's evidence (ADR-0400 D7).
@@ -138,8 +138,7 @@ sealed interface ExpireOneOutcome {
     data object NotDue : ExpireOneOutcome
 }
 
-/** A deduplication probe shared by the repository and its tests. */
-/** Scoped to the same client and grant: another client's identical proposal is its own record. */
+/** Deduplicates within the client and grant. Another client's identical proposal is its own record. */
 fun List<PaymentProposal>.openDuplicateOf(candidate: PaymentProposal, now: OffsetDateTime): PaymentProposal? =
     firstOrNull {
         it.isOpen(now) &&
@@ -147,3 +146,13 @@ fun List<PaymentProposal>.openDuplicateOf(candidate: PaymentProposal, now: Offse
             it.grantId == candidate.grantId &&
             it.payload.sameInstructionAs(candidate.payload)
     }
+
+/** ADR-0384 D4: the kill-switch half of the proposal port, split out to keep each interface small. */
+interface PaymentProposalKillSwitch {
+    /**
+     * The same kill-switch check without a write, for an APPROVED retry: in one transaction, take the
+     * proposal's client lock SHARED and throw PaymentProposalClientSuspendedException if the client is
+     * suspended. Lock order: client lock only (no proposal row is locked).
+     */
+    suspend fun requireClientActive(id: UUID)
+}

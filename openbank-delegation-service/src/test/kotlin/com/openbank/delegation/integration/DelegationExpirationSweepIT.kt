@@ -227,9 +227,10 @@ class DelegationExpirationSweepIT {
             .describedAs("mcp=%s party=%s", statusOf(mcpGrantId), statusOf(partyBehindMcpGrantId))
             .isTrue()
         assertThat(outboxCount(partyBehindMcpGrantId, "DelegationExpired")).isEqualTo(1)
-        assertThat(
-            queryOne("SELECT COUNT(*) FROM delegation_outbox WHERE aggregate_id = ?", mcpGrantId) { it.getInt(1) },
-        ).describedAs("no event for an MCP grant may reach the shared delegation topic").isZero()
+        assertThat(outboxCount(mcpGrantId, "DelegationExpired"))
+            .describedAs("no event for an MCP grant may reach the shared delegation topic").isZero()
+        assertThat(outboxCount(mcpGrantId, "McpClientGrantExpired"))
+            .describedAs("the MCP grant's expiry goes to its own lifecycle topic (ADR-0384 D2)").isEqualTo(1)
     }
 
     private companion object {

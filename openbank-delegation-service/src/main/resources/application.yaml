@@ -263,6 +263,15 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         key:
           serializer: org.apache.kafka.common.serialization.StringSerializer
+      # ADR-0384 D2 MCP_CLIENT connection lifecycle + client kill-switch facts, keyed by grant id
+      # (client id for client-scoped facts). Never the shared delegation-events topic.
+      mcp-client-events-out:
+        connector: smallrye-kafka
+        topic: openbank.delegation.mcp-client-events
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
       # ADR-0323 / ADR-0401 D5: this producer's hash-linked audit envelopes, written as rows of the
       # lifecycle outbox and routed here by event type; audit-service stores them.
       delegation-audit-out:
@@ -343,9 +352,11 @@ mp:
         tls-configuration-name: party-authority
       document-service:
         tls-configuration-name: disclosure
-
+  # ADR-0384 D2: a deployed service must hold the jktRef key (OPENBANK_DELEGATION_MCP_JKT_REF_KEY, from
+  # the delegation-service-mcp-jkt-ref ExternalSecret) or it refuses to boot. Dev and test run without.
   openbank:
     delegation:
+      mcp-jkt-ref-key-required: true
       receipt:
         signer: ${DELEGATION_RECEIPT_SIGNER:none}
         kms-key-id: ${DELEGATION_RECEIPT_KMS_KEY_ID:}
