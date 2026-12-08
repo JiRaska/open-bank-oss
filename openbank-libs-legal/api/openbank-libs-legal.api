@@ -21,7 +21,7 @@ public final class com/openbank/libs/legal/LegalEffectIdentity {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/openbank/libs/legal/LegalEffectRevision {
+public final class com/openbank/libs/legal/LegalEffectRevision : com/openbank/libs/restriction/Revisioned {
 	public fun <init> (Lcom/openbank/libs/legal/LegalEffectIdentity;JLcom/openbank/libs/legal/LegalEffectDisposition;Ljava/lang/String;)V
 	public final fun component1 ()Lcom/openbank/libs/legal/LegalEffectIdentity;
 	public final fun component2 ()J
@@ -32,24 +32,15 @@ public final class com/openbank/libs/legal/LegalEffectRevision {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getContentSha256 ()Ljava/lang/String;
 	public final fun getDisposition ()Lcom/openbank/libs/legal/LegalEffectDisposition;
-	public final fun getIdentity ()Lcom/openbank/libs/legal/LegalEffectIdentity;
-	public final fun getRevision ()J
+	public fun getIdentity ()Lcom/openbank/libs/legal/LegalEffectIdentity;
+	public synthetic fun getIdentity ()Ljava/lang/Object;
+	public fun getRevision ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/openbank/libs/legal/LegalEffectRevisionGuard {
 	public static final field INSTANCE Lcom/openbank/libs/legal/LegalEffectRevisionGuard;
-	public final fun evaluate (Lcom/openbank/libs/legal/LegalEffectRevision;Lcom/openbank/libs/legal/LegalEffectRevision;)Lcom/openbank/libs/legal/LegalEffectRevisionOutcome;
-}
-
-public final class com/openbank/libs/legal/LegalEffectRevisionOutcome : java/lang/Enum {
-	public static final field APPLY Lcom/openbank/libs/legal/LegalEffectRevisionOutcome;
-	public static final field CONFLICT Lcom/openbank/libs/legal/LegalEffectRevisionOutcome;
-	public static final field DUPLICATE Lcom/openbank/libs/legal/LegalEffectRevisionOutcome;
-	public static final field STALE Lcom/openbank/libs/legal/LegalEffectRevisionOutcome;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/legal/LegalEffectRevisionOutcome;
-	public static fun values ()[Lcom/openbank/libs/legal/LegalEffectRevisionOutcome;
+	public final fun evaluate (Lcom/openbank/libs/legal/LegalEffectRevision;Lcom/openbank/libs/legal/LegalEffectRevision;)Lcom/openbank/libs/restriction/RevisionOutcome;
 }
 

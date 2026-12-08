@@ -2582,6 +2582,7 @@ gates:
     budget_seconds: 187   # a real test suite; 187 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-11-18
     run: |
       python3 -m unittest discover -s openbank-infra/scripts -p '*_test.py' -v
+      python3 openbank-infra/scripts/lib/test-merge-image-inventory.py
       python3 -m unittest discover -s .github/scripts -p '*_test.py' -v
       python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v
       python3 -m unittest discover -s perf/tests -p 'test_*.py' -v
@@ -6722,6 +6723,45 @@ gates:
     selftest_inputs: [".github/scripts/check-kafka-dotted-keys.py"]
     run: |
       python3 .github/scripts/check-kafka-dotted-keys.py --root .
+
+  - id: no-tenant-dimension
+    name: "no tenant / legal-entity column in migrations (ADR-0152, ADR-0394, advisory)"
+    group: data
+    mode: advisory
+    budget_seconds: 15
+    verified: "2026-12-02 — 0 findings over 804 migrations on origin/main; planted ALTER TABLE ADD COLUMN legal_entity_id fails it"
+    rationale: >-
+      ADR-0152 forbids a tenant dimension and ADR-0394 reaffirms one deployment per licensed
+      entity, so the licensed entity is a property of the deployment, never a column. An applied
+      Flyway migration is immutable, so the PR that adds tenant_id / legal_entity_id /
+      licensed_entity_id is the only cheap moment to stop it. Baseline is empty (measured).
+    review_after: '2027-06-02'
+    min_subjects: 400   # 804 migration files measured 2026-12-02
+    selftest: python3 .github/scripts/check-no-tenant-dimension.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-tenant-dimension.py"]
+    run: |
+      python3 .github/scripts/check-no-tenant-dimension.py --root .
+
+  - id: no-hardcoded-market-constraint
+    name: "no hard-coded home country / operating-mode CHECK in new migrations (ADR-0394, advisory)"
+    group: data
+    mode: advisory
+    budget_seconds: 15
+    verified: "2026-12-02 — 0 new findings over 804 migrations; 4 historical constraints baselined (product-catalog V17, account-service V37); planted CHECK fails it"
+    rationale: >-
+      ADR-0394 makes the home market and the cross-border operating modes deployment
+      configuration, not schema. A CHECK comparing a country column to a home-country literal or
+      closing the mode vocabulary to IN ('FOS', ...) bakes one entity's market into every
+      deployment. Historical applied migrations are baselined per (file, kind); a baseline entry
+      whose file no longer carries the constraint is reported stale.
+    review_after: '2027-06-02'
+    min_subjects: 400   # 804 migration files measured 2026-12-02
+    selftest: python3 .github/scripts/check-no-hardcoded-market-constraint.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-hardcoded-market-constraint.py"]
+    run: |
+      python3 .github/scripts/check-no-hardcoded-market-constraint.py --root .
 
   - id: trace-contract-heap
     name: "trace-contract modules declare an explicit test JVM heap (2026-11-18 OOMs, enforced)"

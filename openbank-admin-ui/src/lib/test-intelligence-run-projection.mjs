@@ -158,6 +158,8 @@ export function createRunProjection({ collectedAt, staleAfterMs, maxFutureSkewMs
           observedAt: at,
           source: item.source, environment: 'ci', detail: item.detail, run: provenance,
           ...(normalized.variant ? { variant: normalized.variant } : {}),
+          // Customer MCP channel lanes (#16617 layer 8) are told apart from web/API synthetics.
+          ...(normalized.channel === 'mcp' ? { channel: 'mcp' } : {}),
           ...(validBuildAttestation(normalized.buildAttestation) ? { buildAttestation: normalized.buildAttestation } : {}),
           ...(normalized.thresholdResults ? { thresholdResults: normalized.thresholdResults } : {}),
         }

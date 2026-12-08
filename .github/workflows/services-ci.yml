@@ -163,15 +163,6 @@ jobs:
       - name: verification module selection self-test
         if: steps.admit.outputs.proceed == 'true'
         run: python3 .github/scripts/derive-verification-modules.py --self-test
-      - id: library-scope
-        name: Classify exact PR library proof scope
-        if: github.event_name == 'pull_request' && steps.admit.outputs.proceed == 'true'
-        env:
-          QUALITY_BASE: ${{ github.event.pull_request.base.sha }}
-          QUALITY_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          python3 .github/scripts/check_library_quality_evidence.py classify \
-            --base "$QUALITY_BASE" --head "$QUALITY_HEAD" >> "$GITHUB_OUTPUT"
       - id: detect
         if: steps.admit.outputs.proceed == 'true'
         env:
@@ -207,6 +198,17 @@ jobs:
             echo "services=$JSON" >> "$GITHUB_OUTPUT"
             echo "any=true" >> "$GITHUB_OUTPUT"
           fi
+      - id: library-scope
+        name: Classify exact PR library proof scope
+        if: github.event_name == 'pull_request' && steps.admit.outputs.proceed == 'true'
+        env:
+          QUALITY_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Reuse the base tip refreshed by service selection, with the exact PR head.
+          QUALITY_BASE=$(cat "$RUNNER_TEMP/select/pr-base-sha.txt")
+          python3 .github/scripts/check_library_quality_evidence.py classify \
+            --base "$QUALITY_BASE" --head "$QUALITY_HEAD" --merge-commit "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
       # Admission rejection leaves the trusted base in a depth-1 checkout. The
       # all-green job fails closed on admission=false; do not run a PR diff here

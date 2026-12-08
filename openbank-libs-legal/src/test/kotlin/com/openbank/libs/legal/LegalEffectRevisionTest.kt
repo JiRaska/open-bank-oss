@@ -6,6 +6,7 @@ package com.openbank.libs.legal
 
 import com.openbank.libs.domain.case.CaseId
 import com.openbank.libs.domain.identifiers.PartyId
+import com.openbank.libs.restriction.RevisionOutcome
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.junit.jupiter.api.Test
@@ -22,28 +23,28 @@ class LegalEffectRevisionTest {
     @Test
     fun `release received before original attachment keeps its tombstone`() {
         val release = original.copy(revision = 2, disposition = LegalEffectDisposition.RELEASED)
-        assertThat(LegalEffectRevisionGuard.evaluate(null, release)).isEqualTo(LegalEffectRevisionOutcome.APPLY)
-        assertThat(LegalEffectRevisionGuard.evaluate(release, original)).isEqualTo(LegalEffectRevisionOutcome.STALE)
-        assertThat(LegalEffectRevisionGuard.evaluate(release, release)).isEqualTo(LegalEffectRevisionOutcome.DUPLICATE)
+        assertThat(LegalEffectRevisionGuard.evaluate(null, release)).isEqualTo(RevisionOutcome.APPLY)
+        assertThat(LegalEffectRevisionGuard.evaluate(release, original)).isEqualTo(RevisionOutcome.STALE)
+        assertThat(LegalEffectRevisionGuard.evaluate(release, release)).isEqualTo(RevisionOutcome.DUPLICATE)
     }
 
     @Test
     fun `an old release cannot undo a later amendment`() {
         val release = original.copy(revision = 2, disposition = LegalEffectDisposition.RELEASED)
         val amendment = original.copy(revision = 3, contentSha256 = "b".repeat(64))
-        assertThat(LegalEffectRevisionGuard.evaluate(release, amendment)).isEqualTo(LegalEffectRevisionOutcome.APPLY)
-        assertThat(LegalEffectRevisionGuard.evaluate(amendment, release)).isEqualTo(LegalEffectRevisionOutcome.STALE)
+        assertThat(LegalEffectRevisionGuard.evaluate(release, amendment)).isEqualTo(RevisionOutcome.APPLY)
+        assertThat(LegalEffectRevisionGuard.evaluate(amendment, release)).isEqualTo(RevisionOutcome.STALE)
     }
 
     @Test
     fun `same revision with different contents or disposition is a conflict`() {
         assertThat(LegalEffectRevisionGuard.evaluate(original, original.copy(contentSha256 = "b".repeat(64))))
-            .isEqualTo(LegalEffectRevisionOutcome.CONFLICT)
+            .isEqualTo(RevisionOutcome.CONFLICT)
         val conflictingRelease = original.copy(disposition = LegalEffectDisposition.RELEASED)
         assertThat(LegalEffectRevisionGuard.evaluate(original, conflictingRelease))
-            .isEqualTo(LegalEffectRevisionOutcome.CONFLICT)
+            .isEqualTo(RevisionOutcome.CONFLICT)
         assertThat(LegalEffectRevisionGuard.evaluate(original, original))
-            .isEqualTo(LegalEffectRevisionOutcome.DUPLICATE)
+            .isEqualTo(RevisionOutcome.DUPLICATE)
     }
 
     @Test
@@ -53,16 +54,16 @@ class LegalEffectRevisionTest {
         val otherEffect = identity.copy(effectId = UUID.fromString("00000000-0000-0000-0000-000000000006"))
         listOf(otherParty, otherCase, otherEffect).forEach {
             assertThat(LegalEffectRevisionGuard.evaluate(original, original.copy(identity = it, revision = 2)))
-                .isEqualTo(LegalEffectRevisionOutcome.CONFLICT)
+                .isEqualTo(RevisionOutcome.CONFLICT)
         }
     }
 
     @Test
     fun `a first complete snapshot may arrive after earlier revisions were missed`() {
         assertThat(LegalEffectRevisionGuard.evaluate(null, original.copy(revision = 10)))
-            .isEqualTo(LegalEffectRevisionOutcome.APPLY)
+            .isEqualTo(RevisionOutcome.APPLY)
         assertThat(LegalEffectRevisionGuard.evaluate(original, original.copy(revision = Long.MAX_VALUE)))
-            .isEqualTo(LegalEffectRevisionOutcome.APPLY)
+            .isEqualTo(RevisionOutcome.APPLY)
     }
 
     @Test
@@ -86,7 +87,7 @@ class LegalEffectRevisionTest {
             val stored = mutableMapOf<UUID, LegalEffectRevision>()
             order.forEach { incoming ->
                 val key = incoming.identity.effectId
-                if (LegalEffectRevisionGuard.evaluate(stored[key], incoming) == LegalEffectRevisionOutcome.APPLY) {
+                if (LegalEffectRevisionGuard.evaluate(stored[key], incoming) == RevisionOutcome.APPLY) {
                     stored[key] = incoming
                 }
             }

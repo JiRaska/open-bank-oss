@@ -4,8 +4,9 @@ ADR-0395's shared protocol lives in `openbank-libs-legal`, package
 `com.openbank.libs.legal`. It reuses `CaseId` and `PartyId` from `openbank-libs-domain`. ADR-0317 keeps this
 bounded context out of platform core; only future operational consumers opt in to it.
 
-`LegalEffectRevisionGuard.evaluate(current, incoming)` distinguishes apply, duplicate,
-stale and conflict. The identity binds one effect to its case and subject. A later
+`LegalEffectRevisionGuard.evaluate(current, incoming)` delegates to the complete-snapshot
+`RevisionGuard` in `openbank-libs-restriction` and returns its `RevisionOutcome`
+(apply, duplicate, stale or conflict). The identity binds one effect to its case and subject. A later
 revision cannot reassign it to a different person, and releasing an effect leaves a
 revision tombstone so an old attachment cannot resurrect it. Equal versions with
 changed disposition or payload digest conflict. Complete snapshots can skip versions;

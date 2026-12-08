@@ -35,13 +35,15 @@ class PassportGrantResource(
     private val scopeMapper: CatalogScopeRoleMapper,
     @ConfigProperty(name = "openbank.catalog.security.scope-claim", defaultValue = "scope")
     private val scopeClaim: String,
+    @ConfigProperty(name = "openbank.catalog.home-country")
+    private val homeCountry: String,
 ) {
     @POST
     @RolesAllowed(CatalogRoles.AUTHOR)
     @Authorize(action = "catalog.author")
     suspend fun propose(request: PassportGrantProposal): Response {
         val maker = requireStaff(CatalogRoles.AUTHOR)
-        request.validate()
+        request.validate(homeCountry)
         val grant = Ids.newId()
         pool.preparedQuery(INSERT).execute(
             Tuple.tuple().addUUID(grant)
@@ -49,7 +51,8 @@ class PassportGrantResource(
                 .addString(request.hostCountry).addString(request.mode)
                 .addUUID(request.offeringId).addString(request.channel).addString(request.customerSegment)
                 .addString(request.packSetDigest).addString(request.evidenceRef).addUUID(maker)
-                .addOffsetDateTime(request.effectiveFrom).addOffsetDateTime(request.effectiveUntil),
+                .addOffsetDateTime(request.effectiveFrom).addOffsetDateTime(request.effectiveUntil)
+                .addString(homeCountry),
         ).awaitSuspending()
         return Response.status(Response.Status.CREATED).type(MediaType.APPLICATION_JSON_TYPE)
             .entity(PassportGrantCreated(grant)).build()
@@ -96,8 +99,9 @@ class PassportGrantResource(
     private companion object {
         val INSERT = """
             INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
-                channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, effective_from, effective_until)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, effective_from, effective_until,
+                home_country, distribution_arrangement)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DIRECT')
         """.trimIndent()
     }
 }
@@ -115,8 +119,9 @@ data class PassportGrantProposal(
     val effectiveFrom: OffsetDateTime,
     val effectiveUntil: OffsetDateTime,
 ) {
-    fun validate() {
+    fun validate(homeCountry: String) {
         require(hostCountry in EU_HOSTS && mode in setOf("FOS", "BRANCH")) { "unsupported passport country or mode" }
+        require(hostCountry != homeCountry) { "a passport host must differ from the licensed entity's home country" }
         require(effectiveUntil.isAfter(effectiveFrom)) { "invalid effective interval" }
         require(listOf(channel, customerSegment, evidenceRef).all { it.isNotBlank() && it.length <= MAX_FIELD })
         require(DIGEST.matches(packSetDigest)) { "invalid pack-set digest" }
@@ -126,7 +131,7 @@ data class PassportGrantProposal(
         const val MAX_FIELD = 240
         val DIGEST = Regex("^[a-f0-9]{64}$")
         val EU_HOSTS = setOf(
-            "AT", "BE", "BG", "CY", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU",
+            "AT", "CZ", "BE", "BG", "CY", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU",
             "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
         )
     }

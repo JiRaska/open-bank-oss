@@ -366,5 +366,5 @@ chybějící hlavička se nedá odlišit od volání personálu či stroje. `Cus
 rozhoduje obojí z ověřeného tokenu: s hlavičkou projde jen vlastník; bez hlavičky a s `azp` ze seznamu
 `openbank.authz.customer-acting-clients` (výchozí `openbank-edge`) je výsledek `MissingCustomer` a každá
 kontrola vlastnictví selže uzavřeně (404); ostatní volající bez hlavičky jsou `Unscoped` a jejich dosah
-určuje OPA. Rozhoduje jen `azp`, nikdy `preferred_username`; ověřený JWT bez `azp` je zákaznický (uzavřeně; jen profil `%test` smí nastavit `openbank.authz.customer-context.absent-azp-is-customer-acting=false` kvůli `@TestSecurity`, jinde to resolver odmítne), bean je `@Startup`, takže prázdný seznam klientů shodí start služby. Zbývající přímá čtení hlavičky hlídá gate
+určuje OPA. Rozhoduje jen `azp`, nikdy `preferred_username`; ověřený JWT bez `azp` je zákaznický (uzavřeně; jen profil `%test` smí nastavit `openbank.authz.customer-context.absent-azp-is-customer-acting=false` kvůli `@TestSecurity`, jinde to resolver odmítne); chybějící, anonymní či ne-JWT identita je rovněž zákaznická (`MissingCustomer`, uzavřeně), protože „produkce vždy běží s OIDC“ je předpoklad, ne kontrola, a `Unscoped` je jen za stejným testovacím přepínačem; bean je `@Startup`, takže prázdný seznam klientů shodí start služby. Zbývající přímá čtení hlavičky hlídá gate
 `customer-party-header-reads`.

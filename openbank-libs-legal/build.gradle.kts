@@ -22,8 +22,9 @@ repositories {
 }
 
 dependencies {
-    // Public signatures reuse platform identifiers; no other context or runtime dependency.
+    // The public snapshot and guard share the established complete-snapshot replay protocol.
     api(project(":openbank-libs-domain"))
+    api(project(":openbank-libs-restriction"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj)

@@ -6,6 +6,9 @@ package com.openbank.libs.legal
 
 import com.openbank.libs.domain.case.CaseId
 import com.openbank.libs.domain.identifiers.PartyId
+import com.openbank.libs.restriction.RevisionGuard
+import com.openbank.libs.restriction.RevisionOutcome
+import com.openbank.libs.restriction.Revisioned
 import java.util.UUID
 
 /** Identity shared by the case owner and the operational owner applying one effect (ADR-0395). */
@@ -26,11 +29,11 @@ enum class LegalEffectDisposition { ACTIVE, RELEASED }
  * those interpretations. A country pack never changes the revision protocol.
  */
 data class LegalEffectRevision(
-    val identity: LegalEffectIdentity,
-    val revision: Long,
+    override val identity: LegalEffectIdentity,
+    override val revision: Long,
     val disposition: LegalEffectDisposition,
     val contentSha256: String,
-) {
+) : Revisioned<LegalEffectIdentity> {
     init {
         require(revision > 0) { "Legal effect revision must be positive" }
         require(SHA256.matches(contentSha256)) { "Legal effect content digest must be lowercase SHA-256" }
@@ -39,14 +42,6 @@ data class LegalEffectRevision(
     private companion object {
         val SHA256 = Regex("[0-9a-f]{64}")
     }
-}
-
-/** Outcome is explicit: a stale/no-op delivery must not be reported as an applied restriction. */
-enum class LegalEffectRevisionOutcome {
-    APPLY,
-    DUPLICATE,
-    STALE,
-    CONFLICT,
 }
 
 /**
@@ -61,12 +56,6 @@ enum class LegalEffectRevisionOutcome {
  * Gaps are allowed because every message is a complete snapshot, never an incremental release.
  */
 object LegalEffectRevisionGuard {
-    fun evaluate(current: LegalEffectRevision?, incoming: LegalEffectRevision): LegalEffectRevisionOutcome = when {
-        current == null -> LegalEffectRevisionOutcome.APPLY
-        current.identity != incoming.identity -> LegalEffectRevisionOutcome.CONFLICT
-        incoming.revision < current.revision -> LegalEffectRevisionOutcome.STALE
-        incoming.revision > current.revision -> LegalEffectRevisionOutcome.APPLY
-        incoming == current -> LegalEffectRevisionOutcome.DUPLICATE
-        else -> LegalEffectRevisionOutcome.CONFLICT
-    }
+    fun evaluate(current: LegalEffectRevision?, incoming: LegalEffectRevision): RevisionOutcome =
+        RevisionGuard.evaluate(current, incoming)
 }

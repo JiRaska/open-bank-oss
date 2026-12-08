@@ -22,12 +22,42 @@ TABLE = """<div class="tab" id="tab4"><h2>Task Execution</h2><table><thead><tr>
 </table></div>"""
 
 
+# Task Execution tab emitted by the Gradle 9.9.3 distribution renderer.
+TABLE_993 = """<div class="tab" id="tab4">
+<h2>Task Execution</h2>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th class="numeric">Duration</th>
+<th>Result</th>
+</tr>
+</thead>
+<tr>
+<td>:fixture</td>
+<td class="numeric">1.400s</td>
+<td>(total)</td>
+</tr>
+<tr>
+<td class="indentPath">:fixture:compile</td>
+<td class="numeric">1.300s</td>
+<td></td>
+</tr>
+<tr>
+<td class="indentPath">:fixture:test</td>
+<td class="numeric">0.100s</td>
+<td>FROM-CACHE</td>
+</tr>
+</table>
+</div>"""
+
+
 class SanitizedTaskProfileTest(unittest.TestCase):
-    def collect(self, html=TABLE, version="9.8.1", additional=None):
+    def collect(self, html=TABLE, version="9.8.1", additional=None, extra_wrapper=""):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "wrapper.properties").write_text(
-                f"distributionUrl=https\\://services.gradle.org/distributions/gradle-{version}-bin.zip\n")
+                f"distributionUrl=https\\://services.gradle.org/distributions/gradle-{version}-bin.zip\n{extra_wrapper}")
             if html is not None:
                 (root / "profile-fixture.html").write_text(html)
             if additional is not None:
@@ -47,6 +77,24 @@ class SanitizedTaskProfileTest(unittest.TestCase):
             {"path": ":openbank-lending-service:test", "durationMs": 60120, "outcome": "work_performed"},
             {"path": ":openbank-libs:jar", "durationMs": 1, "outcome": "from_cache"},
         ], result["profiles"][0]["tasks"])
+
+    def test_gradle_9_9_3_renderer_task_rows(self):
+        result = self.collect(TABLE_993, version="9.9.3")
+        self.assertEqual("9.9.3", result["gradleVersion"])
+        self.assertEqual("parsed", result["status"])
+        self.assertEqual([
+            {"path": ":fixture:compile", "durationMs": 1300, "outcome": "work_performed"},
+            {"path": ":fixture:test", "durationMs": 100, "outcome": "from_cache"},
+        ], result["profiles"][0]["tasks"])
+        self.assert_incomplete(self.collect(html="<html></html>", version="9.9.3"))
+
+    def test_duplicate_wrapper_distribution_is_rejected(self):
+        result = self.collect(
+            TABLE_993, version="9.9.3",
+            extra_wrapper=" distributionUrl=https://example.invalid/gradle-9.9.0-bin.zip\n",
+        )
+        self.assert_incomplete(result, "unsupported_gradle")
+        self.assertEqual("unknown", result["gradleVersion"])
 
     def test_other_tables_and_free_text_are_never_copied(self):
         sensitive = "https://private.example.invalid/?token=NEVER_RETAIN_THIS"
