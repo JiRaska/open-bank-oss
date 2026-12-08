@@ -1,7 +1,8 @@
 ---
 date: 2026-09-13
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — D2 reward posting and D4 benefit-application outcomes remain unimplemented"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Referrals qualify from recorded account-opened facts at event or attri
 ---
 
 # ADR-0310 — Growth lifecycle: referral qualification, reward settlement, loyalty earn and benefit application
+
+**Delivery audit (2026-12-08).** The growth lifecycle has delivered referral and loyalty slices. Reward settlement and benefit application outcomes are not implemented, so it remains partial.
 
 ## Context
 
@@ -278,6 +281,13 @@ compensate.
 **Neutral**
 - ADR-0266 and ADR-0282 are refined, not superseded; D2 is the money-path decision ADR-0266 said
   was required.
+
+## Delivery check
+
+```bash
+git grep -n 'ReferralProgram' -- 'openbank-*/src/main/**'  # referral program implementation
+git grep -n -E 'ReferralRewardPostingPort|ReferralRewardPosted|BenefitApplied|BenefitApplicationFailed' -- 'openbank-*/src/main/**'  # required reward settlement and benefit outcomes
+```
 
 ## Compliance impact
 

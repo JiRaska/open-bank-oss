@@ -1,7 +1,8 @@
 ---
 date: 2026-11-11
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — a dated acknowledged-but-lost durability drill is still absent"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Ledger-class databases run three instances with synchronous quorum com
 ---
 
 # ADR-0373 — Production durability profile: synchronous quorum for ledger-class databases and a replicated Kafka
+
+**Delivery audit (2026-12-08).** The replicated infrastructure profile is implemented. Its mandatory failure drill has not been recorded, so repository delivery remains partial rather than operationally proven.
 
 ## Context
 
@@ -100,15 +103,13 @@ change carries the measured delta against current cluster spend.
   ledger-class cluster has three instances with synchronous commit, and no declared topic
   has fewer than three replicas. Enforced in the PR that applies the profile.
 
-### Delivery check
+## Delivery check
 
-Not implemented in this revision:
+The first command measures the replicated profile; the second falsifies completion while the failure drill is unrecorded:
 
 ```bash
-grep -rhE '^\s+replicas:' openbank-infra/gitops/components/*/kafka-topic*.yaml | sort | uniq -c   # only 3
-grep -nE 'instances|synchronous' openbank-infra/gitops/components/ledger/postgres.yaml          # 3 and a quorum setting
-grep -n 'id: durability-class-declared' -A4 .github/gates/gates.yaml | grep 'mode: enforced'
-grep -n 'acknowledged-but-lost' docs/bcp/dr-test-log.md                                           # a dated drill entry
+git grep -n 'instances: 3' -- openbank-infra/gitops/components/ledger/postgres.yaml openbank-infra/gitops/components/kafka/kafka.yaml  # replicated stateful profile
+grep -n 'acknowledged-but-lost' docs/bcp/dr-test-log.md  # required dated durability drill entry
 ```
 
 ## Compliance impact

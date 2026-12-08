@@ -77,11 +77,6 @@ EXCEPTIONS = {
         "credit path; it exists to catch ADR-0142 being built without being declared, so it is "
         "evidence about the absence of the engine, not about its delivery."
     ),
-    "0251": (
-        "agent-review-*-falsifiable gate the proof-of-review scripts, not the review programme: "
-        "GitHub Models was retired and no agent review has ever run, so the enforced half is the "
-        "falsifiability of the evidence ADR-0251 would produce once a reviewer exists."
-    ),
 }
 
 

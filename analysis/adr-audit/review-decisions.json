@@ -1,0 +1,2960 @@
+{
+  "0001": {
+    "file": "0001-record-architecture-decisions.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0002": {
+    "file": "0002-hexagonal-architecture-per-service.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0003": {
+    "file": "0003-transactional-outbox-for-kafka.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0004": {
+    "file": "0004-saga-for-multi-service-workflows.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0005": {
+    "file": "0005-openapi-design-first.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0006": {
+    "file": "0006-asyncapi-for-kafka-topics.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0007": {
+    "file": "0007-vault-for-secrets-management.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0008": {
+    "file": "0008-opentelemetry-for-observability.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0009": {
+    "file": "0009-postgres-per-service.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0010": {
+    "file": "0010-kubernetes-argocd-gitops.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0011": {
+    "file": "0011-testing-pyramid.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0012": {
+    "file": "0012-mpl-license-and-dco.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0013": {
+    "file": "0013-shared-outbox-in-openbank-libs.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0014": {
+    "file": "0014-openbank-libs-centralization-roadmap.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0016": {
+    "file": "0016-virtual-threads-not-adopted-yet.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0017": {
+    "file": "0017-secrets-via-vault.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0018": {
+    "file": "0018-opa-for-fine-grained-authz.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0019": {
+    "file": "0019-docs-as-service.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0020": {
+    "file": "0020-code-coverage-kover-regression-floor.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0021": {
+    "file": "0021-sca-decoupled-device-approval-no-auto-approve.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0022": {
+    "file": "0022-analytics-layer-event-fed-clickhouse.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0023": {
+    "file": "0023-analytics-regulatory-hardening.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0024": {
+    "file": "0024-multi-currency-account-single-iban-pockets.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0025": {
+    "file": "0025-per-currency-ledger-balancing-and-fx-revaluation.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0026": {
+    "file": "0026-oltp-reconciliation-source-readers.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0027": {
+    "file": "0027-cloud-agnostic-in-cluster-substrate.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0028": {
+    "file": "0028-lending-bounded-context.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0029": {
+    "file": "0029-versioning-release-and-governance-as-code.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0030": {
+    "file": "0030-supply-chain-security-and-ssdlc-hardening.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0031": {
+    "file": "0031-ai-agent-governance-and-operations.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0032": {
+    "file": "0032-synchronous-sanctions-aml-screening-gate-in-payment-execution.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0033": {
+    "file": "0033-withholding-tax-on-credit-interest.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0034": {
+    "file": "0034-unified-opa-authz-mcp-and-rest.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0035": {
+    "file": "0035-multi-currency-account-statements.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0036": {
+    "file": "0036-sepa-sdd-mandate-lifecycle.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0037": {
+    "file": "0037-anacredit-credit-exposure-reporting.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0038": {
+    "file": "0038-withholding-tax-remittance-and-lifecycle.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0039": {
+    "file": "0039-ledger-as-golden-source-balance-as-projection.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0040": {
+    "file": "0040-ci-execution-model-and-cost.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0041": {
+    "file": "0041-serverless-tier-scale-to-zero-on-existing-cluster.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0042": {
+    "file": "0042-enforce-branch-protection-on-main.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0043": {
+    "file": "0043-ci-performance-model.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0044": {
+    "file": "0044-single-canonical-trunk-retire-parallel-pipeline.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0045": {
+    "file": "0045-saga-framework-lightweight-custom-in-libs.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0046": {
+    "file": "0046-daily-fx-revaluation-mechanics-and-cnb-rates.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0047": {
+    "file": "0047-governed-runtime-operational-control-plane.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0048": {
+    "file": "0048-decouple-api-contract-version-from-service-release-version.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0049": {
+    "file": "0049-openbank-libs-consolidation-phase-4.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0050": {
+    "file": "0050-regulatory-grade-outbox-dispatch.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0051": {
+    "file": "0051-generic-service-discovery-and-single-admin-gateway.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0052": {
+    "file": "0052-github-issues-as-the-actionable-backlog.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0053": {
+    "file": "0053-ephemeral-scale-to-zero-arc-runners.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0054": {
+    "file": "0054-finops-managed-version-lifecycle-and-cost-audit.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0055": {
+    "file": "0055-cross-service-search-contract.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0056": {
+    "file": "0056-admin-ui-bff-sole-browser-to-cluster-path.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0057": {
+    "file": "0057-scale-to-zero-workload-tiers-and-finops-classifier.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0058": {
+    "file": "0058-fck-nat-egress-cost-sandbox.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0059": {
+    "file": "0059-outbound-oversight-webhooks-slack-teams.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0060": {
+    "file": "0060-ci-applies-platform-tofu.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0061": {
+    "file": "0061-dora-metrics-from-in-house-sources.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0062": {
+    "file": "0062-finops-cost-allocation-showback.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0063": {
+    "file": "0063-consumer-driven-contract-testing-pact-git-pact.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0064": {
+    "file": "0064-customer-app-kotlin-multiplatform.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0065": {
+    "file": "0065-customer-facing-edge-and-keycloak-realm.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0066": {
+    "file": "0066-passwordless-customer-authentication.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0067": {
+    "file": "0067-feature-flags-and-experimentation.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0068": {
+    "file": "0068-onboarding-operations-cockpit.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0069": {
+    "file": "0069-customer-onboarding-journey.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0070": {
+    "file": "0070-in-app-diagnostics-debug-surface.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0071": {
+    "file": "0071-governance-manifest-as-derived-data.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0072": {
+    "file": "0072-client-identity-unification.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0073": {
+    "file": "0073-customer-app-hardware-backed-credential-storage.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0074": {
+    "file": "0074-customer-app-dossier-plan-vs-reality.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0075": {
+    "file": "0075-mobile-crash-and-error-monitoring.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0076": {
+    "file": "0076-admin-ui-integration-and-e2e-testing.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0077": {
+    "file": "0077-observability-three-pillar-strategy.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0078": {
+    "file": "0078-accounting-close-model.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0079": {
+    "file": "0079-infra-lifecycle-and-vulnerability-intelligence.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0080": {
+    "file": "0080-pentest-remediation-p0-p2.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0081": {
+    "file": "0081-cluster-segmentation-and-container-hardening-baseline.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0082": {
+    "file": "0082-ci-runner-governance.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0083": {
+    "file": "0083-t1-http-scale-to-zero-native-pilot.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0084": {
+    "file": "0084-fraud-detection-bounded-context.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0085": {
+    "file": "0085-complaints-handling.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0086": {
+    "file": "0086-customer-payment-non-repudiation-and-audit-chain.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0087": {
+    "file": "0087-observability-correlation-and-profiling-layer.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0088": {
+    "file": "0088-observability-extension-oncall-slo-retention-mobile-rum.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0089": {
+    "file": "0089-customer-facing-ai-assistant.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0090": {
+    "file": "0090-psd2-xs2a-berlin-group-base-cobs-czech-profile.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0091": {
+    "file": "0091-holmesgpt-rca-agent.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0092": {
+    "file": "0092-pact-broker-contract-pipeline.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0093": {
+    "file": "0093-public-developer-portal-for-psd2-xs2a.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0094": {
+    "file": "0094-eudi-native-identity-hub.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0095": {
+    "file": "0095-qrlesspay-ble-proximity-spayd-payments.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0096": {
+    "file": "0096-entity-level-statutory-accounting-close.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0097": {
+    "file": "0097-supervisory-prudential-returns-finrep-corep.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0098": {
+    "file": "0098-progressive-delivery-argo-rollouts.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0099": {
+    "file": "0099-automated-secret-rotation.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0100": {
+    "file": "0100-deterministic-simulation-testing.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0101": {
+    "file": "0101-temporal-durable-execution.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0102": {
+    "file": "0102-agentic-ai-differentiation.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0103": {
+    "file": "0103-transaction-rail-and-instruction-type-at-origination.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0104": {
+    "file": "0104-production-faithful-payment-rails-iso-20022-and-scheme-simulator.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0105": {
+    "file": "0105-unified-product-identity.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0106": {
+    "file": "0106-postgresql-18-uuidv7-and-platform-feature-adoption.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0107": {
+    "file": "0107-convert-pocket-balance-to-primary.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0108": {
+    "file": "0108-rail-settlement-via-transaction-service.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0109": {
+    "file": "0109-customer-managed-currency-pockets.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0110": {
+    "file": "0110-same-account-fx-exchange.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0111": {
+    "file": "0111-payment-r-transaction-returns-pacs004.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0112": {
+    "file": "0112-ai-finops-agent.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0113": {
+    "file": "0113-card-issuance-bounded-context.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0114": {
+    "file": "0114-standing-order-execution-model.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0115": {
+    "file": "0115-deterministic-simulation-harness.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0116": {
+    "file": "0116-kyc-engine-risk-checks-and-four-eyes-gate.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0117": {
+    "file": "0117-dispute-and-complaint-lifecycle.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0118": {
+    "file": "0118-gdpr-data-lifecycle-and-retention.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0119": {
+    "file": "0119-ai-devops-agent.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0120": {
+    "file": "0120-migrate-transaction-payment-orchestration-to-temporal.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0121": {
+    "file": "0121-service-self-reported-sbom-and-supply-chain-attestation.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0122": {
+    "file": "0122-split-openbank-libs-into-domain-and-runtime.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0123": {
+    "file": "0123-relicense-to-apache-2.0.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0124": {
+    "file": "0124-oss-readiness-and-public-launch-hardening.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0125": {
+    "file": "0125-same-account-currency-exchange.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0126": {
+    "file": "0126-unified-consent-lifecycle.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0132": {
+    "file": "0132-customer-edge-per-party-rate-limiting.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0133": {
+    "file": "0133-tamper-evident-audit-chain.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0134": {
+    "file": "0134-business-continuity-and-dora-ictrm.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0135": {
+    "file": "0135-push-notification-token-security.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0136": {
+    "file": "0136-agent-services-agpl-in-repo-open-core.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0137": {
+    "file": "0137-kafka-mtls-scheme-accepted-migration.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0138": {
+    "file": "0138-configuration-driven-product-fee-rule-engine.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0139": {
+    "file": "0139-ml-decisioning-platform.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0140": {
+    "file": "0140-feature-store-topology.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0141": {
+    "file": "0141-model-registry-provenance.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0142": {
+    "file": "0142-credit-decisioning-engine.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0143": {
+    "file": "0143-runtime-product-fee-posting-via-a-dedicated-billing-service.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0144": {
+    "file": "0144-gate-graduation-advisory-rules-carry-an-enforcement-deadline.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0145": {
+    "file": "0145-api-deprecation-and-sunset-policy.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0146": {
+    "file": "0146-incident-response-and-security-operations-framework.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0147": {
+    "file": "0147-cross-repo-governance-delivery-status-beyond-the-monorepo.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0148": {
+    "file": "0148-ai-assurance-prompt-registry-evals-gate-and-eu-ai-act-mapping.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0149": {
+    "file": "0149-digital-accessibility-standard-wcag-2-2-aa-en-301-549.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0150": {
+    "file": "0150-internationalization-and-language-support-strategy.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0151": {
+    "file": "0151-chaos-engineering-and-infrastructure-failure-injection-policy.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0152": {
+    "file": "0152-single-tenancy-boundary-statement.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0153": {
+    "file": "0153-savings-goal-metadata.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0154": {
+    "file": "0154-agent-pr-approval-policy.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0155": {
+    "file": "0155-four-eyes-enforcement-for-money-path-actions.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0156": {
+    "file": "0156-agent-charters-as-markdown-alongside-agents-yaml.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0158": {
+    "file": "0158-account-opening-validates-against-product-catalog.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0159": {
+    "file": "0159-cnpg-ha-money-path.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0160": {
+    "file": "0160-end-to-end-integration-liveness-and-drift-detection-standard.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0161": {
+    "file": "0161-object-storage-standard-for-application-documents.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0162": {
+    "file": "0162-document-management-templating-and-e-signature-architecture.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0163": {
+    "file": "0163-control-liveness-sentinel-ai-agent.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0164": {
+    "file": "0164-governance-auditor-ai-agent.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0165": {
+    "file": "0165-release-steward-ai-agent.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0166": {
+    "file": "0166-docs-truth-agent-ai-agent.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0167": {
+    "file": "0167-authz-policy-auditor-ai-agent.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0168": {
+    "file": "0168-flaky-test-hunter-ai-agent.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0169": {
+    "file": "0169-customer-document-access-and-sca-bound-signing.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0170": {
+    "file": "0170-onboarding-e-signature-flow-in-the-customer-app.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0171": {
+    "file": "0171-verification-of-payee-for-outbound-credit-transfers.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0172": {
+    "file": "0172-cryptographic-key-management-and-lifecycle.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0173": {
+    "file": "0173-capacity-management-and-headroom.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0174": {
+    "file": "0174-ict-third-party-dependencies-and-exit-strategy.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0175": {
+    "file": "0175-data-residency-and-sovereignty.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0176": {
+    "file": "0176-operator-initiated-customer-messaging.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0177": {
+    "file": "0177-workload-identity-m2m-auth.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0178": {
+    "file": "0178-value-date-correct-balance-reconciliation-and-projection.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0179": {
+    "file": "0179-party-identity-merge.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0180": {
+    "file": "0180-withholding-tax-statutory-filing-38d-vy-tov-n-owner-cadence-transport.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0181": {
+    "file": "0181-mcp-server-exposing-psd2-and-admin-read-apis-to-governed-ai-agents.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0182": {
+    "file": "0182-ap2-agent-payment-mandate-verification-on-the-bank-side.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0183": {
+    "file": "0183-pgvector-retrieval-augmentation-for-the-copilot-knowledge-base.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0184": {
+    "file": "0184-sepa-instant-credit-transfer-scheme-adoption.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0185": {
+    "file": "0185-treasury-and-liquidity-management-out-of-scope.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0186": {
+    "file": "0186-single-region-deployment-and-disaster-recovery-posture.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0187": {
+    "file": "0187-psd3-psr-and-fida-forward-regulatory-position.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0188": {
+    "file": "0188-crypto-assets-mica-and-cbdc-out-of-scope.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0189": {
+    "file": "0189-field-level-encryption-and-tokenization-for-pii-and-pan.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0190": {
+    "file": "0190-card-authorisation-3ds-and-pin-processing-out-of-scope.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0191": {
+    "file": "0191-ai-driven-personal-theming-of-the-mobile-app.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0192": {
+    "file": "0192-screen-feedback.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0193": {
+    "file": "0193-ap2-mandate-verification-model-and-liability-position-promotes-adr-0182.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0194": {
+    "file": "0194-card-lifecycle-synthetic-pan-vault-and-sca-gated-card-operations.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0195": {
+    "file": "0195-mcp-server-caller-authentication-and-psd2-consent-binding.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0196": {
+    "file": "0196-governance-declarations-are-cross-checked-against-the-code.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0197": {
+    "file": "0197-agpl-open-core-boundary-covers-the-whole-agent-plane.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0198": {
+    "file": "0198-marketing-consent-as-a-first-class-consent-service-scope.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0199": {
+    "file": "0199-customer-360-read-model-in-a-new-crm-service.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0200": {
+    "file": "0200-campaign-journeys-as-temporal-workflows-with-consent-gated-delivery.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0201": {
+    "file": "0201-customer-segmentation-and-next-best-action-on-the-ml-decisioning-platform.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0202": {
+    "file": "0202-agent-to-agent-collaboration-over-proposal-events-mcp-and-temporal.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0203": {
+    "file": "0203-business-plane-ai-agents.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0204": {
+    "file": "0204-gdpr-article-20-data-portability-scope-format-and-direct-transmission-decision.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0205": {
+    "file": "0205-marketing-consent-forwarder-and-sca-exempt-activation.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0206": {
+    "file": "0206-scope-m2m-consent-grant-revoke-by-grantee-resource.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0207": {
+    "file": "0207-business-date-authority-and-the-accounting-day-state-machine.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0208": {
+    "file": "0208-admin-ui-consolidation-a-primitive-layer-one-status-vocabulary-and-an-interactive-flow-explainer.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The admin-ui primitive layer, status vocabulary, layout guard and BPMN/YAML explainer assets are present.",
+    "remaining_gap": "D4's single typed server-data path is incomplete: raw fetch calls remain in app pages.",
+    "followup": "none — D4 still has raw fetch calls in admin-ui application pages",
+    "note": "The visual and explanatory slices are delivered. Raw browser-page fetch calls still falsify the unified data-path decision, so this is partial rather than shipped.",
+    "checks": [
+      "git grep -n 'StatusBadge' -- openbank-admin-ui/src  # shared status primitive",
+      "git grep -n 'fetch(' -- 'openbank-admin-ui/src/app/**/page.tsx'  # prints nothing when D4 is complete"
+    ]
+  },
+  "0209": {
+    "file": "0209-crm-and-campaign-sequencing-prerequisites-first-slice-and-what-must-not-start-yet.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0210": {
+    "file": "0210-customer-360-as-a-query-over-the-analytics-silver-layer.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0211": {
+    "file": "0211-loan-origination-orchestration.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0212": {
+    "file": "0212-jurisdictional-credit-compliance-packs.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0213": {
+    "file": "0213-deterministic-credit-policy-decision-engine.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0214": {
+    "file": "0214-credit-lifecycle-audit-evidence.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Audit evidence bundles, credit reconstruction queries, the ClickHouse credit-lifecycle model and evidence-integrity tests exist.",
+    "remaining_gap": "The mandatory disclosure-delivered lifecycle evidence is absent from lending production code.",
+    "followup": "none — lending still lacks the mandatory disclosure-delivered lifecycle evidence",
+    "note": "The reconstruction and evidence-integrity spine is implemented. The accepted lifecycle is not complete until lending records disclosure delivery, so the ADR remains partial.",
+    "checks": [
+      "git grep -n 'EvidenceBundle' -- openbank-audit-service/src/main  # durable evidence bundle",
+      "git grep -n -E 'DISCLOSURE_DELIVERED|DisclosureDelivered' -- openbank-lending-service/src/main  # required disclosure lifecycle evidence"
+    ]
+  },
+  "0215": {
+    "file": "0215-loan-termination-early-exit-lifecycle.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0216": {
+    "file": "0216-ai-act-high-risk-credit-compliance.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0217": {
+    "file": "0217-credit-lifecycle-ai-agents.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0218": {
+    "file": "0218-credit-platform-slo-scalability-finops.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0219": {
+    "file": "0219-platform-contact-policy-gate-contact-classes-durable-counters-suppression.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0220": {
+    "file": "0220-in-app-engagement-surfaces-gamification-and-pre-approved-offers.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0221": {
+    "file": "0221-campaign-studio-the-campaign-authoring-operator-experience.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Campaign Studio, the linear JourneyEditor, four-eyes actions and operator dashboard pages are implemented.",
+    "remaining_gap": "The delivered/opened/clicked/converted engagement stream is not implemented end to end.",
+    "followup": "none — campaign opened and clicked engagement events remain undelivered",
+    "note": "The authoring and approval experience is real code, not a plan. Campaign opened and clicked event ingestion remains absent, leaving the measurement slice undelivered.",
+    "checks": [
+      "git grep -n 'JourneyEditor' -- openbank-admin-ui/src  # campaign journey editor",
+      "git grep -n -E 'CampaignOpened|CampaignClicked|campaign[.]opened|campaign[.]clicked' -- 'openbank-*/src/main/**'  # required engagement event stream"
+    ]
+  },
+  "0222": {
+    "file": "0222-offer-explanation-and-relationship-manager-agents.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0223": {
+    "file": "0223-channel-agnostic-authz-hardening.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0224": {
+    "file": "0224-human-operator-mcp-obo-channel.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0225": {
+    "file": "0225-mcp-policy-filtered-tools-list.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0226": {
+    "file": "0226-cross-channel-audit-correlation.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0227": {
+    "file": "0227-unified-approval-inbox.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0228": {
+    "file": "0228-unified-entity-resolution-search.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Party search, /api/entities/resolve and CommandPalette are present in admin-ui.",
+    "remaining_gap": "The facade covers party and IBAN-account resolution; chained resolution, resolution audit and the entity_resolve MCP tool remain absent.",
+    "followup": "none — chained resolution, resolution audit and the entity_resolve MCP tool remain",
+    "note": "The first entity-resolution facade and global-search surface are delivered. The MCP and chained-resolution portions of the accepted decision are still missing.",
+    "checks": [
+      "git grep -n '/api/entities/resolve' -- openbank-admin-ui/src  # entity-resolution BFF",
+      "git grep -n 'entity_resolve' -- openbank-agent-service/src/main openbank-admin-ui/src  # required MCP entity-resolution tool"
+    ]
+  },
+  "0229": {
+    "file": "0229-roles-single-source-persona-ia.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Persona definitions, persona-aware Sidebar navigation and role/persona tests exist.",
+    "remaining_gap": "D1–D3 do not yet have one generated role matrix with enforced source/generated parity.",
+    "followup": "none — the generated role matrix and source/generated parity gate are missing",
+    "note": "Persona-driven information architecture is implemented in the UI. The single-source generated role matrix and parity control are not, so the delivery status is partial.",
+    "checks": [
+      "git grep -n 'persona' -- openbank-admin-ui/src/lib/auth openbank-admin-ui/src/components/layout  # persona-driven navigation",
+      "git grep -n -E 'generateRoleMatrix|roleMatrix[.]generated' -- openbank-admin-ui/src openbank-admin-ui/scripts  # required generated role-matrix parity"
+    ]
+  },
+  "0230": {
+    "file": "0230-backoffice-hybrid-consoles.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0231": {
+    "file": "0231-backoffice-identity-admin-no-mock.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Session-backed identity, removal of the technical-account mock path and the shared EntityChip are present.",
+    "remaining_gap": "EntityChip/related-entity adoption is incomplete and Keycloak realm-event forwarding into audit is not implemented.",
+    "followup": "none — realm-event audit forwarding and complete related-entity navigation remain",
+    "note": "The identity administration and entity-navigation slices have shipped incrementally. Realm-event audit forwarding and complete entity-chip adoption remain open.",
+    "checks": [
+      "git grep -n 'EntityChip' -- openbank-admin-ui/src  # shared entity-navigation component",
+      "git grep -n -E 'KEYCLOAK_REALM_EVENT|KeycloakRealmEvent' -- 'openbank-*/src/main/**'  # required realm-event audit forwarding"
+    ]
+  },
+  "0232": {
+    "file": "0232-delegated-access-customer-to-party-sharing-with-granular-capabilities.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0233": {
+    "file": "0233-agent-as-delegation-grantee-bounded-agentic-allowance.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0234": {
+    "file": "0234-identity-aware-edge-gate-for-internal-tool-uis.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0235": {
+    "file": "0235-continuous-ai-assurance.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0236": {
+    "file": "0236-deployed-main-drift-watch.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0237": {
+    "file": "0237-scheduler-feed-liveness-heartbeat.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0238": {
+    "file": "0238-copilot-conversation-memory-two-tiers-explicit-only.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Copilot has Postgres conversation history, retention enforcement and PartyErasureConsumer hard deletion.",
+    "remaining_gap": "Tier-2 long-term memory (LongTermMemory/MemoryFact and its store) is absent.",
+    "followup": "none — the explicit Tier-2 long-term memory tier is not implemented",
+    "note": "The Tier-1 conversation store and erasure path are delivered. No Tier-2 explicit long-term memory implementation was found, which keeps the two-tier decision partial.",
+    "checks": [
+      "git grep -n 'PartyErasureConsumer' -- openbank-copilot-service/src/main  # Tier-1 erasure consumer",
+      "git grep -n -E 'LongTermMemory|MemoryFact|memory_facts' -- 'openbank-*/src/main/**'  # required Tier-2 long-term memory"
+    ]
+  },
+  "0239": {
+    "file": "0239-delivery-outcome-events-for-notification-requests.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0240": {
+    "file": "0240-campaign-conversion-attribution-product-event.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0241": {
+    "file": "0241-alert-hygiene-zero-standing-critical-alerts.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0242": {
+    "file": "0242-quarterly-dr-and-chaos-drill-with-measured-rto-rpo.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0243": {
+    "file": "0243-k6-performance-gate-as-ci-advisory-check.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0244": {
+    "file": "0244-agent-swarm-coordination-via-temporal-case-workflows.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0245": {
+    "file": "0245-campaign-conversion-as-an-observed-product-event.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0246": {
+    "file": "0246-admin-ui-swarm-thread-view-over-temporal-case-history.md",
+    "before": "partial",
+    "after": "shipped",
+    "evidence": "The /iaops/cases list and drill-down, their BFF routes, thread/timeline/topology rendering, provenance, read-only behavior and distinct honest states are all present.",
+    "remaining_gap": "",
+    "note": "The previously missing Control Room half is now implemented together with the backend projection. The accepted read-only UI build axis is complete; this says nothing about whether case workflows run in an external environment.",
+    "checks": [
+      "test -f openbank-admin-ui/src/app/iaops/cases/page.tsx && echo openbank-admin-ui/src/app/iaops/cases/page.tsx  # case list",
+      "test -f 'openbank-admin-ui/src/app/iaops/cases/[caseId]/page.tsx' && echo case-drill-down  # case drill-down",
+      "test -f 'openbank-admin-ui/src/app/api/iaops/cases/[caseId]/route.ts' && echo case-bff  # read-only BFF route",
+      "git grep -n -E 'EvidenceDetails|evidenceId|correlationId' -- openbank-admin-ui/src/components/agent/CaseRuntimeViews.tsx  # expandable observation provenance"
+    ]
+  },
+  "0247": {
+    "file": "0247-fraud-hold-as-a-party-level-adverse-state.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0248": {
+    "file": "0248-statement-and-payment-confirmation-document-templates.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0249": {
+    "file": "0249-dispositor-model-additional-cardholders-and-enforced-delegated-spending.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0250": {
+    "file": "0250-decouple-the-main-push-service-build-from-the-pact-broker-runner-pool.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0251": {
+    "file": "0251-independent-model-review-of-money-path-and-governance-prs.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The independent-review workflow, money-path/governance scope and proof-of-review artifacts exist.",
+    "remaining_gap": "Paid review is manual-dispatch and flag-gated; automatic ready_for_review triggering is absent.",
+    "followup": "none — automatic ready_for_review invocation of the independent paid review is missing",
+    "note": "The review control and evidence format are delivered. Automatic invocation for a PR marked ready for review is not, so the operating model remains partial.",
+    "checks": [
+      "git grep -n 'AGENT_REVIEW_API_ENABLED' -- .github/workflows/agent-review.yml  # gated independent-review workflow",
+      "git grep -n 'ready_for_review' -- .github/workflows/agent-review.yml  # required automatic paid-review trigger"
+    ]
+  },
+  "0252": {
+    "file": "0252-synthetic-customer-fleet.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0253": {
+    "file": "0253-evidence-of-effect-a-control-must-be-able-to-show-it-carried-work.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0254": {
+    "file": "0254-ci-gate-estate-integrity.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0255": {
+    "file": "0255-ci-gate-observability.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0256": {
+    "file": "0256-perpetual-kyc-event-driven-re-screening-between-periodic-reviews.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0257": {
+    "file": "0257-industry-neutral-product-catalog-kernel-and-standalone-distribution.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0258": {
+    "file": "0258-trusted-json-schema-profile-for-industry-packs.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0259": {
+    "file": "0259-ai-assisted-product-catalog-authoring-and-offer-intelligence.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0260": {
+    "file": "0260-event-schema-format-and-compatibility-json-schema-over-avro.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0261": {
+    "file": "0261-gamification-engine-engagement-service-d3-slice-1.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0262": {
+    "file": "0262-envelope-encryption-for-card-pan-vault-via-openbao-transit.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0263": {
+    "file": "0263-versioned-decision-graph-campaign-journeys-via-dual-temporal-workflow-types.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0264": {
+    "file": "0264-loan-products-in-the-industry-neutral-catalog-kernel.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0265": {
+    "file": "0265-completing-the-declared-ai-stack-reasoning-guardrails-tracing-and-retrieval.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0266": {
+    "file": "0266-mgm-fixed-reward-growth-incentives.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0267": {
+    "file": "0267-event-driven-onboarding-account-lifecycle.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0268": {
+    "file": "0268-sandbox-straight-through-aml-openbank-aml-auto-clear.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0269": {
+    "file": "0269-customer-facing-lending-pull-only-offer-surfacing.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Consent/distress gates, one credit journey, server-side credit profiles/quotes and AI-level controls are implemented.",
+    "remaining_gap": "A binding offer and customer acceptance path is not present at the customer edge.",
+    "followup": "#6214 — binding offer and customer acceptance remain outside the delivered credit journey",
+    "note": "The pull-only surfacing and server-pricing slices are delivered. The accepted journey cannot be marked shipped before its binding offer/acceptance path exists.",
+    "checks": [
+      "git grep -n 'CreditProfileResource' -- openbank-analytics-sink/src/main  # server-derived credit profile",
+      "git grep -n -E 'BindingOffer|AcceptOffer|OfferAcceptance' -- openbank-customer-edge/src/main  # required binding offer and acceptance"
+    ]
+  },
+  "0270": {
+    "file": "0270-relationship-termination-and-offboarding.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0271": {
+    "file": "0271-opa-gated-case-collaboration-shadow-pilot.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0272": {
+    "file": "0272-merge-queue-for-main.md",
+    "before": "n-a",
+    "after": "n-a",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0273": {
+    "file": "0273-unified-test-intelligence-evidence-and-admin-ui.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0274": {
+    "file": "0274-authenticated-admin-ui-browser-rum.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0277": {
+    "file": "0277-cluster-capable-runner.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The openbank-batch/openbank-dr runner configuration, DR RBAC and quarterly restore workflow exist.",
+    "remaining_gap": "D3 still lacks proven chaos Scenario A/RTO execution and the attestation burn-down tracked by #4755/#2365.",
+    "followup": "#4755, #2365 — chaos Scenario A, measured RTO and attestation burn-down remain unproven",
+    "note": "Cluster-capable runner infrastructure is now present. The accepted resilience evidence is incomplete until the chaos scenario, measured RTO and attestation burn-down are demonstrated.",
+    "checks": [
+      "git grep -n -E 'openbank-batch|openbank-dr' -- openbank-infra/aws/envs/sandbox-platform .github/workflows  # batch and DR runner lanes",
+      "git grep -n -E 'Scenario A.*(PASS|attested)|RTO.*(PASS|attested)' -- docs/bcp docs/runbooks  # required attested chaos Scenario A and RTO"
+    ]
+  },
+  "0278": {
+    "file": "0278-cyber-resilience-act-readiness-secure-sdlc-sbom-and-vulnerability-reporting-duties.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "SECURITY.md, disclosure/support runbooks, conformity classification and signed CycloneDX/SBOM release evidence exist; #9879–#9881 are closed.",
+    "remaining_gap": "Operational CRA readiness remains unproven: #9882/#9883 are open, including a named owner, tabletop exercise and evidence for the 24-hour reporting path.",
+    "followup": "#9883 — named ownership, tabletop exercise and 24-hour reporting-path evidence remain open",
+    "note": "The policy, support-period and SBOM slices are delivered, so the former planned status was stale. The remaining gap is exercised vulnerability-handling operations, not absence of the policy or SBOM machinery.",
+    "checks": [
+      "test -f SECURITY.md && echo SECURITY.md  # coordinated vulnerability-disclosure policy",
+      "git grep -n 'CycloneDX' -- .github/workflows  # release SBOM generation",
+      "git grep -n -E 'tabletop (exercise )?(held|completed)|exercise (held|completed)' -- SECURITY.md docs/runbooks  # required completed CRA tabletop evidence"
+    ]
+  },
+  "0279": {
+    "file": "0279-security-excellence-roadmap-offensive-testing-security-observability.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0280": {
+    "file": "0280-four-eyes-service-account-exemptions-for-automated-sca-callers.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0281": {
+    "file": "0281-net-settlement-ledger-leg.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0282": {
+    "file": "0282-lipa-loyalty-ecosystem-financial-health-rewards-personal-offerings.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The loyalty ledger, customer edge, admin UI and analytics are implemented.",
+    "remaining_gap": "D6–D9 personal offering overlays and household gift/community-tree capabilities are not implemented.",
+    "followup": "none — D6–D9 personal offerings and household gift/community capabilities remain",
+    "note": "Lípa has a real loyalty and operator/customer surface. The later personal-offering and household/community decisions remain undelivered.",
+    "checks": [
+      "test -d openbank-loyalty-service/src/main && echo openbank-loyalty-service  # loyalty production service",
+      "git grep -n 'PersonalOfferingOverlay' -- 'openbank-*/src/main/**'  # required personal-offering overlay"
+    ]
+  },
+  "0283": {
+    "file": "0283-card-platform-scheme-agnostic-capability-ports.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0284": {
+    "file": "0284-legal-entity-onboarding-representation-mandates-and-profile-switching-kyb.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0285": {
+    "file": "0285-communication-studio-governed-style-and-playbook-layer.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0286": {
+    "file": "0286-admin-ui-reporting-read-path-gold-query-registry-grafana-embed.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0287": {
+    "file": "0287-balance-creation-posts-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0288": {
+    "file": "0288-reality-checks-a-scheduled-lane-that-compares-the-repository-s-claims-with-the-running-system.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0289": {
+    "file": "0289-sdd-creation-posts-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0291": {
+    "file": "0291-interest-creation-posts-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0292": {
+    "file": "0292-delegation-creation-posts-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0293": {
+    "file": "0293-consent-creation-posts-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0294": {
+    "file": "0294-ledger-close-cycle-posts-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0295": {
+    "file": "0295-account-creation-posts-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0296": {
+    "file": "0296-sca-creation-posts-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0297": {
+    "file": "0297-lending-creation-posts-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0298": {
+    "file": "0298-clearing-submit-payment-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0299": {
+    "file": "0299-fx-cnb-ingest-inherent-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0300": {
+    "file": "0300-sepa-returns-natural-key-idempotency.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0301": {
+    "file": "0301-wealth-service-declared-holdings-and-net-worth-composition.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Wealth declared holdings, customer-edge net-worth composition and the corresponding contracts are present.",
+    "remaining_gap": "D3 promotion of a declaredHoldingId into lending collateral is absent.",
+    "followup": "none — D3 declared-holding promotion into lending collateral is missing",
+    "note": "Declared holdings and net-worth composition are delivered. Lending does not consume a declared holding as collateral, leaving the cross-domain decision partial.",
+    "checks": [
+      "test -f openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/NetWorthComposer.kt && echo NetWorthComposer.kt  # edge composition",
+      "git grep -n 'declaredHoldingId' -- openbank-lending-service/src/main  # required D3 collateral promotion"
+    ]
+  },
+  "0302": {
+    "file": "0302-asset-interest-split-for-co-owned-and-look-through-wealth.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0303": {
+    "file": "0303-banking-context-graph-and-authorized-hybrid-retrieval.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0304": {
+    "file": "0304-fraud-and-aml-relationship-investigation.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0305": {
+    "file": "0305-corporate-kyc-ownership-and-authority-graph.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0306": {
+    "file": "0306-payment-complaint-and-return-trace.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0307": {
+    "file": "0307-lending-exposure-guarantor-and-collateral-graph.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0308": {
+    "file": "0308-effective-time-authorization-evidence-graph.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0309": {
+    "file": "0309-incident-business-impact-graph.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0310": {
+    "file": "0310-growth-lifecycle-referral-qualification-reward-settlement-loyalty-earn-benefit-application.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Referral program drafting/publishing, loyalty earn and customer capability slices are present.",
+    "remaining_gap": "D2 reward posting and D4 benefit-application outcome ports/events are design-only.",
+    "followup": "none — D2 reward posting and D4 benefit-application outcomes remain unimplemented",
+    "note": "The growth lifecycle has delivered referral and loyalty slices. Reward settlement and benefit application outcomes are not implemented, so it remains partial.",
+    "checks": [
+      "git grep -n 'ReferralProgram' -- 'openbank-*/src/main/**'  # referral program implementation",
+      "git grep -n -E 'ReferralRewardPostingPort|ReferralRewardPosted|BenefitApplied|BenefitApplicationFailed' -- 'openbank-*/src/main/**'  # required reward settlement and benefit outcomes"
+    ]
+  },
+  "0312": {
+    "file": "0312-business-payment-signing-multi-signature-approval-and-trusted-payees.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "TrustedPayee, delegation policy/payee approvals and customer-edge recurring approvals exist.",
+    "remaining_gap": "Legacy account SigningRule code remains and the full payment-rail/deprecation scope is unfinished.",
+    "followup": "none — legacy account SigningRule removal and full payment-rail adoption remain",
+    "note": "The delegation-centered business-signing slice is delivered. The legacy account signing model has not been removed and rail adoption is incomplete.",
+    "checks": [
+      "git grep -n 'TrustedPayee' -- openbank-delegation-service/src/main  # delegation trusted payees",
+      "git grep -n 'SigningRule' -- openbank-account-service/src/main  # prints nothing when the legacy account signing model is removed"
+    ]
+  },
+  "0313": {
+    "file": "0313-balance-sheet-risk-and-treasury-platform.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0314": {
+    "file": "0314-risk-engine-balance-sheet-snapshot-and-cash-flow-model.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0315": {
+    "file": "0315-treasury-service-domain.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0316": {
+    "file": "0316-cloud-finops-dashboard-from-in-cluster-infracost-cost-explorer.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0317": {
+    "file": "0317-split-openbank-libs-domain-into-a-platform-core-and-per-bounded-context-libs-modules.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0318": {
+    "file": "0318-money-allocation-and-rounding-policy-registry.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0319": {
+    "file": "0319-generated-contract-bound-inter-service-rest-clients.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0320": {
+    "file": "0320-openbank-libs-security-shared-egress-sender-constrained-tokens-and-data-protection-primitives.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0321": {
+    "file": "0321-shared-resilience-policy-profiles-for-inter-service-calls.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0322": {
+    "file": "0322-structured-decision-log-envelope-for-automated-decisions.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0323": {
+    "file": "0323-producer-side-hash-linked-audit-envelope-via-outbox.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0324": {
+    "file": "0324-replace-retired-ingress-nginx-with-gateway-api-on-envoy-gateway.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Gateway API/Envoy Gateway resources and broad HTTPRoute migration are present.",
+    "remaining_gap": "Phase 5 is incomplete because ingress-nginx applications and component ingresses remain.",
+    "followup": "none — remaining ingress-nginx applications and component ingresses must be retired",
+    "note": "The Gateway migration is substantial and no longer merely planned. Retained ingress-nginx artifacts falsify completion of the retirement phase.",
+    "checks": [
+      "git grep -n 'kind: HTTPRoute' -- openbank-infra/gitops  # Gateway API routes",
+      "git grep -n 'ingress-nginx' -- openbank-infra/gitops  # prints nothing when Phase 5 retires ingress-nginx"
+    ]
+  },
+  "0325": {
+    "file": "0325-cnpg-update-and-node-drain-resilience.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0326": {
+    "file": "0326-kernel-owned-error-model.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0327": {
+    "file": "0327-kernel-owned-outbox-v2.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The shared outbox kernel, OutboxClaimPlanIT, conformance kit, service migrations and adoption gates exist.",
+    "remaining_gap": "Phase 4 fleet adoption is incomplete; manual FOR UPDATE SKIP LOCKED implementations remain outside libs-runtime.",
+    "followup": "none — manual outbox claim SQL remains outside the shared kernel",
+    "note": "The kernel and a non-empty fleet adoption are delivered. Manual service-specific claim SQL remains, so the fleet-migration decision is partial.",
+    "checks": [
+      "test -f openbank-libs-runtime/src/test/kotlin/com/openbank/libs/persistence/outbox/OutboxClaimPlanIT.kt && echo OutboxClaimPlanIT.kt  # indexed-claim plan proof",
+      "git grep -n 'FOR UPDATE SKIP LOCKED' -- 'openbank-*/src/main/**' ':(exclude)openbank-libs-runtime/src/main/**'  # prints nothing when Phase 4 completes"
+    ]
+  },
+  "0328": {
+    "file": "0328-upgrade-self-hosted-langfuse-from-the-unmaintained-v2-line-to-v4.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Langfuse web/worker 4.50.0, ClickHouse, Valkey, S3 and retention configuration exist; #11759 closed with end-to-end masking evidence.",
+    "remaining_gap": "Adopted LLM-as-judge evaluators and annotation queues are not configured.",
+    "followup": "none — LLM-as-judge evaluators and human annotation queues are not adopted",
+    "note": "The v4 platform and upstream PII-masking prerequisite are delivered. The two adopted review capabilities remain absent; the gap is not the already-completed PII guardrail.",
+    "checks": [
+      "git grep -n '4.50.0' -- openbank-infra/gitops/components/ai-platform  # Langfuse v4 web and worker",
+      "git grep -n -E 'LlmAsJudge|LLMAsJudge|AnnotationQueue' -- openbank-infra/gitops/components/ai-platform 'openbank-*/src/main/**'  # required adopted evaluators and annotation queues"
+    ]
+  },
+  "0329": {
+    "file": "0329-sent-outbox-rows-are-purged-fleet-wide-by-one-shared-libs-runtime-job.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0330": {
+    "file": "0330-classify-a-required-idempotency-key-on-a-money-path-post-as-a-minor-api-change.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0331": {
+    "file": "0331-bank-owned-synthetic-customer-identity-a-customers-realm-service-account-bound-to-one-synthetic-party.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0332": {
+    "file": "0332-cnb-settlement-and-reserve-account-in-the-ledger-chart.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0333": {
+    "file": "0333-governed-customer-communication-and-capacity-aware-bulk-delivery.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0334": {
+    "file": "0334-pension-fund-platform.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Both pension services, jurisdiction packs, lifecycle UI/tests and the real PensionFundRestAdapter/FundAdministrationPort integration exist.",
+    "remaining_gap": "External DISTRIBUTOR/BANK_WRAPPER bindings and the full deployment/distribution scope remain undelivered.",
+    "followup": "none — external distributor and bank-wrapper bindings plus deployment rollout remain",
+    "note": "The pension platform and the real inter-service REST port are implemented. External distributor and bank-wrapper integration, not the internal fund-administration port, is the remaining gap.",
+    "checks": [
+      "git grep -n 'class PensionFundRestAdapter' -- openbank-pension-service/src/main  # real fund-administration REST adapter",
+      "git grep -n -E 'DistributorFundAdapter|BankWrapperAdapter' -- openbank-pension-service/src/main openbank-pension-fund-service/src/main  # required external distribution bindings"
+    ]
+  },
+  "0335": {
+    "file": "0335-scoped-service-consumers-for-pension.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0336": {
+    "file": "0336-pension-regulatory-returns.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "PensionReturnDataAdapter now has real REST sources, catalogue/lifecycle/scheduler support and golden/integration tests; UNSOURCED is empty and SDAT is deliberately unavailable by D5.",
+    "remaining_gap": "PSP31-04 pensionersBetween still counts distinct payment-instruction contracts by created_at/status instead of pensioners as of the reference date.",
+    "followup": "none — PSP31-04 still needs an as-of pensioner count instead of instruction-created-at semantics",
+    "note": "The source read models are delivered and the unavailable SDAT renderer is an accepted limitation. One mandatory figure still uses instruction-creation semantics, which can count pending instructions, omit continuing pensions and rewrite history.",
+    "checks": [
+      "git grep -n 'class PensionReturnDataAdapter' -- openbank-tax-reporting-service/src/main  # pension return read models",
+      "git grep -n 'pensionersBetween' -- openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/reporting/PgParticipantReportingQueries.kt  # prints nothing when the instruction-created-at proxy becomes an as-of pensioner count"
+    ]
+  },
+  "0337": {
+    "file": "0337-pension-company-books-as-a-separate-ledger-deployment-per-legal-entity.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0338": {
+    "file": "0338-transformed-funds-and-complete-pension-platform.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0339": {
+    "file": "0339-tax-residency-information-exchange-and-product-taxation-are-party-and-event-attributes-not-product-properties.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0340": {
+    "file": "0340-crs-fatca-information-exchange-reporting-is-a-tax-reporting-service-capability-and-the-sole-tin-consumer.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The CRS/FATCA return family, party/account/income sources and reporting catalogue exist.",
+    "remaining_gap": "D4 has no verified/bound CRS/FATCA XML or EPO wire renderer; UnavailableReturnWireRenderer remains bound.",
+    "followup": "none — verified and bound CRS/FATCA XML/EPO wire rendering remains undelivered",
+    "note": "CRS/FATCA data assembly is implemented. The tax-information-exchange schema explicitly leaves wire rendering unverified and the production renderer unavailable, so the reporting decision remains partial.",
+    "checks": [
+      "git grep -n 'CrsFatcaReturnDataAdapter' -- openbank-tax-reporting-service/src/main  # CRS/FATCA data adapter",
+      "git grep -n 'UnavailableReturnWireRenderer' -- openbank-tax-reporting-service/src/main  # prints nothing when the CRS/FATCA wire renderer is bound"
+    ]
+  },
+  "0341": {
+    "file": "0341-pinned-product-revision-is-the-single-source-of-price-accounting-class-and-regulatory-class.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Product-revision pinning exists in several modules and check-product-revision-pinned.py measures adoption.",
+    "remaining_gap": "Seven-module adoption and enforced full-fleet gating are incomplete.",
+    "followup": "none — remaining modules must adopt pinned revisions before the gate can enforce cleanly",
+    "note": "The product-revision mechanism and an adoption checker are delivered. The checker still reports pending adoption in enforce mode, so the single-source decision is not fleet-complete.",
+    "checks": [
+      "test -f .github/scripts/check-product-revision-pinned.py && echo check-product-revision-pinned.py  # adoption checker",
+      "python3 .github/scripts/check-product-revision-pinned.py --root . --enforce  # enforced full-fleet product-revision adoption"
+    ]
+  },
+  "0342": {
+    "file": "0342-product-services-are-day-close-participants-the-accounting-day-waits-for.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0343": {
+    "file": "0343-merge-train-replaces-strict-up-to-date-on-main.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0344": {
+    "file": "0344-treasury-instrument-model-multi-leg-schedules-fixings-and-the-cash-flow-ledger.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0345": {
+    "file": "0345-catalog-packs-declare-revision-approval-policy-as-data-legacy-v1-vocabulary-is-frozen.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0346": {
+    "file": "0346-shared-library-delivery-and-quality-evidence.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0347": {
+    "file": "0347-fraud-rule-thresholds-as-versioned-effective-dated-four-eyes-data.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0348": {
+    "file": "0348-typed-decision-models-a-third-inference-class-for-calibrated-schema-bound-triage-decisions.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0349": {
+    "file": "0349-complaint-intake-triage-with-a-typed-decision-model.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0350": {
+    "file": "0350-sanctions-review-queue-ordering-with-a-typed-decision-model.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0351": {
+    "file": "0351-transaction-categorisation-and-copilot-intent-routing-with-typed-decision-models.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0352": {
+    "file": "0352-product-as-code-typed-ir-pure-interpreter-git-native-catalog.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0353": {
+    "file": "0353-financial-crime-vocabulary-one-customer-risk-rating-one-aml-case-severity-shared-rail-screening-types.md",
+    "before": "planned",
+    "after": "shipped",
+    "evidence": "openbank-libs-fincrime owns the shared rail vocabulary and one threshold, the old enum baseline count is zero, and PID no longer supplies a default customer risk score.",
+    "remaining_gap": "",
+    "note": "The complete vocabulary-consolidation build axis is present: shared types, one threshold, drained baseline entries and no PID-assigned default risk. This is repository delivery, not a claim about external deployment.",
+    "checks": [
+      "git grep -n -E 'enum class (AmlCaseSeverity|ScreeningRole|ScreeningMatchStatus|ScreeningDecision|ScreeningPolicy|FraudVerdict)' -- openbank-libs-fincrime/src/main  # shared financial-crime vocabulary",
+      "git grep -n -E 'enum class (AmlCaseRiskLevel|FraudVerdict|ScreeningDecision|ScreeningMatchStatus|ScreeningRole)([^A-Za-z0-9_]|$)' -- 'openbank-*/src/main/**' | grep -v '^openbank-libs-fincrime/'  # prints nothing when duplicate rail enums are removed",
+      "grep -E '#1343(5|9)' .github/scripts/enum-reference-data-baseline.txt  # prints nothing when the old baseline entries are drained",
+      "git grep -n 'POTENTIAL_HIT_BLOCK_THRESHOLD = ' -- 'openbank-*/src/main/**/*.kt'  # one shared screening threshold",
+      "git grep -n 'amlRiskScore = AmlRiskScore.LOW' -- openbank-pid-service/src/main  # prints nothing when PID stops assigning a risk rating"
+    ]
+  },
+  "0354": {
+    "file": "0354-financial-crime-as-code-governed-packs-and-learning.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0355": {
+    "file": "0355-payment-worker-deployment-versioning-and-immutable-replay-corpora.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0356": {
+    "file": "0356-five-million-client-capacity-qualification.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0357": {
+    "file": "0357-edge-deception-layer-decoy-paths-on-the-shared-gateway.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0358": {
+    "file": "0358-image-pins-live-on-a-bot-owned-deploy-branch-not-in-main.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0359": {
+    "file": "0359-visual-regression-lane-with-committed-container-rendered-baselines.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0360": {
+    "file": "0360-fast-lane-gets-a-turn-whenever-a-strict-lane-reservation-ends.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0361": {
+    "file": "0361-deception-and-detection-validation-programme.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0362": {
+    "file": "0362-ci-cd-throughput-and-safety-no-downgrade-and-no-stale-as-enforced-invariants-waste-cut-by-measurement.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0363": {
+    "file": "0363-remote-gradle-build-cache-for-hosted-ci-written-only-from-main.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0364": {
+    "file": "0364-canonical-business-domain-ownership-independent-of-deployment-isolation.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0365": {
+    "file": "0365-pension-book-accounting-close.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0366": {
+    "file": "0366-ci-fetches-external-tools-and-charts-through-a-pinned-lock-a-resolver-and-a-mirror-outside-github.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The artifact lock/resolver, ECR Public mirror configuration and mirror workflow exist.",
+    "remaining_gap": "The direct-download call-site sweep, enforced resolver gate and current mirror/manifest evidence are incomplete.",
+    "followup": "none — direct-download migration, enforced resolver gating and mirror evidence remain",
+    "note": "Pinned resolution and an external mirror are delivered. The resolver gate is not yet enforced for the fleet and current mirror completeness is not established by local files alone.",
+    "checks": [
+      "test -f .github/scripts/check-artifact-lock.py && echo check-artifact-lock.py  # pinned artifact lock checker",
+      "grep -n 'id: ci-artifact-fetch-via-resolver' -A4 .github/gates/gates.yaml | grep 'mode: enforced'  # required enforced resolver gate"
+    ]
+  },
+  "0367": {
+    "file": "0367-regulatory-reporting-as-code-declared-return-specs-and-the-ceu-daily-feed-pilot.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0368": {
+    "file": "0368-deploy-every-services-ci-service-from-its-completed-main-push-run-not-from-the-push.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "The workflow_run lane and DEPLOY_AFTER_SERVICES_CI_ENABLED=true exist, but post-enablement push Auto deploy failures 42674367265, 42593592189 and 42574990320 still contain PENDING_BUILD. The saved logs show affected services; timing/causality is not sufficient to prove the new lane completed its burn-down.",
+    "remaining_gap": "A clean measured window without PENDING_BUILD is still required before promotion."
+  },
+  "0369": {
+    "file": "0369-nostro-breaks-that-will-never-match-are-closed-by-a-four-eyes-manual-resolution.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0370": {
+    "file": "0370-admin-ui-test-strategy-falsifiable-mocks-measured-flake-mutation-and-budgets.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0371": {
+    "file": "0371-aml-transaction-monitoring-and-suspicious-transaction-reporting-operating-model.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Monitoring counters, SHADOW packs, four-eyes, suspicious-transaction reports and REST/integration tests are implemented.",
+    "remaining_gap": "ACTIVE rollout evidence and the declared aml-no-customer-surface gate are absent.",
+    "followup": "none — ACTIVE monitoring rollout evidence and the no-customer-surface gate remain",
+    "note": "Slices 1–3 provide a real monitoring and case-management implementation. Monitoring is still shadow-oriented and the no-customer-surface control is not registered, so the operating model is partial.",
+    "checks": [
+      "git grep -n 'MonitoringEvaluator' -- openbank-aml-service/src/main  # transaction-monitoring evaluator",
+      "grep -n 'id: aml-no-customer-surface' -A4 .github/gates/gates.yaml | grep 'mode: enforced'  # required enforced no-customer-surface gate"
+    ]
+  },
+  "0372": {
+    "file": "0372-database-enforced-ledger-invariants-balance-and-append-only-at-the-storage-layer.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The V44 constraint trigger and LedgerStorageInvariantIT enforce balance and append-only behavior at storage level.",
+    "remaining_gap": "The ledger-journal-rewrite-declared gate and required performance evidence are absent.",
+    "followup": "none — the journal-rewrite gate and performance evidence remain undelivered",
+    "note": "Database-enforced invariants are delivered. Static rewrite governance and performance evidence remain mandatory unfinished components.",
+    "checks": [
+      "test -f openbank-ledger-service/src/test/kotlin/com/openbank/ledger/integration/LedgerStorageInvariantIT.kt && echo LedgerStorageInvariantIT.kt  # storage-invariant integration proof",
+      "grep -n 'id: ledger-journal-rewrite-declared' -A4 .github/gates/gates.yaml | grep 'mode: enforced'  # required enforced journal-rewrite gate"
+    ]
+  },
+  "0373": {
+    "file": "0373-production-durability-profile-synchronous-quorum-for-ledger-class-databases-and-a-replicated-kafka.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Three-instance Postgres and three-broker Kafka configuration are present; later ledger quorum/replication slices also exist.",
+    "remaining_gap": "The DR log has no dated acknowledged-but-lost drill entry proving the durability profile under failure.",
+    "followup": "none — a dated acknowledged-but-lost durability drill is still absent",
+    "note": "The replicated infrastructure profile is implemented. Its mandatory failure drill has not been recorded, so repository delivery remains partial rather than operationally proven.",
+    "checks": [
+      "git grep -n 'instances: 3' -- openbank-infra/gitops/components/ledger/postgres.yaml openbank-infra/gitops/components/kafka/kafka.yaml  # replicated stateful profile",
+      "grep -n 'acknowledged-but-lost' docs/bcp/dr-test-log.md  # required dated durability drill entry"
+    ]
+  },
+  "0374": {
+    "file": "0374-payment-admission-one-ordered-pre-execution-control-chain-with-a-generic-hold.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The shared admission chain, domestic-payment adoption, generic HELD state and AML four-eyes integration exist.",
+    "remaining_gap": "Not every mandated rail/limit/AML/fraud path is adopted and payment-admission-chain-adopted is not registered.",
+    "followup": "none — all mandated rails and the enforced payment-admission adoption gate remain",
+    "note": "The ordered control chain has a real shared implementation and initial rail adoption. Fleet-wide money-path admission is not enforced, leaving later phases incomplete.",
+    "checks": [
+      "git grep -n -E 'PaymentAdmissionChain|AdmissionHold' -- 'openbank-*/src/main/**'  # shared admission chain and hold",
+      "grep -n 'id: payment-admission-chain-adopted' -A4 .github/gates/gates.yaml | grep 'mode: enforced'  # required enforced fleet-adoption gate"
+    ]
+  },
+  "0375": {
+    "file": "0375-delegated-capabilities-are-grantable-only-where-an-enforcer-and-an-ownership-oracle-are-declared.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0376": {
+    "file": "0376-ongoing-screening-by-delta-a-monitored-subject-registry-in-sanctions-service.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0377": {
+    "file": "0377-fraud-decisioning-covers-every-value-moving-operation-code-derived-scope-a-typed-risk-context-and-account-control-events.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0378": {
+    "file": "0378-fraud-decision-hot-path-a-measured-throughput-budget-sender-slot-online-state-keyed-payee-pseudonyms-and-gated-learning-signals.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0379": {
+    "file": "0379-compliance-posture-derived-trace.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0380": {
+    "file": "0380-eu-passporting-common-foundation-and-country-packs.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0381": {
+    "file": "0381-bank-business-planning-and-stress-scenarios.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0382": {
+    "file": "0382-in-cluster-read-only-alertmanager-digest.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The GET-only relay, daily CronJob, S3/IAM integration and restrictive network policy are present.",
+    "remaining_gap": "A live daily handoff and scheduled adoption are unproven; the GitHub standing-critical digest workflow remains.",
+    "followup": "#6432 — observe the live in-cluster handoff and retire the GitHub digest workflow",
+    "note": "The in-cluster producer is implemented and scheduled in GitOps. The operational cutover is incomplete while the old GitHub digest producer remains and no live handoff evidence is recorded.",
+    "checks": [
+      "git grep -n 'kind: CronJob' -- openbank-infra/gitops/components/alert-digest  # in-cluster scheduled digest",
+      "git ls-files .github/workflows/standing-critical-digest.yml  # prints nothing when the GitHub digest producer is retired"
+    ]
+  },
+  "0383": {
+    "file": "0383-customer-authorised-mcp-channel-dpop-bound-delegation-layered-throttling-propose-only-writes-confirmed-by-sca-in-the-app.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0384": {
+    "file": "0384-customer-mcp-channel-observability-bounded-telemetry-admin-view-warehouse-history-and-abuse-signals-before-the-route-opens.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0385": {
+    "file": "0385-customer-mcp-client-admission-tiers-and-phishing-resistant-cross-device-authentication-at-the-authorize-endpoint.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0386": {
+    "file": "0386-continuous-autonomous-red-team-on-ephemeral-targets-every-exploit-becomes-a-permanent-regression-test.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0387": {
+    "file": "0387-public-web-read-tool-for-governed-agents-hosted-browser-renderer-behind-a-fetch-broker.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0388": {
+    "file": "0388-trace-contract-evidence-conventions-and-the-test-jvm-heap-budget.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "TraceContractProfile, sampler/heap conventions, authored docs and the trace-contract-heap ratchet exist; six modules were baselined at decision time and five remain.",
+    "remaining_gap": "Five baseline modules still need explicit test heap declarations and documentation burn-down.",
+    "followup": "#16805 — five baselined modules still need the trace-contract heap burn-down",
+    "note": "The hermetic trace contract and ratchet are delivered. The baseline has shrunk from six to five, but the remaining entries prevent marking the sweep shipped.",
+    "checks": [
+      "test -f .github/scripts/check-trace-contract-heap.py && echo check-trace-contract-heap.py  # trace/heap ratchet",
+      "git grep -n -E '^    \"openbank-(anacredit-service|incentive-service|onboarding-service|security-scanner|vop-service)\"' -- .github/scripts/check-trace-contract-heap.py  # prints nothing when the five remaining baseline modules are drained"
+    ]
+  },
+  "0389": {
+    "file": "0389-operational-knobs-are-configuration-not-pull-requests.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "SAFE-class OpenTofu/runtime/schedule knobs and the enforced configuration inventory are implemented.",
+    "remaining_gap": "The follow-up CI guard for newly hardcoded numeric workflow env values is absent.",
+    "followup": "none — the CI guard against newly hardcoded numeric workflow env values is missing",
+    "note": "Operational tuning is available through governed configuration and registered variables. The companion guard against new numeric literals has not shipped, so the control set is partial.",
+    "checks": [
+      "python3 .github/scripts/check-config-inventory.py  # enforced operational-knob inventory",
+      "git ls-files '.github/scripts/*hardcoded*numeric*' '.github/scripts/*numeric*env*'  # required numeric-env follow-up guard"
+    ]
+  },
+  "0390": {
+    "file": "0390-retire-flaky-test-hunter-qualification-write-target.md",
+    "before": "shipped",
+    "after": "shipped",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0391": {
+    "file": "0391-token-signing-crypto-agility-es256-realm-keys-and-verifier-algorithm-pinning.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0392": {
+    "file": "0392-postings-made-outside-transaction-service-are-recorded-there-as-record-only-transactions.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The transaction-service record-only operation, ledger-origin verification, authorization, alerts and tests exist.",
+    "remaining_gap": "Interest and billing producer clients, the static pairing gate, settlement, runtime/backfill evidence and enforced journal-origin configuration remain incomplete.",
+    "followup": "#17822, #17823, #17826, #17837, #17825 — producer wiring, static gate, settlement, backfill/runtime evidence and journal-origin rollout remain",
+    "note": "The transaction-service record-only operation, ledger-origin verification, authorization, alerts and tests are implemented. Interest and billing producer clients, the static pairing gate, settlement, historical/runtime evidence and the final require-journal-origin rollout remain undelivered.",
+    "checks": [
+      "git grep -n '@Path(\"/api/v1/transactions/record-only\")' -- openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/rest/RecordOnlyTransactionResource.kt  # record-only transaction endpoint",
+      "git grep -n 'RecordOnlyTransactionClient' -- openbank-interest-service/src/main openbank-billing-service/src/main  # required producer clients",
+      "git grep -n 'pocket-posting-record-only' -- .github/gates/gates.yaml  # required static record-only pairing gate",
+      "git grep -n 'require-journal-origin: true' -- openbank-infra/gitops openbank-transaction-service/src/main/resources/application.yaml  # required enforced journal-origin rollout"
+    ]
+  },
+  "0393": {
+    "file": "0393-defer-tail-sampling-until-the-fleet-span-rate-is-measured.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0394": {
+    "file": "0394-generic-offering-model-licensed-entities-distribution-and-core-as-a-service.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "Markets, manifests, offering-axis migrations, governed envelopes and pack-hash stability controls exist.",
+    "remaining_gap": "The market-pack-authoring-parity and market-manifest-signed-references gates are absent.",
+    "followup": "none — market authoring parity and signed manifest-reference gates remain missing",
+    "note": "The generic offering model has substantial production and governance implementation. Two explicitly required parity/signature gates remain undelivered.",
+    "checks": [
+      "git grep -n 'pack-hash-stability' -- .github/gates/gates.yaml  # existing pack-hash stability control",
+      "git grep -n -E 'id: (market-pack-authoring-parity|market-manifest-signed-references)' -- .github/gates/gates.yaml  # required authoring-parity and signed-reference gates"
+    ]
+  },
+  "0396": {
+    "file": "0396-insolvency-as-a-legal-case-type-register-monitoring-and-per-country-insolvency-packs.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0397": {
+    "file": "0397-legal-orders-operating-model-and-a-shared-account-restriction-model.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "libs-restriction, the Ledger fence, legal process handling and Legal Cases UI are implemented.",
+    "remaining_gap": "Legal enforcement must remain disabled until S2b Balance-funded permit issuance; later S3+ adoption is incomplete.",
+    "followup": "#16324, #17926, #6646 — S2b Balance-funded permits and later Legal Orders adoption remain",
+    "note": "The shared restriction model and initial Legal Orders slices are delivered. The posting-permit prerequisite and later adoption phases keep the operating model partial.",
+    "checks": [
+      "test -d openbank-libs-restriction/src/main && echo openbank-libs-restriction  # shared restriction library",
+      "git grep -n -E 'BalanceFundedPermit|BALANCE_FUNDED_PERMIT' -- openbank-ledger-service/src/main openbank-delegation-service/src/main  # required S2b Balance-funded permit issuance"
+    ]
+  },
+  "0398": {
+    "file": "0398-flag-money-path-services-whose-deployed-pin-predates-a-shared-library-security-fix.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0399": {
+    "file": "0399-staff-step-up-authentication-for-high-impact-actions.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "The step_up_required contract, policy/checker, passkey re-authentication UI and focused tests exist.",
+    "remaining_gap": "Step-up is still shadow/rollout limited and D4 end-to-end audit evidence is absent.",
+    "followup": "none — full step-up activation and D4 end-to-end audit evidence remain",
+    "note": "High-impact actions can challenge staff through a real passkey flow. Full activation and the accepted audit-evidence loop are not yet demonstrated.",
+    "checks": [
+      "test -f openbank-admin-ui/src/components/auth/StepUpPrompt.tsx && echo StepUpPrompt.tsx  # passkey challenge UI",
+      "git grep -n -E 'StepUpAudited|step_up_(completed|succeeded)' -- openbank-audit-service/src/main openbank-admin-ui/src  # required D4 step-up audit evidence"
+    ]
+  },
+  "0400": {
+    "file": "0400-customer-spending-mandates-per-account-time-boxed-scopes-and-agent-origin-marking-for-customer-mcp-connections.md",
+    "before": "planned",
+    "after": "partial",
+    "evidence": "McpSpendingMandate, narrowing/expiry enforcement, routes, production required=true, connect defaults and domestic/SEPA initiationOrigin are implemented.",
+    "remaining_gap": "The remaining mandated rail/event scope is incomplete, including initiationOrigin beyond domestic and SEPA payment.",
+    "followup": "none — remaining payment rails and event/origin propagation must adopt the mandate scope",
+    "note": "The customer mandate and enforcement path is live in code and enabled in production configuration. Origin marking has not reached every mandated rail, so the accepted scope remains partial.",
+    "checks": [
+      "git grep -n 'class McpSpendingMandate' -- openbank-delegation-service/src/main  # customer spending-mandate aggregate",
+      "git grep -n 'initiationOrigin' -- openbank-fx-service/src/main openbank-sepa-instant-service/src/main  # required remaining-rail agent-origin marking"
+    ]
+  },
+  "0401": {
+    "file": "0401-signed-approval-receipts-for-customer-mcp-payment-proposals.md",
+    "before": "partial",
+    "after": "partial",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  },
+  "0402": {
+    "file": "0402-trusted-payment-contacts-one-sca-bound-payee-directory-for-retail-and-business-serving-ordinary-payments-and-mcp-mandates.md",
+    "before": "planned",
+    "after": "planned",
+    "evidence": "Repository-wide reference/history inventory and candidate review proved no status correction; the current status is retained conservatively.",
+    "remaining_gap": ""
+  }
+}

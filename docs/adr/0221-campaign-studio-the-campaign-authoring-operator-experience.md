@@ -1,7 +1,8 @@
 ---
 date: 2026-07-29
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — campaign opened and clicked engagement events remain undelivered"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Campaign authoring lives in the admin-ui as a wizard that composes ver
 ---
 
 # ADR-0221 — Campaign Studio: the campaign authoring operator experience
+
+**Delivery audit (2026-12-08).** The authoring and approval experience is real code, not a plan. Campaign opened and clicked event ingestion remains absent, leaving the measurement slice undelivered.
 
 ## Context
 
@@ -120,6 +123,13 @@ would be decorative if a wizard could route around it).
 **Neutral**
 - Nothing here relaxes or extends any engine decision; this ADR is a rendering of ADR-0198/0200/0201/
   0203/0211 into operator UX, and any future conflict is resolved in favour of those ADRs.
+
+## Delivery check
+
+```bash
+git grep -n 'JourneyEditor' -- openbank-admin-ui/src  # campaign journey editor
+git grep -n -E 'CampaignOpened|CampaignClicked|campaign[.]opened|campaign[.]clicked' -- 'openbank-*/src/main/**'  # required engagement event stream
+```
 
 ## Compliance impact
 

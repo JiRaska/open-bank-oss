@@ -1,7 +1,8 @@
 ---
 date: 2026-07-26
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — D4 still has raw fetch calls in admin-ui application pages"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Admin UI gets a components/ui layer on the already-declared Radix+CVA,
 ---
 
 # ADR-0208 — Admin UI consolidation: a primitive layer, one status vocabulary, and an interactive flow explainer
+
+**Delivery audit (2026-12-08).** The visual and explanatory slices are delivered. Raw browser-page fetch calls still falsify the unified data-path decision, so this is partial rather than shipped.
 
 ## Context
 
@@ -148,6 +151,13 @@ competing conventions indefinitely.
 - Auth, the BFF proxy contract, the CSP nonce middleware (ADR-0080) and the bilingual
   requirement are unchanged — D1's primitives must satisfy the existing i18n guard like any
   other component.
+
+## Delivery check
+
+```bash
+git grep -n 'StatusBadge' -- openbank-admin-ui/src  # shared status primitive
+git grep -n 'fetch(' -- 'openbank-admin-ui/src/app/**/page.tsx'  # prints nothing when D4 is complete
+```
 
 ## Compliance impact
 
