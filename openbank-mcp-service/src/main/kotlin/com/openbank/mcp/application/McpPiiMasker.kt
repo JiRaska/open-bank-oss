@@ -153,7 +153,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     private class Key(raw: String?) {
         val norm: String = normalise(raw)
         private val words: Set<String> = keyWords(KNOWN_KEYS[norm] ?: raw.orEmpty())
-        val redacted: Boolean = words.any { it in REDACTED_FIELDS }
+        val redacted: Boolean = norm in PRIVATE_BOOKING_CONTEXTS || words.any { it in REDACTED_FIELDS }
         val iban: Boolean = words.any { it in IBAN_FIELDS }
     }
 
@@ -203,6 +203,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
     internal companion object {
         const val MASK = "***"
+
+        // Transaction booking metadata is required by reconciliation, never by the MCP tools.
+        private val PRIVATE_BOOKING_CONTEXTS = setOf("sourcebookingcontext", "targetbookingcontext")
         const val MASK_PREFIX = "****"
         const val IBAN_TAIL = 4
         const val REDACTED_KEY_PREFIX = "redacted-"
@@ -428,6 +431,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         val CANONICAL_KEYS: List<String> = listOf(
             // structure
             "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingContext",
+            "sourceBookingContext", "targetBookingContext",
             "productRevision", "standing", "grantedAccounts",
             // markets.* passes through the Catalog passport grant page and simulation DTOs.
             // Decision evidence (the actor IDs, reference and reasons) stays outside the allow-list.

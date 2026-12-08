@@ -27,6 +27,15 @@ class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
 
     @Retry(maxRetries = 3, delay = 500, jitter = 100)
     @Timeout(2000)
+    fun postBranchPayment(request: BranchPaymentRequest, synthetic: Boolean): Uni<BranchPaymentReceipt> =
+        if (synthetic) {
+            ledgerClient.postSyntheticBranchPayment(request, SyntheticTaint.headerValue())
+        } else {
+            ledgerClient.postBranchPayment(request, null)
+        }
+
+    @Retry(maxRetries = 3, delay = 500, jitter = 100)
+    @Timeout(2000)
     @CircuitBreaker(requestVolumeThreshold = 5, failureRatio = 0.5, delay = 10000)
     fun postBookedJournal(request: BookedJournalRequest): Uni<JournalResponse> = ledgerClient.postBookedJournal(
         request,
