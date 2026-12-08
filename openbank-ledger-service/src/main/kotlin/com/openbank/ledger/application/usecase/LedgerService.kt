@@ -107,7 +107,7 @@ class LedgerService(
         // Checked BEFORE the period lock so replaying an entry that was legitimately booked while
         // the year was still open stays idempotent even after the year is later attested.
         journalRepository.findByIdempotencyKey(command.idempotencyKey)?.let {
-            return PostJournalOutcome(it.verifyReplayOrigin(command), replayed = true)
+            return PostJournalOutcome(it.verifyReplay(command), replayed = true)
         }
 
         // Day lock (ADR-0207 D3) runs BEFORE the year check because the day is the tighter
@@ -165,6 +165,7 @@ class LedgerService(
             synthetic = command.synthetic,
             origin = command.origin,
             bookingAttribution = command.bookingAttribution,
+            branchBookId = command.branchBookId,
         ).post()
 
         // Cross-check that we actually validated every account that the entry references.
@@ -200,13 +201,30 @@ class LedgerService(
             .any { it.message?.contains("ledger_idempotency", ignoreCase = true) == true }
         if (!isIdempotencyKeyConflict) throw e
         return journalRepository.findByIdempotencyKey(command.idempotencyKey)
-            ?.verifyReplayOrigin(command) ?: throw e
+            ?.verifyReplay(command) ?: throw e
     }
 
-    private fun JournalEntry.verifyReplayOrigin(command: PostJournalCommand): JournalEntry {
+    private fun JournalEntry.verifyReplay(command: PostJournalCommand): JournalEntry {
         checkConflict(synthetic == command.synthetic) { "Idempotency key is bound to a different journal origin" }
         checkConflict(bookingAttribution == command.bookingAttribution) {
             "Idempotency key is bound to a different booking attribution"
+        }
+        checkConflict(branchBookId == command.branchBookId) { "Idempotency key is bound to a different book" }
+        if (branchBookId != null) {
+            checkConflict(
+                transactionId == command.transactionId &&
+                    entryDate == command.entryDate &&
+                    valueDate == command.valueDate &&
+                    lines.size == command.lines.size &&
+                    lines.zip(command.lines).all { (line, requested) ->
+                        line.glAccountId == requested.glAccountId &&
+                            line.side == requested.side &&
+                            line.amount == Money.of(requested.amount, requested.currencyCode) &&
+                            line.baseAmount == Money.of(requested.baseAmount, requested.baseCurrencyCode) &&
+                            line.subAccountId == requested.subAccountId &&
+                            line.fxRate?.stripTrailingZeros() == requested.fxRate?.stripTrailingZeros()
+                    },
+            ) { "Idempotency key is bound to a different branch posting" }
         }
         return this
     }
@@ -222,6 +240,7 @@ class LedgerService(
                 entryNumber = entry.entryNumber!!,
                 transactionId = entry.transactionId,
                 entryDate = entry.entryDate,
+                branchBookId = entry.branchBookId,
                 lineCount = entry.lines.size,
                 occurredAt = clock.instant(),
             ),
@@ -236,6 +255,10 @@ class LedgerService(
         // read POSTED here) is closed by the conditional status flip in saveReversal.
         if (original.status != JournalStatus.POSTED) {
             throw JournalReversalConflictException("Journal ${original.id} is not POSTED — already reversed")
+        }
+
+        if (original.lines.any { isInterBranchClearingAccount(it.glAccountId) }) {
+            throw JournalReversalConflictException("Inter-branch clearing requires a paired Transaction reversal")
         }
 
         // Period lock (#869): a reversal inherits the original entry's date (reverse() preserves
@@ -279,6 +302,7 @@ class LedgerService(
                     aggregateId = reversal.id,
                     version = reversal.version,
                     originalJournalId = original.id,
+                    branchBookId = reversal.branchBookId,
                     transactionId = original.transactionId,
                     reason = command.reason,
                     occurredAt = clock.instant(),
@@ -400,6 +424,7 @@ class LedgerService(
                         journalEntryId = entry.id,
                         transactionId = entry.transactionId,
                         entryDate = entry.entryDate,
+                        branchBookId = entry.branchBookId,
                         occurredAt = clock.instant(),
                     ),
                 ),

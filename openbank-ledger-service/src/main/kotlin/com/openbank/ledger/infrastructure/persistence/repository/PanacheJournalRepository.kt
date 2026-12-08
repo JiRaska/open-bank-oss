@@ -388,6 +388,7 @@ class PanacheJournalRepository(
         it.bookingContextVersionId = bookingAttribution?.contextVersionId
         it.bookingMode = bookingAttribution?.mode?.name
         it.bookingBranchId = bookingAttribution?.branchId
+        it.branchBookId = branchBookId
         it.originKind = origin?.kind?.name
         it.originRecordId = origin?.sourceRecordId
         it.originSubmitter = origin?.authenticatedSubmitter
@@ -432,6 +433,7 @@ class PanacheJournalRepository(
                 bookingBranchId,
             )
         },
+        branchBookId = branchBookId,
         origin = originKind?.let { kind ->
             com.openbank.ledger.domain.model.JournalOrigin(
                 com.openbank.ledger.domain.model.JournalOriginKind.valueOf(kind),

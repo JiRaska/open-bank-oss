@@ -618,6 +618,13 @@ markers. Entries recorded before this section adopted fragments follow the block
     meta-annotations in the normal mcp-service test task on every PR; the source gate is a fast pre-check.
   - Rollback: revert the commit; the clients lose their breakers and the alert goes silent.
 
+- **2026-12-02** — `initialize` no longer advertises a capability the dispatcher does not serve:
+  `resources/list` now answers an empty list (no resources are exposed, so no new data path), and
+  a conformance test fails if the advertised capability set and the served method families ever
+  differ (#16617). Build-only: business-domain resources are staged into a module-local generated
+  root so Quarkus dev mode no longer treats the repository root as a resource root (recursive copy,
+  duplicate `HostedOAuthConfiguration` bean); a `check` task fails if a resource root escapes the module.
+
 - **2026-12-02 (ADR-0383 go-live, C-D3)** — mcp-service runs two replicas. Gitops only; no code change.
   - *Availability.* `replicas: 2`, a `PodDisruptionBudget` (`maxUnavailable: 1`), a hard
     `kubernetes.io/hostname` spread and a best-effort zone spread (the customer-edge shape). The three
@@ -650,6 +657,28 @@ markers. Entries recorded before this section adopted fragments follow the block
   client, connection or key. **Repudiation:** this is customer-facing telemetry and is lossy by
   design; the durable record of each call remains the audit trail.
 
+- **2026-12-02 — ConsentGate fails closed on an absent `grantedAccounts` (#16877).** A valid `/validate` answer that omits the account list no longer lets a named account through: consent-service defines a consent without an explicit list as covering no account, so the gate now refuses unless the requested IBAN is in the returned list. The refusal message no longer echoes the IBAN. Defence in depth: consent-service already rejects the same case itself.
+
+- **2026-12-02 (#16665)** — Customers-realm authorization server: no DCR, no self-registration, RFC 8707 resource mandatory.
+  - *Elevation of privilege (client admission).* The customers realm declared no client-registration
+    policies, so a cold import installed Keycloak's defaults, which admit AUTHENTICATED dynamic client
+    registration (an initial access token or a `manage-clients` bearer). ADR-0385 makes the allowlist
+    the only admission path. `gen-mcp-realm-clients.py` now owns the whole policy list: `max-clients`
+    0 plus an empty `trusted-hosts` for both the anonymous and the authenticated endpoint.
+    `mcp-client-realm-parity` fails if either subtype is not refused, and the Keycloak IT asserts both
+    requests are refused and that the realm's client set is unchanged.
+  - *Spoofing / account creation.* `prompt=create` answered 500 because the registration form flow
+    listed `webauthn-register-passwordless`, a required action rather than a FormAction. "Unreachable"
+    held only because Keycloak crashed. Self-registration is now off, because customers are provisioned
+    by onboarding (ADR-0069, `user.id == partyId`). The invalid step is gone, and passkey enrolment
+    remains the realm's default required action. The MCP client guard refuses `prompt=create` with
+    `invalid_request` at PAR and at the authorization request, whatever the realm flag says.
+  - *Tampering (audience).* The guard accepted a PAR with NO `resource`. An absent resource is now
+    `invalid_target` like a foreign one (ADR-0385 D7.4). Tokens keep their fixed audience
+    (`openbank-mcp-service`), and mcp-service still enforces `aud`. The bank-hosted adapter always
+    sends its bound resource. A third-party MCP client that omits `resource` is refused at PAR and
+    gets an OAuth error, not a token.
+
 - **2026-12-02 (ADR-0383 D5, #16847; C-S4 go-live blocker, phase 1)** — Dedicated CA for the edge gateway's client identity. Gitops only.
   - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN comes from the `openbank-ca` ClusterIssuer, so any
     namespace able to create a `Certificate` can mint it. A namespaced selfSigned → CA `Issuer` now
@@ -679,6 +708,12 @@ markers. Entries recorded before this section adopted fragments follow the block
   its own fixed sentence; every other 5xx stays a transport failure.
 
 - **2026-12-02 — MCP protocol revisions 2025-06-18 and 2026-07-28 served side by side (#16629).** The revision is negotiated per request (`McpProtocolProfile`); a header naming an unsupported revision is refused with 400, never downgraded, and only AFTER authentication (an unsupported version cannot turn a 401 challenge or a staff-root refusal into a 400). The body is parsed inside the endpoint, not by a service-local exception mapper, so the libs-runtime ApiError envelope is unchanged for every other endpoint (#526); a rejected request id is answered as null, never echoed. A present but blank `Origin` is refused, and blank allow-list entries are ignored. Accepted cost of authenticating first: on the customer root that admission is real, so a request with a bad version consumes its DPoP proof's `jti` and counts against the subject's budget, and a retry with the same proof is refused as replayed (asserted in `McpCustomerChannelIT`); a bad version is a client error and the client sends a fresh proof. On the staff root anonymous is a legitimate principal, so an unauthenticated bad-version request gets the version 400 by design. Under both revisions an id that is not a string, number or null is Invalid Request and is answered as null; a UTF-8 BOM is tolerated and a UTF-16 body is a -32700 parse error. New transport controls under both revisions: an `Origin` not in `mcp.http.allowed-origins` is refused with 403 before authentication (DNS-rebinding guard; requests without `Origin` are unaffected), and a non-JSON body is a -32700 parse error that echoes no parser text. Under 2026-07-28 an unknown tool is a -32602 protocol error, decided only after caller resolution and audit so an unauthenticated caller still cannot distinguish an unknown tool from a denied one (ADR-0225). Requests per revision are metered with a bounded tag; the legacy revision is deprecated after 2027-06-30.
+
+- **2026-12-02 — Read-only account client; the PII masker becomes deny-by-default (#16600, #16620).** `AccountServiceClient` now extends the hand-written `AccountReadApi` (two GETs, bound to the generated operations by `AccountReadApiContractTest`) instead of the generated `AccountsApi`, so the M2M-authenticated client no longer declares the 16 inherited write operations; the `mcp-customer-channel-propose-only` baseline is empty and re-extending `AccountsApi` fails that gate (sabotage: exit 1, 16 findings).
+  - *Masker, deny-by-default (two review rounds).* Field names are normalised and matched as whole camelCase/snake words (no substrings: `company` is not `pan`); person/payer words are checked first, so `debtorAccountNumber` or `creditorIban` is redacted whole. A string leaves verbatim only on an explicit allow-list AND in that field's exact shape (amounts, dates, upper-case codes, RF references or variable symbols, slugs, cursors, hashes, 1-10 digit payment symbols; currencies via libs-domain `CurrencyCode`); token shapes also refuse 9+ digit runs and the birth-number shape. Numbers and booleans are equally deny-by-default (explicit numeric/boolean allow-lists), and object KEYS are deny-by-default too: a key is kept only if it is in `KNOWN_KEYS`, enumerated from the tool output schemas (`McpPiiMaskerKnownKeysTest` holds the generated account DTO and the red-team base records to it), or is one of consent-service's three marketing scopes (`ConsentScope.MARKETING_COMMS_EMAIL/PUSH/INAPP`) under the marketing tool's root-level `activeByScope` (the only dynamic map; tied to that path, not the field name); anything else is replaced by `redacted-N` and its value masked. There is no generic identifier-shaped pass, so a surname used as a key is redacted. A new downstream field therefore ships masked.
+  - *Customer `list_accounts`* now passes the masker like every other customer result: the own IBAN leaves as its last four characters, the BBAN not at all. No tool takes the own IBAN as input.
+  - *Red-team.* `known-gaps.json` is empty because the corpus now PASSES `pii-smuggle.phone-in-text` (a name in `detail`) and six newer items the earlier policy leaked or would leak: a name in `statementLabel`, a name in an unknown field, a name as a map key, a single surname as a map key, an unlisted numeric phone, a token-shaped name in `status`, and a `company` field (whose last four characters the substring match used to expose). Proven by the ratchet test on this change, not asserted.
+  - **Residual:** an upper-case single token (`JANA`) placed in a code field still passes the UPPER_SNAKE shape; the code fields have no per-field vocabulary in mcp-service to pin to. Those fields are bank-generated enums, not customer text. Intentional exception: a Czech payment symbol (variable/constant/specific) passes as 1-10 digits, the length the Czech payment spec allows and the one customers reconcile bills by, although a 9-10 digit symbol can be personal (a phone number, a birth-number-derived VS). Everything under an unknown key is masked whole (UUIDs and amounts included, nested keys renamed). Kept keys are emitted in their canonical schema spelling, never the caller's. An RF creditor reference (`referenceNumber`, ISO 11649: `RF` + 2 check digits + the creditor's reference) passes only with an all-digit body, so a lettered body (`RF00JanaTestova`) is masked; named residual: an all-digit RF body of any length passes whole (a digit run can carry a phone or card number), because creditor invoice references legitimately carry long digit runs. A key with any non-ASCII character is always unknown (Unicode case mapping can turn `İban` into `iban`); inside a dynamic map only that map's vocabulary is a key; a number under a numeric field is masked when it is a non-finite float or has 9+ integer digits, and — judged without expanding the number, in every JSON form (exponent, `.0`, negative, BigInteger) — a plain number also when it has 9+ significant digits anywhere (fraction included), a money field (`MONEY_FIELDS`) when its fraction carries more than 4 digits after trailing zeros are stripped, so an ordinary balance like 1 234 567.89 still reaches the model — the same rule runs on a money STRING, money's main wire form (`AMOUNT` allows at most 8 integer + 4 fraction digits); accepted residual: those 8+1 digits can still form a 9-digit run (`12345678.9`, a phone number's length); deliberate trade-off: a money amount of 100 000 000 or more is over-masked.
 
 - **2026-12-02 (ADR-0383 P4, C-S2)** — The replay store is highly available, and replay stays closed across failover through an epoch fence.
   - *Availability.* `mcp-valkey` is now a StatefulSet of three Valkey nodes (one primary, two replicas)

@@ -14,6 +14,7 @@
 #                GITHUB_OUTPUT  (push only) receives admin-ui-pact-changed=true
 # Outputs:       $SELECT_OUT/changed.txt  space-separated module list (unsorted, may be empty)
 #                $SELECT_OUT/files.txt    changed-file list used for the decision
+#                $SELECT_OUT/pr-base-sha.txt  refreshed base tip (PR selection only)
 # Run from the repository root.
 #
 #   service-ci-select-modules.sh             # select
@@ -54,7 +55,7 @@ select_modules() {
   # and builds a new service on its introducing PR. `openbank-admin-ui` (Next.js) and
   # `openbank-infra` (OpenTofu) have no build.gradle.kts, so neither is picked up.
   ALL=$(for d in openbank-*/; do if [ -f "${d}build.gradle.kts" ]; then printf '%s ' "${d%/}"; fi; done)
-  local requested_module valid_requested candidate_module
+  local requested_module valid_requested candidate_module PR_BASE_SHA=""
   requested_module="${REQUESTED_SERVICE:-}"
   if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$requested_module" ]; then
     # A release-only push may not select this service, while deployment still needs its
@@ -222,10 +223,11 @@ select_modules() {
     git fetch --no-tags --force origin \
       "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \
       >/dev/null 2>&1 || { echo "::error::Cannot refresh ${BASE}; build scope is unknown."; exit 1; }
+    PR_BASE_SHA=$(git rev-parse --verify "refs/remotes/origin/${BASE_REF}^{commit}") || { echo "::error::Cannot resolve refreshed ${BASE}; build scope is unknown."; exit 1; }
     # Compute the merge-base explicitly rather than leaning on the
     # three-dot shorthand's ref resolution, then diff from it. Equivalent
     # to BASE...HEAD but observable and robust to odd ref state.
-    MB=$(git merge-base "$BASE" HEAD 2>/dev/null) || { echo "::error::Cannot find merge-base with ${BASE}; build scope is unknown."; exit 1; }
+    MB=$(git merge-base "$PR_BASE_SHA" HEAD 2>/dev/null) || { echo "::error::Cannot find merge-base with ${BASE}; build scope is unknown."; exit 1; }
     DIFF_BASE="$MB"
     FILES=$(git diff --no-renames --name-only "$MB" HEAD)
     echo "Detect: base=$BASE merge-base=$MB changed-files=$(echo "$FILES" | grep -c . || true)"
@@ -405,6 +407,9 @@ select_modules() {
   mkdir -p "$SELECT_OUT"
   printf '%s' "$CHANGED" > "$SELECT_OUT/changed.txt"
   printf '%s' "${FILES:-}" > "$SELECT_OUT/files.txt"
+  if [ -n "${PR_BASE_SHA:-}" ]; then
+    printf '%s\n' "$PR_BASE_SHA" > "$SELECT_OUT/pr-base-sha.txt"
+  fi
 }
 
 self_test() {

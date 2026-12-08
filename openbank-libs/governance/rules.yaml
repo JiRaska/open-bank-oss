@@ -330,6 +330,54 @@ change_requirements:
     enforced: enforce                   # ADR-0344 D9: the Kotlin replay test consumes the fixtures
     enforced_since: "2026-10-22"
     ci_producer: ".github/scripts/check-treasury-parity-fixtures.py"
+  security_libs_rollout_lag:
+    # A money-path service whose DEPLOYED GitOps image pin provably predates a registered
+    # SECURITY fix to a shared runtime library it links. The fix is correct and on main, and
+    # every service rebuilt from main picks it up automatically through project(":openbank-libs-*");
+    # a service NOT rebuilt since the fix is still running the vulnerable bytes in its pod, and
+    # nothing says so. Live on 2026-12-01: fc348c7585 (#17755, openbank-libs-runtime
+    # MalformedAcceptHeaderSanitizer) closed a pre-auth 500 fleet-wide, yet
+    # openbank-transaction-service was pinned at sandbox-9e765663 (release #12989, 2026-10-16,
+    # pre-fix) and still 500'd on a malformed Accept header.
+    #
+    # NOT redundant with reconcile. auto-deploy.yml's reconcile DOES detect libs-induced
+    # staleness (pact-version-tree-equivalent.sh walks shared-lib compile inputs since #11597),
+    # but it is a best-effort runtime self-heal with no PR-visible signal: it EXCLUDES
+    # deploy-held services (a held service cannot consume a slot), caps 12/tick, rotates, and
+    # silently re-defers a service the can-i-deploy gate keeps blocking. So a money-path pod can
+    # run a known security-fixed library's OLD bytes indefinitely with nothing making it legible.
+    #
+    # Advisory by design: a fleet DEPLOY-STATE condition is not something a PR author caused or
+    # can fix in their PR, so enforcing it would block the whole queue for a change unrelated to
+    # the lag. The pin tag sandbox-<shortsha> ENCODES the build source commit, so the verdict is
+    # a pure function of the git tree (git rev-parse + merge-base --is-ancestor) — no registry
+    # lookup. A LAG under a deploy_hold is EXPECTED (the hold is the dated, owner-reviewed
+    # accounting) and reported, never failed; a LAG on a NOT-held service is the actionable find.
+    detect: ["each money_path_services GitOps sandbox-<sha> pin vs security_fixes[] touching a shared lib the service's build.gradle.kts links via project(\":<lib>\")"]
+    require:
+      - "every registered security fix to a shared library a money-path service links is an ancestor-or-equal of its deployed pin, OR the service is under a deploy_hold that accounts for the lag"
+      - "the fix is only flagged once it has been on main longer than sla_hours (reconcile's grace window), and only when the pin resolves to a real commit"
+      - "a security_fixes[] entry whose commit is not on main, or does not touch a lib it declares, fails the gate — so the FACT list can only be wrong by OMISSION"
+    gate: security-libs-rollout-lag
+    enforced: advisory                  # ADR-0398
+    target_enforce_date: "2027-06-02"   # ADR-0398: revisit once the held money-path services (transaction #13231/#13888) have had their gated maintenance rollouts and the backlog is provably empty
+    ci_producer: ".github/scripts/check-security-libs-rollout-lag.py"
+    # Shared runtime libraries whose security fixes every linking service must pick up.
+    shared_libs:
+      - openbank-libs-runtime
+      - openbank-libs-domain
+    # Grace window: reconcile (every 3h) closes a non-held lag on its own; only flag a pin that
+    # still predates the fix this many hours after the fix landed on main.
+    sla_hours: 48
+    # Registered security-relevant shared-library fixes — each a FACT (a commit that shipped a
+    # security fix to a shared lib), appended when the advisory/fix lands. `libs` names the
+    # shared modules the fix touches; the gate fails on a stale entry (commit not on main, or not
+    # touching a declared lib).
+    security_fixes:
+      - commit: fc348c7585f3d65702a63fdfdfbafc8c68ac8608
+        issue: "#17755"
+        libs: [openbank-libs-runtime]
+        summary: "sanitize malformed Accept at the Vert.x layer so pre-auth error paths stop 500ing"
   outbox_conformance_it_present:
     detect: ["openbank-*/src/main/**/*.kt extending AbstractOutboxDispatcher (supertype, comments stripped)"]
     require:
@@ -4916,6 +4964,8 @@ security_sensitive_paths:
       - "src/main/kotlin/**/authz/**"
       - "src/main/kotlin/**/*Signer*.kt"
       - "src/main/kotlin/**/*Signature*.kt"
+      - "src/main/kotlin/**/receipt/**"   # ADR-0401 approval-receipt signing, key set and signer selection
+      - "src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"   # ADR-0401 signing input, JCS, DER/JOSE codec
       - "src/main/kotlin/**/*Jwt*.kt"
       - "src/main/kotlin/**/*Mtls*.kt"
       - "src/main/kotlin/**/*Idempoten*.kt"
@@ -5032,6 +5082,7 @@ security_sensitive_paths:
     cardholder: []
   openbank-balance-service:
     auth_crypto_payment:
+      - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerBranchBooksClient.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5205,6 +5256,8 @@ security_sensitive_paths:
     auth_crypto_payment:
       # Authenticated transaction-workload identity gates attributed posting.
       - "src/main/kotlin/**/LedgerResource.kt"
+      - "src/main/kotlin/**/BranchPaymentPlan.kt"
+      - "src/main/kotlin/**/BranchPaymentResource.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       # ADR-0365: own-book posting, payload identity, startup binding and four-eyes controls.
       - "src/main/kotlin/**/Pension*.kt"

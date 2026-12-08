@@ -773,3 +773,13 @@ A stopped consumer must remain observable and recoverable. The changed input cha
 declares retry/dead-letter handling with its service topic and write ACL. Recovery
 tests cover the Kafka projection; the reporting worker separately verifies the frozen
 source digest and replays without querying customer services.
+
+## ADR-0380 B2 — Ledger trusts Transaction as the synthetic-origin relay for branch payments
+
+Ledger grants Transaction's verified service-account client synthetic-origin relay only on `/api/v1/journals/branch-payments/synthetic`. The branch-payment workflow forwards the origin persisted with the payment. The OPA action set and service-wide synthetic allowlist stay unchanged.
+
+**Spoofing / tampering.** A stolen Transaction credential could mark a branch payment synthetic and so
+drop it from Ledger's BUSINESS aggregates. The matched resource method checks the verified client, and
+the receipt binds the origin so a retry with a different origin conflicts. Residual risk: the credential
+remains the control for this route. Rotate it on suspicion. Rollback: removing the matched-method grant
+makes the synthetic path refuse the claim.

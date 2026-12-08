@@ -133,6 +133,14 @@ class DelegationEventPactBrokerProviderVerificationTest {
     @State("an APPROVED payment proposal exists for the customer")
     fun approvedProposal() = Unit
 
+    // ADR-0400 — the HTTP mandate interactions are seeded by the proposal broker twin; listed here
+    // so the single broker class covers the union of the folder states (replay parity).
+    @State("an MCP grant allowed to make a payment proposal has a spending mandate")
+    fun mandateGrantWithMandate() = Unit
+
+    @State("an MCP grant allowed to make a payment proposal exists for the customer")
+    fun mandateGrantWithoutMandate() = Unit
+
     @PactVerifyProvider("a DelegationActivated event for an account")
     fun produceAccountActivated(): String = objectMapper.writeValueAsString(
         DelegationActivated(
