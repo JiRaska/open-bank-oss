@@ -101,6 +101,10 @@ quarkus:
       url: ${SANCTIONS_SERVICE_URL:http://localhost:8123}
       connect-timeout: 3000
       read-timeout: 5000
+    legal-process-service:
+      url: ${LEGAL_PROCESS_SERVICE_URL:http://localhost:8191}
+      connect-timeout: 2000
+      read-timeout: 3000
     # Issue #668: unauthenticated read of product-catalog reference data at account-open time.
     "product-catalog-api":
       # `openbank-product-catalog:8080` resolved to nothing and named the wrong port — the
@@ -274,8 +278,8 @@ mp:
       tls:
         verification: none
       enabled: false
-  # Local development only: no data-box store exists locally. NEVER set this to false in any
-  # deployed environment — production requires a VERIFIED court notice to open a protected account.
+  # Local development only: no legal-process evidence store is expected at localhost. NEVER set
+  # this to false in any deployed environment — production requires a VERIFIED court notice to open a protected account.
   openbank:
     protected-account:
       require-verified-notice: false
@@ -342,8 +346,8 @@ openbank:
     dispatch-enabled: true
   # o.s.ř. §304c protected accounts. product-id (the fee-free product a protected account is
   # opened under) has no default and is read as Optional: unset, approval fails closed.
-  # require-verified-notice stays true in every deployed environment: until the inbound data-box
-  # store is reachable (#18064) every notice is UNVERIFIED, so nothing can be opened.
+  # require-verified-notice stays true in every deployed environment. Verification calls the
+  # legal-process evidence store; unavailable, ambiguous or non-VERIFIED answers fail closed.
   protected-account:
     require-verified-notice: ${OPENBANK_PROTECTED_ACCOUNT_REQUIRE_VERIFIED_NOTICE:true}
 

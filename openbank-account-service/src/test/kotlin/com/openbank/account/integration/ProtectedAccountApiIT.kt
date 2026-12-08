@@ -4,9 +4,11 @@
 
 package com.openbank.account.integration
 
+import com.openbank.account.application.port.out.CourtNoticeVerificationPort
 import com.openbank.account.application.port.out.DirectoryPage
 import com.openbank.account.application.port.out.DirectoryParty
 import com.openbank.account.application.port.out.PartyDirectoryPort
+import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -57,11 +59,19 @@ class StubPartyDirectory : PartyDirectoryPort {
     }
 }
 
+@Alternative
+@ApplicationScoped
+class VerifiedCourtNotice : CourtNoticeVerificationPort {
+    override suspend fun verify(sourceMessageId: String, courtReference: String, debtorPartyId: UUID) =
+        NoticeVerification.VERIFIED
+}
+
 /**
  * Drives the protected-account flow through real HTTP (a reactive Panache repo needs the Vert.x
  * context only a request carries) and asserts rows, the newly opened account and outbox events
- * with plain JDBC. Notice verification is switched OFF in this profile (the data-box store is not
- * on main); [ProtectedAccountVerifiedNoticeIT] holds the production setting.
+ * with plain JDBC. The production verification requirement stays ON; a deterministic test
+ * alternative supplies the verified legal-process result. [ProtectedAccountVerifiedNoticeIT]
+ * holds the unverified negative control.
  */
 @QuarkusTest
 @TestProfile(ProtectedAccountApiIT.Profile::class)
@@ -71,10 +81,11 @@ class ProtectedAccountApiIT {
 
         override fun getConfigOverrides() = mapOf(
             "openbank.protected-account.product-id" to PRODUCT,
-            "openbank.protected-account.require-verified-notice" to "false",
+            "openbank.protected-account.require-verified-notice" to "true",
         )
 
-        override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(StubPartyDirectory::class.java)
+        override fun getEnabledAlternatives(): MutableSet<Class<*>> =
+            mutableSetOf(StubPartyDirectory::class.java, VerifiedCourtNotice::class.java)
 
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
@@ -111,7 +122,7 @@ class ProtectedAccountApiIT {
         json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(200)
             .extract().jsonPath().also {
                 assertThat(it.getString("courtNoticeRecordedBy")).isEqualTo("legal-multi")
-                assertThat(it.getString("courtNoticeVerification")).isEqualTo("UNVERIFIED")
+                assertThat(it.getString("courtNoticeVerification")).isEqualTo("VERIFIED")
                 assertThat(it.getString("courtNoticeEnforcedAccount")).isEqualTo("456/0300")
             }
 

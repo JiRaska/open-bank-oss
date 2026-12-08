@@ -42,6 +42,7 @@ needs the debtor's signed document and is confirmed by a second identity.
 |---|---|---|
 | `openbank.protected-account.product-id` | none | Fee-free product the account is opened under. Unset: approval fails closed. |
 | `openbank.protected-account.require-verified-notice` | `true` | `false` only in `%dev`. Never in a deployed environment. |
+| `quarkus.rest-client.legal-process-service.url` | `http://localhost:8191` | Set `LEGAL_PROCESS_SERVICE_URL` to the deployed evidence-query service; unavailable means UNVERIFIED. |
 
 ## Runbook
 
@@ -51,9 +52,11 @@ needs the debtor's signed document and is confirmed by a second identity.
   Check `openbank.protected_account.escalation.failures` and the log line
   `protected-account deadline escalation failed for request <id>`; fix or escalate that row by
   hand. The other requests are still being escalated.
-- **Approval answers 409 `COURT_NOTICE_UNVERIFIED`.** The court notice was not matched to an
-  inbound data-box message naming this debtor. Expected until the data-box verification adapter
-  is live; do not switch `require-verified-notice` off in production.
+- **Approval answers 409 `COURT_NOTICE_UNVERIFIED`.** The court notice was not matched to one
+  signature-verified inbound data-box message with the same court reference and a legal-intake
+  attestation naming this debtor, or legal-process was unavailable. Confirm the receipt extraction
+  and attestation in legal-process and check `LEGAL_PROCESS_SERVICE_URL`; do not switch
+  `require-verified-notice` off in production.
 - **Approval answers 422 and the request stays `OPENING`.** The opened account did not belong to
   the debtor or product, or the debtor did not match the party directory. Nothing was recorded;
   investigate before the approver retries.
