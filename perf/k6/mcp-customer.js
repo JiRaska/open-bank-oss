@@ -51,7 +51,7 @@
 // few calls before the burst (it is not assumed to be 1), but the metric name is unverified.
 import http from "k6/http";
 import { check, fail } from "k6";
-import { Counter } from "k6/metrics";
+import { Counter, Rate, Trend } from "k6/metrics";
 
 function flag(name) {
   const v = __ENV[name];
@@ -93,6 +93,19 @@ const throttled = new Counter("mcp_throttled_total");
 const breaches = new Counter("mcp_contract_breaches");
 const invalidSamples = new Counter("mcp_invalid_samples");
 const orderViolations = new Counter("mcp_limiter_after_policy_violations");
+// SLO-shaped read-tool series (the tools the mcp-customer SLO measures; propose_payment is outside it).
+const readDuration = new Trend("mcp_read_tool_duration", true);
+const readUnavailable = new Rate("mcp_read_tool_unavailable");
+
+// Customer-channel SLO (ADR-0384 D6, #17704). Source of truth: openbank-libs/governance/rules.yaml
+// `slo.services.openbank-mcp-service`, rendered as
+// openbank-infra/gitops/components/observability/pyrra-slo-mcp-customer.yaml:
+//   availability_target 99.9 %  over read_tools  -> unavailable rate < 0.001
+//   latency_target_percent 95 % within latency_bucket_seconds 1.073741824 -> p(95) < 1073.741824 ms
+// Restated here because k6 cannot read either file; change them together.
+const SLO_READ_TOOLS = ["get_balance", "get_payment_proposal_status", "list_accounts", "list_transactions"];
+const SLO_P95_MS = 1073.741824;
+const SLO_MAX_UNAVAILABLE_RATE = 0.001;
 
 export const options = {
   // Keep only non-identifying system tags; never let a URL, token or account id become a tag.
@@ -126,6 +139,10 @@ export const options = {
     ...(ENFORCE_ORDER ? { mcp_limiter_after_policy_violations: ["count==0"] } : {}),
     // Advisory latency tripwires, like every perf threshold here (ADR-0243).
     "http_req_duration{scenario:tool_mix}": ["p(95)<500", "p(99)<1500"],
+    // The SLO itself, over the read tools only (constants above cite the source). A run that would
+    // already burn the SLO at this load fails, independent of the tighter advisory tripwires.
+    mcp_read_tool_duration: [`p(95)<${SLO_P95_MS}`],
+    mcp_read_tool_unavailable: [`rate<${SLO_MAX_UNAVAILABLE_RATE}`],
   },
 };
 
@@ -240,6 +257,10 @@ export function toolMix() {
       breaches.add(1, { tool, kind: "propose-claims-execution" });
     }
     return;
+  }
+  if (SLO_READ_TOOLS.includes(tool)) {
+    readDuration.add(res.timings.duration);
+    readUnavailable.add(!isToolOk(res));
   }
   if (!isToolOk(res)) {
     // A read tool failing is an invalid sample (unseeded consent, downstream down), not a latency.
