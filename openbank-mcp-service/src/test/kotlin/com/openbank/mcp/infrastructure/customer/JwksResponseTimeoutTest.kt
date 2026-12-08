@@ -7,7 +7,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.quarkus.oidc.common.OidcRequestFilter
 import io.vertx.core.buffer.Buffer
-import io.vertx.core.http.HttpRequest
+import io.vertx.ext.web.client.HttpRequest
 import org.junit.jupiter.api.Test
 
 class JwksResponseTimeoutTest {
