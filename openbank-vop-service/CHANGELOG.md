@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.5](https://github.com/JiRaska/open-bank-oss/compare/vop-service-v0.5.4...vop-service-v0.5.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* **fleet:** apply trace sampling ratios to PSD2, TPP and VoP ([#17944](https://github.com/JiRaska/open-bank-oss/issues/17944)) ([6b4aab2](https://github.com/JiRaska/open-bank-oss/commit/6b4aab2deac0530c4342f21896be1241106602f2))
+
 ## [0.5.4](https://github.com/JiRaska/open-bank-oss/compare/vop-service-v0.5.3...vop-service-v0.5.4) (2026-11-14)
 
 
