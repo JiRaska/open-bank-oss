@@ -3039,6 +3039,7 @@ class CustomerEdgeResource(
         idempotencyKey: String?,
         scaChallengeId: String?,
         scaBinding: ProposalScaBinding? = null,
+        initiationOrigin: (() -> Map<String, Any?>)? = null,
     ): Response {
         val customer = customer()
         // Read the debtor with Jackson (same last-wins semantics as the upstream) so the value we
@@ -3173,12 +3174,14 @@ class CustomerEdgeResource(
             settleDelegatedSpend(reservation, customer, ReservationDisposition.RELEASE)
             return it
         }
+        // ADR-0400 D7: resolved only now, after the SCA gate ran the proposal's approve CAS.
+        val railBody = withInitiationOrigin(enriched, initiationOrigin?.invoke())
         val created = if (reservation != null && delegatedPaymentBoundCreateEnabled) {
             DelegatedBoundCreate.create(
                 upstream,
                 objectMapper,
                 domesticPaymentServiceUrl,
-                enriched,
+                railBody,
                 reservation,
                 customer.partyId.toString(),
                 boundCreateSleeper,
@@ -3187,7 +3190,7 @@ class CustomerEdgeResource(
             val legacy = upstream.post(
                 "$domesticPaymentServiceUrl/api/v1/domestic-payments",
                 customer.partyId.toString(),
-                enriched,
+                railBody,
                 idempotencyKey,
             )
             val accepted = legacy.statusInfo.family == Response.Status.Family.SUCCESSFUL
@@ -3698,6 +3701,7 @@ class CustomerEdgeResource(
             ),
         )
         // Order: SCA consumed (inside the gate) -> store approve CAS -> only then the payment.
+        var approvedBody: String? = null
         val binding = ProposalScaBinding(
             mapOf("approvalRequestId" to proposal.approvalRequestId, "payloadSha256" to proposal.payloadSha256),
         ) {
@@ -3708,6 +3712,7 @@ class CustomerEdgeResource(
                 "mcp-proposal-approve-$id-${scaChallengeId?.trim()}",
             )
             if (approved.statusInfo.family == Response.Status.Family.SUCCESSFUL) {
+                approvedBody = approved.entity as? String
                 null
             } else if (approved.statusInfo.family == Response.Status.Family.SERVER_ERROR) {
                 // A transient store failure is retryable with a fresh SCA, not a conflict.
@@ -3718,11 +3723,20 @@ class CustomerEdgeResource(
         }
         // The idempotency key is the proposal id: a retry after a failed payment replays, never pays twice.
         val idempotencyKey = "mcp-proposal-$id"
+        // ADR-0400 D7: the rail stores and publishes where this payment came from. The binding runs
+        // the approve CAS before the rail call, so approvedBody is set whenever a payment is made.
+        val origin: () -> Map<String, Any?> = { mcpOrigin(proposal, approvedBody) }
         val created = when (proposal.operationType) {
             "DOMESTIC_PAYMENT" ->
-                initiateDomesticPayment(proposal.domesticBody(objectMapper), idempotencyKey, scaChallengeId, binding)
+                initiateDomesticPayment(
+                    proposal.domesticBody(objectMapper),
+                    idempotencyKey,
+                    scaChallengeId,
+                    binding,
+                    origin,
+                )
             "SEPA_PAYMENT" ->
-                initiateSepaPayment(proposal.sepaBody(objectMapper), idempotencyKey, scaChallengeId, binding)
+                initiateSepaPayment(proposal.sepaBody(objectMapper), idempotencyKey, scaChallengeId, binding, origin)
             CustomerMcpProposal.OWN_ACCOUNT_TRANSFER -> {
                 val destination = requireNotNull(proposal.destinationAccountId)
                 val transfer = TransferRequest(
@@ -3806,6 +3820,33 @@ class CustomerEdgeResource(
     }
 
     /**
+     * ADR-0400 D7 — the agent-origin reference for an approved proposal: identifiers only. The
+     * mandate id and revision come from the store's approve answer (the mandate the approval was
+     * checked against) and are omitted when that answer carries none.
+     */
+    private fun mcpOrigin(proposal: CustomerMcpProposal, approvedBody: String?): Map<String, Any?> {
+        val approved = approvedBody?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }
+        val mandateId = approved?.get("mandateId")?.takeIf { it.isTextual }?.asText()
+        val mandateRevision = approved?.get("mandateRevision")?.takeIf { it.isIntegralNumber }?.asLong()
+        return buildMap {
+            put("channel", "MCP_PROPOSAL")
+            put("proposalId", proposal.id.toString())
+            put("mcpClientId", proposal.mcpClientId)
+            if (mandateId != null && mandateRevision != null) {
+                put("mandateId", mandateId)
+                put("mandateRevision", mandateRevision)
+            }
+        }
+    }
+
+    private fun withInitiationOrigin(railBody: String, origin: Map<String, Any?>?): String {
+        if (origin == null) return railBody
+        val node = EdgeJson.decimalReader(objectMapper).readTree(railBody) as ObjectNode
+        node.set<JsonNode>("initiationOrigin", objectMapper.valueToTree(origin))
+        return objectMapper.writeValueAsString(node)
+    }
+
+    /**
      * Require the customer's own app session for MCP connect and proposal actions. Excludes
      * delegated (`act`) tokens, other clients and business acting-for contexts.
      */
@@ -3858,6 +3899,7 @@ class CustomerEdgeResource(
         idempotencyKey: String?,
         scaChallengeId: String?,
         scaBinding: ProposalScaBinding? = null,
+        initiationOrigin: (() -> Map<String, Any?>)? = null,
     ): Response {
         val customer = customer()
         val debtor = parseDebtorAccountId(objectMapper, body)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -3896,10 +3938,12 @@ class CustomerEdgeResource(
         scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepa", scaBinding)?.let {
             return it
         }
+        // ADR-0400 D7: resolved only now, after the SCA gate ran the proposal's approve CAS.
+        val railBody = withInitiationOrigin(enriched, initiationOrigin?.invoke())
         val resp = upstream.post(
             "$sepaPaymentServiceUrl/api/v1/sepa-payments",
             customer.partyId.toString(),
-            enriched,
+            railBody,
             idempotencyKey,
         )
         auditPayment(resp, customer, "payments.sepa", amount, currency, creditorIban, scaChallengeId)

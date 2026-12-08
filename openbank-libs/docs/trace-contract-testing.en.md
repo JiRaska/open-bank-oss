@@ -23,3 +23,20 @@ consume span exists.
 
 Both helpers count as one successful assertion on the contract and refuse an empty
 span list at construction.
+
+## The test sampler is pinned to `always_on`
+
+`openbank-libs-testing` ships `META-INF/microprofile-config.properties` with
+`%test.quarkus.otel.traces.sampler=always_on` at `config_ordinal=260` (#17923). Every
+service depends on it for tests only, so every `@QuarkusTest` records every span no
+matter what sampler the service runs in production — a span assertion is about
+causality, not sampling policy (ADR-0388).
+
+The ordinal is load-bearing. SmallRye compares the ordinals of a profiled and an
+unprofiled key, so a `%test.` key at the default ordinal 100 loses to the service's
+own unprofiled `quarkus.otel.traces.sampler` in `application.yaml` (255). Measured
+with a config probe: at 100 the test resolved `parentbased_always_on`; at 260 it
+resolves `always_on`. Environment variables (300) and `QuarkusTestProfile` overrides
+still win. With a production sampler of `parentbased_traceidratio` at 0.1 and the
+pin removed, a trace-contract test observes `observed span names only: []` — the
+#16768 symptom.

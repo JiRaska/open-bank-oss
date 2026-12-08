@@ -428,6 +428,204 @@
       }
     },
     {
+      "description": "PUT an earlier end for one MCP grant",
+      "providerStates": [
+        {
+          "name": "an MCP grant allowed to make a payment proposal exists for the customer"
+        }
+      ],
+      "request": {
+        "body": {
+          "validTo": "2099-01-01T00:00:00Z"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Customer-Party-Id": "c0ffee00-2222-4333-8444-555566667777"
+        },
+        "method": "PUT",
+        "path": "/api/v1/delegations/mcp/grants/c0ffee00-6666-4777-8888-9999aaaabbbb/validity"
+      },
+      "response": {
+        "body": {
+          "grantId": "c0ffee00-6666-4777-8888-9999aaaabbbb",
+          "validTo": "2099-01-01T00:00:00Z"
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.validTo": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET the spending mandate of an MCP grant",
+      "providerStates": [
+        {
+          "name": "an MCP grant allowed to make a payment proposal has a spending mandate"
+        }
+      ],
+      "request": {
+        "headers": {
+          "X-Customer-Party-Id": "c0ffee00-2222-4333-8444-555566667777"
+        },
+        "method": "GET",
+        "path": "/api/v1/delegations/mcp/grants/c0ffee00-6666-4777-8888-9999aaaabbbb/spending-mandate"
+      },
+      "response": {
+        "body": {
+          "currency": "CZK",
+          "grantId": "c0ffee00-6666-4777-8888-9999aaaabbbb",
+          "mandateSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "payeePolicy": "KNOWN_PAYEES",
+          "revision": 0
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.mandateSha256": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{64}"
+                }
+              ]
+            },
+            "$.revision": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET the spending mandate of an MCP grant as a different customer",
+      "providerStates": [
+        {
+          "name": "an MCP grant allowed to make a payment proposal has a spending mandate"
+        }
+      ],
+      "request": {
+        "headers": {
+          "X-Customer-Party-Id": "c0ffee00-8888-4999-8aaa-bbbbccccdddd"
+        },
+        "method": "GET",
+        "path": "/api/v1/delegations/mcp/grants/c0ffee00-6666-4777-8888-9999aaaabbbb/spending-mandate"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "description": "PUT a narrower spending mandate for an MCP grant without SCA",
+      "providerStates": [
+        {
+          "name": "an MCP grant allowed to make a payment proposal has a spending mandate"
+        }
+      ],
+      "request": {
+        "body": {
+          "currency": "CZK",
+          "maxPerPayment": 1000.00,
+          "maxPerPeriod": 20000.00,
+          "payeePolicy": "KNOWN_PAYEES",
+          "periodDays": 7
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Customer-Party-Id": "c0ffee00-2222-4333-8444-555566667777"
+        },
+        "method": "PUT",
+        "path": "/api/v1/delegations/mcp/grants/c0ffee00-6666-4777-8888-9999aaaabbbb/spending-mandate"
+      },
+      "response": {
+        "body": {
+          "grantId": "c0ffee00-6666-4777-8888-9999aaaabbbb",
+          "mandateSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "payeePolicy": "KNOWN_PAYEES",
+          "revision": 1
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.mandateSha256": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{64}"
+                }
+              ]
+            },
+            "$.revision": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET the activity of an MCP connection owned by another customer",
       "providerStates": [
         {
