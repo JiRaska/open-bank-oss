@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.3.0
+  version: 1.4.0
 security:
   - operatorToken: []
 paths:
@@ -135,6 +135,56 @@ paths:
         "403": {description: Assignment permission or mailbox grant missing}
         "404": {description: Receipt unavailable to this operator}
         "409": {description: Assignment revision changed}
+  /api/v1/legal-inbox/{id}/court-notice-attestation:
+    parameters:
+      - $ref: '#/components/parameters/ReceiptId'
+    post:
+      operationId: attestCourtNoticeDebtor
+      summary: Attest that a signature-verified extracted court notice names this debtor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [debtorPartyId, expectedRevision]
+              properties:
+                debtorPartyId: {type: string, format: uuid}
+                expectedRevision: {type: integer, minimum: 0}
+      responses:
+        "200": {$ref: '#/components/responses/Complete'}
+        "400": {description: Missing or invalid attestation}
+        "401": {description: Authentication required}
+        "403": {description: Legal-intake permission or mailbox grant missing}
+        "404": {description: Receipt unavailable to this operator}
+        "409": {description: Revision changed, or evidence and extraction are not verified}
+  /api/v1/internal/court-notice-verification:
+    get:
+      operationId: verifyCourtNotice
+      summary: Verify one unambiguous reviewed ISDS court notice for account establishment
+      parameters:
+        - name: sourceMessageId
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+        - name: courtReference
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+        - name: debtorPartyId
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: VERIFIED only when evidence, court reference and latest debtor attestation all match
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourtNoticeVerification'}
+        "400": {description: Missing or invalid query parameter}
+        "401": {description: Authentication required}
+        "403": {description: Machine API role missing}
   /api/v1/legal-inbox/{id}/replies:
     parameters:
       - $ref: '#/components/parameters/ReceiptId'
@@ -422,6 +472,12 @@ components:
         subject: {type: [string, "null"]}
         senderReference: {type: [string, "null"]}
         attachmentCount: {type: [integer, "null"], minimum: 0}
+    CourtNoticeVerification:
+      type: object
+      additionalProperties: false
+      required: [verification]
+      properties:
+        verification: {type: string, enum: [VERIFIED, UNVERIFIED]}
     LegalBasis:
       type: string
       enum: [COURT_CIVIL_PROCEEDINGS, COURT_EXECUTOR, INSOLVENCY_ADMINISTRATOR, TAX_ADMINISTRATION,

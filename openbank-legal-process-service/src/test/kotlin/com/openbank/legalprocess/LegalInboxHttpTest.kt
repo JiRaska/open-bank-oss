@@ -60,6 +60,9 @@ class LegalInboxHttpTest {
     @TestHTTPResource("/api/v1/legal-inbox")
     lateinit var url: URI
 
+    @TestHTTPResource("/api/v1/internal/court-notice-verification")
+    lateinit var verificationUrl: URI
+
     private val client = HttpClient.newHttpClient()
     private val pki = TestPki.shared
     private val verifier = IsdsSignatureVerifier(listOf(pki.ca))
@@ -170,6 +173,75 @@ class LegalInboxHttpTest {
         assertFalse(body.contains("other-history"))
         assertEquals(listOf("ISDS_RUNS"), accessAudit("runs-subject"))
     }
+
+    @Test
+    @TestSecurity(user = "intake-subject", roles = [LEGAL_INTAKE, "ROLE_API"])
+    fun `court notice verification needs verified evidence and a matching intake attestation`() {
+        val debtor = UUID.randomUUID()
+        val id = import("synthetic-inbox", "241", pki.sign(TestPki.envelope("241")))
+        assertEquals(200, request("/$id/extract", "").statusCode())
+
+        assertVerification("241", "REF-241", debtor, "UNVERIFIED")
+        assertEquals(200, attestation(id, debtor, 0).statusCode())
+        assertVerification("241", "REF-241", debtor, "VERIFIED")
+        assertVerification("241", "OTHER-REF", debtor, "UNVERIFIED")
+        assertVerification("241", "REF-241", UUID.randomUUID(), "UNVERIFIED")
+        assertVerification("missing", "REF-241", debtor, "UNVERIFIED")
+
+        assertEquals(200, attestation(id, debtor, 0).statusCode())
+        assertEquals(
+            listOf(debtor.toString()),
+            rows("SELECT debtor_party_id FROM legal_court_notice_attestation WHERE receipt_id = ?", id),
+        )
+        assertEquals(5, accessAudit("intake-subject").count { it == "COURT_NOTICE_VERIFY" })
+    }
+
+    @Test
+    @TestSecurity(user = "intake-subject", roles = [LEGAL_INTAKE, "ROLE_API"])
+    fun `forged evidence and ambiguous message identities never verify`() {
+        val debtor = UUID.randomUUID()
+        val forged = import("synthetic-inbox", "242", pki.sign(TestPki.envelope("242"), trusted = false))
+        assertEquals(200, request("/$forged/extract", "").statusCode())
+        assertEquals(409, attestation(forged, debtor, 0).statusCode())
+        assertVerification("242", "REF-242", debtor, "UNVERIFIED")
+
+        val id = import("synthetic-inbox", "243", pki.sign(TestPki.envelope("243")))
+        import("other-mailbox", "243", pki.sign(TestPki.envelope("243")))
+        assertEquals(200, request("/$id/extract", "").statusCode())
+        assertEquals(200, attestation(id, debtor, 0).statusCode())
+        assertVerification("243", "REF-243", debtor, "UNVERIFIED")
+    }
+
+    @Test
+    @TestSecurity(user = "officer-subject", roles = [LEGAL_OFFICER])
+    fun `court notice attestation and machine verification reject unrelated roles`() {
+        val id = import("synthetic-inbox", "244", pki.sign(TestPki.envelope("244")))
+        assertEquals(200, request("/$id/extract", "").statusCode())
+        assertEquals(403, attestation(id, UUID.randomUUID(), 0).statusCode())
+        assertEquals(403, verificationRequest("244", "REF-244", UUID.randomUUID()).statusCode())
+    }
+
+    private fun assertVerification(message: String, reference: String, debtor: UUID, expected: String) {
+        val response = verificationRequest(message, reference, debtor)
+        assertEquals(200, response.statusCode())
+        assertTrue(response.body().decodeToString().contains("\"verification\":\"$expected\""))
+    }
+
+    private fun verificationRequest(message: String, reference: String, debtor: UUID): HttpResponse<ByteArray> =
+        client.send(
+            HttpRequest.newBuilder(
+                URI.create("$verificationUrl?sourceMessageId=$message&courtReference=$reference&debtorPartyId=$debtor"),
+            ).build(),
+            HttpResponse.BodyHandlers.ofByteArray(),
+        )
+
+    private fun attestation(id: UUID, debtor: UUID, revision: Int): HttpResponse<ByteArray> = client.send(
+        HttpRequest.newBuilder(URI.create("$url/$id/court-notice-attestation"))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("""{"debtorPartyId":"$debtor","expectedRevision":$revision}"""))
+            .build(),
+        HttpResponse.BodyHandlers.ofByteArray(),
+    )
 
     private fun import(mailbox: String, id: String, source: ByteArray): UUID {
         val delivery = pki.sign(TestPki.deliveryXml(id, 4, "2026-03-02T10:00:00+01:00", null))

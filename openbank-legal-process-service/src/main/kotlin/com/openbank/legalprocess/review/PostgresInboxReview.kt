@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.review
 
+import com.openbank.legalprocess.IntakeRoute
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import jakarta.enterprise.context.ApplicationScoped
 import java.sql.Connection
@@ -47,6 +48,16 @@ internal data class InboxOperator(val subject: String, val mailboxes: List<Strin
 
 internal class ReceiptMissing : RuntimeException()
 internal class RevisionConflict : RuntimeException()
+internal class CourtNoticeNotVerifiable : RuntimeException()
+
+private data class CourtNoticeCandidate(
+    val route: String,
+    val isIsds: Boolean,
+    val signatureStatus: String?,
+    val extractionStatus: String?,
+    val senderReference: String?,
+    val debtorPartyId: UUID?,
+)
 
 @ApplicationScoped
 @Suppress("TooManyFunctions")
@@ -66,6 +77,79 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
     /** A read with no single receipt (the run history): the read and its audit row commit together. */
     fun <T> auditedRead(operator: InboxOperator, action: String, read: (Connection) -> List<T>): List<T> =
         transaction { db -> read(db).also { accessAudit(db, operator, action, null, it.size) } }
+
+    /**
+     * Legal intake attests that this signed, extracted court notice names the internal debtor.
+     * Attestations are append-only: a correction supersedes the latest one without erasing it.
+     */
+    @Suppress("MagicNumber") // JDBC parameter positions.
+    fun attestCourtNotice(id: UUID, operator: InboxOperator, debtorPartyId: UUID, expectedRevision: Int) {
+        transaction { db ->
+            val (receipt, senderReference) = find(db, id, operator, lock = true) { row ->
+                row.receipt() to row.getString("sender_reference")
+            }
+            if (receipt.revision != expectedRevision) throw RevisionConflict()
+            if (receipt.extractionStatus != ExtractionStatus.DRAFT.name ||
+                receipt.signatureStatus != "VERIFIED" ||
+                senderReference.isNullOrBlank()
+            ) {
+                throw CourtNoticeNotVerifiable()
+            }
+            if (latestAttestation(db, id) != debtorPartyId) {
+                db.prepareStatement(INSERT_ATTESTATION).use { sql ->
+                    sql.setObject(1, id)
+                    sql.setObject(2, debtorPartyId)
+                    sql.setString(3, operator.subject)
+                    check(sql.executeUpdate() == 1)
+                }
+            }
+            audit(db, id, operator, "ATTEST_COURT_NOTICE", receipt.revision)
+        }
+    }
+
+    /** A source message id alone is not unique across mailboxes, so ambiguity is always UNVERIFIED. */
+    fun courtNoticeVerification(
+        sourceMessageId: String,
+        courtReference: String,
+        debtorPartyId: UUID,
+        actorSubject: String,
+    ): String = transaction { db ->
+        val candidates = db.prepareStatement(COURT_NOTICE_CANDIDATES).use { sql ->
+            sql.setString(1, sourceMessageId)
+            sql.executeQuery().use { rows ->
+                buildList {
+                    while (rows.next()) {
+                        add(
+                            CourtNoticeCandidate(
+                                route = rows.getString("route_country"),
+                                isIsds = rows.getBoolean("is_isds"),
+                                signatureStatus = rows.getString("signature_status"),
+                                extractionStatus = rows.getString("extraction_status"),
+                                senderReference = rows.getString("sender_reference"),
+                                debtorPartyId = rows.getObject("debtor_party_id", UUID::class.java),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        val candidate = candidates.singleOrNull()
+        val verified = candidate != null &&
+            candidate.route == IntakeRoute.CZ.name &&
+            candidate.isIsds &&
+            candidate.signatureStatus == "VERIFIED" &&
+            candidate.extractionStatus == ExtractionStatus.DRAFT.name &&
+            candidate.senderReference == courtReference &&
+            candidate.debtorPartyId == debtorPartyId
+        accessAudit(db, InboxOperator(actorSubject, emptyList()), "COURT_NOTICE_VERIFY", null, candidates.size)
+        if (verified) "VERIFIED" else "UNVERIFIED"
+    }
+
+    private fun latestAttestation(db: Connection, id: UUID): UUID? =
+        db.prepareStatement(LATEST_ATTESTATION).use { sql ->
+            sql.setObject(1, id)
+            sql.executeQuery().use { row -> if (row.next()) row.getObject(1, UUID::class.java) else null }
+        }
 
     @Suppress("MagicNumber")
     private fun accessAudit(db: Connection, operator: InboxOperator, action: String, offset: Int?, count: Int) {
@@ -243,6 +327,32 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
                 WHERE c.evidence_id = i.evidence_id AND c.artifact = 'MESSAGE' ORDER BY c.id DESC LIMIT 1
             ) sc ON true
             WHERE i.route_country = 'CZ' AND i.source_namespace = ANY(?)
+        """
+        const val COURT_NOTICE_CANDIDATES = """
+            SELECT i.route_country, (e.evidence_id IS NOT NULL) AS is_isds,
+                   sc.status AS signature_status, r.extraction_status, r.sender_reference,
+                   a.debtor_party_id
+            FROM legal_delivery_inbox i
+            LEFT JOIN legal_isds_evidence e USING (evidence_id)
+            LEFT JOIN legal_inbox_review r USING (receipt_id)
+            LEFT JOIN LATERAL (
+                SELECT c.status FROM legal_isds_signature_check c
+                WHERE c.evidence_id = i.evidence_id AND c.artifact = 'MESSAGE'
+                ORDER BY c.id DESC LIMIT 1
+            ) sc ON true
+            LEFT JOIN LATERAL (
+                SELECT v.debtor_party_id FROM legal_court_notice_attestation v
+                WHERE v.receipt_id = i.receipt_id ORDER BY v.id DESC LIMIT 1
+            ) a ON true
+            WHERE i.delivery_id = ?
+        """
+        const val LATEST_ATTESTATION = """
+            SELECT debtor_party_id FROM legal_court_notice_attestation
+            WHERE receipt_id = ? ORDER BY id DESC LIMIT 1
+        """
+        const val INSERT_ATTESTATION = """
+            INSERT INTO legal_court_notice_attestation (receipt_id, debtor_party_id, actor_subject)
+            VALUES (?, ?, ?)
         """
         const val EXTRACT = """
             INSERT INTO legal_inbox_review (receipt_id, extraction_status, subject, sender_reference, attachment_count)
