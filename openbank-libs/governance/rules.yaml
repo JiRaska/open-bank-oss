@@ -4922,6 +4922,8 @@ security_sensitive_paths:
       - "src/main/kotlin/**/authz/**"
       - "src/main/kotlin/**/*Signer*.kt"
       - "src/main/kotlin/**/*Signature*.kt"
+      - "src/main/kotlin/**/receipt/**"   # ADR-0401 approval-receipt signing, key set and signer selection
+      - "src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"   # ADR-0401 signing input, JCS, DER/JOSE codec
       - "src/main/kotlin/**/*Jwt*.kt"
       - "src/main/kotlin/**/*Mtls*.kt"
       - "src/main/kotlin/**/*Idempoten*.kt"

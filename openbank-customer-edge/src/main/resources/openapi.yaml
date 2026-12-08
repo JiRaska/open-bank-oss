@@ -73,7 +73,9 @@ info:
   # 1.104.0 -> 1.105.0 (#15737): additive company domestic approval lookup route (1.104.0 claimed by #15682).
   # 1.105.0 -> 1.106.0 (#16650): additive — optional clientName / lastUsedAtEpochSecond on
   # McpConnection and GET /mcp/connections/{connectionId}/activity (1.107/1.108 claimed by #18031/#18043).
-  # 1.106.0 -> 1.109.0 (#15682): additive statutory delegation signing routes.
+  # 1.106.0 -> 1.108.0 (#18043): additive assistant-limits (spending mandate) and grant-validity
+  # routes for the first-party app (ADR-0400).
+  # 1.108.0 -> 1.109.0 (#15682): additive statutory delegation signing routes.
   version: 1.109.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
@@ -3756,6 +3758,92 @@ paths:
         '403': { description: An eligible personal app session is required }
         '404': { description: The connection is unavailable to this customer or MCP connect is disabled }
         '503': { description: Revocation could not be confirmed }
+  /mcp/grants/{grantId}/spending-mandate:
+    parameters:
+      - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Delegation]
+      summary: Read the spending mandate of one assistant's access to one account (ADR-0400)
+      description: Requires the customer's own first-party app session; never while acting for a company.
+      security: [{customerOidc: []}]
+      responses:
+        '200':
+          description: The mandate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpSpendingMandate' }
+        '403': { description: An eligible personal app session is required }
+        '404': { description: No mandate, no such grant for this customer, or MCP connect is disabled }
+        '503': { description: The mandate store is unavailable }
+    put:
+      tags: [Delegation]
+      summary: Create or change the spending mandate; anything but a provable narrowing needs SCA
+      description: >-
+        Only the listed fields are forwarded. Creating the first mandate, and any change that is not
+        the same or stricter on every dimension, requires scaChallengeId; delegation-service consumes
+        it against the new mandate's hash (`mcp-mandate:` + mandateSha256).
+      security: [{customerOidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpSpendingMandateRequest' }
+      responses:
+        '200':
+          description: The stored mandate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpSpendingMandate' }
+        '400': { description: Invalid mandate }
+        '403': { description: Not the personal app session, or SCA required (MANDATE_WIDENING_REQUIRES_SCA) }
+        '404': { description: No such grant for this customer, or MCP connect is disabled }
+        '409': { description: The mandate changed concurrently }
+        '503': { description: The mandate store is unavailable }
+    delete:
+      tags: [Delegation]
+      summary: Remove the spending mandate (always requires SCA)
+      security: [{customerOidc: []}]
+      parameters:
+        - { name: X-SCA-Challenge-Id, in: header, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Removed, or there was none }
+        '403': { description: Not the personal app session, or SCA required }
+        '404': { description: No such grant for this customer, or MCP connect is disabled }
+        '409': { description: The mandate changed concurrently }
+        '503': { description: The mandate store is unavailable }
+  /mcp/grants/{grantId}/validity:
+    parameters:
+      - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Delegation]
+      summary: End one assistant's access to one account earlier (ADR-0400 D5)
+      description: Never later than the current end and never in the past; the mandate is clamped to it.
+      security: [{customerOidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [validTo]
+              properties:
+                validTo: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The new end
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grantId, validTo]
+                properties:
+                  grantId: { type: string, format: uuid }
+                  validTo: { type: string, format: date-time }
+        '400': { description: Not earlier than the current end, or not in the future }
+        '403': { description: An eligible personal app session is required }
+        '404': { description: No such grant for this customer, or MCP connect is disabled }
+        '409': { description: 'MANDATE_CHANGED - the grant changed concurrently; re-read and retry' }
+        '503': { description: The grant store is unavailable }
   /mcp/connect-requests:
     get:
       tags: [Delegation]
@@ -7741,6 +7829,32 @@ components:
           schema: {$ref: '#/components/schemas/PensionContract'}
 
   schemas:
+    McpSpendingMandateRequest:
+      type: object
+      required: [currency, payeePolicy]
+      properties:
+        currency: { type: string, enum: [CZK, EUR] }
+        maxPerPayment: { type: number, exclusiveMinimum: 0 }
+        maxPerPeriod: { type: number, exclusiveMinimum: 0 }
+        periodDays: { type: integer, minimum: 1, maximum: 31 }
+        payeePolicy: { type: string, enum: [LISTED_PAYEES, KNOWN_PAYEES, ANY_PAYEE] }
+        listedPayeeIbans: { type: array, maxItems: 20, items: { type: string } }
+        expiresAt: { type: string, format: date-time }
+        scaChallengeId: { type: string, format: uuid }
+    McpSpendingMandate:
+      type: object
+      required: [grantId, currency, payeePolicy, listedPayeeIbans, revision, mandateSha256]
+      properties:
+        grantId: { type: string, format: uuid }
+        currency: { type: string, enum: [CZK, EUR] }
+        maxPerPayment: { type: [number, 'null'] }
+        maxPerPeriod: { type: [number, 'null'] }
+        periodDays: { type: [integer, 'null'] }
+        payeePolicy: { type: string, enum: [LISTED_PAYEES, KNOWN_PAYEES, ANY_PAYEE] }
+        listedPayeeIbans: { type: array, items: { type: string } }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        revision: { type: integer, format: int64 }
+        mandateSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
     McpConnection:
       type: object
       required: [connectionId, partyId, clientId, resource, expiresAtEpochSecond, status, accounts]

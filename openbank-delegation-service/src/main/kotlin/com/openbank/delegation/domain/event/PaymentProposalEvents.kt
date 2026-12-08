@@ -38,6 +38,9 @@ object PaymentProposalEvents {
         PaymentProposalExecutionFailed.EVENT_TYPE,
     )
 
+    /** Everything published on the proposal topic: the status events plus the ADR-0401 receipt fact. */
+    val TOPIC_EVENT_TYPES: Set<String> = EVENT_TYPES + PaymentProposalReceiptSigned.EVENT_TYPE
+
     @Suppress("LongParameterList")
     fun of(proposal: PaymentProposal, at: Instant): DomainEvent = forStatus(
         status = proposal.status,
@@ -305,5 +308,25 @@ data class PaymentProposalExecutionFailed(
 
     companion object {
         const val EVENT_TYPE = "PaymentProposalExecutionFailed"
+    }
+}
+
+/**
+ * ADR-0401 D3: the bank's signed approval receipt for [aggregateId] now exists. Identifiers only —
+ * the receipt itself is read from delegation-service, and it binds the instruction by hash.
+ */
+data class PaymentProposalReceiptSigned(
+    override val aggregateId: UUID,
+    val receiptId: UUID,
+    val kid: String,
+    val auditSeq: Long,
+    override val occurredAt: Instant,
+) : DomainEvent(occurredAt) {
+    override val aggregateType = PaymentProposalEvents.AGGREGATE_TYPE
+    override val eventType = EVENT_TYPE
+    override val version = 1L
+
+    companion object {
+        const val EVENT_TYPE = "PaymentProposalReceiptSigned"
     }
 }
