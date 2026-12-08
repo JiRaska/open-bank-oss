@@ -57,6 +57,13 @@ jobs:
           # from the current trusted base branch, never from the untrusted PR head.
           ref: ${{ github.event.pull_request.base.ref }}
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/agent-admission.py
+            /.github/scripts/agent-admission-live.py
+            /.github/scripts/fetch-open-prs.py
+            /.github/workflows/requirements/public-readiness.txt
+            /openbank-libs/governance/rules.yaml
       - id: admit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,14 +76,19 @@ jobs:
           fi
           python3 -m venv "$RUNNER_TEMP/agent-admission-venv"
           "$RUNNER_TEMP/agent-admission-venv/bin/python" -m pip install --quiet --require-hashes -r .github/workflows/requirements/public-readiness.txt
-          # REST quota exhaustion falls back to GraphQL (fetch-open-prs.py). The guard keeps the old
-          # listing for a base that predates the script; drop it once main has carried it a while.
-          if [ -f .github/scripts/fetch-open-prs.py ]; then
-            python3 .github/scripts/fetch-open-prs.py "$GITHUB_REPOSITORY" "$RUNNER_TEMP/agent-prs.json"
+          if [ -f .github/scripts/agent-admission-live.py ]; then
+            "$RUNNER_TEMP/agent-admission-venv/bin/python" .github/scripts/agent-admission-live.py "$GITHUB_REPOSITORY" "$PR_NUMBER" >> "$GITHUB_OUTPUT"
           else
-            gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" > "$RUNNER_TEMP/agent-prs.json"
+            # A trusted base predating the live helper still uses its original snapshot.
+            # REST quota exhaustion falls back to GraphQL (fetch-open-prs.py). The guard keeps the old
+            # listing for a base that predates the script; drop it once main has carried it a while.
+            if [ -f .github/scripts/fetch-open-prs.py ]; then
+              python3 .github/scripts/fetch-open-prs.py "$GITHUB_REPOSITORY" "$RUNNER_TEMP/agent-prs.json"
+            else
+              gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" > "$RUNNER_TEMP/agent-prs.json"
+            fi
+            "$RUNNER_TEMP/agent-admission-venv/bin/python" .github/scripts/agent-admission.py "$RUNNER_TEMP/agent-prs.json" --current-pr "$PR_NUMBER" >> "$GITHUB_OUTPUT"
           fi
-          "$RUNNER_TEMP/agent-admission-venv/bin/python" .github/scripts/agent-admission.py "$RUNNER_TEMP/agent-prs.json" --current-pr "$PR_NUMBER" >> "$GITHUB_OUTPUT"
       # GITHUB_TOKEN quota meter (GET /rate_limit is free); never fails the job.
       - name: quota-meter end
         if: always()
