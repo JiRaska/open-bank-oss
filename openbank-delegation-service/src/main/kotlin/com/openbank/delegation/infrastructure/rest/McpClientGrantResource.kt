@@ -68,6 +68,7 @@ class McpClientGrantResource(
 
     @Operation(summary = "Active MCP_CLIENT grants for (grantor party, client id, DPoP key thumbprint)")
     @POST
+    @McpTransportOnly
     @Path("/resolve")
     @RolesAllowed("ROLE_API")
     @Authorize(action = "delegation.mcp-client.resolve")

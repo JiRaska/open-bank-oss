@@ -52,6 +52,41 @@ Warning. Over 20% of one client's real requests fail DPoP for 10m (nonce handsha
    one client. Escalate to the platform on-call and the MCP channel owner, and record the client
    and the reason mix.
 
+## McpRefreshFamilyRevocationSpike
+
+Warning. In one hour, three or more refresh-token families of one MCP client were revoked because
+a rotated refresh token was replayed (#16608). Keycloak's `openbank-mcp-family-revocation` listener
+writes one line per replay: `client_id` plus a keyed `subject_ref`. The line never carries a raw
+subject, token material, session id or IP.
+
+1. In Loki, `{namespace="iam"} |= "event=mcp_refresh_family_revoked"`, group by `subject_ref`.
+   - The same reference repeating means one customer's client is replaying, either from a retry bug
+     or because one stolen token is in use.
+   - Many distinct references mean the platform side: a client release that replays, or a breach
+     of the platform's token store.
+2. `subject_ref=unkeyed` means the listener has no subject key, so customers cannot be told apart.
+   Provision `KC_SPI_EVENTS_LISTENER__OPENBANK_MCP_FAMILY_REVOCATION__SUBJECT_KEY` from the secret
+   store.
+3. A platform-side pattern is a candidate for the single-actor client suspension (ADR-0384 D4).
+   Escalate to the platform on-call and the MCP channel owner, as for `McpCustomerDpopRejectSpike`.
+
+### Rollout gates
+
+This signal is dark until all of the following owner-controlled rollout steps are complete:
+
+1. **Rebuild and deploy the Keycloak image** from the Dockerfile containing the extension. The realm
+   setting alone cannot load a provider that is absent from the running image.
+2. **Reconcile the live customers realm** through runbook 0009 (or an owner-controlled admin update)
+   so its event-listener list is exactly `["openbank-mcp-family-revocation"]`. Do not restore
+   `jboss-logging`; #18002 deliberately keeps generic realm events out of the log pipeline.
+   `--import-realm` on a cold start is not a live-realm reconciliation.
+3. **Provision the subject key** as
+   `KC_SPI_EVENTS_LISTENER__OPENBANK_MCP_FAMILY_REVOCATION__SUBJECT_KEY` from the secret store.
+   Until the owner does this, the listener deliberately emits `subject_ref=unkeyed`; it never falls
+   back to the raw subject.
+
+The committed template and Loki ConfigMap do not perform any of these live actions by themselves.
+
 ## McpCustomerClientErrorRate
 
 Warning. One client's policy and downstream refusals are over three times the channel's ratio.

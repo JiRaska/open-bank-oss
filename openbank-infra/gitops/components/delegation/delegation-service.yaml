@@ -89,6 +89,19 @@ spec:
               value: "8443"
             - name: QUARKUS_HTTP_SSL_PROTOCOLS
               value: "TLSv1.3"
+            # ADR-0383 D3: client auth is optional on 8443. The owner verifies the actual
+            # Keycloak client certificate chains to this CA before shipping this listener setting.
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES
+              value: "/mnt/party-tls/ca.crt"
+            # The only certificate SAN admitted to MCP-only operations (McpTransportGuard): mcp-service's
+            # mcp-delegation-client-tls. Unset with enforcement on refuses to boot.
+            - name: OPENBANK_DELEGATION_MCP_CALLER_IDENTITY
+              value: mcp-delegation-client.platform.svc
+            # First phase (docs/runbooks/mcp-transport-mtls-cutover.md): admit while counting
+            # potential refusals. Keep the existing MCP client URL. Switch the client in a
+            # separate GitOps change after verifying delegation ingress, then observe before enforcing.
+            - name: OPENBANK_DELEGATION_MCP_TRANSPORT_MODE
+              value: report
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://tempo.observability.svc:4317"
             - name: OTEL_TRACES_SAMPLER_ARG

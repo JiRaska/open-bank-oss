@@ -840,3 +840,14 @@ staged into a generated resource root by `stageBusinessDomains`, never added to
 the whole repository, including this module's build output, and fail with a duplicate
 `HostedOAuthConfiguration` synthetic bean. `verifyQuarkusResourceRoots` (part of `check`) fails
 if any such root lies outside the module.
+
+## Delegation transport cutover (ADR-0383 D3)
+
+The first rollout provisions the delegation client certificate and TLS configuration and keeps the
+existing Delegation REST client URL. Switch the client in a separate GitOps change after verifying
+Delegation's HTTPS ingress for the MCP workload. That change mounts the certificate pair and
+`mcp-delegation-tls` ConfigMap, keeps the existing bound-read configuration mounted, and selects
+`delegation-mtls` for the HTTPS client on port 8443. The client trusts the fleet CA.
+
+After enforcement, a 403 with code `MCP_TRANSPORT_REFUSED` signals a transport identity mismatch.
+The rollout and verification steps are in `docs/runbooks/mcp-transport-mtls-cutover.md`.
