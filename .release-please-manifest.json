@@ -72,5 +72,6 @@
   "openbank-treasury-service": "0.23.0",
   "openbank-card-processing-service": "0.8.0",
   "openbank-products": "0.5.0",
-  "openbank-markets": "0.2.0"
+  "openbank-markets": "0.2.0",
+  "openbank-regulatory-obligations-watcher": "0.1.0"
 }

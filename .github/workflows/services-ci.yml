@@ -1275,9 +1275,22 @@ jobs:
       service: openbank-referral-service
     secrets: inherit
 
+  build_other_openbank_regulatory_obligations_watcher:
+    name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-regulatory-obligations-watcher') && 'build (openbank-regulatory-obligations-watcher)' || 'Not selected (other, openbank-regulatory-obligations-watcher)' }}
+    needs: [changes, publication-ready, build_other_openbank_party_service, contract_build_other_openbank_party_service]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-regulatory-obligations-watcher') }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/_service-ci-build.yml
+    with:
+      service: openbank-regulatory-obligations-watcher
+    secrets: inherit
+
   build_other_openbank_release_steward:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-release-steward') && 'build (openbank-release-steward)' || 'Not selected (other, openbank-release-steward)' }}
-    needs: [changes, publication-ready, build_other_openbank_party_service, contract_build_other_openbank_party_service]
+    needs: [changes, publication-ready, build_other_openbank_pension_fund_service, contract_build_other_openbank_pension_fund_service]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-release-steward') }}
     permissions:
       contents: read
@@ -1290,7 +1303,7 @@ jobs:
 
   build_other_openbank_risk_engine:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-risk-engine') && 'build (openbank-risk-engine)' || 'Not selected (other, openbank-risk-engine)' }}
-    needs: [changes, publication-ready, build_other_openbank_pension_fund_service, contract_build_other_openbank_pension_fund_service]
+    needs: [changes, publication-ready, build_other_openbank_pension_service, contract_build_other_openbank_pension_service]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-risk-engine') }}
     permissions:
       contents: read
@@ -1303,7 +1316,7 @@ jobs:
 
   build_other_openbank_sanctions_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sanctions-service') && 'build (openbank-sanctions-service)' || 'Not selected (other, openbank-sanctions-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_pension_service, contract_build_other_openbank_pension_service]
+    needs: [changes, publication-ready, build_other_openbank_pid_service, contract_build_other_openbank_pid_service]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sanctions-service') }}
     permissions:
       contents: read
@@ -1316,7 +1329,7 @@ jobs:
 
   build_other_openbank_sca_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sca-service') && 'build (openbank-sca-service)' || 'Not selected (other, openbank-sca-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_pid_service, contract_build_other_openbank_pid_service]
+    needs: [changes, publication-ready, build_other_openbank_product_catalog, contract_build_other_openbank_product_catalog]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sca-service') }}
     permissions:
       contents: read
@@ -1329,7 +1342,7 @@ jobs:
 
   build_other_openbank_sdd_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sdd-service') && 'build (openbank-sdd-service)' || 'Not selected (other, openbank-sdd-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_product_catalog, contract_build_other_openbank_product_catalog]
+    needs: [changes, publication-ready, build_other_openbank_products, contract_build_other_openbank_products]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sdd-service') }}
     permissions:
       contents: read
@@ -1342,7 +1355,7 @@ jobs:
 
   build_other_openbank_security_scanner:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-security-scanner') && 'build (openbank-security-scanner)' || 'Not selected (other, openbank-security-scanner)' }}
-    needs: [changes, publication-ready, build_other_openbank_products, contract_build_other_openbank_products]
+    needs: [changes, publication-ready, build_other_openbank_psd2_service, contract_build_other_openbank_psd2_service]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-security-scanner') }}
     permissions:
       contents: read
@@ -1355,7 +1368,7 @@ jobs:
 
   build_other_openbank_sepa_instant:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sepa-instant') && 'build (openbank-sepa-instant)' || 'Not selected (other, openbank-sepa-instant)' }}
-    needs: [changes, publication-ready, build_other_openbank_psd2_service, contract_build_other_openbank_psd2_service]
+    needs: [changes, publication-ready, build_other_openbank_referral_service, contract_build_other_openbank_referral_service]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sepa-instant') }}
     permissions:
       contents: read
@@ -1368,7 +1381,7 @@ jobs:
 
   build_other_openbank_sepa_payment:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sepa-payment') && 'build (openbank-sepa-payment)' || 'Not selected (other, openbank-sepa-payment)' }}
-    needs: [changes, publication-ready, build_other_openbank_referral_service, contract_build_other_openbank_referral_service]
+    needs: [changes, publication-ready, build_other_openbank_regulatory_obligations_watcher, contract_build_other_openbank_regulatory_obligations_watcher]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-sepa-payment') }}
     permissions:
       contents: read
@@ -3178,6 +3191,29 @@ jobs:
     with:
       service: openbank-referral-service
 
+  contract_build_other_openbank_regulatory_obligations_watcher:
+    name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-regulatory-obligations-watcher') && 'build (openbank-regulatory-obligations-watcher)' || 'Not selected (contract, openbank-regulatory-obligations-watcher)' }}
+    needs: [build_other_openbank_regulatory_obligations_watcher, changes]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.build_other_openbank_regulatory_obligations_watcher.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_service-ci-contract.yml
+    secrets: inherit
+    with:
+      service: openbank-regulatory-obligations-watcher
+
+  publish_build_other_openbank_regulatory_obligations_watcher:
+    name: Evidence (openbank-regulatory-obligations-watcher)
+    needs: [build_other_openbank_regulatory_obligations_watcher, changes]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-regulatory-obligations-watcher') && needs.build_other_openbank_regulatory_obligations_watcher.result != 'skipped' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_service-ci.yml
+    with:
+      service: openbank-regulatory-obligations-watcher
+
   contract_build_other_openbank_release_steward:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-release-steward') && 'build (openbank-release-steward)' || 'Not selected (contract, openbank-release-steward)' }}
     needs: [build_other_openbank_release_steward, changes]
@@ -3765,6 +3801,7 @@ jobs:
       - build_other_openbank_products
       - build_other_openbank_psd2_service
       - build_other_openbank_referral_service
+      - build_other_openbank_regulatory_obligations_watcher
       - build_other_openbank_release_steward
       - build_other_openbank_risk_engine
       - build_other_openbank_sanctions_service
@@ -3856,6 +3893,7 @@ jobs:
       - contract_build_other_openbank_products
       - contract_build_other_openbank_psd2_service
       - contract_build_other_openbank_referral_service
+      - contract_build_other_openbank_regulatory_obligations_watcher
       - contract_build_other_openbank_release_steward
       - contract_build_other_openbank_risk_engine
       - contract_build_other_openbank_sanctions_service

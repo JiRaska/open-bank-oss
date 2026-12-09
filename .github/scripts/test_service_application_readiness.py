@@ -317,6 +317,19 @@ class ReadinessTests(unittest.TestCase):
         (self.root / "docs/threat-models/openbank-one-service.md").unlink()
         self.assertGreater(gate.check_component(self.root, self.component)[0], 0)
 
+    def test_backup_exemptions_resolve_from_the_global_observability_manifest(self) -> None:
+        self.backup["metadata"]["annotations"] = {"open-bank.tech/backup-exempt-reason": "rebuildable"}
+        self.backup["spec"] = {}
+        write_yaml(self.comp / "postgres.yaml", self.backup)
+        (self.comp / "backup.yaml").unlink()
+        self.assertGreater(gate.check_component(self.root, self.component)[0], 0)
+        rules = self.root / "openbank-infra/gitops/components/observability/prometheus-rules-db.yaml"
+        write_yaml(rules, {"spec": {"groups": [{"rules": [{
+            "record": "openbank:cnpg_backup_exempt",
+            "labels": {"namespace": "demo", "cluster": "demo-db"},
+        }]}]}})
+        self.assertEqual(gate.check_component(self.root, self.component)[0], 0)
+
     def test_generator_detects_stale_bundle_and_checksum(self) -> None:
         self.assertEqual(gate.verify_generated(self.root, {self.component: gate.check_component(self.root, self.component)[1]}), 0)
         bundle = self.comp / "one-opa-bundle.yaml"
