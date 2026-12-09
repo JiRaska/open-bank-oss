@@ -4,12 +4,12 @@
 
 package com.openbank.delegation.domain.event
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.delegation.domain.model.ApprovalKind
 import com.openbank.delegation.domain.model.ApprovalStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -17,7 +17,7 @@ class ApprovalLifecycleWireContractTest {
 
     @Test
     fun `every approval lifecycle event preserves the notification contract fields on the wire`() {
-        val mapper = jacksonObjectMapper().findAndRegisterModules()
+        val mapper = jacksonObjectMapper()
         val cases = listOf(
             Triple(ApprovalRequested::class.java, ApprovalRequested.EVENT_TYPE, ApprovalStatus.PENDING),
             Triple(ApprovalSigned::class.java, ApprovalSigned.EVENT_TYPE, ApprovalStatus.PENDING),

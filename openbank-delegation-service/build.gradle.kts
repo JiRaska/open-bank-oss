@@ -54,8 +54,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
 
     implementation(libs.quarkus.smallrye.fault.tolerance)
     implementation(libs.quarkus.scheduler)
@@ -82,6 +81,9 @@ dependencies {
     // Provider side: delegation-service is the provider of the `openbank.delegation.events`
     // message contract that account-service and card-issuance build enforcement projections from.
     testImplementation(libs.pact.provider)
+    testImplementation(libs.jackson.module.kotlin)
+    testImplementation(libs.jackson.datatype.jsr310)
+    testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml")
 }
 
 kover {

@@ -4,13 +4,13 @@
 
 package com.openbank.delegation.infrastructure.rest
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.delegation.infrastructure.rest.dto.CreatePaymentApprovalRequest
 import com.openbank.delegation.infrastructure.signing.JacksonSigningPayloadCodec
 import jakarta.ws.rs.BadRequestException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 
 class BusinessSigningRequestJsonTest {

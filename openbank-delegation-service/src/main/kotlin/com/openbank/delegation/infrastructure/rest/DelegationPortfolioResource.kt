@@ -3,7 +3,6 @@
 
 package com.openbank.delegation.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.`in`.CallerPartyId
 import com.openbank.delegation.application.usecase.DelegationPortfolioAccessDenied
 import com.openbank.delegation.application.usecase.DelegationPortfolioService
@@ -21,6 +20,7 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.ObjectMapper
 import java.time.OffsetDateTime
 import java.util.UUID
 

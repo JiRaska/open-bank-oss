@@ -4,7 +4,6 @@
 
 package com.openbank.delegation.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.ExpireOneOutcome
 import com.openbank.delegation.application.port.out.MandateCheckedApproval
@@ -40,6 +39,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.ObjectMapper
 import java.time.OffsetDateTime
 import java.util.UUID
 

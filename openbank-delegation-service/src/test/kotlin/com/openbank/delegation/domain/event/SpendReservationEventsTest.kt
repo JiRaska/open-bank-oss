@@ -4,15 +4,13 @@
 
 package com.openbank.delegation.domain.event
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.domain.model.SpendReservationOperationType
 import com.openbank.delegation.domain.model.SpendReservationState
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -121,8 +119,6 @@ class SpendReservationEventsTest {
     // `occurredAt` as an epoch decimal here and as ISO-8601 in production — the test would then
     // be describing a wire format nothing emits.
     private val mapper = ObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
     private val grant: UUID = UUID.randomUUID()
     private val reservation: UUID = UUID.randomUUID()

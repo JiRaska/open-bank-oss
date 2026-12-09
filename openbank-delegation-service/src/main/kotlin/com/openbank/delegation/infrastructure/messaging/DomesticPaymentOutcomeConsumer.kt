@@ -4,9 +4,6 @@
 
 package com.openbank.delegation.infrastructure.messaging
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.`in`.PaymentOutcomeResult
 import com.openbank.delegation.application.port.`in`.SettleSpendOnPaymentOutcomeUseCase
 import com.openbank.delegation.domain.model.PaymentMoneyEffect
@@ -17,6 +14,9 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
@@ -131,7 +131,7 @@ class DomesticPaymentOutcomeConsumer(
 
     private fun read(body: String?): JsonNode? = try {
         body?.let { objectMapper.readTree(it) }?.takeIf { it.isObject }
-    } catch (e: JsonProcessingException) {
+    } catch (e: JacksonException) {
         log.errorf(e, "[delegation-payment-outcome] undecodable payment event, acking")
         null
     }

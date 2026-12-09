@@ -136,6 +136,10 @@ The V63 migration adds operations, receipts, and grant provenance. Rollback disa
 retains these rows for audit. Deploy the sole issuer provenance guard and the named Party, KYB, and
 SCA contracts before enabling collection in a test environment.
 
+### Jackson mapper boundary
+
+All CDI-injected mappers in delegation REST resources, persistence, messaging and signing use Jackson 3 (`tools.jackson.databind.ObjectMapper`) for Quarkus 4. Isolated Pact and OpenAPI YAML fixtures retain Jackson 2; payload and event contracts are unchanged.
+
 ### Hosted MCP proposal status
 
 The MCP service can read a draft's lifecycle status through its original approved

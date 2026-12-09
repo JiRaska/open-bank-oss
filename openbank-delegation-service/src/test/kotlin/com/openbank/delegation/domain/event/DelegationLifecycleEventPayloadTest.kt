@@ -4,14 +4,12 @@
 
 package com.openbank.delegation.domain.event
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.delegation.domain.model.ApprovalPolicy
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationResourceType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -19,8 +17,7 @@ import java.util.UUID
 
 class DelegationLifecycleEventPayloadTest {
     private val mapper = ObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+
     private val grant = UUID.fromString("00000000-0000-0000-0000-000000000201")
     private val grantor = UUID.fromString("00000000-0000-0000-0000-000000000202")
     private val grantee = UUID.fromString("00000000-0000-0000-0000-000000000203")
@@ -89,7 +86,7 @@ class DelegationLifecycleEventPayloadTest {
         assertThat(node["reason"].asText()).isEqualTo("risk-hold")
     }
 
-    private fun assertCommonProjection(node: com.fasterxml.jackson.databind.JsonNode, type: String) {
+    private fun assertCommonProjection(node: tools.jackson.databind.JsonNode, type: String) {
         assertThat(node["aggregateId"].asText()).isEqualTo(grant.toString())
         assertThat(node["aggregateType"].asText()).isEqualTo("DelegationGrant")
         assertThat(node["eventType"].asText()).isEqualTo(type)

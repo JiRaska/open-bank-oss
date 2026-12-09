@@ -3,9 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.infrastructure.messaging
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.delegation.domain.event.APPROVAL_EVENT_TYPES
 import com.openbank.delegation.domain.event.DelegationSpendReservationStateChanged
 import com.openbank.delegation.domain.event.McpClientLifecycleEvents
@@ -25,6 +22,9 @@ import org.apache.kafka.common.header.internals.RecordHeaders
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.util.UUID
 
 @ApplicationScoped
@@ -115,7 +115,7 @@ class KafkaDelegationOutboxEventPublisher(
     private fun parseObjectPayload(entry: OutboxEntry, label: String): ObjectNode {
         val payload = try {
             objectMapper.readTree(entry.payload)
-        } catch (exception: JsonProcessingException) {
+        } catch (exception: JacksonException) {
             throw IllegalArgumentException("$label payload is not valid JSON", exception)
         }
         require(payload is ObjectNode) { "$label payload must be a JSON object" }
@@ -162,7 +162,7 @@ class KafkaDelegationOutboxEventPublisher(
             is ObjectNode -> objectMapper.writeValueAsString(node.put("sourceService", SOURCE_SERVICE))
             else -> payload.also { log.warn("outbox payload is not a JSON object; emitting without sourceService") }
         }
-    } catch (e: JsonProcessingException) {
+    } catch (e: JacksonException) {
         log.warn("outbox payload is not parseable JSON; emitting without sourceService", e)
         payload
     }

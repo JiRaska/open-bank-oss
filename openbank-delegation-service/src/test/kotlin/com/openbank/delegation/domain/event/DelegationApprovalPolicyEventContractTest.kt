@@ -4,12 +4,12 @@
 
 package com.openbank.delegation.domain.event
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.delegation.domain.model.ApprovalPolicy
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationResourceType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -32,8 +32,8 @@ class DelegationApprovalPolicyEventContractTest {
             occurredAt = Instant.parse("2026-09-09T06:00:00Z"),
         )
 
-        val json = jacksonObjectMapper().findAndRegisterModules().readTree(
-            jacksonObjectMapper().findAndRegisterModules().writeValueAsString(event),
+        val json = jacksonObjectMapper().readTree(
+            jacksonObjectMapper().writeValueAsString(event),
         )
         assertThat(json.get("approvalPolicy").asText()).isEqualTo("N_OF_M")
         assertThat(json.get("requiredApprovals").asInt()).isEqualTo(3)

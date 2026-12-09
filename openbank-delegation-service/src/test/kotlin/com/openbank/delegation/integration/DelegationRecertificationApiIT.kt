@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.domain.model.DelegationRecertificationAudience
 import com.openbank.delegation.domain.model.DelegationRecertificationCycle
 import com.openbank.delegation.infrastructure.rest.dto.DelegationRecertificationResponse
@@ -22,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.sql.DriverManager
 import java.time.OffsetDateTime

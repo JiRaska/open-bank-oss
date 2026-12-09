@@ -4,8 +4,6 @@
 
 package com.openbank.delegation.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.AppliedChange
 import com.openbank.delegation.application.port.out.ApprovalSignatureChallengeConflict
 import com.openbank.delegation.application.port.out.ApprovalSubmissionScope
@@ -42,6 +40,8 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.LockModeType
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import java.sql.SQLException
 import java.time.Instant
 import java.util.UUID

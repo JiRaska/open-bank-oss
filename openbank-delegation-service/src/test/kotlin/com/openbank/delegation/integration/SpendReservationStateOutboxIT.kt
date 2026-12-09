@@ -4,8 +4,6 @@
 
 package com.openbank.delegation.integration
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.domain.event.DelegationSpendReservationStateChanged
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -20,6 +18,8 @@ import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.UUID
@@ -47,7 +47,7 @@ class SpendReservationStateOutboxIT {
         )
     }
 
-    private val mapper = ObjectMapper().findAndRegisterModules()
+    private val mapper = ObjectMapper()
     private val grantee = UUID.fromString("0199a222-0000-7000-8000-000000000001")
 
     private fun jdbc(): Connection {

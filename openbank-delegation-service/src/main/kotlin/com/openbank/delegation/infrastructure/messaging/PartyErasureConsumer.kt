@@ -4,13 +4,13 @@
 
 package com.openbank.delegation.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectionActivityStore
 import com.openbank.libs.messaging.EventRetry
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
