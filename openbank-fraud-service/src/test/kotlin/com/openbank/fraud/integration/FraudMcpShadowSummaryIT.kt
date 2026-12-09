@@ -23,12 +23,16 @@ class FraudMcpShadowSummaryIT {
 
     @Test
     fun `summary is bounded aggregation and excludes synthetic rows`() {
-        val before = summary().extract().path<Int>("total")
+        val before = summary().extract().jsonPath()
+        val beforeTotal = before.getInt("total")
+        val beforeVerdict = before.getMap<String, Int>("byVerdict")
+        val beforeReason = before.getMap<String, Int>("byReason")
+        val beforeModelVersion = before.getMap<String, Int>("byModelVersion")
         val synthetic = UUID.randomUUID()
         val real = UUID.randomUUID()
         insert(synthetic, synthetic = true, verdict = "DECLINE", reason = "NEW_PAYEE")
 
-        summary().statusCode(200).body("total", equalTo(before))
+        summary().statusCode(200).body("total", equalTo(beforeTotal))
 
         insert(real, synthetic = false, verdict = "CHALLENGE", reason = "HASTY_APPROVAL")
         insert(
@@ -39,13 +43,19 @@ class FraudMcpShadowSummaryIT {
             modelVersion = "mcp-channel-rules-v2",
         )
         val result = summary().statusCode(200)
-            .body("total", equalTo(before + 2))
-            .body("byVerdict.CHALLENGE", equalTo(1))
-            .body("byVerdict.DECLINE", equalTo(1))
-            .body("byReason.HASTY_APPROVAL", equalTo(1))
-            .body("byReason.PROPOSAL_BURST", equalTo(1))
-            .body("byModelVersion.mcp-channel-rules-v1", equalTo(1))
-            .body("byModelVersion.mcp-channel-rules-v2", equalTo(1))
+            .body("total", equalTo(beforeTotal + 2))
+            .body("byVerdict.CHALLENGE", equalTo((beforeVerdict["CHALLENGE"] ?: 0) + 1))
+            .body("byVerdict.DECLINE", equalTo((beforeVerdict["DECLINE"] ?: 0) + 1))
+            .body("byReason.HASTY_APPROVAL", equalTo((beforeReason["HASTY_APPROVAL"] ?: 0) + 1))
+            .body("byReason.PROPOSAL_BURST", equalTo((beforeReason["PROPOSAL_BURST"] ?: 0) + 1))
+            .body(
+                "byModelVersion.mcp-channel-rules-v1",
+                equalTo((beforeModelVersion["mcp-channel-rules-v1"] ?: 0) + 1),
+            )
+            .body(
+                "byModelVersion.mcp-channel-rules-v2",
+                equalTo((beforeModelVersion["mcp-channel-rules-v2"] ?: 0) + 1),
+            )
             .extract().asString()
 
         assertThat(result).doesNotContain(real.toString()).doesNotContain("accountId").doesNotContain("amount")
