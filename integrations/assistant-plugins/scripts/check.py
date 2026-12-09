@@ -202,11 +202,12 @@ def parse_customer_registry(text: str, proposer_text: str) -> dict[str, dict]:
         registry[name] = {"properties": sorted(props), "required": sorted(required), "capability": resolve(action)}
 
     body_start = find(kotlin_tokens(
-        "private fun toolAvailable(tool: String, connectionBound: Boolean, hosted: Boolean): Boolean {"
+        "private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean {"
     ))
     hosted_only = set()
     status_guard = kotlin_tokens(
-        "if (tool == GET_PAYMENT_PROPOSAL_STATUS) return hosted && boundProposalEnabled && proposalStatus != null"
+        "if (tool == GET_PAYMENT_PROPOSAL_STATUS) { "
+        "return connectionBound && boundProposalEnabled && proposalStatus != null }"
     )
     if tokens[body_start:body_start + len(status_guard)] == status_guard:
         name = resolve(["GET_PAYMENT_PROPOSAL_STATUS"])

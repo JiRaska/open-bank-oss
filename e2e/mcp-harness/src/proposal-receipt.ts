@@ -32,6 +32,13 @@ export function assertPendingProposal(content: unknown, args: Record<string, unk
   return receipt.proposalId
 }
 
+export function assertPendingProposalStatus(content: unknown, proposalId: string): void {
+  const status = readWrappedToolData(content) as Record<string, unknown> | null
+  if (status?.proposalId !== proposalId || status.status !== 'PENDING') {
+    throw new Error('proposal status did not return the same PENDING proposal')
+  }
+}
+
 export function assertBalanceRead(content: unknown, accountId: unknown, currency: unknown): void {
   const payload = readWrappedToolData(content) as { balances?: unknown } | null
   const balances = payload?.balances

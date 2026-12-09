@@ -78,6 +78,7 @@ interface PaymentProposalStoreClient {
         @QueryParam("partyId") partyId: UUID,
         @QueryParam("mcpClientId") clientId: String,
         @QueryParam("connectionId") connectionId: UUID,
+        @QueryParam("keyThumbprint") keyThumbprint: String?,
     ): McpProposalStatus
 
     companion object {
@@ -91,8 +92,13 @@ data class McpProposalStatus(val proposalId: UUID, val status: String, val expir
 class HostedPaymentProposalStatusReader @Inject constructor(
     @RestClient private val client: PaymentProposalStoreClient,
 ) {
-    fun get(proposalId: UUID, key: GrantKey): McpProposalStatus =
-        client.getHostedStatus(proposalId, key.partyId, key.clientId, requireNotNull(key.connectionId))
+    fun get(proposalId: UUID, key: GrantKey): McpProposalStatus = client.getHostedStatus(
+        proposalId,
+        key.partyId,
+        key.clientId,
+        requireNotNull(key.connectionId),
+        key.keyThumbprint,
+    )
 }
 
 /**
