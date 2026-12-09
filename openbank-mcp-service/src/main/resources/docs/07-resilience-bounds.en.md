@@ -86,3 +86,34 @@ The downstream read clients each carry a SmallRye `@CircuitBreaker` and `@Bulkhe
 - **No retry and no FT timeout.** The configured read timeout stays as it is, and a retry would multiply the wait during the outage. The sites therefore declare `ResilienceProfiles.CUSTOM`.
 - **Metrics.** SmallRye FT exports `ft_circuitbreaker_state_current{method,state}` and `ft_circuitbreaker_opened_total{method}`.
 - **Not covered yet.** The account-service client inherits its operations from a generated interface, so it gets its breaker once #17983's read-only `AccountReadApi` lands.
+
+## Chaos verification (#16617 layer 7)
+
+`McpCustomerChaosIT` holds these bounds against real faults injected by Toxiproxy between the service and
+each dependency it calls. The Keycloak stand-in serves the customers realm's key set.
+
+| Fault | Expected answer |
+|---|---|
+| Valkey down or slower than its timeout | 503 on every customer method, no challenge, within the store timeout; recovers when Valkey returns |
+| Valkey down, hosted-OAuth client assertion | not authenticated |
+| Keycloak down or hanging, token signed by a key the tenant has never seen | 401 at the OIDC tenant |
+| Keycloak down, token signed by a key the tenant already cached | still verified (the cached key is used, the signature is still checked) |
+| Keycloak back with a rotated key | the customer chaos test allows 45 s for the rotated key to verify |
+| balance-service slower than its read timeout | transport error within 5 s, never treated as a refused customer token |
+
+A connection Valkey drops mid-command (Vert.x `CONNECTION_CLOSED`, which is a `Throwable` but not an
+`Exception`) is a 503 like any other store failure. Before the chaos layer found it, the request escaped
+as a 500. It was still refused, but with the wrong status, and the error body named the client's
+internal type.
+
+## OIDC forced JWKS refresh
+
+`token.forced-jwk-refresh-interval` is 30 s on the staff, customers and customers-hosted tenants. A token
+signed by a key the resolver has not cached can trigger a forced fetch. The interval throttles
+forced refreshes even after a failure, and shortens the delay to another attempt compared with
+the 10-minute default. It does not impose a hard limit on concurrent fetches or on requests across
+replicas. JWKS requests have a 5 s response-idle timeout. This limits periods without data
+after connecting. It does not impose a total duration limit.
+
+For clients protected by a circuit breaker, the timeout bounds apply to calls the breaker allows
+through. An open breaker fails immediately.
