@@ -9,6 +9,7 @@ import com.openbank.balance.application.port.out.LegalProceedingsRepository
 import com.openbank.balance.application.port.out.ProceedingsOutcome
 import com.openbank.balance.application.port.out.ProceedingsSnapshot
 import com.openbank.balance.domain.legal.ProtectedAmount
+import com.openbank.libs.domain.identifiers.Ids
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -80,7 +81,7 @@ class PanacheLegalProceedingsRepository : LegalProceedingsRepository {
             Uni.createFrom().item(open)
         } else {
             Uni.createFrom().item { allowanceAmount(p.deliveredOn) }.flatMap { amount ->
-                val id = UUID.randomUUID()
+                val id = Ids.newId()
                 s.createNativeQuery<Any>(
                     "INSERT INTO balance_protected_allowance (allowance_id, debtor_party_id, currency, amount, " +
                         "parameter_date, " +

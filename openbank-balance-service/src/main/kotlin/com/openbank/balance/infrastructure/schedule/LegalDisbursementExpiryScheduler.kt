@@ -21,7 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Settles provisional allowances once a verified pack value exists, and reports legal disbursements whose permit window ended without a booking releasing their hold.
+ * Settles provisional allowances once a verified pack value exists, and reports legal disbursements
+ * whose permit window ended without a booking releasing their hold.
  * Fail closed: it releases nothing; an operator pair releases through the maker-checker endpoints
  * once the ledger confirms REVOKED or NONE. The overdue COUNT is a gauge (one alert,
  * `BalanceLegalPermitOverdueUnbooked`); each transaction is logged once per pod, not every tick.
@@ -53,8 +54,7 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
     )
     suspend fun expire() {
         clusterLock.tryRunExclusively(JOB_NAME) {
-            // A scheduler tick must never die on one failure; the liveness gauge exposes a stuck job.
-            @Suppress("TooGenericExceptionCaught")
+            // Rethrow so the scheduler records a failed tick; the next tick retries and liveness exposes a stuck job.
             try {
                 provisional.set(service.settleProvisional())
                 val current = service.overdueUnbooked()
@@ -72,6 +72,7 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
                 liveness?.recordSuccess()
             } catch (ex: Exception) {
                 log.errorf(ex, "Legal disbursement expiry failed: %s", ex.message)
+                throw ex
             }
         }
     }

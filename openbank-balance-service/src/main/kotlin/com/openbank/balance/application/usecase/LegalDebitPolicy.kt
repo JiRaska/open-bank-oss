@@ -14,6 +14,7 @@ import com.openbank.balance.domain.legal.PocketClaim
 import com.openbank.balance.domain.legal.RemittanceDate
 import com.openbank.balance.domain.legal.SeizableFunds
 import com.openbank.balance.domain.legal.SeizurePriority
+import com.openbank.libs.domain.identifiers.Ids
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -88,7 +89,7 @@ object LegalDebitPolicy {
         allowanceId = allowed.allowanceId,
         fromAllowance = allowed.fromAllowance,
         proceedingsId = cmd.proceedingsId,
-        reservationRef = UUID.randomUUID(),
+        reservationRef = Ids.newId(),
         status = DisbursementStatus.RESERVING,
         postingSha256 = posting.sha256,
         postingCanonical = posting.canonical,

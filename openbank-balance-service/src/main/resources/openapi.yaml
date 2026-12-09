@@ -14,7 +14,7 @@ info:
   # omitted). The endpoint agent-service's get_balance_holds MCP tool has called against a
   # POST-only path; endpoint and consumer pact ship together (#13071).
   # 1.18.0 -> 1.19.0: additive protected funds and creditor remittance under a legal order
-  # (four legal routes; ADR-0395, ADR-0397).
+  # (four legal routes; #17949, ADR-0397).
   version: 1.19.0
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a

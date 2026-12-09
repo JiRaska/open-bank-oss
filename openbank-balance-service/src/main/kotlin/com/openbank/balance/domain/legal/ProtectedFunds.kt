@@ -10,7 +10,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * One effective-dated value of a jurisdiction-pack parameter (ADR-0395 D6: every amount the law
+ * One effective-dated value of a jurisdiction-pack parameter (#17949: every amount the law
  * fixes is a dated parameter, never a literal). [verified] mirrors the pack's own verification
  * state: an unverified period is never used to move money.
  */

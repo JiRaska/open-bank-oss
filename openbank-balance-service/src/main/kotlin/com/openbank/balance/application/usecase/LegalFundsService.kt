@@ -52,7 +52,7 @@ sealed interface LegalDebitOutcome {
 }
 
 /**
- * Balance's half of legal enforcement (ADR-0395 "Balance owns amounts", ADR-0397 D2): it decides
+ * Balance's half of legal enforcement (#17949: Balance owns amounts; ADR-0397 D2): it decides
  * how much may leave an attached pocket and asks the ledger for a single-use permit for exactly that
  * posting. The ledger never does the arithmetic; this service never posts.
  *

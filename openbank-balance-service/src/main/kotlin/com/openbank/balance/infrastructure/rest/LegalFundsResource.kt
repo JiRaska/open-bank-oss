@@ -88,7 +88,7 @@ data class LegalDebitResponse(
 )
 
 /**
- * Protected funds and creditor remittance for attached accounts (ADR-0395, ADR-0397). The
+ * Protected funds and creditor remittance for attached accounts (#17949, ADR-0397). The
  * legal-process owner PUTs proceedings snapshots; a payment initiator asks before posting a debit
  * from an attached pocket and receives a ledger permit or a refusal. No OPA grant exists yet: the
  * intended callers' machine identities are not provisioned (see the threat model).

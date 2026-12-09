@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 --
--- Protected (unseizable) funds and creditor remittance for attached accounts (ADR-0395, ADR-0397;
+-- Protected (unseizable) funds and creditor remittance for attached accounts (#17949, ADR-0397;
 -- CZ o.s.r. ss.304b, 307, 309). Balance owns the amounts; the ledger only checks posting permits.
 -- Nothing here is populated by this migration, so every existing account behaves as before.
 --

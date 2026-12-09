@@ -5,14 +5,25 @@
 package com.openbank.balance.contract
 
 import com.openbank.balance.application.port.out.LedgerPermitRevocation
+import com.openbank.balance.application.port.out.PermitRequest
+import com.openbank.balance.infrastructure.client.LedgerRestrictionPermitAdapter
 import com.openbank.balance.infrastructure.client.LedgerRestrictionPermitClient
+import io.mockk.every
+import io.mockk.mockk
+import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.WebApplicationException
+import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Method
+import java.math.BigDecimal
+import java.time.Instant
+import java.util.UUID
 
 /** Literal wire-contract assertions; this is not a consumer pact requiring provider replay. */
 class LedgerRestrictionPermitClientContractTest {
@@ -34,6 +45,34 @@ class LedgerRestrictionPermitClientContractTest {
             }
             assertThat(headers).describedAs("%s headers", name).containsExactly("Idempotency-Key")
         }
+    }
+
+    @Test
+    fun `an unauthorized permit response fails closed instead of becoming a refusal`() {
+        val client = mockk<LedgerRestrictionPermitClient>()
+        every { client.issue(any(), any()) } returns Uni.createFrom().failure(WebApplicationException(401))
+        val id = UUID.randomUUID()
+
+        assertThatThrownBy {
+            runBlocking {
+                LedgerRestrictionPermitAdapter(client).issue(
+                    PermitRequest(
+                        accountId = id,
+                        currency = "CZK",
+                        amount = BigDecimal.ONE,
+                        transactionId = id,
+                        accountRevision = 1,
+                        verificationRef = id,
+                        actorPartyId = id,
+                        reservationRef = id,
+                        expiresAt = Instant.parse("2026-12-09T12:00:00Z"),
+                        posting = emptyMap(),
+                    ),
+                )
+            }
+        }.isInstanceOf(WebApplicationException::class.java)
+            .extracting { (it as WebApplicationException).response.status }
+            .isEqualTo(401)
     }
 
     @Test

@@ -44,17 +44,20 @@ spec:
               (issue #860). Investigate the control-account ⇄ sub-ledger tie-out; do not dismiss
               as a snapshot artifact.
 
-    # ADR-0395: an open protected allowance derived from the nearest VERIFIED pack value remains
+    # #17949: an open protected allowance derived from the nearest VERIFIED pack value remains
     # provisional until a person verifies the period in force; settlement raises, never lowers it.
     - name: openbank.balance.legal
       rules:
         - alert: BalanceLegalParameterProvisional
-          expr: max(openbank_balance_legal_allowances_provisional) > 0
+          expr: >-
+            max(openbank_balance_legal_allowances_provisional) > 0
+            or absent(openbank_balance_legal_allowances_provisional)
           for: 15m
           labels:
             severity: warning
           annotations:
             summary: "{{ $value }} protected allowance(s) still use a provisional parameter"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-balance-service/src/main/resources/docs/legal-protected-funds.en.md#activation-and-operations
             description: >-
               No verified jurisdiction-pack period covered an order's delivery date, so Balance
               applied the nearest verified value and kept the debtor protected. Verify the period
@@ -62,12 +65,15 @@ spec:
               raise the recorded allowance. Affected rows carry parameter_provisional.
         # The scheduler only measures and logs; it never releases funds. A cold pod reports zero.
         - alert: BalanceLegalPermitOverdueUnbooked
-          expr: max(openbank_balance_legal_permit_overdue_unbooked) > 0
+          expr: >-
+            max(openbank_balance_legal_permit_overdue_unbooked) > 0
+            or absent(openbank_balance_legal_permit_overdue_unbooked)
           for: 15m
           labels:
             severity: warning
           annotations:
             summary: "Legal debit(s) permitted but unbooked past the permit window"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-balance-service/src/main/resources/docs/legal-protected-funds.en.md#activation-and-operations
             description: >-
               {{ $value }} legal disbursement(s) remain held. Ask Ledger to revoke the permit;
               release through the maker/checker endpoints only when it answers REVOKED or NONE.

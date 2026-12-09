@@ -29,8 +29,8 @@ import java.time.LocalDate
 import java.util.Optional
 
 /**
- * The CZ jurisdiction-pack parameters this service reads (ADR-0395 D6). The values mirror
- * `openbank-libs/governance/legal-process/CZ.json`, including each period's verification state:
+ * The CZ jurisdiction-pack parameters this service reads (#17949). The values mirror the CZ
+ * jurisdiction pack delivered by #17949, including each period's verification state:
  * an unverified period is never applied; a date no verified period covers falls back to the
  * nearest verified value, flagged provisional (see [ProtectedAmount]).
  */
