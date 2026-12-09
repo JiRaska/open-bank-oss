@@ -82,12 +82,26 @@ class RestrictionPermitIssuer {
                 } else {
                     session.createNativeQuery<Any>(
                         """
-                        UPDATE ledger_restriction_permit SET revoked_at = clock_timestamp()
-                        WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
-                          AND consumed_by IS NULL AND revoked_at IS NULL AND valid_until <= clock_timestamp()
+                        WITH revocation_time AS MATERIALIZED (SELECT clock_timestamp() AS now),
+                        revoked AS (
+                            UPDATE ledger_restriction_permit
+                            SET revoked_at = (SELECT now FROM revocation_time)
+                            WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
+                              AND consumed_by IS NULL AND revoked_at IS NULL
+                              AND valid_until <= (SELECT now FROM revocation_time)
+                            RETURNING account_id
+                        )
+                        SELECT CASE
+                            WHEN EXISTS (SELECT 1 FROM ledger_restriction_permit
+                                WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
+                                  AND valid_until > (SELECT now FROM revocation_time) AND revoked_at IS NULL) THEN 'OPEN'
+                            WHEN EXISTS (SELECT 1 FROM revoked) OR EXISTS (SELECT 1 FROM ledger_restriction_permit
+                                WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
+                                  AND revoked_at IS NOT NULL) THEN 'REVOKED'
+                            ELSE 'NONE' END
                         """.trimIndent(),
                     ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
-                        .executeUpdate().flatMap { revocationState(session, accountId, currency, transactionId) }
+                        .singleResult.map { it as String }
                         .flatMap { state ->
                             if (state ==
                                 "OPEN"
@@ -117,23 +131,6 @@ class RestrictionPermitIssuer {
             "VALUES (:a, :c, :t, :o) ON CONFLICT DO NOTHING",
     ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
         .setParameter("o", state).executeUpdate().replaceWith(state)
-
-    private fun revocationState(
-        session: org.hibernate.reactive.mutiny.Mutiny.Session,
-        accountId: UUID,
-        currency: String,
-        transactionId: UUID,
-    ): Uni<String> = session.createNativeQuery<Any>(
-        """
-        SELECT CASE
-            WHEN bool_or(valid_until > clock_timestamp() AND revoked_at IS NULL) THEN 'OPEN'
-            WHEN bool_or(revoked_at IS NOT NULL) THEN 'REVOKED'
-            ELSE 'NONE' END
-        FROM ledger_restriction_permit
-        WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
-        """.trimIndent(),
-    ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
-        .singleResult.map { it as String }
 
     suspend fun issue(command: PostJournalCommand, reservation: VerifiedDebitReservation): Boolean {
         if (command.transactionId != reservation.transactionId) return false
@@ -241,6 +238,10 @@ class RestrictionPermitIssuer {
             WHERE used.account_id = :a AND used.currency = :c AND used.transaction_id = :payment
               AND used.is_reversal = :reversal
               AND used.consumed_by IS NOT NULL)
+          AND (:reversal OR NOT EXISTS (
+            SELECT 1 FROM ledger_restriction_permit expired
+            WHERE expired.account_id = :a AND expired.currency = :c AND expired.transaction_id = :payment
+              AND NOT expired.is_reversal AND expired.valid_until <= clock_timestamp()))
         ON CONFLICT DO NOTHING
         """.trimIndent(),
     ).setParameter("a", r.accountId)

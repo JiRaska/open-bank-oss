@@ -160,6 +160,52 @@ class LedgerProtectedAmountPermitIT {
     }
 
     @Test
+    fun `an expired forward permit cannot be reissued at a newer account revision`() {
+        val id = UUID.randomUUID()
+        enroll(id, revision = 1)
+        val firstRevision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val p = posting("10.00", shop)
+        permit(p, "10.00", firstRevision).statusCode(200)
+        expire(p)
+        enroll(id, revision = 2, sha = "b")
+        val secondRevision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        assertThat(secondRevision).isGreaterThan(firstRevision)
+
+        permit(p, "10.00", secondRevision).statusCode(409).body("issued", equalTo(false))
+        postJournal(p).statusCode(409)
+    }
+
+    @Test
+    fun `revocation uses one timestamp at the permit expiry boundary`() {
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val p = posting("10.00", shop)
+        permit(p, "10.00", revision).statusCode(200)
+        sql(
+            "ALTER TABLE ledger_restriction_permit DISABLE TRIGGER ledger_restriction_permit_guard",
+            "UPDATE ledger_restriction_permit SET valid_until = clock_timestamp() + interval '500 milliseconds' " +
+                "WHERE transaction_id = '${p["transactionId"]}'",
+            "ALTER TABLE ledger_restriction_permit ENABLE TRIGGER ledger_restriction_permit_guard",
+            "CREATE FUNCTION pause_v55_revocation_boundary() RETURNS trigger LANGUAGE plpgsql AS \$\$ " +
+                "BEGIN PERFORM pg_sleep(1.2); RETURN NULL; END; \$\$",
+            "CREATE TRIGGER pause_v55_revocation_boundary AFTER UPDATE ON ledger_restriction_permit " +
+                "FOR EACH STATEMENT EXECUTE FUNCTION pause_v55_revocation_boundary()",
+        )
+        try {
+            assertThat(revoke(p)).isEqualTo("OPEN")
+            assertNotRevoked(p)
+        } finally {
+            sql(
+                "DROP TRIGGER IF EXISTS pause_v55_revocation_boundary ON ledger_restriction_permit",
+                "DROP FUNCTION IF EXISTS pause_v55_revocation_boundary()",
+            )
+        }
+    }
+
+    @Test
     fun `idempotent replay compares the stored expiry at microsecond precision`() {
         enroll()
         val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
@@ -192,6 +238,18 @@ class LedgerProtectedAmountPermitIT {
             .statusCode(409).body("issued", equalTo(false))
         assertThat(storedExpiry(p)).isEqualTo(expired)
         postJournal(p).statusCode(409)
+    }
+
+    private fun assertNotRevoked(posting: Map<String, Any?>) = connection().use { db ->
+        db.prepareStatement(
+            "SELECT revoked_at FROM ledger_restriction_permit WHERE transaction_id = ?",
+        ).use {
+            it.setObject(1, UUID.fromString(posting["transactionId"].toString()))
+            it.executeQuery().use { rows ->
+                check(rows.next())
+                assertThat(rows.getObject(1)).isNull()
+            }
+        }
     }
 
     private fun storedExpiry(posting: Map<String, Any?>): Instant = connection().use { db ->
