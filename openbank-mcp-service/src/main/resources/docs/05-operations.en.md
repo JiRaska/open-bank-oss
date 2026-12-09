@@ -802,6 +802,12 @@ separate hash-linked audit event remains the record of the action. The fact hold
 party id, registered tool or unmapped marker, capability, outcome and reason enums, latency,
 response text size in bytes and the synthetic flag. It never holds arguments or response text.
 
+The code default for `openbank.mcp.tool-call-facts.enabled` is `true`, so GitOps explicitly pins
+`MCP_TOOL_CALL_FACTS_ENABLED=false`. Do not enable the stream in this producer rollout. Activation
+is a separate reviewed change only after the #18007 consumer is deployed with its Read ACL, nested
+DLQ topic, per-party keyed reference and erasure controls verified. Those GDPR controls and the
+bounded fact schema are activation prerequisites, not optional follow-up work.
+
 - A separate relay publishes to `openbank.mcp.customer.tool-calls`. The party key routes each party
   to the same partition. Consumers that need call time use `occurredAt`. The topic and producer's
   Write ACL are in GitOps. The consumer provides its own Read ACL and dead-letter topic.
