@@ -22,7 +22,8 @@ info:
   # 1.29.0 -> 1.30.0: additive raw journal snapshot reads and optional unverified caller-origin evidence.
   # 1.30.0 -> 1.31.0: additive immutable close evidence, monthly readiness and explicit participant mode.
   # 1.39.0 -> 1.40.0: additive booked journals with frozen booking attribution.
-  version: 1.40.0
+  # 1.40.0 -> 1.41.0: additive restriction-account inspection, permit issuance and revocation.
+  version: 1.41.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -1359,6 +1360,124 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /api/v1/ledger/restrictions/accounts/{accountId}:
+    get:
+      tags: [Restriction]
+      summary: Whether an account is enrolled in the fence, and its restriction revision
+      description: >
+        The revision a Balance-funded permit must be bound to. Always 200: enrolled=false (and no
+        revision) when the account has no projected restriction state. Revocation tombstones still
+        bind released transactions on unenrolled accounts. Reveals no restriction terms or reasons.
+      operationId: getRestrictionAccount
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Enrolment state and current restriction revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionAccountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/ledger/restrictions/permits/{transactionId}/revocation:
+    post:
+      tags: [Restriction]
+      summary: Revoke a transaction's expired, unconsumed permit unless the journal shows it booked
+      description: >
+        Answers from the JOURNAL first: any posting of the transaction on the pocket is BOOKED,
+        whether or not legal enforcement consumed a permit. Otherwise, under the account's exclusive
+        revocation lock followed by its restriction lock, revokes every expired and unconsumed
+        forward-leg permit (REVOKED). OPEN when a permit is still claimable, NONE when none exists.
+        REVOKED and NONE leave an immutable tombstone, so the released forward posting cannot book
+        later even with enforcement off or on an unenrolled account. Balance may release its legal
+        debit only on REVOKED or NONE. Idempotency-Key must equal the path transactionId. No
+        production OPA grant is included.
+      operationId: revokeRestrictionPermit
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+          description: Stable request identity; must equal the path transactionId
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: accountId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: currency
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[A-Z]{3}$' }
+      responses:
+        '200':
+          description: The revocation outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionPermitRevocationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/ledger/restrictions/permits:
+    post:
+      tags: [Restriction]
+      summary: Issue one single-use posting permit funded by a Balance reservation
+      description: >
+        Balance owns the amounts (protected funds, creditor share) and requests a permit for one
+        exact posting; the ledger checks only that the account revision is current, no restriction
+        is PENDING, and the posting's net debit on the pocket equals the amount. Idempotent for the
+        identical permit. 409 when refused (stale revision, pending restriction, mismatched
+        posting, already consumed or revoked, expired). No production OPA grant is included;
+        Balance protected-funds arithmetic and its dedicated caller are a separate follow-up.
+      operationId: issueRestrictionPermit
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+          description: Stable request identity; must equal posting.idempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestrictionPermitRequest'
+      responses:
+        '200':
+          description: Permit issued (or the identical unconsumed permit already exists)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionPermitResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Permit refused
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionPermitResponse'
+
   /api/v1/ledger/accounting-days/{businessDate}/participants/{participant}/waiver:
     put:
       tags: [AccountingDay]
@@ -1929,6 +2048,45 @@ components:
         currency:
           type: string
           pattern: '^[A-Z]{3}$'
+    RestrictionAccountResponse:
+      type: object
+      required: [accountId, enrolled]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        enrolled:
+          type: boolean
+        revision:
+          type: [integer, 'null']
+          format: int64
+    RestrictionPermitRevocationResponse:
+      type: object
+      required: [transactionId, outcome]
+      properties:
+        transactionId: { type: string, format: uuid }
+        outcome: { type: string, enum: [BOOKED, REVOKED, OPEN, NONE] }
+    RestrictionPermitRequest:
+      type: object
+      required: [accountId, currency, amount, transactionId, accountRevision, verificationRef, actorPartyId,
+        reservationRef, expiresAt, posting]
+      properties:
+        accountId: { type: string, format: uuid }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        amount: { type: number }
+        transactionId: { type: string, format: uuid }
+        accountRevision: { type: integer, format: int64, minimum: 1 }
+        verificationRef: { type: string, format: uuid }
+        actorPartyId: { type: string, format: uuid }
+        reservationRef: { type: string, format: uuid }
+        expiresAt: { type: string, format: date-time }
+        posting:
+          $ref: '#/components/schemas/PostJournalRequest'
+    RestrictionPermitResponse:
+      type: object
+      required: [issued]
+      properties:
+        issued: { type: boolean }
     RestrictionProjectionResponse:
       type: object
       required: [restrictionId, outcome, accountRevision]
