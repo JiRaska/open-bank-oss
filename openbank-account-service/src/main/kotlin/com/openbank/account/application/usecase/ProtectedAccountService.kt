@@ -132,6 +132,7 @@ class ProtectedAccountService(
         var approved = get(id)
         if (approved.status == ProtectedAccountRequestStatus.ESTABLISHED) {
             check(approved.approvedBy == checker) { "only the approver can replay a completed opening" }
+            recheckApprovedEvidence(approved)
             return approved
         }
         if (approved.status == ProtectedAccountRequestStatus.OPENING) {

@@ -364,6 +364,28 @@ class ProtectedAccountApiIT {
             Claim(key = "sub", value = "legal-approver"),
         ],
     )
+    fun `a duplicate approval callback refuses corrected evidence without opening another account`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200)
+        courtNotices.evidenceVersion = OTHER_EVIDENCE_VERSION
+
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(409)
+
+        assertThat(db.status(id)).isEqualTo("ESTABLISHED")
+        assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("1")
+        assertThat(db.outboxTypes(id).count { it == "ProtectedAccountEstablished" }).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
     fun `two concurrent openings for one debtor - both open, exactly one is reported to the courts`() {
         val party = UUID.randomUUID()
         val ids = (1..2).map { db.seedPending(party, today) }
