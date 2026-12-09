@@ -12,7 +12,7 @@ import com.openbank.treasury.portfolio.withSyntheticPortfolioIsins
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.vertx.core.Vertx
-import io.vertx.core.impl.ContextInternal
+import io.vertx.core.internal.ContextInternal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
