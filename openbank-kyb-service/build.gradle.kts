@@ -36,6 +36,8 @@ dependencies {
     implementation(project(":openbank-libs-temporal"))
     implementation("io.temporal:temporal-sdk:1.25.1")
 
+    // Isolated OpenAPI fixture: Jackson 3 has no YAML dataformat; production JSON stays Jackson 3.
+    testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:${libs.versions.jackson.get()}")
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.mockk)
