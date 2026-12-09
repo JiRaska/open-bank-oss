@@ -125,6 +125,11 @@ spec:
             # written, nothing sent), so remove this entry in the PR that closes #17766.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "false"
+            # ADR-0384 D2: the code default is true, so pin the producer off explicitly. Activation
+            # requires a separate reviewed change after the #18438 consumer and its GDPR controls
+            # are deployed; this PR creates the topic and Write ACL but must not emit the stream.
+            - name: MCP_TOOL_CALL_FACTS_ENABLED
+              value: "false"
             - name: MCP_BOUND_TLS_CONFIGURATION
               value: mcp-bound-read
             # Per-pod share of the in-process McpRateLimiter budgets (staff/agent path only; the
