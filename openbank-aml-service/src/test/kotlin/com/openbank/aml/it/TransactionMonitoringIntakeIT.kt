@@ -15,7 +15,7 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
@@ -80,7 +80,7 @@ class TransactionMonitoringIntakeIT {
     }
 
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     @Inject
     lateinit var mapper: ObjectMapper

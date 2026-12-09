@@ -19,7 +19,7 @@ import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -61,7 +61,7 @@ import java.util.concurrent.TimeUnit
 class UnresolvedPartyDecisionAndErasureIT {
 
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     @Inject
     lateinit var mapper: ObjectMapper

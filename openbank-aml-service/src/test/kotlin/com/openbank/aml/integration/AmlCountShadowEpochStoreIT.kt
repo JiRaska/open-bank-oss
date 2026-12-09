@@ -16,7 +16,7 @@ import com.openbank.libs.fincrime.pack.SignedCountShadowEpoch
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import jakarta.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -36,7 +36,7 @@ class AmlCountShadowEpochStoreIT {
     lateinit var epochs: AmlCountShadowEpochStore
 
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     private val key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().private
     private val at = Instant.parse("2026-08-01T12:00:00Z")

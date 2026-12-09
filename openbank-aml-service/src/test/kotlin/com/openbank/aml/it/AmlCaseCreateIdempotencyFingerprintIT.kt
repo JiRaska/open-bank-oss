@@ -4,7 +4,7 @@
 
 package com.openbank.aml.it
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.aml.application.port.`in`.AmlCaseUseCase
 import com.openbank.aml.application.usecase.AmlCaseService
 import com.openbank.aml.infrastructure.rest.dto.CreateAmlCaseRequest

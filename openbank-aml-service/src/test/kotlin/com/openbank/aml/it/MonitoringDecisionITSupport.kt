@@ -7,7 +7,7 @@ package com.openbank.aml.it
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
@@ -18,7 +18,7 @@ import java.util.UUID
 /** Plain SQL fixtures and reads for the decision and report ITs; every state change goes through HTTP. */
 abstract class MonitoringDecisionITSupport {
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     protected fun <T> onEventLoop(block: suspend () -> T): T =
         VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }
