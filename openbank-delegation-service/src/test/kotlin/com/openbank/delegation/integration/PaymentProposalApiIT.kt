@@ -719,7 +719,8 @@ class PaymentProposalApiIT {
         io.mockk.coEvery { signing.sign(good, any()) } returns true
         io.mockk.coEvery { signing.sign(stale, any()) } coAnswers {
             // The JDBC change runs on a worker; failure handling resumes on the original Vert.x context.
-            Vertx.currentContext().executeBlocking(
+            val context = requireNotNull(Vertx.currentContext()) { "receipt failure test must run on a Vert.x context" }
+            context.executeBlocking(
                 Callable {
                     jdbc().use { c ->
                         c.prepareStatement(

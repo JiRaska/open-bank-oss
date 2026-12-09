@@ -2,6 +2,14 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+plugins {
+    // Kotlin 2.5 rejects KGP loaded independently by multiple subprojects. Root-owned
+    // plugin declarations give every subproject one classloader; apply false keeps the
+    // root project itself non-Kotlin. Do not suppress the KGP configuration check.
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.allopen) apply false
+}
+
 // Root build file. Per-service build.gradle.kts files own their own plugin set and
 // configure cyclonedxBom in-place because the CycloneDX task types are on the per-project
 // plugin classpath, not the root.

@@ -12,6 +12,10 @@ The existing single-use SCA constraint applies across correlated and legacy subm
 Approvals created without a correlation keep their existing SCA replay behavior and have no
 submission receipt.
 
+Key lookup and signing run off the Vert.x event loop, or directly when no Vert.x context exists.
+Their key pair and DER signature results must be non-null; the helper enforces that contract
+explicitly for Kotlin 2.5 without changing key selection, signing or signature verification.
+
 Verified Edge can POST to `/api/v1/entities/{entityId}/approval-requests/submissions/lookup`
 with `initiatorPartyId` and `submissionCorrelation` after re-establishing the caller's scope.
 The response supplies the approval ID, persisted lifecycle and any recorded successful rail

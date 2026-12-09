@@ -166,9 +166,9 @@ class ReceiptSigningService(
             verify(der)
         }
 
-    private suspend fun <T> offEventLoop(block: () -> T): T {
+    private suspend fun <T : Any> offEventLoop(block: () -> T): T {
         val context = Vertx.currentContext() ?: return block()
-        return context.executeBlocking(Callable { block() }, false).toCompletionStage().await()
+        return requireNotNull(context.executeBlocking(Callable { block() }, false).toCompletionStage().await())
     }
 
     @Suppress("MagicNumber") // column positions of LOAD_PENDING_SQL
