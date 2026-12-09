@@ -1,7 +1,8 @@
 ---
 date: 2026-07-30
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — the generated role matrix and source/generated parity gate are missing"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "One role vocabulary generated from rules.yaml into backend, realm and 
 ---
 
 # ADR-0229 — Roles single source of truth and persona-driven information architecture
+
+**Delivery audit (2026-12-08).** Persona-driven information architecture is implemented in the UI. The single-source generated role matrix and parity control are not, so the delivery status is partial.
 
 Relates: ADR-0223 D5 (the codegen mechanism this ADR scopes), ADR-0034
 (unified OPA), issue #2404 (parallel invented role vocabularies).
@@ -95,6 +98,13 @@ menu stays reachable; the workspace is the default landing, not a wall.
 
 **Neutral**
 - None.
+
+## Delivery check
+
+```bash
+git grep -n 'persona' -- openbank-admin-ui/src/lib/auth openbank-admin-ui/src/components/layout  # persona-driven navigation
+git grep -n -E 'generateRoleMatrix|roleMatrix[.]generated' -- openbank-admin-ui/src openbank-admin-ui/scripts  # required generated role-matrix parity
+```
 
 ## Compliance impact
 

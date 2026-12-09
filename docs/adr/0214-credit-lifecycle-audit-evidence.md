@@ -1,7 +1,8 @@
 ---
 date: 2026-07-29
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — lending still lacks the mandatory disclosure-delivered lifecycle evidence"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Every credit lifecycle event (transitions, decisions, disclosures, pos
 ---
 
 # ADR-0214 — Credit lifecycle audit evidence and reconstruction
+
+**Delivery audit (2026-12-08).** The reconstruction and evidence-integrity spine is implemented. The accepted lifecycle is not complete until lending records disclosure delivery, so the ADR remains partial.
 
 ## Context
 
@@ -109,6 +112,13 @@ the maximum of the platform default (ADR-0118) and the pinned pack's requirement
 **Neutral**
 - No new infrastructure: outbox + audit-service chain, both shipped.
 - Decision-only ADR; the bundle endpoint lands with the first consuming feature.
+
+## Delivery check
+
+```bash
+git grep -n 'EvidenceBundle' -- openbank-audit-service/src/main  # durable evidence bundle
+git grep -n -E 'DISCLOSURE_DELIVERED|DisclosureDelivered' -- openbank-lending-service/src/main  # required disclosure lifecycle evidence
+```
 
 ## Compliance impact
 

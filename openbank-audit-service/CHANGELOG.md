@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.1](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.34.0...audit-service-v0.34.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **fleet:** apply trace sampling ratios (batch 3 of 19) ([#18394](https://github.com/JiRaska/open-bank-oss/issues/18394)) ([075f439](https://github.com/JiRaska/open-bank-oss/commit/075f439649b40bd3f26b4aa8c82c5ef95fa58ee5))
+
 ## [0.34.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.33.0...audit-service-v0.34.0) (2026-12-08)
 
 

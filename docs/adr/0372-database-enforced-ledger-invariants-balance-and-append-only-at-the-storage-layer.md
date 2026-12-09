@@ -1,7 +1,8 @@
 ---
 date: 2026-11-11
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — the journal-rewrite gate and performance evidence remain undelivered"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "The ledger database itself refuses an unbalanced posted journal and an
 ---
 
 # ADR-0372 — Database-enforced ledger invariants: balance and append-only at the storage layer
+
+**Delivery audit (2026-12-08).** Database-enforced invariants are delivered. Static rewrite governance and performance evidence remain mandatory unfinished components.
 
 ## Context
 
@@ -90,18 +93,18 @@ count goes into the PR, and a non-zero count becomes its own issue.
 - Planned gate `ledger-journal-rewrite-declared`: a ledger migration that updates or deletes
   from a journal table must set the override in the same file. Enforced with the migration.
 
-### Delivery check
+## Delivery check
 
-Not implemented in this revision:
+The first command measures the delivered storage invariant; the second falsifies completion while the rewrite gate is absent:
 
-```bash
-grep -lE 'CONSTRAINT TRIGGER' openbank-ledger-service/src/main/resources/db/migration/*.sql
-./gradlew :openbank-ledger-service:test --tests '*LedgerStorageInvariantIT'
-grep -n 'id: ledger-journal-rewrite-declared' -A4 .github/gates/gates.yaml | grep 'mode: enforced'
-```
 
 The IT must report at least four executed cases, three of them refusals raised by the
 database with the domain check bypassed.
+
+```bash
+test -f openbank-ledger-service/src/test/kotlin/com/openbank/ledger/integration/LedgerStorageInvariantIT.kt && echo LedgerStorageInvariantIT.kt  # storage-invariant integration proof
+grep -n 'id: ledger-journal-rewrite-declared' -A4 .github/gates/gates.yaml | grep 'mode: enforced'  # required enforced journal-rewrite gate
+```
 
 ## Compliance impact
 

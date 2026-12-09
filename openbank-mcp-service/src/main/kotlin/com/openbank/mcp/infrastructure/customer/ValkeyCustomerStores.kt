@@ -37,15 +37,9 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
         require(!timeout.isNegative && !timeout.isZero) { "shared-store timeout must be positive" }
     }
 
-    @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
-    suspend fun <T> execute(command: String, vararg args: String, parse: (Response?) -> T): T = try {
+    @Suppress("SpreadOperator")
+    suspend fun <T> execute(command: String, vararg args: String, parse: (Response?) -> T): T = guarded(command) {
         parse(redis.execute(command, *args).ifNoItem().after(timeout).fail().awaitSuspending())
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: SharedStoreUnavailableException) {
-        throw e
-    } catch (e: Exception) {
-        throw SharedStoreUnavailableException("customer-channel shared store unavailable ($command)", e)
     }
 
     /**
@@ -56,14 +50,14 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
      * [ReactiveRedisDataSource.withConnection]. Returns the script's integer reply and the ack count;
      * WAIT runs only when the claim wrote (reply 1).
      */
-    @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
+    @Suppress("SpreadOperator")
     suspend fun claimThenWait(
         args: List<String>,
         claimKey: String,
         token: String,
         replicas: Int,
         waitMs: Long,
-    ): Pair<Long, Long?> = try {
+    ): Pair<Long, Long?> = guarded("claim + WAIT") {
         var claim: Long? = null
         var acks: Long? = null
         redis.withConnection { conn ->
@@ -89,12 +83,21 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
             }.replaceWithVoid()
         }.ifNoItem().after(timeout).fail().awaitSuspending()
         checkNotNull(claim) to acks
+    }
+
+    @Suppress("TooGenericExceptionCaught") // client-reported failures must fail closed
+    private inline fun <T> guarded(operation: String, call: () -> T): T = try {
+        call()
     } catch (e: CancellationException) {
         throw e
     } catch (e: SharedStoreUnavailableException) {
         throw e
-    } catch (e: Exception) {
-        throw SharedStoreUnavailableException("customer-channel shared store unavailable (claim + WAIT)", e)
+    } catch (e: Error) {
+        throw e
+    } catch (e: Throwable) {
+        // Vert.x reports a dropped Redis connection with ErrorType, which extends Throwable
+        // directly, on ordinary commands and commands using a reserved connection (#16617).
+        throw SharedStoreUnavailableException("customer-channel shared store unavailable ($operation)", e)
     }
 
     /** One expiring housekeeping key across replicas. PING alone would also succeed on a read-only store. */
@@ -315,20 +318,7 @@ class ValkeyDpopReplayStore internal constructor(
                 else -> ReplayClaim.UNAVAILABLE
             }
         } catch (_: SharedStoreUnavailableException) {
-            // The claim may have been written before the failure (a WAIT or reply lost to the timeout).
-            // Compare-and-delete: only if the claim still holds THIS request's token. A replay of a proof
-            // another request claimed reaches here too (it timed out), and must leave that claim alone.
-            // If this cleanup fails as well, the retry of THAT proof answers 401 (accepted residual).
-            runCatching {
-                commands.execute(
-                    "EVAL",
-                    ValkeyCommands.RELEASE_OWN,
-                    "1",
-                    claimKey,
-                    token,
-                    parse = ValkeyCommands.integer("EVAL"),
-                )
-            }
+            commands.releaseClaimBestEffort(claimKey, token)
             ReplayClaim.UNAVAILABLE
         }
     }
@@ -546,5 +536,24 @@ class ValkeyCustomerThrottles internal constructor(
             "local c = redis.call('INCR', KEYS[1]) " +
                 "if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end " +
                 "return c"
+    }
+}
+
+private suspend fun ValkeyCommands.releaseClaimBestEffort(claimKey: String, token: String) {
+    // The claim may have been written before the failure (a WAIT or reply lost to the timeout).
+    // Compare-and-delete: only if the claim still holds THIS request's token. A replay of a proof
+    // another request claimed reaches here too (it timed out), and must leave that claim alone.
+    // If this cleanup fails as well, the retry of THAT proof answers 401 (accepted residual).
+    try {
+        execute(
+            "EVAL",
+            ValkeyCommands.RELEASE_OWN,
+            "1",
+            claimKey,
+            token,
+            parse = ValkeyCommands.integer("EVAL"),
+        )
+    } catch (_: SharedStoreUnavailableException) {
+        // Cleanup is best effort only for store failures; cancellation and JVM errors propagate.
     }
 }

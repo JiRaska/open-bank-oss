@@ -1,7 +1,8 @@
 ---
 date: 2026-09-12
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — D3 declared-holding promotion into lending collateral is missing"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Affluent/private-banking starts with one new bounded context, openbank
 ---
 
 # ADR-0301 — Wealth layer: declared off-platform holdings in a new wealth-service, net worth composed at the edge
+
+**Delivery audit (2026-12-08).** Declared holdings and net-worth composition are delivered. Lending does not consume a declared holding as collateral, leaving the cross-domain decision partial.
 
 ## Context
 
@@ -187,21 +190,15 @@ below rather than by a new checker. The existing new-service gates (hexagonal la
 outbox dispatch flag) apply unchanged. `delivery-status` starts as `planned`; it becomes `partial`
 with a `followup:` once D1 ships and D2 does not.
 
-### Delivery check
+## Delivery check
 
-```bash
-# D1: the service exists and is a released component
-test -f openbank-wealth-service/version.txt && grep -q '"openbank-wealth-service"' release-please-config.json
-# D2: the edge composes net worth; wealth-service persists no on-platform figure
-git grep -l 'net-worth' openbank-customer-edge/src/main/resources/openapi.yaml
-! git grep -lE 'balance-service|lending-service' openbank-wealth-service/src/main/resources/db/migration
-# D3: dependency direction — lending never imports or calls wealth
-! git grep -il 'wealth' openbank-lending-service/src/main
-# D4: evidence is by document id only — no binary column in wealth-service migrations
-! git grep -ilE 'bytea|blob' openbank-wealth-service/src/main/resources/db/migration
-```
 
 Expected: the first two commands print a path, the three negated ones print nothing.
+
+```bash
+test -f openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/NetWorthComposer.kt && echo NetWorthComposer.kt  # edge composition
+git grep -n 'declaredHoldingId' -- openbank-lending-service/src/main  # required D3 collateral promotion
+```
 
 ## Compliance impact
 

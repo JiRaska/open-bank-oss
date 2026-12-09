@@ -1,17 +1,20 @@
 ---
 date: 2026-11-16
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#6432 — observe the live in-cluster handoff and retire the GitHub digest workflow"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [observability, security, networking, kubernetes]
 summary: "The daily standing-critical digest runs in-cluster behind a GET-only relay, since Alertmanager accepts unauthenticated POST /silences; envelopes reach the weekly CI review via S3 with Pod Identity and OIDC roles, no stored credential."
-followup: "#6432 — owner applies alert-digest.tf, sets ALERT_DIGEST_READER_ROLE_ARN, observes the first in-cluster envelope and one weekly fold, then retires the GitHub digest workflow"
+
 ---
 
 # ADR-0382 — In-cluster read-only producer for the standing-critical alert digest
+
+**Delivery audit (2026-12-08).** The in-cluster producer is implemented and scheduled in GitOps. The operational cutover is incomplete while the old GitHub digest producer remains and no live handoff evidence is recorded.
 
 ## Context
 
@@ -104,6 +107,13 @@ envelope to CI through **S3** for the critical RCA and alert-noise reports.
 **Neutral**
 - The Slack copy is optional at the pod (the OpenBao path may be unseeded); its absence is printed
   on every run. The envelope, not Slack, is the control.
+
+## Delivery check
+
+```bash
+git grep -n 'kind: CronJob' -- openbank-infra/gitops/components/alert-digest  # in-cluster scheduled digest
+git ls-files .github/workflows/standing-critical-digest.yml  # prints nothing when the GitHub digest producer is retired
+```
 
 ## Compliance impact
 

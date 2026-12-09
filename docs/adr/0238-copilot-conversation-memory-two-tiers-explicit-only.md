@@ -1,7 +1,8 @@
 ---
 date: 2026-08-03
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — the explicit Tier-2 long-term memory tier is not implemented"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Copilot memory ships in two tiers — resumable conversation history (
 ---
 
 # ADR-0238 — Copilot conversation memory: two tiers, explicit only
+
+**Delivery audit (2026-12-08).** The Tier-1 conversation store and erasure path are delivered. No Tier-2 explicit long-term memory implementation was found, which keeps the two-tier decision partial.
 
 ## Context
 
@@ -130,6 +133,13 @@ inauthentic placeholder is worse than a missing feature (ADR-0220 D5's rule, app
 - The app gains one settings surface (memory controls) and one read surface ("what the assistant
   remembers") — client work in `openbank-app`, behind the same feature-flag regime as the
   copilot itself (ADR-0067).
+
+## Delivery check
+
+```bash
+git grep -n 'PartyErasureConsumer' -- openbank-copilot-service/src/main  # Tier-1 erasure consumer
+git grep -n -E 'LongTermMemory|MemoryFact|memory_facts' -- 'openbank-*/src/main/**'  # required Tier-2 long-term memory
+```
 
 ## Compliance impact
 
