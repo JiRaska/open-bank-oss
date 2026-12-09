@@ -130,6 +130,10 @@ class ProtectedAccountService(
      */
     suspend fun approveOpening(id: UUID, checker: String): ProtectedAccountRequest {
         var approved = get(id)
+        if (approved.status == ProtectedAccountRequestStatus.ESTABLISHED) {
+            check(approved.approvedBy == checker) { "only the approver can replay a completed opening" }
+            return approved
+        }
         if (approved.status == ProtectedAccountRequestStatus.OPENING) {
             check(approved.approvedBy == checker) { "only the approver can resume an interrupted opening" }
             recheckApprovedEvidence(approved)
