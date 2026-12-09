@@ -29,7 +29,7 @@ import java.util.UUID
 internal fun interface HostedBankCodeExchange {
     suspend fun exchange(vendor: Vendor, bankCode: String, bankVerifier: String): VerifiedConnection?
 
-    class VerifiedConnection(val connectionId: UUID, val vendor: Vendor, val consentExpiresAt: Instant? = null)
+    class VerifiedConnection(val connectionId: UUID, val vendor: Vendor, val consentWindow: HostedConsentWindow? = null)
 }
 
 /** The credential is exchanged for an identity only after explicit, replay-safe verification. */
@@ -46,7 +46,7 @@ internal fun interface HostedVendorGrantIssuer {
         connectionId: UUID,
         clientId: String,
         scope: Scope,
-        consentExpiresAt: Instant?,
+        deadline: HostedConsentDeadline?,
     ): HostedVendorTokens?
 }
 
@@ -59,7 +59,7 @@ internal class HostedOAuthComplete(
     private val mapper: ObjectMapper,
     private val enabled: Set<Vendor> = emptySet(),
     private val registrations: HostedOAuthAdmission.Registrations = HostedOAuthAdmission.Registrations(),
-    private val requireIndependentConsent: Boolean = false,
+    private val legacyIndependentRead: Boolean = false,
 ) {
     private val random = SecureRandom()
 
@@ -97,11 +97,13 @@ internal class HostedOAuthComplete(
     ): HostedBankCodeExchange.VerifiedConnection? {
         val verifier = consent.path("bankVerifier").textValue()?.takeIf(HANDLE::matches) ?: return null
         val verified = bank.exchange(vendor, bankCode, verifier)?.takeIf { it.vendor == vendor } ?: return null
-        val hasIndependentExpiry = verified.consentExpiresAt != null
-        return when (scope) {
-            Scope.BALANCE -> verified.takeIf { !requireIndependentConsent || hasIndependentExpiry }
-            Scope.BALANCE_AND_PROPOSAL -> verified.takeUnless { hasIndependentExpiry }
-        }
+        val window = verified.consentWindow
+        if (window != null && window.scope != scope) return null
+        val expected = consent.get("independentConsent")
+            ?: return verified.takeIf {
+                if (scope == Scope.BALANCE) !legacyIndependentRead || window != null else window == null
+            }
+        return verified.takeIf { expected.isBoolean && expected.booleanValue() == (window != null) }
     }
 
     class Redemption(val code: String, val verifier: String, val redirectUri: String, val resource: String)
@@ -130,7 +132,10 @@ internal class HostedOAuthComplete(
             buildMap {
                 put("connectionId", connection.connectionId.toString())
                 put("scope", scope.wire)
-                connection.consentExpiresAt?.let { put("consentExpiresAt", it.epochSecond) }
+                connection.consentWindow?.deadline?.let {
+                    put("consentExpiresAt", it.expiresAt.epochSecond)
+                    put("idleLimited", it.idleLimited)
+                }
             },
         )
         val key = codeBinding(registration, challenge)
@@ -170,7 +175,10 @@ internal class HostedOAuthComplete(
         val connection = approved.path("connectionId").textValue()?.let(UUID::fromString) ?: return null
         val expiry = approved.get("consentExpiresAt")?.let {
             if (!it.isIntegralNumber || !it.canConvertToLong()) return null
-            runCatching { Instant.ofEpochSecond(it.longValue()) }.getOrNull() ?: return null
+            val instant = runCatching { Instant.ofEpochSecond(it.longValue()) }.getOrNull() ?: return null
+            val idle = approved.get("idleLimited")
+            if (idle != null && !idle.isBoolean) return null
+            HostedConsentDeadline(instant, idle?.booleanValue() == true)
         }
         return grantIssuer.issue(vendor, connection, registration.clientId, scope, expiry)
     }
