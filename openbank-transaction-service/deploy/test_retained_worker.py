@@ -89,7 +89,7 @@ class RetainedWorkerTest(unittest.TestCase):
 class EnvironmentWorkerManifestTest(unittest.TestCase):
     repo = Path(__file__).resolve().parents[2]
     legacy_digest = "4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1"
-    candidate_digest = "0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be"
+    candidate_digest = "b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae"
     registry = "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service"
 
     def setUp(self):
@@ -186,7 +186,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)
 
         self.assertEqual(self.container(self.rollout)["image"],
-                         f"{self.registry}:sandbox-c70601c1@sha256:{self.candidate_digest}")
+                         f"{self.registry}:sandbox-cb1141ed@sha256:{self.candidate_digest}")
         api_env = self.env(self.rollout)
         self.assertEqual(api_env["OPENBANK_TRANSACTION_WORKER_ENABLED"], "false")
         self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")

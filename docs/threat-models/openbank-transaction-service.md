@@ -734,7 +734,7 @@ histories or resetting completed financial effects.
 
 The sandbox GitOps source retains one immutable unversioned SDK 1.25.1 worker
 (`sandbox-9e765663`, digest `4098cd84…4305d1`) and adds one versioned SDK 1.40
-worker (`sandbox-c70601c1`, build ID `0a0d8eee…f5fb92be`) alongside an API-only
+worker (`sandbox-cb1141ed`, build ID `b776da75…f9c5ae`) alongside an API-only
 Rollout paused before its first weight change. Both worker Deployments copy the
 reviewed API pod environment, secret references, volumes and workload identity.
 They add no outbound call, credential, OIDC role, Kafka topic/ACL, event schema

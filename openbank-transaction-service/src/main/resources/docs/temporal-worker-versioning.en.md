@@ -74,13 +74,13 @@ steps require a separate owner authorization after merge and Argo sync. Record t
 outputs in #13888; none has been performed by the manifest change.
 
 1. Confirm `transaction-worker-legacy-4098cd84fd6c` and
-   `transaction-worker-0a0d8eee5f32` are Available with one ready replica, zero restarts
+   `transaction-worker-b776da75fb77` are Available with one ready replica, zero restarts
    and the exact `imageID` digest from their manifests. Confirm their database, Kafka,
    OIDC, TLS and OPA connections and `/q/metrics` scrape through the existing fleet
    PodMonitor. Neither worker may appear in the stable or canary API Service endpoints.
 2. On the deployed Temporal server, describe both workflow and activity task queues.
    Require an unversioned poller for the legacy worker and the candidate version
-   `payment-execution/0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be`
+   `payment-execution/b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae`
    with both workflow and activity pollers. Read-only examples:
 
    ```sh
@@ -93,7 +93,7 @@ outputs in #13888; none has been performed by the manifest change.
    temporal --address temporal-frontend.temporal.svc.cluster.local:7233 \
      --namespace openbank-payments worker deployment describe-version \
      --deployment-name payment-execution \
-     --build-id 0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be
+     --build-id b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
    ```
 
 3. Replay every immutable original history and run an environment-specific probe that
@@ -109,12 +109,12 @@ outputs in #13888; none has been performed by the manifest change.
    temporal --address temporal-frontend.temporal.svc.cluster.local:7233 \
      --namespace openbank-payments worker deployment set-ramping-version \
      --deployment-name payment-execution \
-     --build-id 0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be \
+     --build-id b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae \
      --percentage=5
    temporal --address temporal-frontend.temporal.svc.cluster.local:7233 \
      --namespace openbank-payments worker deployment set-current-version \
      --deployment-name payment-execution \
-     --build-id 0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be
+     --build-id b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
    ```
 
 5. The Rollout's first step is an indefinite pause, so Argo sync introduces no candidate

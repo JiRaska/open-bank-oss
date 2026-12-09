@@ -274,7 +274,7 @@ spec:
           expr: vector(1)
           labels:
             namespace: payments
-            workload: transaction-worker-0a0d8eee5f32
+            workload: transaction-worker-b776da75fb77
         - record: openbank:expected_service:info
           expr: vector(1)
           labels:

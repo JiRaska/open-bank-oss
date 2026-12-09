@@ -11,14 +11,14 @@ Prepare the reviewed sandbox GitOps source for ADR-0355. The change does not rel
 The candidate and retained images are fixed to these reviewed artifacts:
 
 - SDK 1.25.1 retained worker: `265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-9e765663@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1`.
-- SDK 1.40.0 versioned worker and API: `265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-c70601c1@sha256:0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be`.
+- SDK 1.40.0 versioned worker and API: `265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-cb1141ed@sha256:b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae`.
 
 These `tag@digest` values identify the reviewed artifacts. The worker Deployments use their digest-only forms (`openbank-transaction-service@sha256:4098…4305d1` and `openbank-transaction-service@sha256:0a0d…92be`), while the API Rollout retains the candidate `tag@digest` reference. Workers therefore remain immutable without being classified as two different `sandbox-<sha>` rollout pins for the same image name.
 
 ## Chosen topology
 
 1. `transaction-worker-legacy-4098cd84fd6c` is an independent unversioned SDK 1.25.1 Deployment. It preserves the old image, workflow/activity polling, runtime credentials, TLS, OPA bundle, probes and management port.
-2. `transaction-worker-0a0d8eee5f32` is an independent SDK 1.40.0 Deployment. It uses deployment name `payment-execution` and the raw 64-character image digest as its immutable build ID.
+2. `transaction-worker-b776da75fb77` is an independent SDK 1.40.0 Deployment. It uses deployment name `payment-execution` and the raw 64-character image digest as its immutable build ID.
 3. Both workers use the existing `openbank-payment-execution` task queue, disable schedulers and outbox dispatch/retention, and allow at least 60 seconds for termination. Their selectors cannot match either API Service.
 4. The API Rollout uses the candidate digest and `OPENBANK_TRANSACTION_WORKER_ENABLED=false`. `OPENBANK_TEMPORAL_ENABLED=true` remains because API processes still start workflows. Outbox dispatch remains enabled; add an explicit `OPENBANK_OUTBOX_DISPATCH_ENABLED=true` so the API/worker role split is visible in the environment source.
 5. Each worker gets only its management-ingress NetworkPolicy. The fleet PodMonitor already scrapes the preserved management port. The generated ingress generator deliberately excludes documents annotated `openbank.tech/worker-image-digest`, so it cannot add same-namespace or admin-ui authority beside the renderer's policy. No API Service, ServiceMonitor, HPA or single-replica PDB is added.

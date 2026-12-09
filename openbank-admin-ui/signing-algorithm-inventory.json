@@ -1103,13 +1103,13 @@
       "exception": null
     },
     {
-      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Ftransaction-temporal-workers.yaml:Deployment%2Ftransaction-worker-0a0d8eee5f32%20%2F%20transaction-service:default",
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Ftransaction-temporal-workers.yaml:Deployment%2Ftransaction-worker-b776da75fb77%20%2F%20transaction-service:default",
       "kind": "verifier-pin",
       "realm": null,
       "signer": "bank",
       "exposure": "internal",
       "file": "openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml",
-      "subject": "Deployment/transaction-worker-0a0d8eee5f32 / transaction-service (env)",
+      "subject": "Deployment/transaction-worker-b776da75fb77 / transaction-service (env)",
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",

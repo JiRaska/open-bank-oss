@@ -297,15 +297,15 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: transaction-worker-0a0d8eee5f32
+  name: transaction-worker-b776da75fb77
   namespace: payments
   labels:
-    app.kubernetes.io/name: transaction-worker-0a0d8eee5f32
+    app.kubernetes.io/name: transaction-worker-b776da75fb77
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: transaction-worker-0a0d8eee5f32
+      app.kubernetes.io/name: transaction-worker-b776da75fb77
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -314,12 +314,12 @@ spec:
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: transaction-worker-0a0d8eee5f32
+        app.kubernetes.io/name: transaction-worker-b776da75fb77
         app.kubernetes.io/part-of: payments
         app.kubernetes.io/component: temporal-worker
       annotations:
         openbank.tech/policy-checksum: 46c816e3b6f07052
-        openbank.tech/worker-image-digest: 0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be
+        openbank.tech/worker-image-digest: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
     spec:
       securityContext:
         runAsNonRoot: true
@@ -330,7 +330,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: transaction-service
-        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be
+        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
         imagePullPolicy: IfNotPresent
         ports:
         - name: http
@@ -437,7 +437,7 @@ spec:
         - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME
           value: payment-execution
         - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID
-          value: 0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be
+          value: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
         startupProbe:
           tcpSocket:
             port: management
@@ -577,12 +577,12 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: transaction-worker-0a0d8eee5f32
+  name: transaction-worker-b776da75fb77
   namespace: payments
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: transaction-worker-0a0d8eee5f32
+      app.kubernetes.io/name: transaction-worker-b776da75fb77
   policyTypes:
   - Ingress
   ingress:

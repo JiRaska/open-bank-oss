@@ -12,7 +12,7 @@
 
 - Work only in `.worktrees/transaction-adr-0355-rollout` on `chore/transaction-adr-0355-rollout`; never edit the main checkout.
 - Do not apply resources, change Temporal routing, release holds #13231/#13888, approve `approved_image`, or claim live validation.
-- Retained image digest is `4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1`; candidate digest is `0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be`.
+- Retained image digest is `4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1`; candidate digest is `b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae`.
 - Worker versioning deployment name is `payment-execution`; task queue is `openbank-payment-execution`; build ID is the raw 64-character digest.
 - Workers disable schedulers and outbox dispatch/retention. API replicas disable only the worker and retain Temporal client/outbox dispatch.
 - Never edit generated `payments/network-policies.yaml`; worker policies live beside the generated worker Deployments.
@@ -170,7 +170,7 @@ Expected: all renderer tests pass.
 
 **Interfaces:**
 - Consumes: Tasks 1–2 and the reviewed source Rollout before its API-only edit.
-- Produces: `transaction-worker-legacy-4098cd84fd6c`, `transaction-worker-0a0d8eee5f32`, two matching NetworkPolicies and an API-only candidate Rollout paused before its first weight change.
+- Produces: `transaction-worker-legacy-4098cd84fd6c`, `transaction-worker-b776da75fb77`, two matching NetworkPolicies and an API-only candidate Rollout paused before its first weight change.
 
 - [ ] **Step 1: Write failing committed-manifest contract tests**
 
@@ -184,11 +184,11 @@ Expected: failure opening the not-yet-created worker manifest, not an unrelated 
 
 - [ ] **Step 3: Generate worker resources from the unchanged source Rollout**
 
-Run the renderer once per image from repository root and save stdout to the new top-level YAML path. The reviewed artifacts are identified by `sandbox-9e765663@sha256:4098…4305d1` and `sandbox-c70601c1@sha256:0a0d…92be`, but pass their digest-only forms to the worker renderer so two retained Deployments are not classified as different `sandbox-<sha>` rollout pins. Use `--legacy` only for digest `4098…4305d1`; use digest `0a0d…92be` for the versioned worker. Concatenate the two generated pairs without hand-editing generated network policy content.
+Run the renderer once per image from repository root and save stdout to the new top-level YAML path. The reviewed artifacts are identified by `sandbox-9e765663@sha256:4098…4305d1` and `sandbox-cb1141ed@sha256:b776…c5ae`, but pass their digest-only forms to the worker renderer so two retained Deployments are not classified as different `sandbox-<sha>` rollout pins. Use `--legacy` only for digest `4098…4305d1`; use digest `b776…c5ae` for the versioned worker. Concatenate the two generated pairs without hand-editing generated network policy content.
 
 - [ ] **Step 4: Update the API Rollout**
 
-Set its main container image to `sandbox-c70601c1@sha256:0a0d…92be`. Add worker `false` and outbox dispatch `true`, leaving Temporal enabled. Insert `- pause: {}` before `setWeight: 10`; shift `startingStep` from 1 to 2 so analysis still begins after the first 10% observation pause. Do not add a Temporal mutation Job, sync-wave substitute, HPA, PDB or ServiceMonitor.
+Set its main container image to `sandbox-cb1141ed@sha256:b776…c5ae`. Add worker `false` and outbox dispatch `true`, leaving Temporal enabled. Insert `- pause: {}` before `setWeight: 10`; shift `startingStep` from 1 to 2 so analysis still begins after the first 10% observation pause. Do not add a Temporal mutation Job, sync-wave substitute, HPA, PDB or ServiceMonitor.
 
 - [ ] **Step 5: Run the manifest tests and render-diff check**
 
@@ -215,12 +215,12 @@ Include Availability/imageID/restart checks, unversioned and versioned workflow/
 ```bash
 temporal worker deployment set-ramping-version \
   --deployment-name payment-execution \
-  --build-id 0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be \
+  --build-id b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae \
   --percentage=5
 # Inspect pilot execution versioning before increasing the ramp.
 temporal worker deployment set-current-version \
   --deployment-name payment-execution \
-  --build-id 0a0d8eee5f32acb6f8d7852388677f4d73bf578e0c32bbe0ccc0f489f5fb92be
+  --build-id b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
 kubectl argo rollouts promote transaction-service -n payments
 ```
 
