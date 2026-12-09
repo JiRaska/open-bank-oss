@@ -144,6 +144,7 @@ def self_test() -> int:
         (td / Path(REGO).parent).mkdir(parents=True, exist_ok=True)
         rules = yaml.safe_load((real / RULES).read_text())
         rego = (real / REGO).read_text()
+        real_actions = list(rules["step_up"]["actions"])
         if mutate_rules:
             mutate_rules(rules)
         if mutate_rego:
@@ -152,7 +153,10 @@ def self_test() -> int:
         (td / REGO).write_text(rego)
         k = td / "openbank-x/src/main/kotlin/X.kt"
         k.parent.mkdir(parents=True)
-        k.write_text('@Authorize(action = "catalog.publish-ir", resource = "#id")\n')
+        k.write_text("".join(
+            f'@Authorize(action = "{action}", resource = "#id")\n'
+            for action in real_actions
+        ))
         return td
 
     def expect(name, td, want_red, use_opa=None):
