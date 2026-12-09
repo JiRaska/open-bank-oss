@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.35.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.35.0...admin-ui-v4.35.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **keycloak:** wire MCP family subject key ([#18430](https://github.com/JiRaska/open-bank-oss/issues/18430)) ([d16fdb4](https://github.com/JiRaska/open-bank-oss/commit/d16fdb4fe9dbdd77a69e9488656fcdb2a660d9ff))
+
+
+### Security
+
+* **kyc:** authenticate sanctions and party calls as kyc-service's own client ([#18404](https://github.com/JiRaska/open-bank-oss/issues/18404)) ([9eb5538](https://github.com/JiRaska/open-bank-oss/commit/9eb5538f7b1a7f6945145a343b4e80d5b57a99af))
+
 ## [4.35.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.34.0...admin-ui-v4.35.0) (2026-12-08)
 
 
