@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.41.1...notification-service-v0.42.0) (2026-12-09)
+
+
+### Features
+
+* **notification:** notify customers of MCP assistant activity ([#18424](https://github.com/JiRaska/open-bank-oss/issues/18424)) ([b8ed226](https://github.com/JiRaska/open-bank-oss/commit/b8ed2264bc8468351ca29bd2f46d1de572e9e424))
+
 ## [0.41.1](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.41.0...notification-service-v0.41.1) (2026-11-30)
 
 
