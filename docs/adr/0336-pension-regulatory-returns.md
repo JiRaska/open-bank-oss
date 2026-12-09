@@ -1,7 +1,8 @@
 ---
 date: 2026-10-10
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — PSP31-04 still needs an as-of pensioner count instead of instruction-created-at semantics"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Pension-company ČNB returns (PSP/PEF) are versioned jurisdiction data
 ---
 
 # ADR-0336 — Pension regulatory returns on the statutory-filing lifecycle
+
+**Delivery audit (2026-12-08).** The source read models are delivered and the unavailable SDAT renderer is an accepted limitation. One mandatory figure still uses instruction-creation semantics, which can count pending instructions, omit continuing pensions and rewrite history.
 
 ## Context
 
@@ -57,10 +60,10 @@ not build a new module.
    counts expected-but-never-assembled returns as well as unsubmitted ones, because the silent
    failure is the return nobody started.
 4. **Data ports.** `PensionReportingDataPort` is the extraction seam. pension-service and
-   pension-fund-service do not yet expose the aggregates the returns need (balance sheet per fund,
-   unit statistics, flows by type, holdings). Until they do, the bound adapter reports every
-   datapoint as **unavailable**, so assembly fails loudly and never files zeroes. Follow-ups track
-   the read models.
+   pension-fund-service expose the aggregates through real REST read models consumed by
+   `PensionReturnDataAdapter`; unavailable sources still fail loudly and never file zeroes.
+   One mandatory figure remains incorrect: PSP31-04's `pensionersBetween` counts payment
+   instructions created in the period rather than pensioners as of the reference date.
 5. **Wire format.** The ČNB SDAT data-file dictionary for PSP/PEF was not verified from a public
    source. Like ADR-0180's EPO port, the renderer is an explicit unavailable port, and the API
    reports that it is unavailable. The assembled datapoints are the filing figures. An operator
@@ -88,11 +91,18 @@ not build a new module.
 - The service name ("tax") understates its scope. A rename is a separate decision.
 - tax-reporting-service is not deployed (#5760), so these returns run nowhere until that is
   decided.
-- No returns can be assembled until the source read models exist.
+- PSP31-04 cannot be treated as statutorily correct until its as-of pensioner semantics replace the payment-instruction proxy.
 
 **Neutral**
 - §38d withholding on pension payouts stays with ADR-0180's filing. It needs a pension withholding
   event, filed as a follow-up.
+
+## Delivery check
+
+```bash
+git grep -n 'class PensionReturnDataAdapter' -- openbank-tax-reporting-service/src/main  # pension return read models
+git grep -n 'pensionersBetween' -- openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/reporting/PgParticipantReportingQueries.kt  # prints nothing when the instruction-created-at proxy becomes an as-of pensioner count
+```
 
 ## Compliance impact
 

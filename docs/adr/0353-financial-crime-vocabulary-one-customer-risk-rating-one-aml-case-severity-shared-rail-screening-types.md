@@ -1,7 +1,7 @@
 ---
 date: 2026-10-20
 decision-status: accepted
-delivery-status: planned
+delivery-status: shipped
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +11,8 @@ summary: "Customer risk rating and AML case severity are two concepts, not one s
 ---
 
 # ADR-0353 — Financial-crime vocabulary: one customer risk rating, one AML case severity, shared rail screening types
+
+**Delivery audit (2026-12-08).** The complete vocabulary-consolidation build axis is present: shared types, one threshold, drained baseline entries and no PID-assigned default risk. This is repository delivery, not a claim about external deployment.
 
 ## Context
 
@@ -112,6 +114,14 @@ never computed.
   prints only paths under `openbank-libs-fincrime/`.
 - `grep -cE '#1343(5|9)' .github/scripts/enum-reference-data-baseline.txt` prints `0`.
 - `git grep -n 'POTENTIAL_HIT_BLOCK_THRESHOLD = ' -- '*/src/main'` prints one line.
+
+```bash
+git grep -n -E 'enum class (AmlCaseSeverity|ScreeningRole|ScreeningMatchStatus|ScreeningDecision|ScreeningPolicy|FraudVerdict)' -- openbank-libs-fincrime/src/main  # shared financial-crime vocabulary
+git grep -n -E 'enum class (AmlCaseRiskLevel|FraudVerdict|ScreeningDecision|ScreeningMatchStatus|ScreeningRole)([^A-Za-z0-9_]|$)' -- 'openbank-*/src/main/**' | grep -v '^openbank-libs-fincrime/'  # prints nothing when duplicate rail enums are removed
+grep -E '#1343(5|9)' .github/scripts/enum-reference-data-baseline.txt  # prints nothing when the old baseline entries are drained
+git grep -n 'POTENTIAL_HIT_BLOCK_THRESHOLD = ' -- 'openbank-*/src/main/**/*.kt'  # one shared screening threshold
+git grep -n 'amlRiskScore = AmlRiskScore.LOW' -- openbank-pid-service/src/main  # prints nothing when PID stops assigning a risk rating
+```
 
 ## Compliance impact
 

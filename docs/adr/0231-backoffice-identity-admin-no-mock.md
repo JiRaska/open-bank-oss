@@ -1,7 +1,8 @@
 ---
 date: 2026-07-30
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — realm-event audit forwarding and complete related-entity navigation remain"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Role administration moves from raw Keycloak console to an audited, fou
 ---
 
 # ADR-0231 — Backoffice identity administration, no mock data in production UI, entity navigation standard
+
+**Delivery audit (2026-12-08).** The identity administration and entity-navigation slices have shipped incrementally. Realm-event audit forwarding and complete entity-chip adoption remain open.
 
 Relates: ADR-0229 (roles single source), ADR-0226 (audit of admin actions),
 ADR-0228 (entity resolution powering the navigation standard).
@@ -85,6 +88,13 @@ offers a "Related entities" panel from the resolver's reverse lookups.
 
 **Neutral**
 - None.
+
+## Delivery check
+
+```bash
+git grep -n 'EntityChip' -- openbank-admin-ui/src  # shared entity-navigation component
+git grep -n -E 'KEYCLOAK_REALM_EVENT|KeycloakRealmEvent' -- 'openbank-*/src/main/**'  # required realm-event audit forwarding
+```
 
 ## Compliance impact
 

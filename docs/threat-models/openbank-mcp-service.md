@@ -603,6 +603,13 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
 
+- **2026-12-08 — Bounded OIDC JWKS recovery; Valkey client failures answer 503 (#16617 chaos layer).** `McpCustomerChaosIT` exercises the real TLS and OIDC path against injected dependency faults.
+  1. With Quarkus's default `token.forced-jwk-refresh-interval` (10 minutes), a Keycloak outage spanning a key rotation could refuse every token signed by the new key for up to 10 minutes. The interval is now 30 s on the staff, customers and customers-hosted tenants, and `JwksResponseTimeout` bounds periods without JWKS response data to 5 s.
+     - Spoofing/DoS trade-off: the interval throttles forced refreshes per resolver, including after a failed fetch. It does not impose a hard request cap under concurrency or across replicas. Cached keys still require normal signature verification, and a token signed with an unpublished key fails verification.
+  2. A connection Valkey dropped mid-command escaped `ValkeyCommands` as a 500, because the Vert.x Redis client can report `CONNECTION_CLOSED` as a `Throwable` that is not an `Exception`. Client-reported failures now map to `SharedStoreUnavailableException`, which admission answers 503 without admitting the request.
+     - `CancellationException` and JVM `Error` are rethrown. Claim cleanup is best effort only for `SharedStoreUnavailableException`; it cannot swallow cancellation or a fatal error.
+     - The request was never admitted either way, so this was not a fail-open, but the status contract was wrong and the error body named an internal type.
+
 - **2026-12-03 — Circuit breakers on the downstream read clients (#18024).** Every MCP read client
   method (balances, transactions, statements, payment confirmations, proposal status, delegation
   grants) carries the fleet `read` breaker and bulkhead with no retry, so a downstream outage fails

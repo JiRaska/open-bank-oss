@@ -10,7 +10,7 @@
     major_outage: ['Major service outage', 'Confirmed impact under investigation.', '!'],
     unknown: ['Unable to verify service status', 'Fresh monitoring data is unavailable.', '?']
   };
-  const icons = { website: '◎', customer_login: '◈', api_edge: '↗', core_services: '▣', payment_services: '◇' };
+  const icons = { website: '◎', customer_login: '◈', api_edge: '↗', core_services: '▣', payment_services: '◇', ai_assistant_channel: '✦' };
   const $ = id => document.getElementById(id);
   let currentWindow = '24h';
   let latest = null;

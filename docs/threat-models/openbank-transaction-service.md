@@ -708,12 +708,20 @@ errors propagate. Replay preserves the existing transaction status (HTTP 201 doe
 not establish settlement). Registry/row inconsistencies fail closed.
 
 Residual operational controls: historical duplicates block migration and require
-owner-led reconciliation without deleting financial history; keep a write barrier
-until V22 succeeds. Prepopulated partition attachment needs locked validation and
-claim backfill. Retain claims through archival and application rollback. Disabling
-triggers or removing the registry requires separate approval and full write/retry
-quiescence. The existing reversal pre-action status update is outside this initiation
-race fix and is not an all-endpoint exactly-once guarantee.
+owner-led reconciliation without deleting financial history; keep writer and retry
+barriers until V22 and its post-checks succeed. A registered `BEFORE_EACH_MIGRATE`
+Flyway callback targets only V22 and sets a transaction-local 5s `lock_timeout`,
+so contended lock acquisition aborts and rolls back instead of queueing old writes
+indefinitely; this does not bound the subsequent historical scan/backfill. The
+real-Flyway contention test proves SQLSTATE 55P03, rollback and post-release success,
+while the
+[V22 maintenance runbook](../runbooks/transaction-v22-global-idempotency-maintenance.md)
+records the still-external barrier, reconciliation, window and rollback approvals.
+Prepopulated partition attachment needs locked validation and claim backfill. Retain claims through
+archival and application rollback. Disabling triggers or removing the registry
+requires separate approval and full write/retry quiescence. The existing reversal
+pre-action status update is outside this initiation race fix and is not an
+all-endpoint exactly-once guarantee.
 
 ## Retained Temporal worker versions (ADR-0355)
 

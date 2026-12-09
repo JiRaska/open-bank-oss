@@ -27,6 +27,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
     locations: db/migration
+    # Keep the committed V22 bytes immutable; the callback scopes the timeout to that transaction.
+    callbacks: com.openbank.transaction.infrastructure.persistence.TransactionMigrationLockTimeoutCallback
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services

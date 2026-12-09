@@ -72,6 +72,11 @@ Přesná čísla latence SLO jsou TBD do změření v sandboxu; downstream volá
 ### Flyway checksum mismatch při startu
 - Nikdy nepřepisuj aplikovanou migraci. Pokud checksum mismatch blokuje start, nastav `QUARKUS_FLYWAY_REPAIR_AT_START=true` v gitops env, nech DB ustálit, pak odeber.
 
+### V22 údržba globální idempotence (#13231)
+- Registrovaný `BEFORE_EACH_MIGRATE` Flyway callback cílí pouze na V22 a nastaví v její transakci `lock_timeout` na 5 s; commitnuté bajty V22 zůstávají beze změny. Ohraničuje získání locku, nikoli následný historický scan/backfill.
+- V22 spouštěj pouze podle `docs/runbooks/transaction-v22-global-idempotency-maintenance.md`: povinné jsou přesný schválený předmět a okno, writer i retry bariéra s drenáží, rekonsiliace duplicit, kontroly registru a triggerů a rollback podle jednotlivých větví. Existující historie V22 je stop podmínka, nikoli důvod k repair.
+- Repozitářové testy nenaplňují environment evidence záznam. Deploy holdy transaction, rollout workerů ADR-0355 a re-drive card backlogu zůstávají samostatnými owner rozhodnutími.
+
 ### FX kurz nedostupný
 - Iniciace v jiné měně selže s `FxRateUnavailableException`, když fx-service nemá kotaci. Ověř `FX_SERVICE_URL` a zdraví fx-service; zúčtování ve stejné měně nejsou dotčena (žádný FX leg).
 

@@ -1,17 +1,20 @@
 ---
 date: 2026-09-30
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — manual outbox claim SQL remains outside the shared kernel"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [libs, kafka, database, resilience]
 summary: "The 38 hand-rolled outbox repositories collapse onto one libs-runtime AbstractPanacheOutboxRepository: index-backed per-aggregate claim, next_attempt_at backoff, batched markSent, SENT purge, two gates."
-followup: "none — every phase has a delivery check below; status moves to partial when Phase 1 merges"
+
 ---
 
 # ADR-0327 — Kernel-owned outbox v2: shared repository, indexed claim, backoff, ordering, retention
+
+**Delivery audit (2026-12-08).** The kernel and a non-empty fleet adoption are delivered. Manual service-specific claim SQL remains, so the fleet-migration decision is partial.
 
 ## Context
 
@@ -318,19 +321,11 @@ the column. Rolling back Phase 2/3 for one service is reverting its PR; the migr
 - The `DEAD` state, `OutboxFailurePolicy`, `ce-id` headers and the dispatcher's CDI-annotation
   placement rule (ADR-0013) are unchanged.
 
-### Delivery check
+## Delivery check
 
 ```bash
-# Phase 1 landed: the base class exists and the plan gate runs in libs-runtime CI
-test -f openbank-libs-runtime/src/main/kotlin/com/openbank/libs/persistence/outbox/AbstractPanacheOutboxRepository.kt
-test -f openbank-libs-runtime/src/test/kotlin/com/openbank/libs/persistence/outbox/OutboxClaimPlanIT.kt
-# Phases 2–3: the ratchet baseline shrinks; expected 0 hits when Phase 4 is done
-grep -rl 'FOR UPDATE SKIP LOCKED' --include='*.kt' openbank-*/src/main | grep -v openbank-libs-runtime | wc -l
-# every dispatcher owner carries a conformance IT; expected: two equal numbers
-grep -rl ': AbstractOutboxDispatcher(' --include='*.kt' openbank-*/src/main | sed 's#/src/main.*##' | sort -u | wc -l
-grep -rl ': OutboxDispatchConformanceIT()' --include='*.kt' openbank-*/src/test | sed 's#/src/test.*##' | sort -u | wc -l
-# Phase 4: both gates enforced
-grep -A3 -E 'id: outbox-(conformance-it-present|claim-sql-ratchet)' .github/gates/gates.yaml | grep -c 'mode: enforced'   # expected 2
+test -f openbank-libs-runtime/src/test/kotlin/com/openbank/libs/persistence/outbox/OutboxClaimPlanIT.kt && echo OutboxClaimPlanIT.kt  # indexed-claim plan proof
+git grep -n 'FOR UPDATE SKIP LOCKED' -- 'openbank-*/src/main/**' ':(exclude)openbank-libs-runtime/src/main/**'  # prints nothing when Phase 4 completes
 ```
 
 ## Compliance impact

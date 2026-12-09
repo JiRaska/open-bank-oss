@@ -2,7 +2,7 @@
 date: 2026-08-05
 decision-status: proposed
 delivery-status: partial
-followup: "#5708 — backend read model is live; the read-only Control Room UI and evidence provenance are in delivery"
+followup: "none — D4 capability-filtered case access and UI audit plus the D3 AgentInsightsPanel case link remain"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -13,7 +13,9 @@ summary: "The admin-ui swarm thread view is a read-only projection of Temporal c
 
 # ADR-0246 — Admin-ui swarm thread view over Temporal case history
 
-**Delivery note (2026-08-19).** The backend half is live on `main` while this ADR read `delivery-status: planned`: `CaseThread` (*"Read model for the ADR-0246 swarm thread view (Phase 2, #4185)"*), `CaseThreadProjection` (*"Pure projection from persistence rows to the ADR-0246 thread view"*) and `CaseCoordinatorResource`'s ADR-0246 thread endpoint, in `openbank-case-coordinator-agent`. The admin-ui rendering this ADR is named for is the remaining half, which is why this is `partial` and not `shipped`. Found by the code->ADR evidence read described in #5708.
+**Delivery audit (2026-12-08).** The read-only case list, drill-down and provenance views are delivered. D4 capability-filtered access and UI audit, plus the D3 AgentInsightsPanel case link, remain mandatory, so the ADR is partial rather than shipped.
+
+**Delivery note (2026-08-19).** The backend half was live on `main` while this ADR still read `delivery-status: planned`: `CaseThread`, `CaseThreadProjection` and `CaseCoordinatorResource`'s ADR-0246 thread endpoint in `openbank-case-coordinator-agent`. At that date the admin-ui rendering was the remaining half; the 2026-12-08 audit above supersedes that status assessment.
 
 **Delivery clarification (2026-08-22).** `agents.yaml` is a charter registry, not
 runtime proof. A solid topology edge may be rendered only from an observed durable
@@ -128,6 +130,19 @@ as three different states.
 - Follow-ups: the history-projection read port; BFF route + page implementation;
   link from `AgentInsightsPanel`; later, the ADR-0208-style interactive explainer
   and (separately reviewed) human case participation over ADR-0224.
+
+## Delivery check
+
+```bash
+test -f openbank-admin-ui/src/app/iaops/cases/page.tsx && echo openbank-admin-ui/src/app/iaops/cases/page.tsx  # case list
+test -f 'openbank-admin-ui/src/app/iaops/cases/[caseId]/page.tsx' && echo case-drill-down  # case drill-down
+test -f 'openbank-admin-ui/src/app/api/iaops/cases/[caseId]/route.ts' && echo case-bff  # read-only BFF route
+git grep -n -E 'EvidenceDetails|evidenceId|correlationId' -- openbank-admin-ui/src/components/agent/CaseRuntimeViews.tsx  # expandable observation provenance
+git grep -n -E 'SecurityIdentity|principal|roles' -- openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/application/CaseThreadService.kt  # required D4 identity/capability context
+git grep -n -E 'Audit|audit|channel.*ui' -- openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/application/CaseThreadService.kt  # required D4 UI audit trail
+git grep -n -E 'WHERE .*capability|capability[[:space:]]*=[[:space:]]*\?|principal[[:space:]]*=[[:space:]]*\?' -- openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/infrastructure/persistence/CaseThreadReadRepository.kt  # required D4 capability-filtered query
+git grep -n -E 'caseId|caseUrl|/iaops/cases' -- openbank-admin-ui/src/components/agent/AgentInsightsPanel.tsx  # required D3 case link
+```
 
 ## Compliance impact
 

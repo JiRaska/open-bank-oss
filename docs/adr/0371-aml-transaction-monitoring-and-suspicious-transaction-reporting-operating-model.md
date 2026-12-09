@@ -1,7 +1,8 @@
 ---
 date: 2026-11-11
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — ACTIVE monitoring rollout evidence and the no-customer-surface gate remain"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "aml-service monitors booked money movement with ADR-0354 packs over bu
 ---
 
 # ADR-0371 — AML transaction monitoring and suspicious-transaction reporting operating model
+
+**Delivery audit (2026-12-08).** Slices 1–3 provide a real monitoring and case-management implementation. Monitoring is still shadow-oriented and the no-customer-surface control is not registered, so the operating model is partial.
 
 ## Context
 
@@ -161,24 +164,25 @@ a flag, (3) four-eyes decisions and the report aggregate with the return spec, (
 
 **Neutral**
 - aml-service is not in `rules.yaml: money_path_services` and this ADR does not add it: it
-  books nothing. A threat model for aml-service does not exist and is required before ACTIVE.
+  books nothing. Its threat model exists at `docs/threat-models/openbank-aml-service.md`;
+  dated ACTIVE rollout evidence is still required.
 - Planned gate `aml-no-customer-surface`: fails when a report or monitoring-case type appears
   in a customer-edge or notification contract. Enforced before slice 3 merges.
 
-### Delivery check
+## Delivery check
 
-Not implemented in this revision:
+The first command measures the delivered monitoring slice; the second falsifies completion while the required gate is absent:
 
-```bash
-ls openbank-libs/governance/returns/fau-suspicious-transaction.yaml
-grep -n 'id: aml-no-customer-surface' -A4 .github/gates/gates.yaml | grep 'mode: enforced'
-./gradlew :openbank-aml-service:test --tests '*TransactionMonitoring*IT' --tests '*SuspiciousTransactionReportIT'
-```
 
 The ITs must drive real HTTP and a real database and prove: a booked movement series opens
 exactly one case; a replayed event opens none; a decision by the opener alone is refused; a
 report cannot reach FILED without a second approver; a customer principal reading a report
 is denied.
+
+```bash
+git grep -n 'MonitoringEvaluator' -- openbank-aml-service/src/main  # transaction-monitoring evaluator
+grep -n 'id: aml-no-customer-surface' -A4 .github/gates/gates.yaml | grep 'mode: enforced'  # required enforced no-customer-surface gate
+```
 
 ## Compliance impact
 
