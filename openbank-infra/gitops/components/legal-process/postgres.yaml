@@ -20,7 +20,7 @@ spec:
       topologyKey: topology.kubernetes.io/zone
       whenUnsatisfiable: ScheduleAnyway
       labelSelector: {matchLabels: {cnpg.io/cluster: legal-process-db}}
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.6@sha256:899d3ed526b659d77935dde0e6bf2d69dbbf17d3d8c6486ca8cfd04bd3c18533
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6
   storage: {storageClass: gp3, size: 10Gi}
   resources:
     requests: {cpu: 150m, memory: 512Mi}
