@@ -6,6 +6,10 @@ Purpose-bound, case-assigned graph views for authorized investigations.
 
 The committed `src/main/resources/openapi.yaml` defines the API contract. Read `/q/openapi` on the running service for the exact paths, request bodies, responses, and contract version of its image.
 
+## Jackson test fixtures
+
+Context's projection consumers and isolated Pact fixture still use Jackson 2. Their Kotlin and Java-time modules are explicit test dependencies so the Quarkus 4 Jackson 3 platform alias cannot change those fixture contracts.
+
 ## Build identity
 
 The generated `00-build` page in this same documentation index reports the release version, full source commit, and API contract version packaged in the running image. The index is available at `/q/openbank/docs`.
