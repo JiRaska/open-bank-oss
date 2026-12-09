@@ -949,3 +949,13 @@ operation with frozen terms and, for acceptance, the offered grant revision. Dif
 humans must fill the current quorum and office slots. Each receipt can commit only its company,
 actor, challenge and payload. PostgreSQL locks the operation and grant, and writes signatures,
 provenance and the lifecycle event in one transaction. Collection defaults to disabled.
+
+## 2026-12-09 — MCP client transport switch (ADR-0383 D3)
+
+The separate client-switch phase moves mcp-service's grant, activity and proposal calls to this
+service's HTTPS listener with the dedicated pinned client identity. Existing bearer authorization
+is unchanged and the guard remains in `report` mode. Other callers and the plaintext listener are
+unchanged. A missing client Secret, failed certificate verification or unavailable HTTPS endpoint
+fails the MCP call without a plaintext fallback. Enforcement remains a later change gated by a
+full day of successful guarded traffic and zero potential refusals; rollback first keeps `report`
+mode and then restores the previous client configuration.

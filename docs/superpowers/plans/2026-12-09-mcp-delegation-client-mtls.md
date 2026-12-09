@@ -165,11 +165,13 @@ Run:
 ```bash
 python3 .github/scripts/check-asvs-l3.py --enforce --baseline .github/asvs-l3-baseline.txt
 python3 .github/scripts/check-tls-certificate-reload.py
-python3 .github/scripts/check-mtls-keeps-http-port.py
-python3 .github/scripts/check-mtls-bearer-only.py
+python3 .github/scripts/check-mtls-keeps-http-port.py --enforce
+python3 .github/scripts/check-mtls-bearer-only.py --enforce
 bash .github/scripts/check-duplicate-yaml-keys.sh
-bash .github/scripts/gen-network-policies-drift-gate.sh
-python3 .github/scripts/check-threat-model-diff.py --base origin/main
+python3 openbank-infra/scripts/gen-network-policies.py
+git add -A --intent-to-add openbank-infra/gitops/components/
+git diff --exit-code openbank-infra/gitops/components/
+python3 openbank-infra/scripts/check-threat-model-diff.py --base origin/main --enforce
 git diff --check origin/main...HEAD
 ```
 

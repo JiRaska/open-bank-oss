@@ -1450,3 +1450,11 @@ the proposal belongs to the same party, client and live grant of that connection
 ID, effective state and expiry. Cross-connection and missing IDs produce the same refusal.
 The result contains no payment instructions, account identifiers, or approval material. It cannot
 approve a draft, consume SCA or initiate execution. `EXECUTED` is proposal execution evidence only.
+
+- **2026-12-09** — **Delegation client mTLS switch (ADR-0383 D3, refs #18409).** The Delegation
+  REST client uses HTTPS 8443 and the dedicated `delegation-mtls` bucket with the
+  `mcp-delegation-client-tls` identity. The certificate Secret is required and mounted read-only;
+  its CA trust comes from the existing fleet bundle. Bearer authentication and Delegation's grant
+  and ownership decisions remain authoritative. There is no plaintext fallback after this switch.
+  The server guard remains in `report` until the observation gate passes. Rollback restores the
+  previous client configuration only while that guard remains in `report`.

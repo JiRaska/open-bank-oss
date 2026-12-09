@@ -11,11 +11,13 @@ creation and hosted proposal status. The API continues to require the existing b
    existing MCP client URL and the ASVS plaintext baseline entry.
 2. **Switch the MCP client in a separate GitOps change.** Verify that Delegation has rolled in
    report mode, the MCP workload can reach its HTTPS listener and the MCP client Certificate is
-   Ready. Mount the client certificate pair and project the `mcp-delegation-tls` ConfigMap beside
-   the existing `mcp-bound-read-tls` configuration. In that same change, point the Delegation REST
-   client at HTTPS on port 8443, select `delegation-mtls` and retire its ASVS plaintext baseline entry.
-   Verify authenticated requests from the new MCP pods and verify existing 8443 callers,
-   including the Keycloak MCP authority flow.
+   Ready. The client-switch phase mounts the client certificate pair at
+   `/mnt/delegation-client-tls`, projects `mcp-delegation-tls` as `application.yaml` beside the
+   existing `mcp-bound-read-tls` `application.properties`, points the Delegation REST client at
+   HTTPS on port 8443, selects `delegation-mtls` and retires its ASVS plaintext baseline entry.
+   After rollout, verify authenticated requests from the new MCP pods and verify existing 8443
+   callers, including the Keycloak MCP authority flow. A merged manifest alone is not evidence
+   that these runtime checks passed.
 3. **Enforce in a separate later change.** After the client switch, observe successful guarded-route traffic and
    the presence of the refusal series for a full 24 hours. Every reason must stay at zero:
 
