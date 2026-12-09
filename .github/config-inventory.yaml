@@ -344,6 +344,11 @@ openbao:
       issue: 16754
       review_by: 2027-02-18
     - kind: openbao
+      names: [keycloak/regulatory-obligations-watcher, regulatory-obligations-watcher]
+      reason: "regulatory-obligations-watcher (ADR-0387 S4) is new: its Keycloak client secret and its issues-only GitHub token are seeded by the owner when the agent is first deployed; every consuming env ref is optional, so the pod runs and reports every source UNVERIFIED / files nothing until then"
+      issue: 16754
+      review_by: 2027-02-19
+    - kind: openbao
       names:
         - mcp-synthetic-sandbox/balance-mcp-oidc-trust
         - mcp-synthetic-sandbox/balance-mcp-read-origins

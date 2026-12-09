@@ -10,6 +10,8 @@ import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalFraudEvidence
+import com.openbank.libs.fincrime.FraudVerdict
 import io.quarkus.hibernate.reactive.panache.PanacheEntityBase
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -95,6 +97,30 @@ class PaymentProposalEntity : PanacheEntityBase() {
     @Column(name = "checked_mandate_revision", insertable = false, updatable = false)
     var checkedMandateRevision: Long? = null
 
+    @Column(name = "fraud_evidence_status", insertable = false, updatable = false)
+    var fraudEvidenceStatus: String? = null
+
+    @Column(name = "fraud_verdict", insertable = false, updatable = false)
+    var fraudVerdict: String? = null
+
+    @Column(name = "fraud_rule_version", insertable = false, updatable = false)
+    var fraudRuleVersion: String? = null
+
+    @Column(name = "fraud_shadow_verdict", insertable = false, updatable = false)
+    var fraudShadowVerdict: String? = null
+
+    @Column(name = "fraud_shadow_score", insertable = false, updatable = false)
+    var fraudShadowScore: Int? = null
+
+    @Column(name = "fraud_shadow_reasons", insertable = false, updatable = false)
+    var fraudShadowReasons: String? = null
+
+    @Column(name = "fraud_shadow_model_version", insertable = false, updatable = false)
+    var fraudShadowModelVersion: String? = null
+
+    @Column(name = "fraud_unavailable_cause", insertable = false, updatable = false)
+    var fraudUnavailableCause: String? = null
+
     fun toDomain(): PaymentProposal = PaymentProposal(
         id = id,
         partyId = partyId,
@@ -111,7 +137,27 @@ class PaymentProposalEntity : PanacheEntityBase() {
         decidedAt = decidedAt,
         executedPaymentId = executedPaymentId,
         synthetic = synthetic,
+        fraudEvidence = fraudEvidence(),
     )
+
+    private fun fraudEvidence(): ProposalFraudEvidence? = when (fraudEvidenceStatus) {
+        null -> null
+
+        "ASSESSED" -> ProposalFraudEvidence.Assessed(
+            verdict = FraudVerdict.valueOf(requireNotNull(fraudVerdict)),
+            ruleVersion = requireNotNull(fraudRuleVersion),
+            shadowVerdict = FraudVerdict.valueOf(requireNotNull(fraudShadowVerdict)),
+            shadowScore = requireNotNull(fraudShadowScore),
+            shadowReasons = fraudShadowReasons.orEmpty().split(',').filter { it.isNotEmpty() },
+            shadowModelVersion = requireNotNull(fraudShadowModelVersion),
+        )
+
+        "VERDICT_UNAVAILABLE" -> ProposalFraudEvidence.Unavailable(
+            ProposalFraudEvidence.UnavailableCause.valueOf(requireNotNull(fraudUnavailableCause)),
+        )
+
+        else -> error("unknown proposal fraud evidence status $fraudEvidenceStatus")
+    }
 
     private fun instruction(): PaymentProposalInstruction = when (operationType) {
         PaymentProposalOperationType.OWN_ACCOUNT_TRANSFER -> OwnAccountTransferProposalPayload(
@@ -120,6 +166,7 @@ class PaymentProposalEntity : PanacheEntityBase() {
             amount = amount,
             currency = currency,
         )
+
         PaymentProposalOperationType.DOMESTIC_PAYMENT, PaymentProposalOperationType.SEPA_PAYMENT ->
             PaymentProposalPayload(
                 operationType = operationType,

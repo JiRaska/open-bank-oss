@@ -25,7 +25,25 @@ interface FraudScoreRepository {
 
     /** ADR-0220 D3.5 fraud-hold trigger (issue #2749): how many [verdict] rows [accountId] has since [since]. */
     suspend fun countRecentByAccountAndVerdict(accountId: UUID, verdict: String, since: Instant): Long
+
+    /** Counts prior observations only; the current proposal has not been persisted yet. */
+    suspend fun countMcpProposals(accountId: UUID, since: Instant): McpProposalCounts
+
+    /** SQL aggregation, excluding synthetic traffic and all customer/payment identifiers. */
+    suspend fun mcpShadowSummary(since: Instant): McpShadowSummary
 }
+
+/** Aggregate-only operational view of non-synthetic MCP observations. */
+data class McpShadowSummary(
+    val since: Instant,
+    val total: Long,
+    val byVerdict: Map<String, Long>,
+    val byReason: Map<String, Long>,
+    val byModelVersion: Map<String, Long>,
+)
+
+/** Trailing-window counts used before the current MCP proposal is saved. */
+data class McpProposalCounts(val total: Long, val newPayees: Long)
 
 /** One persisted scoring row as the review queue renders it (the reasons payload stays server-side). */
 data class ScoredRecord(

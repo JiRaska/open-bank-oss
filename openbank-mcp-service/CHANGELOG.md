@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.30.1...mcp-service-v0.30.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mcp-service:** make outbox cutover pause provable ([#18427](https://github.com/JiRaska/open-bank-oss/issues/18427)) ([cb69bc7](https://github.com/JiRaska/open-bank-oss/commit/cb69bc77a802355fc95ebfc310cdda210a6ae396))
+
 ## [0.30.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.30.0...mcp-service-v0.30.1) (2026-12-08)
 
 

@@ -666,6 +666,21 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 - **2026-12-02 — ConsentGate fails closed on an absent `grantedAccounts` (#16877).** A valid `/validate` answer that omits the account list no longer lets a named account through: consent-service defines a consent without an explicit list as covering no account, so the gate now refuses unless the requested IBAN is in the returned list. The refusal message no longer echoes the IBAN. Defence in depth: consent-service already rejects the same case itself.
 
+- **2026-12-02 — customer tool-call telemetry facts (ADR-0384 D2).** mcp-service offers one
+  `mcp.customer.tool-call.v1` fact per admitted customer-channel tool-call decision to a bounded
+  queue. A worker writes to a plain outbox (`mcp_tool_call_outbox`, Flyway V10) and a relay publishes it to `openbank.mcp.customer.tool-calls`.
+  *Information disclosure:* the fact has a closed field set (enums, counts, registered tool and
+  capability names, allowlisted client id); arguments, response text, IBANs, amounts and free-text
+  refusal reasons cannot be represented, and the response contributes only its byte count — a
+  sentinel test fails if any response or reason text reaches the payload. The party id is raw on
+  this authenticated in-cluster hop only; analytics-sink is the single key holder that replaces it
+  with a per-party keyed reference (ADR-0384 D3), so erasure crypto-shreds one party's key.
+  The source expires undelivered and DEAD facts after seven days, skipping live dispatch claims.
+  *Denial of service:* the request only offers to a bounded queue. Workers write and expire rows
+  in limited batches. Full queues, failed writes and expired facts are metered on
+  `openbank_mcp_tool_call_fact_dropped_total{reason}`. *Repudiation:* the separate hash-linked audit
+  event remains the evidentiary record.
+
 - **2026-12-02 (#16665)** — Customers-realm authorization server: no DCR, no self-registration, RFC 8707 resource mandatory.
   - *Elevation of privilege (client admission).* The customers realm declared no client-registration
     policies, so a cold import installed Keycloak's defaults, which admit AUTHENTICATED dynamic client
@@ -688,10 +703,11 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 - **2026-12-02** — The Delegation REST client gains configuration for a dedicated client
   certificate on the HTTPS hop (ADR-0383 D3). The first phase provisions the certificate and
-  TLS configuration while keeping the existing URL. A separate GitOps change mounts the new
-  material and switches the client to HTTPS after verifying Delegation ingress. Enforcement
-  follows observed successful traffic. The ASVS V9.1 plaintext baseline entry stays until the
-  client switches transports.
+  TLS configuration while keeping the existing URL. The separate client-switch phase mounts the
+  new material, projects the TLS bucket as `application.yaml`, selects `delegation-mtls` and
+  switches the client to HTTPS after verifying Delegation ingress. It retires only the
+  mcp-service to Delegation ASVS V9.1 plaintext baseline entry. Enforcement remains a later
+  change gated by observed successful traffic.
 
 - **2026-12-02 (ADR-0383 D5, #16847; C-S4 go-live blocker, phase 1)** — Dedicated CA for the edge gateway's client identity. Gitops only.
   - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN comes from the `openbank-ca` ClusterIssuer, so any
@@ -1450,3 +1466,11 @@ the proposal belongs to the same party, client and live grant of that connection
 ID, effective state and expiry. Cross-connection and missing IDs produce the same refusal.
 The result contains no payment instructions, account identifiers, or approval material. It cannot
 approve a draft, consume SCA or initiate execution. `EXECUTED` is proposal execution evidence only.
+
+- **2026-12-09** — **Delegation client mTLS switch (ADR-0383 D3, refs #18409).** The Delegation
+  REST client uses HTTPS 8443 and the dedicated `delegation-mtls` bucket with the
+  `mcp-delegation-client-tls` identity. The certificate Secret is required and mounted read-only;
+  its CA trust comes from the existing fleet bundle. Bearer authentication and Delegation's grant
+  and ownership decisions remain authoritative. There is no plaintext fallback after this switch.
+  The server guard remains in `report` until the observation gate passes. Rollback restores the
+  previous client configuration only while that guard remains in `report`.

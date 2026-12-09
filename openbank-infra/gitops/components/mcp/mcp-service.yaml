@@ -47,7 +47,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-mcp-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "ee53f8b4aa1f6532"
+        openbank.tech/policy-checksum: "a74584aa581678a6"
     spec:
       serviceAccountName: mcp-service
       automountServiceAccountToken: false
@@ -75,7 +75,7 @@ spec:
               app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-6986d197@sha256:6e7fe369a6cac14e1e7c90fc96170141ab68f1ad64626bf90a786e0b7033bb0a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-cb69bc77@sha256:638fe97b6a15f298f8c3a11d358eb6849db48a80767c90f931b1c7be1bd4275d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -124,6 +124,11 @@ spec:
             # the #17717 schema and relay are on every pod. Dispatch=false is the silent path (rows
             # written, nothing sent), so remove this entry in the PR that closes #17766.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
+              value: "false"
+            # ADR-0384 D2: the code default is true, so pin the producer off explicitly. Activation
+            # requires a separate reviewed change after the #18438 consumer and its GDPR controls
+            # are deployed; this PR creates the topic and Write ACL but must not emit the stream.
+            - name: MCP_TOOL_CALL_FACTS_ENABLED
               value: "false"
             - name: MCP_BOUND_TLS_CONFIGURATION
               value: mcp-bound-read
@@ -284,9 +289,12 @@ spec:
               value: https://product-catalog.accounts.svc:8443
             - name: MCP_CATALOG_TLS_CONFIGURATION
               value: product-catalog-authority
-            # Customer-channel grant lookup (ADR-0383 D3): POST /api/v1/delegations/mcp-client/resolve.
+            # Customer-channel grant lookup and proposals (ADR-0383 D3), authenticated by the
+            # dedicated client certificate below; Delegation remains in report mode during observation.
             - name: QUARKUS_REST_CLIENT_DELEGATION_SERVICE_URL
-              value: http://delegation-service.delegation.svc:8126
+              value: https://delegation-service.delegation.svc:8443
+            - name: MCP_DELEGATION_TLS_CONFIGURATION
+              value: delegation-mtls
             # The bound read stays off until an activation overlay supplies the private HTTPS
             # listeners, client identity, and its network policy. These non-secret URLs are
             # optional for the dormant deployment and must be supplied together at activation.
@@ -393,6 +401,9 @@ spec:
               mountPath: /tmp
             - name: internal-tls
               mountPath: /mnt/internal-tls
+              readOnly: true
+            - name: delegation-client-tls
+              mountPath: /mnt/delegation-client-tls
               readOnly: true
           resources:
             requests:
@@ -514,11 +525,22 @@ spec:
         # WORKDIR /app and runs `java -jar /app/quarkus-run.jar`, so the directory is /app/config. The optional private-discovery overlays
         # retain their original mount for the same TLS settings.
         - name: mcp-default-config
-          configMap:
-            name: mcp-bound-read-tls
-            items:
-              - key: runtime.properties
-                path: application.properties
+          projected:
+            sources:
+              - configMap:
+                  name: mcp-bound-read-tls
+                  items:
+                    - key: runtime.properties
+                      path: application.properties
+              - configMap:
+                  name: mcp-delegation-tls
+                  items:
+                    - key: application.yaml
+                      path: application.yaml
+        - name: delegation-client-tls
+          secret:
+            secretName: mcp-delegation-client-tls
+            optional: false
         - name: tmp
           emptyDir: {}
         - name: internal-tls

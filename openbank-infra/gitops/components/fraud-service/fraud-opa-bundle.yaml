@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fraud-service
     app.kubernetes.io/part-of: fraud
   annotations:
-    openbank.tech/policy-checksum: "c7ce49b12a0cfa21"
+    openbank.tech/policy-checksum: "3aca7e4dba92317f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1004,6 +1004,15 @@ data:
     	input.action == "fraud.score"
     }
 
+    # Proposal approval evidence calls the SAME scoring route under delegation-service's dedicated
+    # client. The observation is persisted and returned as mcpShadow; this grant opens no new action
+    # and no customer-edge or summary access.
+    allowed_reasons contains "service-delegation-fraud-scoring" if {
+        input.principal.type == "HUMAN"
+        machine_named("service-account-openbank-delegation")
+        input.action == "fraud.score"
+    }
+
     # Fail-closed veto for the customer-edge M2M identity on fraud.score (#3734). The
     # service-account exclusion on operator-fraud-write is NOT sufficient by itself:
     # rules.yaml's role_action_matrix grants fraud.score to ROLE_OPERATOR, and base
@@ -1594,13 +1603,26 @@ data:
           resources:
           - '*'
     - id: regulatory-obligations-watcher
-      enabled: false
-      data_scope: {}
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - eur-lex.europa.eu
+          - uoou.gov.cz
+          - www.cnb.cz
+          - www.eba.europa.eu
+          - www.fau.gov.cz
+          - www.financnisprava.gov.cz
+          - www.gsft.cz
+          - www.zakonyprolidi.cz
       tools:
         allow:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
         - tier: write_proposal
           resources:
           - draft.ticket

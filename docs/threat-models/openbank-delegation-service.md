@@ -452,8 +452,9 @@ markers. Entries recorded before this section adopted fragments follow the block
   API routes continue to authenticate with the existing bearer and service-account checks.
   **Rollout:** the owner verifies the actual Keycloak authority certificate chain before the
   listener change ships. Balance uses server-only TLS. After the listener and MCP ingress have
-  been verified and the new MCP client certificate is ready, a separate GitOps change switches the
-  MCP client to HTTPS. A full day of successful traffic with no potential refusals gates enforcement
+  been verified and the new MCP client certificate is ready, the separate client-switch phase
+  mounts that identity and switches the MCP client to HTTPS. The guard stays in `report`; a full
+  day of successful traffic with no potential refusals gates the later enforcement change
   (runbook `docs/runbooks/mcp-transport-mtls-cutover.md`).
   **Residual:** shared-CA issuance leaves the SAN pin dependent on certificate issuer policy.
   The bearer and service-account checks continue to enforce request identity. A dedicated issuer
@@ -949,3 +950,33 @@ operation with frozen terms and, for acceptance, the offered grant revision. Dif
 humans must fill the current quorum and office slots. Each receipt can commit only its company,
 actor, challenge and payload. PostgreSQL locks the operation and grant, and writes signatures,
 provenance and the lifecycle event in one transaction. Collection defaults to disabled.
+
+## 2026-12-09 — MCP client transport switch (ADR-0383 D3)
+
+The separate client-switch phase moves mcp-service's grant, activity and proposal calls to this
+service's HTTPS listener with the dedicated pinned client identity. Existing bearer authorization
+is unchanged and the guard remains in `report` mode. Other callers and the plaintext listener are
+unchanged. A missing client Secret, failed certificate verification or unavailable HTTPS endpoint
+fails the MCP call without a plaintext fallback. Enforcement remains a later change gated by a
+full day of successful guarded traffic and zero potential refusals; rollback first keeps `report`
+mode and then restores the previous client configuration.
+
+## 2026-12-08 — Proposal approval fraud evidence (ADR-0384)
+
+**Tampering, repudiation and information disclosure.** Wrong payload hashes and expired proposals
+are refused before the payee can leave the service on a fraud call. A live first approval calls the
+existing fraud scoring route under the dedicated `openbank-delegation` M2M client and relays only
+the authenticated synthetic taint. The call uses fraud-service's parallel private-CA mTLS listener
+on 8443 with TLS 1.3, hostname verification and delegation-service's existing mounted client
+certificate; the original HTTP listener remains for callers not yet migrated. Timeout, transport
+error and malformed response become explicit
+unavailable evidence, never an ALLOW or UNKNOWN verdict; caller cancellation is not swallowed.
+
+The checked mandate and minimised common/shadow evidence are written by the same one-shot
+PENDING-to-APPROVED update as the lifecycle outbox, hash-linked audit and receipt enqueue. V65 makes
+the flat evidence shape all-or-nothing and write-once while allowing legacy null evidence during a
+rolling deployment. The APPROVED retry returns stored evidence without another fraud call. The
+additive event contains no proposal, party, amount, IBAN or reference inside its evidence object.
+Neither observation changes approval, execution, grants or the ordinary verdict. Rollback: revert
+the caller and additive mapping; retain or archive the V65 approval evidence rather than rewriting
+an approved proposal's history.

@@ -606,6 +606,34 @@ Check each required alert, SLO and runbook against the deployed revision. The
 journeys under #16617. The proposed `mcp-customer-channel-observable` gate still needs an
 entry in the [gate registry](../../.github/gates/gates.yaml) and its falsification test.
 
+### D5 implementation amendment — approval evidence and aggregate summary
+
+The first implementation slice adds `InstructionOrigin.MCP_CLIENT_PROPOSAL` and its bounded client
+and proposal-age evidence to the existing `POST /api/v1/fraud/score` request. The ordinary rule
+engine and its verdict remain authoritative and byte-for-byte unchanged when the additive
+`mcpShadow` observation is removed. The independent channel model reads only the enriched payee
+novelty, the active per-currency amount threshold, proposal age and prior MCP-origin rows for the
+same account in a trailing 24-hour window; it does not infer connection age, key novelty or a money
+amount band from delegation evidence.
+
+At proposal **approval**, delegation-service obtains both the ordinary score and the additive shadow
+observation through its dedicated `openbank-delegation` M2M identity. Synthetic provenance is
+relayed by the service-to-service taint mechanism, never accepted as a request boolean. Timeout,
+transport failure and malformed evidence are recorded as distinct unavailable outcomes, not as a
+clean verdict. The checked mandate and fraud evidence enter the same PENDING-to-APPROVED database
+update, outbox event, audit transaction and receipt flow. An APPROVED retry returns the stored
+evidence without another fraud call. This is evidence on a proposal decision, not evidence that a
+payment executed.
+
+`GET /api/v1/fraud/mcp-proposals/shadow-summary` is staff-only and exposes only bounded counts by
+shadow verdict, reason and model version for a 1-hour-to-90-day window. Synthetic rows are scored
+but excluded from this aggregate. No account, amount, proposal, party or payee value is returned.
+
+This slice deliberately adds no auto-pause, SCA resume, customer-edge change, lifecycle enforcement
+switch or second scoring endpoint. A shadow observation cannot lower the ordinary verdict and does
+not change approval, execution or any grant state. Those lifecycle controls require their own
+subsequent change and evidence.
+
 ## Compliance impact
 
 - PCI DSS: not applicable — no tool, metric or warehouse fact on this channel carries cardholder data.

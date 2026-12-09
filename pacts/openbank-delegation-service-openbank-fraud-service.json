@@ -1,0 +1,224 @@
+{
+  "consumer": {
+    "name": "openbank-delegation-service"
+  },
+  "interactions": [
+    {
+      "description": "POST an MCP proposal without an M2M identity",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "body": {
+          "accountId": "7a1c0000-0000-4000-8000-000000000002",
+          "amount": 12.00,
+          "channel": "MOBILE_APP",
+          "counterparty": {
+            "scheme": "IBAN",
+            "value": "DE89370400440532013000"
+          },
+          "currency": "EUR",
+          "initiationMode": "CUSTOMER_PRESENT",
+          "origin": "MCP_CLIENT_PROPOSAL",
+          "originClientId": "pact-mcp-client",
+          "proposalAgeSeconds": 5,
+          "rail": "SEPA"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/fraud/score"
+      },
+      "response": {
+        "status": 401
+      }
+    },
+    {
+      "description": "POST an MCP proposal for ordinary scoring with shadow evidence",
+      "providerStates": [
+        {
+          "name": "the fraud scoring engine is available"
+        }
+      ],
+      "request": {
+        "body": {
+          "accountId": "7a1c0000-0000-4000-8000-000000000002",
+          "amount": 12.00,
+          "channel": "MOBILE_APP",
+          "counterparty": {
+            "scheme": "IBAN",
+            "value": "DE89370400440532013000"
+          },
+          "currency": "EUR",
+          "initiationMode": "CUSTOMER_PRESENT",
+          "origin": "MCP_CLIENT_PROPOSAL",
+          "originClientId": "pact-mcp-client",
+          "proposalAgeSeconds": 5,
+          "rail": "SEPA"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/fraud/score"
+      },
+      "response": {
+        "body": {
+          "mcpShadow": {
+            "modelVersion": "mcp-channel-rules-v1",
+            "reasons": [
+              "NEW_PAYEE"
+            ],
+            "score": 40,
+            "verdict": "CHALLENGE"
+          },
+          "reasons": [
+            "baseline-allow"
+          ],
+          "ruleVersion": "v4",
+          "score": 0,
+          "verdict": "ALLOW"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.mcpShadow.modelVersion": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.mcpShadow.reasons": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.mcpShadow.reasons[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.mcpShadow.score": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.mcpShadow.verdict": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^(ALLOW|CHALLENGE|REVIEW|DECLINE)$"
+                }
+              ]
+            },
+            "$.reasons": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.reasons[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.ruleVersion": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.score": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.verdict": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^(ALLOW|CHALLENGE|REVIEW|DECLINE)$"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "POST an MCP proposal with an invalid origin",
+      "providerStates": [
+        {
+          "name": "the fraud scoring engine is available"
+        }
+      ],
+      "request": {
+        "body": {
+          "accountId": "7a1c0000-0000-4000-8000-000000000002",
+          "amount": 12.00,
+          "channel": "MOBILE_APP",
+          "counterparty": {
+            "scheme": "IBAN",
+            "value": "DE89370400440532013000"
+          },
+          "currency": "EUR",
+          "initiationMode": "CUSTOMER_PRESENT",
+          "origin": "MODEL_DREAM",
+          "originClientId": "pact-mcp-client",
+          "proposalAgeSeconds": 5,
+          "rail": "SEPA"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/fraud/score"
+      },
+      "response": {
+        "status": 400
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-fraud-service"
+  }
+}
