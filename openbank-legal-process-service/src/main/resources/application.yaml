@@ -13,9 +13,10 @@ quarkus:
       secret: ${QUARKUS_OIDC_CREDENTIALS_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
     application-type: service
     token:
-      # Only tokens issued FOR the legal inbox are accepted; the operator is the `sub`.
+      # Only tokens issued FOR the legal inbox are accepted. Named M2M policy rules use the
+      # verified service-account username; human tokens carry their own preferred username.
       audience: ${LEGAL_INBOX_AUDIENCE:openbank-legal-process-service}
-      principal-claim: sub
+      principal-claim: preferred_username
     roles:
       role-claim-path: realm_access/roles
   datasource:

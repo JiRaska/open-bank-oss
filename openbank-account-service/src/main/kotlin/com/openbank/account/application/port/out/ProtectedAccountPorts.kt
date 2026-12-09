@@ -66,10 +66,7 @@ fun interface StatutoryCalendarPort {
  * `sourceMessageId` against the inbound data-box store: the message must exist, carry
  * [courtReference] and name [debtorPartyId]. VERIFIED only when all three hold.
  */
-data class CourtNoticeVerificationResult(
-    val verification: NoticeVerification,
-    val evidenceVersion: String? = null,
-)
+data class CourtNoticeVerificationResult(val verification: NoticeVerification, val evidenceVersion: String? = null)
 
 fun interface CourtNoticeVerificationPort {
     suspend fun verify(

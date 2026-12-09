@@ -41,10 +41,7 @@ interface LegalProcessRestClient {
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class CourtNoticeVerificationDto(
-    val verification: String? = null,
-    val evidenceVersion: String? = null,
-)
+data class CourtNoticeVerificationDto(val verification: String? = null, val evidenceVersion: String? = null)
 
 /** Every absence, ambiguity, unexpected response and client failure remains UNVERIFIED. */
 @ApplicationScoped

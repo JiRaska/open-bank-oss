@@ -105,7 +105,7 @@ class LegalProcessPactFolderProviderVerificationTest {
         // truncate, delete or re-import a differently timestamped CMS signature over its identity.
         dataSource.connection.use { db ->
             db.prepareStatement(
-                "SELECT receipt_id FROM legal_delivery_inbox WHERE source_namespace = 'pact-inbox' AND delivery_id = ?",
+                "SELECT receipt_id FROM legal_delivery_inbox WHERE source_namespace = 'isds:pact-inbox' AND delivery_id = ?",
             ).use { sql ->
                 sql.setString(1, MESSAGE)
                 sql.executeQuery().use { rows -> if (rows.next()) return rows.getObject(1, UUID::class.java) }
@@ -130,7 +130,7 @@ class LegalProcessPactFolderProviderVerificationTest {
     }
 
     private companion object {
-        const val MESSAGE = "987654321"
+        const val MESSAGE = "10000001"
         val DEBTOR: UUID = UUID.fromString("b7300000-0000-4000-8000-000000000071")
     }
 }

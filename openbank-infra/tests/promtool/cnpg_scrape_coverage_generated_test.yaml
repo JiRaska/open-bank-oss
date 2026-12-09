@@ -162,6 +162,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -395,6 +399,8 @@ tests:
       - series: 'kube_namespace_created{namespace="ledger"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
@@ -630,6 +636,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -864,6 +874,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="loyalty"}'
@@ -1074,6 +1086,10 @@ tests:
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-2",job="ledger-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
@@ -1311,6 +1327,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="loyalty"}'
@@ -1525,6 +1543,10 @@ tests:
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-2",job="ledger-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
@@ -1759,6 +1781,8 @@ tests:
       - series: 'kube_namespace_created{namespace="ledger"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
@@ -1980,6 +2004,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -2211,6 +2239,8 @@ tests:
       - series: 'kube_namespace_created{namespace="ledger"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
@@ -2425,6 +2455,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -2656,6 +2690,8 @@ tests:
       - series: 'kube_namespace_created{namespace="ledger"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"

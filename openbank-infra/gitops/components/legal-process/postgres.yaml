@@ -1,9 +1,12 @@
-# Statutory evidence database. Apply the Pod Identity association before syncing barmanObjectStore.
+# Statutory evidence database. The Pod Identity association must be merged and applied first;
+# only a later GitOps change may remove the exemption and enable barmanObjectStore backups.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: legal-process-db
   namespace: legal-process
+  annotations:
+    open-bank.tech/backup-exempt-reason: Pre-publication only; enable backups after the Pod Identity association is merged and applied.
 spec:
   instances: 2
   primaryUpdateMethod: switchover
@@ -26,24 +29,6 @@ spec:
     parameters: {wal_keep_size: "64MB"}
   bootstrap:
     initdb: {database: openbank_legal_process, owner: openbank}
-  backup:
-    retentionPolicy: 30d
-    barmanObjectStore:
-      destinationPath: s3://openbank-sandbox-db-backups/legal-process-db
-      s3Credentials: {inheritFromIAMRole: true}
-      wal: {compression: gzip}
-      data: {compression: gzip}
----
-apiVersion: postgresql.cnpg.io/v1
-kind: ScheduledBackup
-metadata:
-  name: legal-process-db-daily
-  namespace: legal-process
-spec:
-  immediate: true
-  schedule: "0 50 4 * * *"
-  backupOwnerReference: self
-  cluster: {name: legal-process-db}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor

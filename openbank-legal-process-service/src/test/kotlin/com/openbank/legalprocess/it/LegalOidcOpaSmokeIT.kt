@@ -10,6 +10,7 @@ import io.quarkus.test.junit.TestProfile
 import io.restassured.RestAssured.given
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.Test
+import java.util.Base64
 import java.util.UUID
 
 /** No TestSecurity: signed Keycloak JWTs, remote JWKS discovery and the generated enforced OPA bundle. */
@@ -45,11 +46,12 @@ class LegalOidcOpaSmokeIT {
     fun `human can reach attestation but a machine with the same role cannot`() {
         val human = given().contentType("application/x-www-form-urlencoded")
             .formParam("grant_type", "password")
-            .formParam("client_id", "legal-proof-browser")
+            .formParam("client_id", "openbank-admin-ui")
             .formParam("username", "legal-intake-human")
             .formParam("password", password)
             .post("$issuer/protocol/openid-connect/token")
             .then().statusCode(200).extract().path<String>("access_token")
+        println("HUMAN_CLAIMS=" + String(Base64.getUrlDecoder().decode(human.split('.')[1])))
         attest(human, 404)
         attest(token("openbank-account"), 403)
         attest(token("openbank-other"), 403)
@@ -57,7 +59,7 @@ class LegalOidcOpaSmokeIT {
 
     private fun verification(token: String, status: Int, result: String? = null) {
         val response = given().auth().oauth2(token)
-            .queryParam("sourceMessageId", "987654322")
+            .queryParam("sourceMessageId", "10000002")
             .queryParam("courtReference", "REF-SECURITY")
             .queryParam("debtorPartyId", UUID.randomUUID())
             .get(VERIFY_PATH).then().statusCode(status)

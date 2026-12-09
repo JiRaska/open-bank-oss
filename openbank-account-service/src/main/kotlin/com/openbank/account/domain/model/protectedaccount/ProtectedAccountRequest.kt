@@ -79,6 +79,11 @@ data class ProtectedAccountRequest(
     val establishedLate: Boolean get() = establishedOn != null && establishedOn.isAfter(dueBy)
 
     fun receiveCourtNotice(notice: CourtNotice, calendar: BusinessCalendar): ProtectedAccountRequest {
+        val verificationRetry = status == ProtectedAccountRequestStatus.READY &&
+            courtNotice?.verification == NoticeVerification.UNVERIFIED &&
+            notice.verification == NoticeVerification.VERIFIED &&
+            notice == courtNotice.copy(verification = NoticeVerification.VERIFIED)
+        if (verificationRetry) return copy(courtNotice = notice)
         check(status == ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE) {
             "court notice already recorded for protected-account request $id"
         }
@@ -122,11 +127,7 @@ data class ProtectedAccountRequest(
      * that can have changed since the proposal: four-eyes, the court notice and — when verification
      * is required — the nonblank opaque version of its exact reviewed evidence snapshot.
      */
-    fun approveOpening(
-        by: String,
-        requireVerifiedNotice: Boolean,
-        evidenceVersion: String?,
-    ): ProtectedAccountRequest {
+    fun approveOpening(by: String, requireVerifiedNotice: Boolean, evidenceVersion: String?): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
             "protected-account request $id cannot be approved from $status"
         }

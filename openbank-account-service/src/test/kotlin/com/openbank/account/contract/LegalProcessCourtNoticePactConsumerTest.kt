@@ -95,9 +95,9 @@ class LegalProcessCourtNoticePactConsumerTest {
 
     private companion object {
         const val PATH = "/api/v1/internal/court-notice-verification"
-        const val MESSAGE = "987654321"
+        const val MESSAGE = "10000001"
         const val REFERENCE = "REF-PACT"
-        const val MISSING_MESSAGE = "987654322"
+        const val MISSING_MESSAGE = "10000002"
         const val EVIDENCE_VERSION = "v1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         val DEBTOR: UUID = UUID.fromString("b7300000-0000-4000-8000-000000000071")
         val QUERY = "sourceMessageId=$MESSAGE&courtReference=$REFERENCE&debtorPartyId=$DEBTOR"

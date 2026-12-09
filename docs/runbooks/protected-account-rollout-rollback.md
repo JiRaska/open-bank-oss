@@ -8,9 +8,11 @@ admin-ui owners deploy their services. Do not infer a successful rollout from Gi
 
 Before enabling traffic:
 
-1. Apply the `legal-process` Pod Identity association in `sandbox-platform/db-backups.tf` and
-   restart/admit the database pods with that identity. Create the first base backup and list S3
-   objects; `ContinuousArchiving=True` alone is not backup evidence.
+1. Merge and apply the `legal-process` Pod Identity association in `sandbox-platform/db-backups.tf`
+   before enabling backups. In the follow-up GitOps change, remove the temporary backup exemption,
+   configure `barmanObjectStore` and a scheduled base backup, then restart/admit the database pods
+   with that identity. Create the first base backup and list S3 objects;
+   `ContinuousArchiving=True` alone is not backup evidence.
 2. Seed `legal-process/isds` and `account-service/protected-account` in OpenBao. Keep ISDS polling
    and replies disabled until legal operations accepts the mailbox and trust anchors. The product
    UUID must name the fee-free protected-account catalog product.

@@ -90,6 +90,25 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
+    fun `the same unverified notice can be verified later without rewriting its attestation`() {
+        val original = notice(verification = NoticeVerification.UNVERIFIED)
+        val ready = open("2026-11-30", original)
+        val recovered = ready.receiveCourtNotice(
+            original.copy(verification = NoticeVerification.VERIFIED),
+            cz,
+        )
+
+        assertThat(recovered.courtNotice?.verification).isEqualTo(NoticeVerification.VERIFIED)
+        assertThat(recovered.operationalDueBy).isEqualTo(ready.operationalDueBy)
+        assertThatThrownBy {
+            ready.receiveCourtNotice(original.copy(reference = "different"), cz)
+        }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy {
+            recovered.receiveCourtNotice(original.copy(verification = NoticeVerification.VERIFIED), cz)
+        }.isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
     fun `three identities - the recorder cannot propose, the maker or recorder cannot approve or reject`() {
         assertThatThrownBy { open("2026-11-30", notice()).proposeOpening("intake-c") }
             .isInstanceOf(SameMakerCheckerException::class.java)

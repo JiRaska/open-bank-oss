@@ -25,7 +25,7 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
             "roles" to mapOf("realm" to listOf("ROLE_API", "ROLE_LEGAL_INTAKE").map { mapOf("name" to it) }),
             "clients" to listOf(
                 mapOf(
-                    "clientId" to "legal-proof-browser",
+                    "clientId" to "openbank-admin-ui",
                     "publicClient" to true,
                     "directAccessGrantsEnabled" to true,
                     "defaultClientScopes" to listOf("profile", "roles"),

@@ -210,13 +210,14 @@ class ProtectedAccountApiIT {
         val party = UUID.randomUUID()
         val id = json().body(requestBody(party)).post(PATH).then().statusCode(201)
             .extract().jsonPath().getString("id")
+        val notice = noticeBody()
         courtNotices.result = NoticeVerification.UNVERIFIED
-        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(200)
+        json().body(notice).post("$PATH/$id/court-notice").then().statusCode(200)
             .body("status", org.hamcrest.Matchers.equalTo("READY"))
-        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(422)
+        json().body(notice).post("$PATH/$id/court-notice").then().statusCode(422)
 
         courtNotices.result = NoticeVerification.VERIFIED
-        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(200)
+        json().body(notice).post("$PATH/$id/court-notice").then().statusCode(200)
             .body("courtNoticeVerification", org.hamcrest.Matchers.equalTo("VERIFIED"))
         db.sql("UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-other' WHERE id = ?", UUID.fromString(id))
         protectedRequest().post("$PATH/$id/proposal").then().statusCode(200)

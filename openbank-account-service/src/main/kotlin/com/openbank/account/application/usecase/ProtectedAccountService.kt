@@ -96,7 +96,7 @@ class ProtectedAccountService(
     }
 
     suspend fun recordCourtNotice(id: UUID, input: CourtNoticeInput, recorder: String): ProtectedAccountRequest {
-        val notice = toCourtNotice(input, recorder, get(id).partyId)
+        val notice = toCourtNotice(input, recorder, get(id).partyId, id)
         val calendar = calendars.czStatutory()
         return requests.transition(id, serializeDebtor = false) { current, _ ->
             val updated = current.receiveCourtNotice(notice, calendar)
@@ -134,10 +134,12 @@ class ProtectedAccountService(
             check(approved.approvedBy == checker) { "only the approver can resume an interrupted opening" }
             recheckApprovedEvidence(approved)
         } else {
-            val fresh = freshEvidence(approved)
+            val fresh = freshEvidence(approved, requireVerifiedNotice, verification)
             val expectedVersion = approved.version
             approved = requests.transition(id, serializeDebtor = false) { locked, _ ->
-                check(locked.version == expectedVersion) { "protected-account request changed during evidence verification" }
+                check(locked.version == expectedVersion) {
+                    "protected-account request changed during evidence verification"
+                }
                 ProtectedAccountChange(
                     locked.approveOpening(checker, requireVerifiedNotice, fresh.evidenceVersion),
                     emptyList(),
@@ -147,56 +149,54 @@ class ProtectedAccountService(
 
         // Recheck immediately before the external opening, never inside a request-row transaction.
         recheckApprovedEvidence(approved)
-        approved = unchangedSinceVerification(approved)
+        approved = get(approved.id).also {
+            check(it.version == approved.version) {
+                "protected-account request changed during evidence verification"
+            }
+        }
         if (approved.openedAccountId == null) {
             val accountId = opener.openVerified(approved, checker)
-            approved = recordOpened(approved, accountId)
+            val expectedVersion = approved.version
+            approved = requests.transition(id, serializeDebtor = false) { locked, _ ->
+                check(locked.version == expectedVersion) {
+                    "protected-account request changed while the account was opening"
+                }
+                ProtectedAccountChange(locked.recordOpenedAccount(accountId), emptyList())
+            }
         }
 
         // A correction after opening leaves OPENING + openedAccountId for incident handling; it can
         // never complete while the approved evidence version differs from the current legal one.
         recheckApprovedEvidence(approved)
-        approved = unchangedSinceVerification(approved)
+        approved = get(approved.id).also {
+            check(it.version == approved.version) {
+                "protected-account request changed during evidence verification"
+            }
+        }
         val today = accountingClock.today()
         val now = clock.instant()
         val expectedVersion = approved.version
         val opened = checkNotNull(approved.openedAccountId)
         return requests.transition(id, serializeDebtor = true) { locked, other ->
             if (locked.status == ProtectedAccountRequestStatus.ESTABLISHED) return@transition null
-            check(locked.version == expectedVersion) { "protected-account request changed during final evidence verification" }
+            check(locked.version == expectedVersion) {
+                "protected-account request changed during final evidence verification"
+            }
             check(locked.openedAccountId == opened) { "opened account changed under the completion" }
             val done = locked.completeOpening(today, other, now)
             ProtectedAccountChange(done, establishedEvents(done, now))
         }
     }
 
-    private suspend fun recordOpened(
-        request: ProtectedAccountRequest,
-        accountId: UUID,
-    ): ProtectedAccountRequest = requests.transition(request.id, serializeDebtor = false) { locked, _ ->
-        check(locked.version == request.version) { "protected-account request changed while the account was opening" }
-        ProtectedAccountChange(locked.recordOpenedAccount(accountId), emptyList())
-    }
-
-    private suspend fun unchangedSinceVerification(expected: ProtectedAccountRequest): ProtectedAccountRequest =
-        get(expected.id).also {
-            check(it.version == expected.version) { "protected-account request changed during evidence verification" }
-        }
-
-    private suspend fun freshEvidence(request: ProtectedAccountRequest): CourtNoticeVerificationResult {
-        if (!requireVerifiedNotice) return CourtNoticeVerificationResult(NoticeVerification.UNVERIFIED)
-        val notice = checkNotNull(request.courtNotice)
-        val fresh = verification.verify(notice.sourceMessageId, notice.reference, request.partyId)
-        if (fresh.verification != NoticeVerification.VERIFIED || fresh.evidenceVersion.isNullOrBlank()) {
-            throw CourtNoticeUnverifiedException(request.id)
-        }
-        return fresh
-    }
-
     private suspend fun recheckApprovedEvidence(request: ProtectedAccountRequest) {
         if (!requireVerifiedNotice) return
         val approvedVersion = request.approvalEvidenceVersion
-        if (approvedVersion.isNullOrBlank() || freshEvidence(request).evidenceVersion != approvedVersion) {
+        val currentVersion = freshEvidence(
+            request,
+            requireVerifiedNotice,
+            verification,
+        ).evidenceVersion
+        if (approvedVersion.isNullOrBlank() || currentVersion != approvedVersion) {
             throw CourtNoticeUnverifiedException(request.id)
         }
     }
@@ -234,10 +234,15 @@ class ProtectedAccountService(
     suspend fun overdueIds(limit: Int = SWEEP_BATCH): List<UUID> =
         requests.findOverdueIds(accountingClock.today(), limit)
 
-    private suspend fun toCourtNotice(input: CourtNoticeInput, recorder: String, debtor: UUID): CourtNotice {
+    private suspend fun toCourtNotice(
+        input: CourtNoticeInput,
+        recorder: String,
+        debtor: UUID,
+        requestId: UUID? = null,
+    ): CourtNotice {
         require(!accountingClock.isFuture(input.receivedOn)) { "receivedOn must not be in the future" }
         // Friendly pre-check; the unique index on the source message is the binding control.
-        check(requests.findIdBySourceMessage(input.sourceMessageId) == null) {
+        check(requests.findIdBySourceMessage(input.sourceMessageId).let { it == null || it == requestId }) {
             "this court message is already recorded on another protected-account request"
         }
         return CourtNotice(
@@ -260,6 +265,20 @@ class ProtectedAccountService(
 }
 
 private const val PROTECTED_EVENT_VERSION = 1L
+
+private suspend fun freshEvidence(
+    request: ProtectedAccountRequest,
+    required: Boolean,
+    verification: CourtNoticeVerificationPort,
+): CourtNoticeVerificationResult {
+    if (!required) return CourtNoticeVerificationResult(NoticeVerification.UNVERIFIED)
+    val notice = checkNotNull(request.courtNotice)
+    val fresh = verification.verify(notice.sourceMessageId, notice.reference, request.partyId)
+    if (fresh.verification != NoticeVerification.VERIFIED || fresh.evidenceVersion.isNullOrBlank()) {
+        throw CourtNoticeUnverifiedException(request.id)
+    }
+    return fresh
+}
 
 private fun noticeEvent(request: ProtectedAccountRequest, notice: CourtNotice, now: Instant) =
     ProtectedAccountCourtNoticeReceivedEvent(
