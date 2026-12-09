@@ -55,6 +55,7 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
     suspend fun expire() {
         clusterLock.tryRunExclusively(JOB_NAME) {
             // Rethrow so the scheduler records a failed tick; the next tick retries and liveness exposes a stuck job.
+            @Suppress("TooGenericExceptionCaught")
             try {
                 provisional.set(service.settleProvisional())
                 val current = service.overdueUnbooked()
