@@ -72,11 +72,11 @@ class FraudMcpShadowSummaryIT {
             connection.prepareStatement(
                 """
                 insert into fraud_scores (
-                    score_id, amount, currency, rail, account_id, verdict, score, reasons_json, rule_version,
+                    id, score_id, amount, currency, rail, account_id, verdict, score, reasons_json, rule_version,
                     created_at, origin, origin_client_id, proposal_age_seconds, synthetic, mcp_new_payee,
                     mcp_shadow_verdict, mcp_shadow_score, mcp_shadow_reasons_json, mcp_shadow_model_version
-                ) values (?, 12.00, 'EUR', 'SEPA', ?, 'ALLOW', 0, '["baseline-allow"]', 'v4',
-                    now(), 'MCP_CLIENT_PROPOSAL', 'client-a', 5, ?, true, ?, 40, ?, ?)
+                ) values (nextval('fraud_scores_seq'), ?, 12.00, 'EUR', 'SEPA', ?, 'ALLOW', 0,
+                    '["baseline-allow"]', 'v4', now(), 'MCP_CLIENT_PROPOSAL', 'client-a', 5, ?, true, ?, 40, ?, ?)
                 """.trimIndent(),
             ).use { statement ->
                 statement.setObject(1, id)
