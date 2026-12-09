@@ -1920,6 +1920,7 @@ gates:
     selftest: python3 openbank-infra/scripts/generate-service-runbooks.py --self-test
     selftest_expect: pass
     run: |
+      set -x
       python3 openbank-infra/scripts/generate-service-runbooks.py --force
       git add -A --intent-to-add docs/runbooks/
       if ! git diff --exit-code docs/runbooks/; then
