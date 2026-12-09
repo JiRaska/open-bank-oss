@@ -76,6 +76,8 @@ class KybSanctionsMonitoringPactConsumerTest {
     private val findings = mockk<MonitoringFindingService>()
     private val registry = SimpleMeterRegistry()
     private val mapper: ObjectMapper = jacksonObjectMapper()
+    private val consumerMapper: tools.jackson.databind.ObjectMapper =
+        tools.jackson.module.kotlin.jacksonObjectMapper()
     private lateinit var consumer: MonitoredSubjectMatchedConsumer
 
     @BeforeEach
@@ -85,7 +87,7 @@ class KybSanctionsMonitoringPactConsumerTest {
             it.findings = findings
             it.settings = settings
             it.metrics = MicrometerKybMonitoringMetrics(registry, settings).apply { register() }
-            it.objectMapper = mapper
+            it.objectMapper = consumerMapper
         }
         coEvery { findings.handle(any(), any()) } returns MonitoringFindingOutcome.REVIEW_OPENED
     }

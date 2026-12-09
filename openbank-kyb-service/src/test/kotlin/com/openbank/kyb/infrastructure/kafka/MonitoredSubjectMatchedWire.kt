@@ -4,11 +4,11 @@
 
 package com.openbank.kyb.infrastructure.kafka
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.libs.persistence.outbox.OutboxStatus
 import org.apache.kafka.clients.consumer.ConsumerRecord
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 

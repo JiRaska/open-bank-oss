@@ -4,12 +4,6 @@
 
 package com.openbank.kyb.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.kotlinModule
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.kyb.domain.model.AgreementRecord
 import com.openbank.kyb.domain.model.Declarations
 import com.openbank.kyb.domain.model.IdentifierScheme
@@ -17,6 +11,11 @@ import com.openbank.kyb.domain.model.LegalEntityIdentifier
 import com.openbank.kyb.domain.model.Questionnaire
 import com.openbank.kyb.domain.model.RegistryExtract
 import com.openbank.kyb.domain.model.Signer
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Instant
 import java.time.LocalDate
 
@@ -26,11 +25,9 @@ import java.time.LocalDate
  * valid through `parse`), and a stored document must survive a domain-class rename.
  */
 internal object KybJson {
-    val mapper: ObjectMapper = ObjectMapper()
-        .registerModule(kotlinModule())
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    val mapper: ObjectMapper = (jacksonObjectMapper() as JsonMapper).rebuild()
         .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .build()
 
     data class ExtractDoc(
         val scheme: String,

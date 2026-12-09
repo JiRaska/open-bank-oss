@@ -4,9 +4,9 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * The published VR fixture carries no `fyzickaOsoba.adresa`; the live register does (measured against

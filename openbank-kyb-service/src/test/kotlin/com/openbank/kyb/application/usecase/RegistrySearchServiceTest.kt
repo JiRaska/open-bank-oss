@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyb.application.port.`in`.DeclaredEntity
 import com.openbank.kyb.application.port.`in`.SearchRegistryCommand
 import com.openbank.kyb.application.port.out.BusinessRegistryPort
@@ -18,6 +17,7 @@ import com.openbank.kyb.infrastructure.registry.CountryPackRegistry
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

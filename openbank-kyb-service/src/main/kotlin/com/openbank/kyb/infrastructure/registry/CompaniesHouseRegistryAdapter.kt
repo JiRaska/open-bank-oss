@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.kyb.application.port.`in`.DeclaredEntity
 import com.openbank.kyb.application.port.out.RegistryAdapter
 import com.openbank.kyb.application.port.out.RegistryUnavailableException
@@ -37,6 +36,7 @@ import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -247,7 +247,7 @@ class CompaniesHouseRegistryAdapter : RegistryAdapter {
      * Current appointments only, and only the roles that can bind the company. A secretary is an
      * officer and cannot; including one would offer a signer the contract is invalid without.
      */
-    private fun officersOf(officers: JsonNode?): List<Representative> = officers?.path("items").orEmpty()
+    private fun officersOf(officers: JsonNode?): List<Representative> = officers?.path("items")?.values().orEmpty()
         .filter { it.text("resigned_on") == null }
         .filter { it.text("officer_role") in BINDING_ROLES }
         .mapNotNull { officer ->
@@ -285,8 +285,6 @@ class CompaniesHouseRegistryAdapter : RegistryAdapter {
     private fun JsonNode.date(field: String): LocalDate? = text(field)?.let {
         runCatching { LocalDate.parse(it.take(DATE_LENGTH)) }.getOrNull()
     }
-
-    private fun JsonNode?.orEmpty(): List<JsonNode> = this?.toList().orEmpty()
 
     companion object {
         const val SOURCE = "companies-house"

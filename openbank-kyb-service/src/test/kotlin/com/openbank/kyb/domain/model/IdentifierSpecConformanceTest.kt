@@ -3,13 +3,13 @@
 
 package com.openbank.kyb.domain.model
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 import java.time.Clock
 import java.time.LocalDate
@@ -56,7 +56,7 @@ class IdentifierSpecConformanceTest {
     fun `every spec vector gets the specified verdict`(): List<DynamicTest> = owned().flatMap { v ->
         val id = v["identifier"].asText()
         val validate = validators.getValue(id)
-        v["cases"].map { c ->
+        v["cases"].values().map { c ->
             val value = c["value"].asText()
             val defect = c["known_defect"]
             val expected = defect?.get("current")?.asBoolean() ?: c["valid"].asBoolean()

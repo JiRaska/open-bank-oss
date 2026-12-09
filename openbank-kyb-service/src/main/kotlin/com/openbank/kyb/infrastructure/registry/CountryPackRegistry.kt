@@ -4,8 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyb.domain.model.CountryPack
 import com.openbank.kyb.domain.model.IdentifierScheme
 import com.openbank.kyb.domain.model.LegalFormClass
@@ -13,6 +11,8 @@ import com.openbank.kyb.domain.model.RegistryDescriptor
 import com.openbank.kyb.domain.model.UboRegisterDescriptor
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 
 /**
@@ -39,7 +39,7 @@ class CountryPackRegistry(private val mapper: ObjectMapper) {
         val index =
             resource("country-packs/index.json")
                 ?: return emptyList<CountryPack>().also { log.warn("no country-packs/index.json on the classpath") }
-        return mapper.readTree(index).path("packs").mapNotNull { file ->
+        return mapper.readTree(index).path("packs").values().mapNotNull { file ->
             val json =
                 resource("country-packs/${file.asText()}")
                     ?: return@mapNotNull null.also { log.warnf("country pack %s listed but missing", file.asText()) }
@@ -59,7 +59,7 @@ class CountryPackRegistry(private val mapper: ObjectMapper) {
         version = n.path("version").asInt(1),
         effectiveFrom = LocalDate.parse(n.path("effectiveFrom").asText()),
         displayName = n.path("displayName").properties().associate { (k, v) -> k to v.asText() },
-        schemes = n.path("schemes").map { IdentifierScheme.valueOf(it.asText()) },
+        schemes = n.path("schemes").values().map { IdentifierScheme.valueOf(it.asText()) },
         registry = n.path("registry").let {
             RegistryDescriptor(
                 adapter = it.path("adapter").takeIf { a -> a.isTextual }?.asText(),
@@ -88,7 +88,7 @@ class CountryPackRegistry(private val mapper: ObjectMapper) {
             k to v.properties().associate { (lang, label) -> lang to label.asText() }
         },
         requiredEvidence = n.path("requiredEvidence").properties().associate { (k, v) ->
-            LegalFormClass.valueOf(k) to v.map { it.asText() }
+            LegalFormClass.valueOf(k) to v.values().map { it.asText() }
         },
         amlLegalBasis = n.path("amlLegalBasis").takeIf { it.isTextual }?.asText(),
     )

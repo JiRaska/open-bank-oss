@@ -61,7 +61,7 @@ The sandbox collection flag stays off while those checks run.
 
 ## OpenAPI fixture serialization
 
-Production JSON uses Quarkus 4's Jackson 3. The isolated `UboMappingTest` fixture keeps the Jackson 2 YAML dataformat because Jackson 3 has no YAML dataformat; this test-only dependency does not change production serialization.
+Production JSON uses Quarkus 4's Jackson 3 in every CDI-injected registry, persistence and Kafka mapper. The isolated `UboMappingTest` fixture keeps the Jackson 2 YAML dataformat because Jackson 3 has no YAML dataformat; this test-only dependency does not change production serialization.
 
 ## Shared build dependencies
 

@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import com.openbank.kyb.application.port.out.RegistryUnavailableException
 import com.openbank.kyb.domain.model.IdentifierScheme
@@ -19,6 +18,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -31,7 +32,7 @@ import java.util.Optional
  */
 class UboMappingTest {
 
-    private val json = ObjectMapper()
+    private val json: ObjectMapper = jacksonObjectMapper()
     private val clock = Clock.fixed(Instant.parse("2026-09-05T10:00:00Z"), ZoneOffset.UTC)
     private val packs = CountryPackRegistry(json)
     private val gb = packs.packFor("GB", LocalDate.of(2026, 9, 5))!!
@@ -191,9 +192,7 @@ class UboMappingTest {
             fixture("companies-house-psc.json"),
             gb,
         )
-        val response = json.findAndRegisterModules().valueToTree<com.fasterxml.jackson.databind.JsonNode>(
-            UboResponse.from(finding),
-        )
+        val response = json.valueToTree<tools.jackson.databind.JsonNode>(UboResponse.from(finding))
         val field = YAMLMapper().readTree(checkNotNull(javaClass.getResourceAsStream("/openapi.yaml")))
             .at("/components/schemas/BeneficialOwner/properties/sourceRecordRef")
 

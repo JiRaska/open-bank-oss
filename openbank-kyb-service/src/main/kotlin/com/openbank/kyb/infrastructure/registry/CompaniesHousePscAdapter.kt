@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.kyb.application.port.out.RegistryUnavailableException
 import com.openbank.kyb.application.port.out.UboAdapter
 import com.openbank.kyb.domain.model.BeneficialOwner
@@ -21,6 +20,7 @@ import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -137,7 +137,7 @@ class CompaniesHousePscAdapter : UboAdapter {
     private fun completePageItems(body: JsonNode): List<JsonNode> {
         val page = body.path("items")
         if (!page.isArray) throw RegistryUnavailableException(SOURCE)
-        val items = page.toList()
+        val items = page.values().toList()
         val total = body.path("total_results")
         // This adapter requests only the first page. Never call a partial list the full UBO
         // finding: omitted owners would silently satisfy the review's evidence requirement.
@@ -149,7 +149,7 @@ class CompaniesHousePscAdapter : UboAdapter {
 
     private fun toOwner(item: JsonNode, companyNumber: String): BeneficialOwner? {
         val name = item.text("name") ?: return null
-        val natures = item.path("natures_of_control").mapNotNull { it.takeIf { n -> n.isTextual }?.asText() }
+        val natures = item.path("natures_of_control").values().mapNotNull { it.takeIf { n -> n.isTextual }?.asText() }
         val corporate = item.text("kind")?.let { it.startsWith("corporate") || it.startsWith("legal-person") } == true
         val identification = item.path("identification")
         return BeneficialOwner(

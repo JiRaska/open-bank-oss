@@ -4,8 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.node.JsonNodeFactory
 import com.openbank.kyb.application.port.`in`.DeclaredEntity
 import com.openbank.kyb.application.port.out.RegistryAdapter
 import com.openbank.kyb.application.port.out.RegistryUnavailableException
@@ -40,6 +38,8 @@ import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.JsonNodeFactory
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -164,8 +164,8 @@ class AresRegistryAdapter : RegistryAdapter {
 
     /** The primary public-register record, or the first one when none is flagged primary. */
     private fun currentRecord(vr: JsonNode?): JsonNode? =
-        vr?.path("zaznamy")?.firstOrNull { it.path("primarniZaznam").asBoolean(true) }
-            ?: vr?.path("zaznamy")?.firstOrNull()
+        vr?.path("zaznamy")?.values()?.firstOrNull { it.path("primarniZaznam").asBoolean(true) }
+            ?: vr?.path("zaznamy")?.values()?.firstOrNull()
 
     private fun statusOf(subject: JsonNode, record: JsonNode?): EntityStatus = when {
         subject.text("datumZaniku") != null -> EntityStatus.DISSOLVED
@@ -235,16 +235,19 @@ class AresRegistryAdapter : RegistryAdapter {
     }
 
     /** Court file reference ("Městský soud v Praze C 12345") — the human-checkable pointer at the source. */
-    private fun fileReference(record: JsonNode?): String? = record?.path("spisovaZnacka")?.firstOrNull()?.let {
-        listOfNotNull(it.text("soud"), it.text("oddil"), it.text("vlozka")).joinToString(" ").trim().ifEmpty { null }
-    }
+    private fun fileReference(record: JsonNode?): String? =
+        record?.path("spisovaZnacka")?.values()?.firstOrNull()?.let {
+            listOfNotNull(it.text("soud"), it.text("oddil"), it.text("vlozka")).joinToString(" ").trim().ifEmpty {
+                null
+            }
+        }
 
     /** Members of every CURRENT statutory body: an entry with a `datumVymazu` or an ended membership is history. */
-    private fun representatives(record: JsonNode): List<Representative> = record.path("statutarniOrgany")
+    private fun representatives(record: JsonNode): List<Representative> = record.path("statutarniOrgany").values()
         .filter { it.text("datumVymazu") == null }
         .flatMap { body ->
             val bodyName = body.text("nazevOrganu") ?: body.text("typOrganu")
-            body.path("clenoveOrganu")
+            body.path("clenoveOrganu").values()
                 .filter {
                     it.text("datumVymazu") == null &&
                         it.path("clenstvi").path("clenstvi").text("zanikClenstvi") == null
@@ -273,12 +276,12 @@ class AresRegistryAdapter : RegistryAdapter {
                 }
         }
 
-    private fun representationText(record: JsonNode): String? = record.path("statutarniOrgany")
+    private fun representationText(record: JsonNode): String? = record.path("statutarniOrgany").values()
         .filter { it.text("datumVymazu") == null }
         .firstNotNullOfOrNull { currentValue(it.path("zpusobJednani")) }
 
     /** ARES VR history lists: the entry without `datumVymazu` is the current one. */
-    private fun currentValue(history: JsonNode?): String? = history
+    private fun currentValue(history: JsonNode?): String? = history?.values()
         ?.filter { it.text("datumVymazu") == null }
         ?.firstNotNullOfOrNull { it.text("hodnota") }
 
@@ -341,7 +344,7 @@ class AresRegistryAdapter : RegistryAdapter {
 
     /** Visible for tests: ARES search payload → hits. A row with no IČO or no name is dropped. */
     internal fun toResult(response: JsonNode): RegistrySearchResult {
-        val hits = response.path("ekonomickeSubjekty").mapNotNull { toHit(it) }
+        val hits = response.path("ekonomickeSubjekty").values().mapNotNull { toHit(it) }
         return RegistrySearchResult(hits = hits, totalMatches = response.path("pocetCelkem").asInt(hits.size))
     }
 
