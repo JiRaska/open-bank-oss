@@ -200,7 +200,6 @@ class McpOAuthHandoffStoreIT {
         assertThat(requests.select(party, request.requestRef, selection)).isTrue()
         assertThat(requests.bindChallenge(request.requestRef, identity, challenge)).isTrue()
         assertThat(requests.stage(stage)).isTrue()
-
         val family = reference()
         val initial = McpConnectRequestStore.HostedRefreshBinding(
             UUID.randomUUID().toString(),
