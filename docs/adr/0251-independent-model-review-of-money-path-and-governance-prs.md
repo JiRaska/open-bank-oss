@@ -1,7 +1,8 @@
 ---
 date: 2026-08-09
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — automatic ready_for_review invocation of the independent paid review is missing"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Restore independent model review, narrowed to money-path, security-typ
 ---
 
 # ADR-0251 — Independent model review of money-path and governance PRs
+
+**Delivery audit (2026-12-08).** The review control and evidence format are delivered. Automatic invocation for a PR marked ready for review is not, so the operating model remains partial.
 
 ## Context
 
@@ -122,6 +125,13 @@ extra reader is worth reading:
 **Neutral**
 - Two independent copies of `CLAUDE_CODE_OAUTH_TOKEN` exist (the repo secret and the local
   launchd env file). They rotate separately.
+
+## Delivery check
+
+```bash
+git grep -n 'AGENT_REVIEW_API_ENABLED' -- .github/workflows/agent-review.yml  # gated independent-review workflow
+git grep -n 'ready_for_review' -- .github/workflows/agent-review.yml  # required automatic paid-review trigger
+```
 
 ## Compliance impact
 

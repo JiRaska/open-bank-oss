@@ -1,17 +1,19 @@
 ---
 date: 2026-12-02
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#16324, #17926, #6646 — S2b Balance-funded permits and later Legal Orders adoption remain"
 authors: [OpenBank contributors]
 supersedes: []
 superseded-by: []
 delivery-repos: []
-followup: "#16324, #17926, #6646 — the ADR-0395 posting permit is designed, not delivered; the restriction library, projection, Ledger fence, roles and Legal cases UI are not on main; slices S1-S7 deliver them."
 tags: [accounts, compliance, authz, admin-ui]
 summary: "Legal orders run in one LegalCase domain (enforcement, info request, insolvency, estate, seizure). Every blocking source emits one Restriction type; one projection feeds ledger, balance, cards, payments, lending and channels, fail-closed."
 ---
 
 # ADR-0397 — Legal Orders operating model and a shared account-restriction model
+
+**Delivery audit (2026-12-08).** The shared restriction model and initial Legal Orders slices are delivered. The posting-permit prerequisite and later adoption phases keep the operating model partial.
 
 ## Context
 
@@ -394,7 +396,7 @@ the three staff realms is granted one. `check-matrix-write-grants.py` does not c
 it inspects only roles a service account already holds, and a declaration permits rather
 than forbids.
 
-### Delivery check
+## Delivery check
 
 - `ls -d openbank-libs-restriction openbank-legal-process-service` lists both.
 - `grep -nE '^\s+ACCOUNT_RESTRICTED,?\s*$' openbank-account-service/src/main/kotlin/com/openbank/account/domain/model/Account.kt` finds the `StandingReason` constant, and `grep -nE '^\s+LEGAL,?\s*$'` in the same file prints nothing (no `FreezeOrigin.LEGAL`).
@@ -408,6 +410,11 @@ than forbids.
   nothing while non-legal FULL and PENDING restrictions still refuse.
 - S2b acceptance: a debit within the protected amount of a LEGAL-covered pocket succeeds
   on a Balance-issued permit.
+
+```bash
+test -d openbank-libs-restriction/src/main && echo openbank-libs-restriction  # shared restriction library
+git grep -n -E 'BalanceFundedPermit|BALANCE_FUNDED_PERMIT' -- openbank-ledger-service/src/main openbank-delegation-service/src/main  # required S2b Balance-funded permit issuance
+```
 
 ## What this ADR does not decide
 

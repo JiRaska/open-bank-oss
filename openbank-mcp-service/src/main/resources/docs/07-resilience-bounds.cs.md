@@ -85,3 +85,32 @@ Každý downstream čtecí klient nese SmallRye `@CircuitBreaker` a `@Bulkhead` 
 - **Žádný retry a žádný FT timeout.** Nastavený read timeout zůstává beze změny a retry by čekání během výpadku znásobil. Místa volání proto deklarují `ResilienceProfiles.CUSTOM`.
 - **Metriky.** SmallRye FT exportuje `ft_circuitbreaker_state_current{method,state}` a `ft_circuitbreaker_opened_total{method}`.
 - **Zatím nepokryto.** Klient account-service dědí své operace z generovaného rozhraní, takže breaker dostane, jakmile přistane read-only `AccountReadApi` z #17983.
+
+## Ověření chaos testy (#16617 vrstva 7)
+
+`McpCustomerChaosIT` ověřuje tyto meze proti skutečným chybám vkládaným Toxiproxy mezi službu a jednotlivé
+závislosti. Náhrada Keycloaku publikuje sadu klíčů realmů customers.
+
+| Chyba | Očekávaná odpověď |
+|---|---|
+| Valkey nedostupný nebo pomalejší než timeout | 503 na každou zákaznickou metodu, bez challenge, v mezi timeoutu úložiště; po obnovení Valkey zotavení |
+| Valkey nedostupný, hosted-OAuth client assertion | klient není autentizován |
+| Keycloak nedostupný nebo visící, token podepsaný dosud neznámým klíčem | 401 na OIDC tenantu |
+| Keycloak nedostupný, token podepsaný již uloženým klíčem | stále ověřen (použije se cache, podpis se stále kontroluje) |
+| Keycloak po obnovení s rotovaným klíčem | chaos test umožní ověření rotovaného klíče do 45 s |
+| balance-service pomalejší než read timeout | transportní chyba do 5 s, nikdy odmítnutí zákaznického tokenu |
+
+Přerušení spojení Valkey uprostřed příkazu (Vert.x `CONNECTION_CLOSED`, což je `Throwable`, nikoli
+`Exception`) vede jako každá jiná chyba úložiště na 503. Před zavedením chaos vrstvy unikla odpověď 500.
+Požadavek byl i předtím odmítnut, ale s chybným statusem a tělo odhalovalo interní typ klienta.
+
+## Vynucená obnova JWKS OIDC
+
+`token.forced-jwk-refresh-interval` je 30 s u tenantů staff, customers a customers-hosted. Token podepsaný
+klíčem, který resolver nemá v cache, může spustit vynucené načtení. Interval omezuje vynucené obnovy i po
+selhání a zkracuje čekání na další pokus oproti výchozím 10 minutám. Nejde o pevný limit souběžných načtení
+ani požadavků napříč replikami. JWKS požadavky mají 5s response-idle timeout, který omezuje dobu bez dat
+po navázání spojení; nejde o limit celkové doby.
+
+U klientů chráněných circuit breakerem platí timeouty pro volání, která breaker propustí. Otevřený breaker
+selže okamžitě.

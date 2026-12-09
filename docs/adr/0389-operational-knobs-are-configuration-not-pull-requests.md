@@ -1,17 +1,19 @@
 ---
 date: 2026-11-21
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — the CI guard against newly hardcoded numeric workflow env values is missing"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [ci, governance, resilience]
-followup: "none — delivery tail (knob registry fields, audit snapshot, hardcoded-constant guard) is tracked by the governance issue linked from the PR"
 summary: "Delivery-automation knobs are classified SAFE, GUARDED or NEVER: SAFE ones are validated repo variables changeable in minutes, GUARDED ones owner-only and audited, NEVER ones stay behind a reviewed PR; stopping never needs a PR."
 ---
 
 # ADR-0389 — Operational knobs are configuration, not pull requests
+
+**Delivery audit (2026-12-08).** Operational tuning is available through governed configuration and registered variables. The companion guard against new numeric literals has not shipped, so the control set is partial.
 
 ## Context
 
@@ -106,11 +108,16 @@ Rules that follow:
   `.github/workflows`, introduced in advisory mode first and promoted once its false-positive
   rate on `main` is measured.
 
-### Delivery check
+## Delivery check
 
 - `python3 .github/scripts/check-config-inventory.py` exits 0 (every variable registered).
 - `grep -rhoE "vars\.[A-Z0-9_]+ \|\| " .github/workflows | wc -l` grows over time from the
   2026-11-21 baseline of 9, and the follow-up guard exists in `.github/gates/gates.yaml`.
+
+```bash
+python3 .github/scripts/check-config-inventory.py  # enforced operational-knob inventory
+git ls-files '.github/scripts/*hardcoded*numeric*' '.github/scripts/*numeric*env*'  # required numeric-env follow-up guard
+```
 
 ## Compliance impact
 
