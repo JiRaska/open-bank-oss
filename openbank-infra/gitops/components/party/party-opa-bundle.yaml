@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: party-service
     app.kubernetes.io/part-of: party
   annotations:
-    openbank.tech/policy-checksum: "69514718710e79e0"
+    openbank.tech/policy-checksum: "75a5b2371e8ab5d9"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1672,13 +1672,26 @@ data:
           resources:
           - '*'
     - id: regulatory-obligations-watcher
-      enabled: false
-      data_scope: {}
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - eur-lex.europa.eu
+          - uoou.gov.cz
+          - www.cnb.cz
+          - www.eba.europa.eu
+          - www.fau.gov.cz
+          - www.financnisprava.gov.cz
+          - www.gsft.cz
+          - www.zakonyprolidi.cz
       tools:
         allow:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
         - tier: write_proposal
           resources:
           - draft.ticket
