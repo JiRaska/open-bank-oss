@@ -4,7 +4,6 @@
 
 package com.openbank.fraud.infrastructure.streams
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.logging.Log
@@ -18,6 +17,7 @@ import org.apache.kafka.streams.KafkaStreams
 import org.apache.kafka.streams.StreamsConfig
 import org.apache.kafka.streams.Topology
 import org.apache.kafka.streams.errors.StreamsUncaughtExceptionHandler
+import tools.jackson.databind.ObjectMapper
 import java.io.IOException
 import java.net.URI
 import java.nio.file.Files

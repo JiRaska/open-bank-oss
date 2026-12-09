@@ -4,9 +4,6 @@
 
 package com.openbank.fraud.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.kotlinModule
 import com.openbank.fraud.application.port.out.FraudMetricsPort
 import com.openbank.fraud.application.port.out.PayeeHistoryRepository
 import com.openbank.fraud.application.port.out.VelocityAggregateRepository
@@ -18,6 +15,7 @@ import io.mockk.slot
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -31,9 +29,7 @@ class TransactionSignalConsumerTest {
     private val velocityRepo = mockk<VelocityAggregateRepository>(relaxed = true)
     private val payeeHistoryRepo = mockk<PayeeHistoryRepository>(relaxed = true)
     private val featureUpdater = mockk<FeatureOnlineUpdater>(relaxed = true)
-    private val objectMapper = ObjectMapper()
-        .registerModule(kotlinModule())
-        .registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
     private val metrics = mockk<FraudMetricsPort>(relaxed = true)
     private val fixedClock = Clock.fixed(Instant.parse("2026-07-09T00:00:00Z"), ZoneOffset.UTC)
 

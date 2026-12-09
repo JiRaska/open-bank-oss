@@ -11,7 +11,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import io.smallrye.mutiny.Uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.PreparedQuery
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.RowIterator
@@ -28,7 +28,7 @@ import java.util.UUID
 
 class VelocityAggregateRepositoryImplTest {
 
-    private val pool = mockk<PgPool>()
+    private val pool = mockk<Pool>()
 
     private val metrics = mockk<FraudMetricsPort>(relaxed = true)
     private val repository =

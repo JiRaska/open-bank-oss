@@ -9,7 +9,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.smallrye.mutiny.Uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.PreparedQuery
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.RowIterator
@@ -24,13 +24,13 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * Mocked-`PgPool` unit test (mirrors [VelocityAggregateRepositoryImplTest]'s style) — asserts the
+ * Mocked-`Pool` unit test (mirrors [VelocityAggregateRepositoryImplTest]'s style) — asserts the
  * repository issues the expected query shape and maps rows correctly. The real upsert/idempotency
  * SQL semantics are verified against a live Postgres in [PayeeHistoryRepositoryImplIT].
  */
 class PayeeHistoryRepositoryImplTest {
 
-    private val pool = mockk<PgPool>()
+    private val pool = mockk<Pool>()
 
     private val metrics = mockk<FraudMetricsPort>(relaxed = true)
     private val repository = PayeeHistoryRepositoryImpl(pool, metrics, APPLIED_SIGNAL_WINDOW)

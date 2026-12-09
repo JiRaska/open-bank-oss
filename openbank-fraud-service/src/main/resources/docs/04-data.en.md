@@ -50,6 +50,10 @@ The V12 rollback leaves evidence rows in place and stops the shadow reader.
 - **Missing key.** Without a key the payee signal is unavailable: there is no unkeyed fallback, the service logs one warning at startup and counts each affected request in `openbank.fraud.counterparty.key.missing`.
 - **Retention.** Unchanged by this feature: pseudonym rows follow the same retention as the rest of `payee_history`.
 
+## Reactive PostgreSQL and signed epoch serialization
+
+The payee-history, velocity-aggregate and shadow-epoch stores use Vert.x `Pool` under Quarkus 4. The shadow-epoch store and every other CDI-injected mapper use the container's Jackson 3 mapper type. Neither change alters the SQL statements, signed envelope, event payloads or persistence schema.
+
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

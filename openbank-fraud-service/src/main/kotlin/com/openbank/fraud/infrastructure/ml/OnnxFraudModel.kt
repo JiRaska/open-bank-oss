@@ -7,7 +7,6 @@ package com.openbank.fraud.infrastructure.ml
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.fraud.application.port.out.MlModelPort
 import com.openbank.libs.domain.feature.VELOCITY_TXN_COUNT_H1
 import com.openbank.libs.domain.feature.VELOCITY_TXN_COUNT_H24
@@ -16,6 +15,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.nio.FloatBuffer
 import java.security.MessageDigest
 
