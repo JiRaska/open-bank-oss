@@ -1916,15 +1916,13 @@ gates:
     # load ~35, CI=true) and passes the fixed one (12.7s under load ~43).
     budget_seconds: 25
     mode: enforced
-    selftest_inputs: ["openbank-infra/scripts/generate-service-runbooks.py", "openbank-infra/scripts/gitops_facts.py"]
+    selftest_inputs: ["openbank-infra/scripts/generate-service-runbooks.py", "openbank-infra/scripts/gitops_facts.py", "openbank-ledger-service/governance.yaml", "openbank-ledger-service/src/main/resources/application.yaml", "openbank-regulatory-obligations-watcher/governance.yaml", "openbank-regulatory-obligations-watcher/src/main/resources/application.yaml"]
     selftest: python3 openbank-infra/scripts/generate-service-runbooks.py --self-test
     selftest_expect: pass
     run: |
-      set -x
       python3 openbank-infra/scripts/generate-service-runbooks.py --force
       git add -A --intent-to-add docs/runbooks/
-      if [ -n "$(git diff --name-only -- docs/runbooks/)" ]; then
-        git diff -- docs/runbooks/
+      if ! git diff --exit-code docs/runbooks/; then
         echo "::error::Service runbook drift — run 'python3 openbank-infra/scripts/generate-service-runbooks.py --force' and commit the result (a new file listed above means a service has no committed runbook). Never hand-edit a generated runbook."
         exit 1
       fi
