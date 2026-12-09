@@ -135,7 +135,7 @@ class FraudScoreRepositoryImpl(private val clock: Clock, private val pool: PgPoo
         val rows = pool.preparedQuery(SUMMARY_SQL)
             .execute(Tuple.of(since.atOffset(ZoneOffset.UTC)))
             .awaitSuspending()
-        val grouped = rows.groupingBy { it.getString(0) }.fold(mutableMapOf<String, Long>()) { values, row ->
+        val grouped = rows.groupingBy { it.getString(0) }.fold({ _, _ -> mutableMapOf<String, Long>() }) { _, values, row ->
             values[row.getString(1)] = row.getLong(2)
             values
         }

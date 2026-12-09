@@ -31,11 +31,21 @@ class FraudMcpShadowSummaryIT {
         summary().statusCode(200).body("total", equalTo(before))
 
         insert(real, synthetic = false, verdict = "CHALLENGE", reason = "HASTY_APPROVAL")
+        insert(
+            UUID.randomUUID(),
+            synthetic = false,
+            verdict = "DECLINE",
+            reason = "PROPOSAL_BURST",
+            modelVersion = "mcp-channel-rules-v2",
+        )
         val result = summary().statusCode(200)
-            .body("total", equalTo(before + 1))
+            .body("total", equalTo(before + 2))
             .body("byVerdict.CHALLENGE", equalTo(1))
+            .body("byVerdict.DECLINE", equalTo(1))
             .body("byReason.HASTY_APPROVAL", equalTo(1))
+            .body("byReason.PROPOSAL_BURST", equalTo(1))
             .body("byModelVersion.mcp-channel-rules-v1", equalTo(1))
+            .body("byModelVersion.mcp-channel-rules-v2", equalTo(1))
             .extract().asString()
 
         assertThat(result).doesNotContain(real.toString()).doesNotContain("accountId").doesNotContain("amount")
@@ -51,7 +61,13 @@ class FraudMcpShadowSummaryIT {
 
     private fun summary() = given().queryParam("windowHours", 24).get(SUMMARY).then()
 
-    private fun insert(id: UUID, synthetic: Boolean, verdict: String, reason: String) {
+    private fun insert(
+        id: UUID,
+        synthetic: Boolean,
+        verdict: String,
+        reason: String,
+        modelVersion: String = "mcp-channel-rules-v1",
+    ) {
         jdbc().use { connection ->
             connection.prepareStatement(
                 """
@@ -60,7 +76,7 @@ class FraudMcpShadowSummaryIT {
                     created_at, origin, origin_client_id, proposal_age_seconds, synthetic, mcp_new_payee,
                     mcp_shadow_verdict, mcp_shadow_score, mcp_shadow_reasons_json, mcp_shadow_model_version
                 ) values (?, 12.00, 'EUR', 'SEPA', ?, 'ALLOW', 0, '["baseline-allow"]', 'v4',
-                    now(), 'MCP_CLIENT_PROPOSAL', 'client-a', 5, ?, true, ?, 40, ?, 'mcp-channel-rules-v1')
+                    now(), 'MCP_CLIENT_PROPOSAL', 'client-a', 5, ?, true, ?, 40, ?, ?)
                 """.trimIndent(),
             ).use { statement ->
                 statement.setObject(1, id)
@@ -68,6 +84,7 @@ class FraudMcpShadowSummaryIT {
                 statement.setBoolean(3, synthetic)
                 statement.setString(4, verdict)
                 statement.setString(5, "[\"$reason\"]")
+                statement.setString(6, modelVersion)
                 statement.executeUpdate()
             }
         }
