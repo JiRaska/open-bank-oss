@@ -125,11 +125,21 @@ class ProtectedAccountRequestTest {
             "2026-11-30",
             notice(verification = NoticeVerification.UNVERIFIED),
         ).proposeOpening("officer-a")
-        assertThatThrownBy { unverified.approveOpening("approver-b", requireVerifiedNotice = true, evidenceVersion = evidenceVersion) }
+        assertThatThrownBy {
+            unverified.approveOpening("approver-b", requireVerifiedNotice = true, evidenceVersion = evidenceVersion)
+        }
             .isInstanceOf(CourtNoticeUnverifiedException::class.java)
-        assertThat(unverified.approveOpening("approver-b", requireVerifiedNotice = false, evidenceVersion = null).status)
+        assertThat(
+            unverified.approveOpening("approver-b", requireVerifiedNotice = false, evidenceVersion = null).status,
+        )
             .isEqualTo(ProtectedAccountRequestStatus.OPENING)
-        assertThat(pending().approveOpening("approver-b", requireVerifiedNotice = true, evidenceVersion = evidenceVersion).status)
+        assertThat(
+            pending().approveOpening(
+                "approver-b",
+                requireVerifiedNotice = true,
+                evidenceVersion = evidenceVersion,
+            ).status,
+        )
             .isEqualTo(ProtectedAccountRequestStatus.OPENING)
     }
 
@@ -190,12 +200,16 @@ class ProtectedAccountRequestTest {
     @Test
     fun `a pending withdrawal freezes progress, still escalates, and can be declined`() {
         val w = pending().requestWithdrawal("intake-z", "r", "d", at)
-        assertThatThrownBy { w.approveOpening("approver-b", true, evidenceVersion) }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy {
+            w.approveOpening("approver-b", true, evidenceVersion)
+        }.isInstanceOf(IllegalStateException::class.java)
         assertThat(w.escalateIfOverdue(LocalDate.parse("2026-12-08"), at)?.escalation?.reason)
             .isEqualTo(EscalationReason.ESTABLISHMENT_OVERDUE)
         val declined = w.declineWithdrawal("approver-b")
         assertThat(declined.pendingWithdrawal).isNull()
-        assertThat(declined.approveOpening("approver-b", true, evidenceVersion).status).isEqualTo(ProtectedAccountRequestStatus.OPENING)
+        assertThat(
+            declined.approveOpening("approver-b", true, evidenceVersion).status,
+        ).isEqualTo(ProtectedAccountRequestStatus.OPENING)
         val opening = pending().approveOpening("approver-b", true, evidenceVersion)
         assertThatThrownBy {
             opening.requestWithdrawal("intake-z", "r", "d", at)

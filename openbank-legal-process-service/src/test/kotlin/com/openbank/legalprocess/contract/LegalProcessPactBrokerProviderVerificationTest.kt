@@ -18,14 +18,17 @@ import com.openbank.legalprocess.TestPki
 import com.openbank.legalprocess.isds.IsdsImport
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
+import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty
@@ -60,6 +63,9 @@ class LegalProcessPactBrokerProviderVerificationTest {
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var testPort: String
 
+    @Inject
+    lateinit var testIdentityAssociation: TestIdentityAssociation
+
     private val pki = TestPki.shared
 
     @BeforeEach
@@ -71,7 +77,27 @@ class LegalProcessPactBrokerProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
+        // A caller outside account-service must receive the contract's 403 response.
+        val denied = context?.interaction?.providerStates?.any { it.name == LEGAL_NEGATIVE_AUTH_STATE } == true
+        testIdentityAssociation.setTestIdentity(callerIdentity(if (denied) "openbank-other" else "openbank-account"))
         context?.verifyInteraction()
+    }
+
+    private fun callerIdentity(client: String): QuarkusSecurityIdentity {
+        val name = "service-account-$client"
+        val jwt = object : JsonWebToken {
+            private val claims = mapOf(
+                "azp" to client,
+                "client_id" to client,
+                "preferred_username" to name,
+                "sub" to name,
+            )
+
+            override fun getName(): String = name
+            override fun getClaimNames(): Set<String> = claims.keys
+            override fun <T : Any?> getClaim(claimName: String): T = claims[claimName] as T
+        }
+        return QuarkusSecurityIdentity.builder().setPrincipal(jwt).addRole("ROLE_API").build()
     }
 
     @State("a signed court notice is attested for the requested debtor")
@@ -97,6 +123,9 @@ class LegalProcessPactBrokerProviderVerificationTest {
         }
     }
 
+    @State("the caller is not the account service")
+    fun deniedCallerIdentity() = Unit
+
     @State("no signed court notice is attested for the requested debtor")
     fun noVerifiedCourtNotice() {
         // The consumer queries a distinct, never-imported delivery id; statutory evidence is retained.
@@ -104,14 +133,7 @@ class LegalProcessPactBrokerProviderVerificationTest {
 
     private fun importSignedNotice(): UUID {
         // Reuse retained WORM evidence across broker runs; never delete or overwrite a receipt.
-        dataSource.connection.use { db ->
-            db.prepareStatement(
-                "SELECT receipt_id FROM legal_delivery_inbox WHERE source_namespace = 'isds:pact-inbox' AND delivery_id = ?",
-            ).use { sql ->
-                sql.setString(1, MESSAGE)
-                sql.executeQuery().use { rows -> if (rows.next()) return rows.getObject(1, UUID::class.java) }
-            }
-        }
+        retainedReceiptId()?.let { return it }
         val source = pki.sign(TestPki.envelope(MESSAGE))
         val delivery = pki.sign(TestPki.deliveryXml(MESSAGE, 4, "2026-03-02T10:00:00+01:00", null))
         val downloads = IsdsSoapDownloads.usingTransport { endpoint, _ ->
@@ -128,6 +150,16 @@ class LegalProcessPactBrokerProviderVerificationTest {
             IsdsSignatureVerifier(listOf(pki.ca)),
         ).importMessage(MESSAGE)
         return (result as LegalDeliveryOutcome.Received).receiptId
+    }
+
+    private fun retainedReceiptId(): UUID? = dataSource.connection.use { db ->
+        db.prepareStatement(
+            "SELECT receipt_id FROM legal_delivery_inbox WHERE source_namespace = 'isds:pact-inbox' AND delivery_id = ?",
+        ).use { sql ->
+            sql.setString(1, MESSAGE)
+            val rows = sql.executeQuery()
+            if (rows.next()) rows.getObject(1, UUID::class.java) else null
+        }
     }
 
     private companion object {

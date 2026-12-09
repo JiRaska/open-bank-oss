@@ -36,7 +36,8 @@ class LegalProcessCourtNoticeAdapterTest {
     @Test
     fun `unknown blank and unverified responses stay unverified`(): Unit = runBlocking {
         listOf("UNVERIFIED", "verified", "TRUE", "", null).forEach { status ->
-            val client = FakeLegalProcessRestClient(Uni.createFrom().item(CourtNoticeVerificationDto(status, evidenceVersion)))
+            val client =
+                FakeLegalProcessRestClient(Uni.createFrom().item(CourtNoticeVerificationDto(status, evidenceVersion)))
             assertEquals(
                 NoticeVerification.UNVERIFIED,
                 LegalProcessCourtNoticeAdapter(client).verify("message-1", "REF-1", debtor).verification,

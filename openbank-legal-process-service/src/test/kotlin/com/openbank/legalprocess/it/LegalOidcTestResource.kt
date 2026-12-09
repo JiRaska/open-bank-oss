@@ -2,6 +2,7 @@
 package com.openbank.legalprocess.it
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
@@ -15,6 +16,8 @@ import kotlin.io.path.readText
 /** A real Keycloak issuer and JWKS endpoint, with only account's client receiving the legal audience. */
 class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
     private var container: GenericContainer<*>? = null
+    private var started = false
+    private val evidenceScopeId = UUID.randomUUID().toString()
 
     override fun start(): Map<String, String> {
         val password = UUID.randomUUID().toString()
@@ -28,7 +31,7 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
                     "clientId" to "openbank-admin-ui",
                     "publicClient" to true,
                     "directAccessGrantsEnabled" to true,
-                    "defaultClientScopes" to listOf("profile", "roles"),
+                    "defaultClientScopes" to listOf("basic", "profile", "roles"),
                     "protocolMappers" to listOf(audienceMapper()),
                 ),
                 serviceClient("openbank-account", secret, true),
@@ -61,7 +64,18 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
             .waitingFor(Wait.forHttp("/realms/$REALM/.well-known/openid-configuration").forStatusCode(200))
             .withStartupTimeout(Duration.ofMinutes(2))
         container = keycloak
-        keycloak.start()
+        try {
+            keycloak.start()
+            started = true
+            TestInfrastructureEvidence.record("keycloak", keycloak.dockerImageName, "started", evidenceScopeId)
+            return oidcConfig(keycloak, password, secret)
+        } catch (failure: Exception) {
+            stop()
+            throw failure
+        }
+    }
+
+    private fun oidcConfig(keycloak: GenericContainer<*>, password: String, secret: String): Map<String, String> {
         val issuer = "http://${keycloak.host}:${keycloak.getMappedPort(8080)}/realms/$REALM"
         return mapOf(
             "quarkus.oidc.auth-server-url" to issuer,
@@ -73,8 +87,12 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
     }
 
     override fun stop() {
-        container?.stop()
+        container?.let {
+            it.stop()
+            if (started) TestInfrastructureEvidence.record("keycloak", it.dockerImageName, "stopped", evidenceScopeId)
+        }
         container = null
+        started = false
     }
 
     private fun upstreamImage(): String {

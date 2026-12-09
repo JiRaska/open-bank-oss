@@ -329,6 +329,25 @@ class ReadinessTests(unittest.TestCase):
         self.commit("stale pod checksum")
         self.assertGreater(gate.verify_generated(self.root, {self.component: gate.check_component(self.root, self.component)[1]}), 0)
 
+    def test_backup_exemption_check_receives_the_alert_rule_dependency(self) -> None:
+        del self.backup["spec"]["backup"]
+        self.backup["metadata"]["annotations"] = {
+            "open-bank.tech/backup-exempt-reason": "Awaiting the separately managed backup identity.",
+        }
+        write_yaml(self.comp / "postgres.yaml", self.backup)
+        (self.comp / "backup.yaml").unlink()
+        write_yaml(self.root / "openbank-infra/gitops/components/observability/prometheus-rules-db.yaml", {
+            "apiVersion": "monitoring.coreos.com/v1",
+            "kind": "PrometheusRule",
+            "metadata": {"name": "db", "namespace": "observability"},
+            "spec": {"groups": [{"name": "backup-exemptions", "rules": [{
+                "record": "openbank:cnpg_backup_exempt",
+                "expr": "vector(1)",
+                "labels": {"namespace": "demo", "cluster": "demo-db", "reason": "identity-pending"},
+            }]}]},
+        })
+        self.assertEqual(gate.check_component(self.root, self.component, self.app)[0], 0)
+
     def test_unmapped_platform_db_has_existing_backup_rule(self) -> None:
         (self.comp / "one.yaml").unlink()
         self.assertEqual(gate.check_component(self.root, self.component)[0], 0)

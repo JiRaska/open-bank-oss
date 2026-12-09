@@ -54,10 +54,7 @@ internal class ReceiptMissing : RuntimeException()
 internal class RevisionConflict : RuntimeException()
 internal class CourtNoticeNotVerifiable : RuntimeException()
 
-internal data class CourtNoticeEvidenceVerification(
-    val verification: String,
-    val evidenceVersion: String?,
-)
+internal data class CourtNoticeEvidenceVerification(val verification: String, val evidenceVersion: String?)
 
 private data class CourtNoticeCandidate(
     val receiptId: UUID?,

@@ -10,7 +10,6 @@ import io.quarkus.test.junit.TestProfile
 import io.restassured.RestAssured.given
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.Test
-import java.util.Base64
 import java.util.UUID
 
 /** No TestSecurity: signed Keycloak JWTs, remote JWKS discovery and the generated enforced OPA bundle. */
@@ -51,7 +50,6 @@ class LegalOidcOpaSmokeIT {
             .formParam("password", password)
             .post("$issuer/protocol/openid-connect/token")
             .then().statusCode(200).extract().path<String>("access_token")
-        println("HUMAN_CLAIMS=" + String(Base64.getUrlDecoder().decode(human.split('.')[1])))
         attest(human, 404)
         attest(token("openbank-account"), 403)
         attest(token("openbank-other"), 403)

@@ -10,6 +10,7 @@ import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvide
 import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
+import au.com.dius.pact.provider.junitsupport.loader.PactFilter
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
 import com.openbank.legalprocess.LegalDeliveryOutcome
 import com.openbank.legalprocess.LegalInboxDatabase
@@ -50,6 +51,8 @@ import javax.sql.DataSource
 )
 @Provider("openbank-legal-process-service")
 @PactFolder("../pacts")
+// LegalProcessNegativeAuthProviderVerificationTest replays the 403 interaction with a non-account identity.
+@PactFilter("^(?!" + LEGAL_NEGATIVE_AUTH_STATE + "\$).*\$")
 @IgnoreNoPactsToVerify(ignoreIoErrors = "true")
 class LegalProcessPactFolderProviderVerificationTest {
     @Inject
@@ -103,14 +106,7 @@ class LegalProcessPactFolderProviderVerificationTest {
     private fun importSignedNotice(): UUID {
         // A previous replay may have retained the same WORM evidence. Reuse that receipt; never
         // truncate, delete or re-import a differently timestamped CMS signature over its identity.
-        dataSource.connection.use { db ->
-            db.prepareStatement(
-                "SELECT receipt_id FROM legal_delivery_inbox WHERE source_namespace = 'isds:pact-inbox' AND delivery_id = ?",
-            ).use { sql ->
-                sql.setString(1, MESSAGE)
-                sql.executeQuery().use { rows -> if (rows.next()) return rows.getObject(1, UUID::class.java) }
-            }
-        }
+        retainedReceiptId()?.let { return it }
         val source = pki.sign(TestPki.envelope(MESSAGE))
         val delivery = pki.sign(TestPki.deliveryXml(MESSAGE, 4, "2026-03-02T10:00:00+01:00", null))
         val downloads = IsdsSoapDownloads.usingTransport { endpoint, _ ->
@@ -127,6 +123,16 @@ class LegalProcessPactFolderProviderVerificationTest {
             IsdsSignatureVerifier(listOf(pki.ca)),
         ).importMessage(MESSAGE)
         return (result as LegalDeliveryOutcome.Received).receiptId
+    }
+
+    private fun retainedReceiptId(): UUID? = dataSource.connection.use { db ->
+        db.prepareStatement(
+            "SELECT receipt_id FROM legal_delivery_inbox WHERE source_namespace = 'isds:pact-inbox' AND delivery_id = ?",
+        ).use { sql ->
+            sql.setString(1, MESSAGE)
+            val rows = sql.executeQuery()
+            if (rows.next()) rows.getObject(1, UUID::class.java) else null
+        }
     }
 
     private companion object {

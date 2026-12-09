@@ -219,7 +219,10 @@ class ProtectedAccountApiIT {
         courtNotices.result = NoticeVerification.VERIFIED
         json().body(notice).post("$PATH/$id/court-notice").then().statusCode(200)
             .body("courtNoticeVerification", org.hamcrest.Matchers.equalTo("VERIFIED"))
-        db.sql("UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-other' WHERE id = ?", UUID.fromString(id))
+        db.sql(
+            "UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-other' WHERE id = ?",
+            UUID.fromString(id),
+        )
         protectedRequest().post("$PATH/$id/proposal").then().statusCode(200)
         db.sql("UPDATE protected_account_requests SET proposed_by = 'legal-other' WHERE id = ?", UUID.fromString(id))
         protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200)
@@ -637,7 +640,8 @@ class ProtectedAccountVerifiedNoticeIT {
             "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
         )
 
-        override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(StubPartyDirectory::class.java)
+        override fun getEnabledAlternatives(): MutableSet<Class<*>> =
+            mutableSetOf(StubPartyDirectory::class.java, VerifiedCourtNotice::class.java)
 
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
@@ -649,6 +653,9 @@ class ProtectedAccountVerifiedNoticeIT {
 
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var courtNotices: VerifiedCourtNotice
 
     @Test
     @TestSecurity(user = "legal-approver", roles = [ProtectedAccountApiIT.APPROVER])
@@ -664,6 +671,8 @@ class ProtectedAccountVerifiedNoticeIT {
         ],
     )
     fun `an unverified notice is refused with 409 and nothing is opened`() {
+        courtNotices.result = NoticeVerification.UNVERIFIED
+        courtNotices.evidenceVersion = null
         val db = ProtectedAccountDb(dataSource)
         val party = UUID.randomUUID()
         val id = db.seedPending(party, LocalDate.now(ZoneId.of("Europe/Prague")), verification = "UNVERIFIED")

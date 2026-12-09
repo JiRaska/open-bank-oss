@@ -56,7 +56,10 @@ spec:
               valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD, optional: false}}
             - {name: LEGAL_REPLY_SEND_ENABLED, value: "false"}
             - {name: LEGAL_WORM_BACKEND, value: POSTGRES}
-            - {name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT, value: http://tempo.observability.svc:4317}
+            # Tracing stays disabled until Tempo exposes a TLS endpoint; statutory metadata never uses plaintext.
+            - {name: QUARKUS_OTEL_SDK_DISABLED, value: "true"}
+            # The declaration is inert while the SDK is disabled and fails closed if enabled without TLS.
+            - {name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT, value: https://tempo.observability.svc:4317}
             - {name: OTEL_TRACES_SAMPLER_ARG, value: "0.1"}
           resources:
             requests: {cpu: 150m, memory: 512Mi}
@@ -75,7 +78,7 @@ spec:
             - {name: tmp, mountPath: /tmp}
             - {name: internal-tls, mountPath: /mnt/internal-tls, readOnly: true}
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
           args: [run, --server, --addr=0.0.0.0:8181, --log-level=info, --bundle, /bundle]
           ports: [{name: opa, containerPort: 8181}]
           readinessProbe:

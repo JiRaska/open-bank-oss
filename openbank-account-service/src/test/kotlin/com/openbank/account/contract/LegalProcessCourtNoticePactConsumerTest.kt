@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import java.util.UUID
 
-/** The provider replays both interactions from `pacts/` against the real legal-process resource. */
+/** The provider replays all interactions from `pacts/` against the real legal-process resource. */
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-legal-process-service", pactVersion = PactSpecVersion.V3)
 class LegalProcessCourtNoticePactConsumerTest {
@@ -62,6 +62,17 @@ class LegalProcessCourtNoticePactConsumerTest {
         )
         .toPact()
 
+    @Pact(consumer = "openbank-account-service", provider = "openbank-legal-process-service")
+    fun forbiddenPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("the caller is not the account service")
+        .uponReceiving("GET court-notice evidence with a denied caller identity")
+        .path(PATH)
+        .query(QUERY)
+        .method("GET")
+        .willRespondWith()
+        .status(403)
+        .toPact()
+
     @Test
     @PactTestFor(pactMethod = "verifiedPact")
     fun `verified response carries an opaque evidence version`(server: MockServer) {
@@ -78,6 +89,17 @@ class LegalProcessCourtNoticePactConsumerTest {
 
         assertThat(response.verification).isEqualTo("UNVERIFIED")
         assertThat(response.evidenceVersion).isNull()
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "forbiddenPact")
+    fun `a denied caller identity receives no evidence`(server: MockServer) {
+        given().baseUri(server.getUrl())
+            .queryParam("sourceMessageId", MESSAGE)
+            .queryParam("courtReference", REFERENCE)
+            .queryParam("debtorPartyId", DEBTOR)
+            .get(PATH)
+            .then().statusCode(403)
     }
 
     private fun verify(server: MockServer, message: String = MESSAGE): CourtNoticeVerificationDto {
