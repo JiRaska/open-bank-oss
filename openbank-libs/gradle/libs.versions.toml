@@ -26,7 +26,7 @@ java-uuid-generator = "5.2.0"
 junit = "6.1.3"
 # 3.27.7 (issue #461): closes GHSA-rqfh-9r24-8c9r. Test-only dependency.
 assertj = "3.27.7"
-mockk = "1.14.12"
+mockk = "1.14.13"
 kover = "0.9.11"
 wiremock = "3.13.2"
 avro = "1.12.2"
@@ -56,7 +56,7 @@ ktlint-plugin = "14.2.0"
 # adapter. 2.29.52 is a recent stable 2.x pin at time of writing — verify/bump via
 # Dependabot rather than treating it as hand-curated forever. S3Presigner ships inside
 # this same `s3` artifact in SDK v2, so no separate presigner module is needed.
-aws-sdk = "2.59.11"
+aws-sdk = "2.60.0"
 # Handlebars.java, Apache-2.0 (ADR-0162 D2): the logic-less template engine behind
 # openbank-document-service's TemplateRenderPort. No custom helpers are ever registered
 # (see HandlebarsTemplateRenderer) — that is what keeps it free of arbitrary code

@@ -26,11 +26,7 @@ import com.openbank.notification.domain.model.NotificationTemplate.PENSION_TRANS
  * their domain object in the request language; the rest have English copy only.
  */
 object NotificationCopyCatalog {
-    fun mcpPaymentDraftPushBody(language: NotificationLanguage?): String = if (language == NotificationLanguage.CS) {
-        "Otevřete aplikaci OpenBank a zkontrolujte návrh platby."
-    } else {
-        "Open the OpenBank app to review the payment proposal."
-    }
+    fun mcpPaymentDraftPushBody(language: NotificationLanguage?): String = McpAssistantCopy.draftPushBody(language)
 
     /**
      * Renders [template] into a (subject, body) pair in [language] (`null` = English). Approval
@@ -117,13 +113,11 @@ object NotificationCopyCatalog {
             "Review your AI assistant connection" to
                 "<p>Open the OpenBank app to review the AI assistant connection request.</p>"
         }
-        NotificationTemplate.MCP_PAYMENT_DRAFT -> if (language == NotificationLanguage.CS) {
-            "Nový návrh platby od AI asistenta" to
-                "<p>${mcpPaymentDraftPushBody(language)}</p>"
-        } else {
-            "New payment proposal from your AI assistant" to
-                "<p>${mcpPaymentDraftPushBody(language)}</p>"
-        }
+        NotificationTemplate.MCP_PAYMENT_DRAFT,
+        NotificationTemplate.MCP_PROPOSAL_EXPIRED,
+        NotificationTemplate.MCP_ASSISTANT_CONNECTED,
+        NotificationTemplate.MCP_ASSISTANT_DISCONNECTED,
+        -> McpAssistantCopy.render(template, vars, language)
         NotificationTemplate.MARKETING_PRODUCT_OFFER ->
             vars.v("offerTitle") to
                 "<h2>${vars.v("offerTitle")}</h2><p>${vars.v("offerText")}</p>" +

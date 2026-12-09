@@ -20,6 +20,12 @@ spec:
           patternType: literal
         operations: [Write, Describe]
         host: "*"
+      - resource:
+          type: topic
+          name: openbank.mcp.customer.tool-calls
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret

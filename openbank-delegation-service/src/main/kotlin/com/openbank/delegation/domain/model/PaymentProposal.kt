@@ -161,6 +161,7 @@ data class PaymentProposal(
     val decidedAt: OffsetDateTime? = null,
     val executedPaymentId: UUID? = null,
     val synthetic: Boolean? = null,
+    val fraudEvidence: ProposalFraudEvidence? = null,
 ) {
     init {
         require(expiresAt.isAfter(createdAt)) { "proposal expiry must be after creation" }
@@ -181,9 +182,14 @@ data class PaymentProposal(
      * replay of the first, finds APPROVED (or later) and is refused.
      */
     fun approve(suppliedSha256: String, now: OffsetDateTime): PaymentProposal {
+        requireApprovable(suppliedSha256, now)
+        return transition(PaymentProposalStatus.APPROVED, now)
+    }
+
+    /** Side-effect-free precheck before an outbound fraud call can receive proposal details. */
+    fun requireApprovable(suppliedSha256: String, now: OffsetDateTime) {
         requireHash(suppliedSha256)
         requireOpen(now)
-        return transition(PaymentProposalStatus.APPROVED, now)
     }
 
     /**

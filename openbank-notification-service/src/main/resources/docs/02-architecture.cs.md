@@ -197,3 +197,24 @@ proměnných od odesílatele. Volitelný odkaz musí mít tvar
 `openbank://mcp/connect/<64 malých hexadecimálních znaků>`. Reference slouží
 jen k otevření žádosti. Aplikace ji načte v osobní relaci a ověří vázanou výzvu
 před schválením. Službu Notification nasaďte dříve, než SCA začne šablonu odesílat.
+
+### Návrhy plateb a životní cyklus MCP asistenta
+
+Tok pokrývají čtyři zákaznická oznámení: `MCP_PAYMENT_DRAFT`, `MCP_PROPOSAL_EXPIRED`,
+`MCP_ASSISTANT_CONNECTED` a `MCP_ASSISTANT_DISCONNECTED`. Text push oznámení o návrhu je obecný;
+validované hodnoty `amount`, `currency` a `client` se zobrazí pouze v těle autentizované schránky.
+Potlačení syntetických událostí čte výhradně Kafka hlavičku `x-openbank-synthetic` přes
+`SyntheticTaint`: `true` bez ohledu na velikost písmen potlačí, chybějící hlavička, hodnota `1`
+ani pole v JSON těle nikoli.
+
+Zákaznická bezpečnostní oznámení vznikají jen z událostí MCP grantů adresovatelných konkrétní
+stranou. Události `McpClientSuspended`/`McpClientUnsuspended` pro celého klienta stranu nemají,
+a proto nevytvářejí zákaznické oznámení ani tvrzení o kill-switchi. Odvolání grantu adresovatelné
+stranou může pevný důvod `client_kill_switch` mapovat na text o zásahu banky.
+
+Slučování push zachovává každý řádek ve schránce. Vytvořené a vypršené návrhy sdílejí patnáctiminutové
+okno pro celou stranu. Bezpečnostní push o životním cyklu používá patnáctiminutové okno podle
+`connectionId` a šablony; staré záznamy bez připojení použijí deterministický rozsah strany a klienta.
+Potlačený push má stav `SUPPRESSED` a důvod `push_coalesced_rate_limited`, nikoli smyšlené předání
+poskytovateli. Selhání zpracování životního cyklu použije explicitní DLQ
+`openbank.dlq.notification.mcp-assistant-events-in`.

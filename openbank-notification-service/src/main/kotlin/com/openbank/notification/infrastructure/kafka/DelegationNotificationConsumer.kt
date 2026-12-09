@@ -118,6 +118,11 @@ class DelegationNotificationConsumer @Inject constructor(
     )
     private fun requestsFor(node: JsonNode, payload: String): List<NotificationRequest> {
         val eventType = node.path("eventType").asText("")
+        // Older party-grant events omit granteeType. Any explicit non-PARTY grantee must use its
+        // own consumer rather than inherit this party lifecycle copy and recipient mapping.
+        if (node.has("granteeType") && node.path("granteeType").asText() != PARTY_GRANTEE) {
+            return emptyList()
+        }
         val template = TEMPLATE_BY_EVENT_TYPE[eventType]
         if (template == null) {
             // Not an error: future event types stay out until their customer recipient semantics
@@ -185,6 +190,7 @@ class DelegationNotificationConsumer @Inject constructor(
         const val SPEND_CONFIRMED = "SpendConfirmed"
         const val RECERTIFICATION_DUE = "DelegationRecertificationDue"
         const val DELEGATION_SOURCE_SERVICE = "delegation-service"
+        const val PARTY_GRANTEE = "PARTY"
         val REVIEW_AUDIENCES = setOf("PERSONAL", "FOP", "SME", "CORPORATE")
 
         val TEMPLATE_BY_EVENT_TYPE: Map<String, NotificationTemplate> = mapOf(

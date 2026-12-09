@@ -284,6 +284,9 @@ openbank:
     opa-pdp-producer:
       enabled: true
   mcp:
+    # ADR-0384 D2: code default true; GitOps pins false until #18438 and its GDPR controls deploy.
+    tool-call-facts:
+      enabled: ${MCP_TOOL_CALL_FACTS_ENABLED:true}
     rate-limit:
       enabled: ${MCP_RATE_LIMIT_ENABLED:true}
       calls-per-minute: ${MCP_RATE_LIMIT_PER_MINUTE:60}
@@ -331,6 +334,17 @@ mp:
         acks: all
         enable:
           idempotence: true
+      # ADR-0384 D2 tool-call facts (telemetry, not audit), relayed from mcp_tool_call_outbox.
+      mcp-tool-call-out:
+        connector: smallrye-kafka
+        topic: openbank.mcp.customer.tool-calls
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        acks: all
+        enable:
+          idempotence: true
 
 "%dev":
   quarkus:
@@ -348,6 +362,8 @@ mp:
       outgoing:
         mcp-audit-out:
           enabled: false
+        mcp-tool-call-out:
+          enabled: false
   quarkus:
     scheduler:
       enabled: false
@@ -359,9 +375,10 @@ mp:
       tenant-enabled: false
     oidc-client:
       enabled: false
+  # Dispatcher integration tests opt in through their QuarkusTestProfile. Keep
+  # openbank.outbox.dispatch-enabled out of profile-specific config so the GitOps cutover pause
+  # has no ambiguous override source.
   openbank:
-    outbox:
-      dispatch-enabled: false
     mcp:
       account-ref:
         secret: test-only-account-ref-key-not-a-secret-001
