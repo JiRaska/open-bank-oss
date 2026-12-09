@@ -211,8 +211,7 @@ class McpOAuthHandoffStoreIT {
         val lifetime = checkNotNull(receipt.grantLifetime())
         assertThat(lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond).isEqualTo(7_776_000L)
         assertThat(lifetime.idleTimeoutSeconds).isEqualTo(2_592_000L)
-        // V65 represented an already stored independent read-only family by nulling BOTH columns.
-        // Build that state only after a valid activation: the new activation path must never create it.
+        // Build the pre-V65 null state only after valid activation: the new activation path must never create it.
         pool.preparedQuery(
             """UPDATE mcp_connect_requests SET hosted_grant_lifecycle = NULL,
                hosted_refresh_last_used_at = NULL WHERE request_ref = $1""",
