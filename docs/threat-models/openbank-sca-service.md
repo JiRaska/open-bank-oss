@@ -445,3 +445,12 @@ The reserved statutory namespace requires the named Delegation caller and a comp
 decision. The receipt binds the human, the company and the frozen operation identifier and hash.
 The same scoped request can recover its persisted receipt after an interrupted response. The
 generic SCA inbox excludes these challenges because the statutory screen supplies the terms.
+
+
+## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
+
+The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA
+grants, data flows and stored data. Jackson annotations and reactive SQL client types change without
+widening request acceptance or authorization. Existing negative authorization and persistence tests
+remain the controls. Residual risk: incompatible serialized payloads or SQL behavior at runtime;
+module tests and contract replay cover the ported paths. Rollback: revert the platform port.

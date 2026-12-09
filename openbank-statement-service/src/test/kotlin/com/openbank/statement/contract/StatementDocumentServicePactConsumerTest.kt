@@ -13,8 +13,8 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.module.kotlin.jacksonObjectMapper
-import tools.jackson.module.kotlin.readValue
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.statement.infrastructure.client.DocumentRestClient
 import com.openbank.statement.infrastructure.client.DocumentTemplateDto
 import com.openbank.statement.infrastructure.client.PreviewTemplateRequestDto
