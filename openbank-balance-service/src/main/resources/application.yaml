@@ -270,6 +270,32 @@ openbank:
       # effective figures are derived per read, so a missed run delays a notification and can never
       # leave a balance wrong. 00:05 Europe/Prague, just after the accounting day turns.
       cron: "0 5 0 * * ?"
+    legal:
+      # Protected funds and creditor remittance (ADR-0395/0397). A permit admits ONE posting at the
+      # ledger fence and expires; the hold carries the amount until the ledger booking releases it.
+      permit-ttl-seconds: 300
+      hold-ttl-seconds: 86400
+      cz:
+        # Mirrors openbank-libs/governance/legal-process/CZ.json revision 2. o.s.r. s.304b(1):
+        # the one-off unseizable amount = multiple x individual subsistence minimum, read at the
+        # delivery day of the first order. An unverified period is never applied. A date no
+        # verified period covers uses the nearest verified value, flagged provisional (metric
+        # openbank_balance_legal_parameter_provisional_total, alert BalanceLegalParameterProvisional):
+        # the debtor is never left without protection because a regulation was not yet entered.
+        currency: CZK
+        unseizable-multiple:
+          - valid-from: 2025-10-01
+            value: 3
+            verified: true
+        subsistence-minimum:
+          # Government regulation 361/2025 Coll. s.1: 4 860 CZK/month -> 14 580 CZK protected. Its
+          # validity runs to 2026-09-30 (s.4(2), as amended by regulation 57/2026 Coll., which
+          # changes only that date). No successor regulation fixing the amount from 2026-10-01 was
+          # found on 2026-12-03, so dates from then on are PROVISIONAL at 4 860 until one is entered.
+          - valid-from: 2025-10-01
+            valid-to: 2026-09-30
+            value: 4860
+            verified: true
   outbox:
     dispatch-enabled: true
   rate-limit:

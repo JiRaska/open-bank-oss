@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: balance-service
     app.kubernetes.io/part-of: balances
   annotations:
-    openbank.tech/policy-checksum: "0a21b189d04eef9b"
+    openbank.tech/policy-checksum: "6c0d99f094d1f128"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1207,6 +1207,16 @@ data:
     	input.action == "balance.movements.read"
     	principal_is_machine
     	not machine_named("service-account-openbank-statement")
+    }
+
+    # ADR-0397: releasing a legal debit that was permitted but never booked gives protected funds
+    # back to the debtor's allowance. Human legal staff only (rules.yaml role_action_matrix grants
+    # ROLE_LEGAL_SUPERVISOR the request and ROLE_LEGAL_APPROVER the approval). The base policy already
+    # excludes machines from matrix grants; this explicit veto is defence in depth against every
+    # present or future allow reason.
+    prohibited if {
+    	principal_is_machine
+    	input.action in {"balance.legal.release.request", "balance.legal.release.approve"}
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2463,6 +2473,8 @@ data:
       acr: passkey-stepup
       actions:
         - catalog.publish-ir               # ADR-0352 §7 / ADR-0399 D1. Market activation joins when it exists.
+        - balance.legal.release.request    # ADR-0397 maker; shadow only until staff re-authentication is ready.
+        - balance.legal.release.approve    # ADR-0397 checker; shadow only until staff re-authentication is ready.
 
     feature_flags:
       # Disabling any of these via a flag flip is never permitted — they guard SCA (ADR-0021),
@@ -2697,6 +2709,16 @@ data:
         ROLE_SUPERVISOR:
           grant:
             - balance.overdraftLimit
+        # ADR-0397: maker/checker release of a permitted legal debit that never booked. These are the
+        # only legal grants: integration apply/authorize and Ledger inspection/permit/revocation stay
+        # ungranted until their verified callers are provisioned. Base rest.rego excludes machines
+        # from matrix grants and balance_rest_ext.rego adds an explicit machine veto.
+        ROLE_LEGAL_SUPERVISOR:
+          grant:
+            - balance.legal.release.request
+        ROLE_LEGAL_APPROVER:
+          grant:
+            - balance.legal.release.approve
         ROLE_LENDING_OFFICER:
           grant:
             - lending.create
