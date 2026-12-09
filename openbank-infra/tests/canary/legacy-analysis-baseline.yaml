@@ -40,11 +40,9 @@ rollouts:
 - path: openbank-infra/gitops/components/party/party-service.yaml
   name: party-service
   analysis_sha256: 63d0352703a03c4318e351cfca5a25a676732d49d2bb755c6b654e466c514d8b
-# ADR-0355 (#13888) adds only transaction-service's initial indefinite pause. Moving
-# startingStep 1 -> 2 keeps analysis at the first 10% observation step; templates/args are unchanged.
 - path: openbank-infra/gitops/components/payments/payments-services.yaml
   name: transaction-service
-  analysis_sha256: 1897550102314efb8ee214eb4e40a1ae95bda3f3e9d05002b791db2dd879871b
+  analysis_sha256: 63d0352703a03c4318e351cfca5a25a676732d49d2bb755c6b654e466c514d8b
 - path: openbank-infra/gitops/components/payments/payments-services.yaml
   name: sepa-payment
   analysis_sha256: 63d0352703a03c4318e351cfca5a25a676732d49d2bb755c6b654e466c514d8b
