@@ -4,14 +4,14 @@
 
 package com.openbank.campaign.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.campaign.application.port.out.EnrolmentRepository
 import com.openbank.campaign.application.port.out.JourneySignaller
 import com.openbank.campaign.domain.model.EnrolmentState
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
@@ -46,7 +46,7 @@ class ConsentEventConsumer(
     suspend fun onConsentEvent(payload: String) {
         val event = mapper.readTree(payload)
         if (event.eventType() != "ConsentRevoked" && event.eventType() != "ConsentExpired") return
-        val scopes = event.path("scopes").map { it.asText() }
+        val scopes = event.path("scopes").values().map { it.asText() }
         if (scopes.none { it.startsWith("MARKETING_COMMS") }) return
         val partyId = runCatching { UUID.fromString(event.path("partyId").asText()) }.getOrNull() ?: return
 

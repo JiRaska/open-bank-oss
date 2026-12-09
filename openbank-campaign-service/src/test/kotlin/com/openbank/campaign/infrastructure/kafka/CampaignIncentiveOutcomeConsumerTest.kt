@@ -4,7 +4,6 @@
 
 package com.openbank.campaign.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.campaign.application.port.out.CampaignIncentiveOutcomeEvent
 import com.openbank.campaign.application.port.out.CampaignIncentiveOutcomeStatus
 import com.openbank.campaign.application.usecase.CampaignIncentiveOutcomeProjector
@@ -16,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 class CampaignIncentiveOutcomeConsumerTest {

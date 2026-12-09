@@ -75,6 +75,8 @@ The committed `src/main/resources/openapi.yaml` defines the API contract. Read `
 
 The bulk-run and journey-intent stores inject Vert.x `Pool` and use its standard SQL client API. Quarkus 4 no longer exposes the PostgreSQL-specific Mutiny `PgPool`; the SQL statements and transaction behavior are unchanged.
 
+All CDI-injected JSON mappers in campaign Kafka adapters and persistence use Jackson 3 (`tools.jackson.databind.ObjectMapper`). Isolated Pact clients retain Jackson 2; campaign payloads and event contracts are unchanged.
+
 ## Build identity
 
 The generated `00-build` page in this same documentation index reports the release version, full source commit, and API contract version packaged in the running image. The index is available at `/q/openbank/docs`.
