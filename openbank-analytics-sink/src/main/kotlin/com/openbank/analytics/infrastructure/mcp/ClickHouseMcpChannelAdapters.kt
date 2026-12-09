@@ -55,7 +55,7 @@ open class ClickHouseErasedSubjects : ErasedSubjects {
     override val durable: Boolean = true
 
     override suspend fun isErased(aggregateType: String, subjectId: String): Boolean {
-        val sql = "SELECT count() FROM erased_subjects WHERE aggregate_type = '${requireType(aggregateType)}' " +
+        val sql = "SELECT count() FROM erased_subjects WHERE upper(aggregate_type) = '${requireType(aggregateType)}' " +
             "AND subject_id = '${requireSubjectId(subjectId)}' FORMAT TabSeparated"
         return client.query(sql).trim().toLong() > 0
     }

@@ -168,7 +168,7 @@ FROM
            uniqExactIf(aggregate_id, state IN ('revoked', 'expired')),
            toUInt64(0), toUInt64(0), toUInt64(0)
     FROM openbank_analytics.silver_mcp_connection_events
-    WHERE synthetic = 0 AND aggregate_type = 'MCP_CONNECTION'
+    WHERE synthetic = 0 AND upper(aggregate_type) = 'MCP_CONNECTION'
     GROUP BY day, client_id
     UNION ALL
     SELECT toDate(occurred_at) AS day, client_id,
@@ -204,7 +204,7 @@ FROM
            argMaxIf(state, occurred_at, state IN ('revoked', 'expired'))) AS end_state,
         coalesce(argMaxIf(reason_code, occurred_at, state IN ('revoked', 'expired')), 'none') AS reason_code
     FROM openbank_analytics.silver_mcp_connection_events
-    WHERE synthetic = 0 AND aggregate_type = 'MCP_CONNECTION'
+    WHERE synthetic = 0 AND upper(aggregate_type) = 'MCP_CONNECTION'
     GROUP BY aggregate_id
     HAVING countIf(state = 'activated') > 0
 )
@@ -329,5 +329,5 @@ SELECT
     client_id,
     uniqExact(aggregate_id)                            AS new_grants
 FROM openbank_analytics.silver_mcp_connection_events
-WHERE synthetic = 0 AND aggregate_type = 'MCP_CONNECTION' AND state = 'activated'
+WHERE synthetic = 0 AND upper(aggregate_type) = 'MCP_CONNECTION' AND state = 'activated'
 GROUP BY window_start, client_id;
