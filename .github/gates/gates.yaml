@@ -1916,7 +1916,7 @@ gates:
     # load ~35, CI=true) and passes the fixed one (12.7s under load ~43).
     budget_seconds: 25
     mode: enforced
-    selftest_inputs: ["openbank-infra/scripts/generate-service-runbooks.py", "openbank-infra/scripts/gitops_facts.py"]
+    selftest_inputs: ["openbank-infra/scripts/generate-service-runbooks.py", "openbank-infra/scripts/gitops_facts.py", "openbank-ledger-service/governance.yaml", "openbank-ledger-service/src/main/resources/application.yaml", "openbank-regulatory-obligations-watcher/governance.yaml", "openbank-regulatory-obligations-watcher/src/main/resources/application.yaml"]
     selftest: python3 openbank-infra/scripts/generate-service-runbooks.py --self-test
     selftest_expect: pass
     run: |
@@ -8505,7 +8505,7 @@ gates:
       statements of one fan-out for exactly that reason and no gate could see it.
     review_after: "2027-02-28"
     min_subjects: 40   # 58 released components with a release-please component today (2026-08-30)
-    selftest_inputs: [".github/scripts/check-vex-overlay-coverage.py", "openbank-libs/governance/vex-no-overlay/products.txt", "release-please-config.json"]
+    selftest_inputs: [".github/scripts/check-vex-overlay-coverage.py", "openbank-libs/governance/vex-no-overlay/", "release-please-config.json"]
     selftest: |
       python3 .github/scripts/check-vex-overlay-coverage.py --self-test
     run: |

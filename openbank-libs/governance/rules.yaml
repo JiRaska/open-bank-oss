@@ -763,6 +763,8 @@ change_requirements:
         reason: "ADR-0301 D1, first slice. wealth-service publishes the declared-holding lifecycle; the two things that will read it are the customer-edge net-worth composition (D2, issue #9772) and the affluent micro-segment (D7, issue #9774), and D7 is itself blocked on unbuilt ADR-0282 D6 machinery. ADR-0006 sequences producers before consumers (#1916), so a consumer written now would have nothing to do. Not the #889 class — the absence is the plan, not an oversight, and the publish side is genuinely live rather than dormant. Re-triage: remove this entry with the first consumer PR, which the gate requires in that direction too since a stale entry fails under --enforce. TRACKING (2026-10-17, #13168): #9774."
       - topic: "openbank.risk.limit.events"
         reason: "ADR-0313 D9, first slice. risk-engine emits risk.limit.early-warning.v1 / breach.v1 from its transactional outbox after the EOD snapshot; D9 routes them to alerting and to the responsible human, and neither consumer exists yet (the admin console reads the same statuses from GET /snapshots/{id}/limits meanwhile). ADR-0006 sequences producers before consumers (#1916). Not the #889 class: the absence is the plan and the producer is fully wired (KafkaTopic CR and Write ACL in openbank-infra/gitops/components/risk). Re-triage: remove this entry with the first consumer PR (#10896). TRACKING (2026-10-17, #13168): #10896."
+      - topic: "openbank.mcp.customer.tool-calls"
+        reason: "ADR-0384 D2, producer slice (#17985 replacement). mcp-service publishes one bounded mcp.customer.tool-call.v1 fact per customer-channel tools/call; analytics-sink adds the consumer, Read ACL and nested dead-letter-queue topic in #18438. ADR-0006 sequences producers before consumers. Whichever of this producer PR and #18438 merges second must rebase onto main and remove this entry; the gate fails a stale entry under --enforce. TRACKING: #16605."
       - topic: "openbank.referral.reward-requested.v1"
         reason: "#7190's outbox relay is producer-only for this topic: the consumer that would post the reward is ADR-0310 D2, which is Proposed and needs human approval of the money-path owner (billing-service) and the expense account before anything may consume it. The producer is fully wired (components/referral/kafka-topic.yaml, Write+Describe in kafka-referral-service-mtls.yaml). openbank.referral.qualified.v1, its sibling, left this list when loyalty-service began consuming it (ADR-0310 D3). Re-triage and remove with the first reward-posting consumer. TRACKING (2026-10-17, #13168): #13176."
       - topic: "openbank.referral.reward-outcome.v1"
@@ -861,6 +863,10 @@ change_requirements:
       That is what produced this issue's own 'finds nothing, can graduate free' premise."
     ci_producer: ".github/scripts/check-governance-lineage.py"
     allowlist:
+      - edge: "openbank-fetch-broker->openbank-regulatory-obligations-watcher:api"
+        reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0387 S4)."
+      - edge: "openbank-regulatory-obligations-watcher->github:api"
+        reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
         reason: "Reached only through CustomerEdgeRestClient (configKey=customer-edge), a shared BFF client with no per-target configKey — GET /customer/v1/balances/{accountId}."
       - edge: "openbank-copilot-service->openbank-fx-service:api"
@@ -2222,6 +2228,7 @@ dependencies:
         - openbank-mcp-service/
         - openbank-communication-service/
         - openbank-fetch-broker/
+        - openbank-regulatory-obligations-watcher/
       reason: "open-core: AGPL-3.0-only + commercial dual-licensing of the AI agent services"
       adr: ADR-0136
   license_boundary_exceptions:
@@ -2251,7 +2258,8 @@ dependencies:
                                              # itself, but the ADR's own binding decision places it
                                              # "under ADR-0197 like the rest of that plane"
         - openbank-fetch-broker             # ADR-0387 D9 -- agent-plane public-web fetch broker
-      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker') as a dependency"
+        - openbank-regulatory-obligations-watcher  # ADR-0367 D6 / ADR-0387 S4 -- register-source watcher agent
+      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker'|':openbank-regulatory-obligations-watcher') as a dependency"
       license: "AGPL-3.0-only"
       adr: ADR-0136
   block_on_cve_severity: [CRITICAL, HIGH]
