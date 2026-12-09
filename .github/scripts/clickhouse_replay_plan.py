@@ -27,6 +27,9 @@ CI_REPLAY_TABLES = {
 OBSOLETE = "campaign-engagement-schema-configmap.yaml"
 OBJECT = r"openbank_analytics\.[A-Za-z_][A-Za-z0-9_]*"
 VIEW = re.compile(rf"^CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?({OBJECT})\b", re.I)
+MATERIALIZED_VIEW = re.compile(
+    rf"^CREATE\s+MATERIALIZED\s+VIEW\s+IF\s+NOT\s+EXISTS\s+({OBJECT})\s+TO\s+({OBJECT})\b", re.I
+)
 TABLE = re.compile(rf"^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+({OBJECT})\b", re.I)
 DATABASE = re.compile(r"^CREATE\s+DATABASE\s+IF\s+NOT\s+EXISTS\s+openbank_analytics$", re.I)
 ALTER = re.compile(rf"^ALTER\s+TABLE\s+({OBJECT})\s+ADD\s+(?:COLUMN|INDEX)\s+IF\s+NOT\s+EXISTS\s+", re.I)
@@ -127,7 +130,9 @@ def top_level_commas(text: str) -> bool:
 
 def view_dependencies(sql: str) -> set[str]:
     """Recognize only the relation forms actually used by this warehouse."""
-    header = VIEW.match(sql)
+    header = VIEW.match(sql) or MATERIALIZED_VIEW.match(sql)
+    if header is None:
+        raise PlanError("unsupported view header")
     tail = sql[header.end():]
     if not re.match(r"^\s+AS\s+SELECT\b", tail, re.I):
         raise PlanError("unsupported view body")
@@ -145,6 +150,8 @@ def view_dependencies(sql: str) -> set[str]:
         if relation is None or re.match(r"\s*\(", remaining[relation.end():]):
             raise PlanError("unsupported relation: " + remaining[:70])
         suffix = remaining[relation.end():].lstrip()
+        if re.match(r"^FINAL\b", suffix, re.I):
+            suffix = re.sub(r"^FINAL\b", "", suffix, count=1, flags=re.I).lstrip()
         clauses = r"(?:WHERE|GROUP|ORDER|LIMIT|UNION|INNER|LEFT|RIGHT|FULL|CROSS|JOIN|ARRAY|ON|HAVING|SETTINGS)\b"
         if suffix and suffix[0] not in ');' and not re.match(clauses, suffix, re.I):
             alias = re.match(r"(?:AS\s+)?[A-Za-z_][A-Za-z0-9_]*\b", suffix, re.I)
@@ -180,6 +187,19 @@ def compile_plan(root: Path) -> list[tuple[str, str]]:
                 database = signature(sql)
             elif signature(sql) != database:
                 raise PlanError("conflicting database declarations")
+            return
+        match = MATERIALIZED_VIEW.match(body)
+        if match:
+            if supplemental:
+                raise PlanError("supplemental materialized view authority is unsupported")
+            name, target = match[1].lower(), match[2].lower()
+            if name in tables or name in views:
+                raise PlanError(f"duplicate object authority: {name}")
+            if target not in tables:
+                raise PlanError(f"materialized view target is not a known table: {target}")
+            # Preserve TO-table semantics; this must never be rewritten as an ordinary view.
+            definition = "CREATE MATERIALIZED VIEW IF NOT EXISTS " + name + " TO " + target + body[match.end():] + ";"
+            views[name] = (origin, definition)
             return
         match = VIEW.match(body)
         if match:

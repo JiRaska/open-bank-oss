@@ -6,7 +6,7 @@
 
 | Regulace | Vztah k této službě | Implementace |
 |---|---|---|
-| **GDPR** | 10letý PII-maskovaný pseudonymní sklad; právo na výmaz | `PayloadMasker` (maskování v sinku, Art. 25); `ErasureService` + crypto-shred (Art. 17); residency guard (Art. 44) |
+| **GDPR** | 10letý PII-maskovaný pseudonymní sklad plus 90denní MCP access fakta; právo na výmaz | `PayloadMasker` (maskování v sinku, Art. 25); striktní MCP projekce + per-party Vault HMAC; `ErasureService` + crypto-shred (Art. 17); residency guard (Art. 44) |
 | **DORA** (Reg. (EU) 2022/2554) | ICT odolnost, monitoring, RPO | readiness probe na ingest freshness/DLQ, metriky/alerting, rekonciliační evidence, runbooky |
 | **AMLD** | Analytika uchovává AML-relevantní záznamy pod zákonným hold | `RetentionPolicies` odmítnou výmaz pro AML-held kategorie (Art. 17(3)(b)); 10letá bronze podlaha |
 | **PSD2** | Žádný přímý PSD2/Open-Banking povrch | analytika je interní; žádný TPP přístup |
@@ -32,14 +32,14 @@
 - **Oprávněný zájem / právní povinnost** — interní analytika, regulatorní reporting a agregace rizikových dat odvozené z událostí, které banka už zákonně zpracovává. Žádný nový sběr zde neprobíhá.
 
 ### Minimalizace dat & by-design (Art. 5, Art. 25)
-Přímo identifikující PII je maskováno na hranici příjmu (`PayloadMasker`) ještě před jakýmkoliv trvalým zápisem; uchovává se jen **pseudonymní `aggregateId`**. Sklad je odvozený, maskovaný — ne druhá kopie surových zákaznických dat.
+Přímo identifikující PII se na obecné hranici příjmu maskují (`PayloadMasker`) ještě před trvalým zápisem; uchovává se jen **pseudonymní `aggregateId`**. Sklad je primárně odvozený a maskovaný — ne druhá kopie surových zákaznických dat. Zákaznické MCP záznamy mají užší hranici: surové party UUID je na autentizovaném interním Kafka hopu a jde do Vault Transit pro keyed HMAC derivaci, ale `McpChannelConsumer` odmítne warehouse řádek, který jej po projekci stále obsahuje. Zůstávají dvě záměrné výjimky se surovým UUID: interní `erased_subjects` compliance tombstone bez TTL a původní záznam v DLQ trvalého výpadku závislosti (30 dní). Ani jeden není veřejný report. Pseudonymní `party_ref` zůstává osobním údajem a není označován jako anonymní.
 
 ### Práva subjektu údajů
 
 | Právo | Aplikace |
 |---|---|
 | Přístup (Art. 15) | Servíruje se z provozních zdrojových služeb, ne z analytiky (analytika drží jen maskované pseudonymy). |
-| Výmaz (Art. 17) | `POST /api/v1/analytics/erasure` → crypto-shred, pokud mazatelné; **odmítnuto** s doloženým právním základem pod AML/účetním zákonným hold (Art. 17(3)(b)). |
+| Výmaz (Art. 17) | `POST /api/v1/analytics/erasure` → crypto-shred, pokud mazatelné; **odmítnuto** s doloženým právním základem pod AML/účetním zákonným hold (Art. 17(3)(b)). U MCP shredne ověřený zdrojový `PARTY_ERASED` na `openbank.party.events` po zápisu tombstone Transit klíč behaviorálního `MCP_PARTY`; KYC hold subjektu `PARTY` zůstává beze změny. |
 | Omezení (Art. 18) | Dosaženo upstream; analytika je read-derived. |
 | Přenositelnost (Art. 20) | N/A — analytika není systémem záznamu osobních údajů. |
 
@@ -54,6 +54,9 @@ Přímo identifikující PII je maskováno na hranici příjmu (`PayloadMasker`)
 | `backfill_audit`, `reload_proposals` | 10 let (evidence). |
 | `integrity_anchors` | neomezeně (tamper-evidence musí přežít každý záznam). |
 | `dead_letter_events` | 1 rok (provozní, ne log of record). |
+| `silver_mcp_tool_calls`, `gold_mcp_abuse_indicators` | 90 dní (MCP access/per-party behaviorální fakta). |
+| `erased_subjects` | bez TTL (interní evidence bránící obnovení vymazaného pseudonymu; surové subject UUID, nikdy veřejný report). |
+| `openbank.dlq.analytics-sink.mcp-channel-in` | 30 dní; původní záznam trvalého selhání může obsahovat surové party UUID a vyžaduje omezené operátorské zacházení. |
 
 ## DORA mapování (Reg. (EU) 2022/2554)
 
@@ -67,11 +70,16 @@ Přímo identifikující PII je maskováno na hranici příjmu (`PayloadMasker`)
 
 ## Toky dat ven
 
-- → **BI nástroje (Metabase / Superset):** čtou maskovaný gold/silver v ClickHouse — žádný přístup do provozní DB, žádné surové PII.
+- → **BI nástroje (Metabase / Superset):** čtou governované maskované/pseudonymní gold/silver výsledky — žádný přístup do provozní DB; thresholded MCP abuse výsledek může obsahovat `party_ref`, nikdy surové party UUID.
 - → **WORM / S3 Object Lock (`eu-north-1`):** integrity kotvy (jen hashe, žádné PII).
-- → **Vault (volitelně):** operace s crypto-erasure klíčem — žádný PII payload.
+- → **Vault/OpenBao Transit (povinné pro MCP):** surové party UUID je vstupem HMAC a součástí názvu klíče; materiál klíče zůstává ve Vault. Stávající operace výmazu rovněž používají Vault.
+- → **Kafka MCP DLQ:** trvalé výpadky závislostí drží původní záznam, potenciálně včetně surového party UUID, po 30 dní.
 
-Žádné surové PII se neukládá ani nepřenáší; žádná data neopouštějí schválený EU region.
+Surová party UUID tedy **nejsou** kategoricky absentní ze storage ani přenosu. Jejich povolený rozsah
+je autentizovaný interní Kafka hop, derivace ve Vault, interní compliance tombstone a výše uvedená
+omezená DLQ výjimka. MCP argumenty nástrojů, response bodies, IBANy ani částky se do channel faktu
+nepřidávají. Žádná osobní data nemají opouštět schválený EU region; rezidence nasazení a přístup
+operátorů stále vyžadují ověření v konkrétním prostředí.
 
 ## Bezpečnostní kontroly
 
