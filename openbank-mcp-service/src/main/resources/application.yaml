@@ -274,6 +274,9 @@ openbank:
     opa-pdp-producer:
       enabled: true
   mcp:
+    # ADR-0384 D2: code default true; GitOps pins false until #18007 and its GDPR controls deploy.
+    tool-call-facts:
+      enabled: ${MCP_TOOL_CALL_FACTS_ENABLED:true}
     rate-limit:
       enabled: ${MCP_RATE_LIMIT_ENABLED:true}
       calls-per-minute: ${MCP_RATE_LIMIT_PER_MINUTE:60}
