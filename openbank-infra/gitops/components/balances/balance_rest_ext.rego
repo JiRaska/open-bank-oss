@@ -283,3 +283,13 @@ prohibited if {
 	principal_is_machine
 	not machine_named("service-account-openbank-statement")
 }
+
+# ADR-0397: releasing a legal debit that was permitted but never booked gives protected funds
+# back to the debtor's allowance. Human legal staff only (rules.yaml role_action_matrix grants
+# ROLE_LEGAL_SUPERVISOR the request and ROLE_LEGAL_APPROVER the approval). The base policy already
+# excludes machines from matrix grants; this explicit veto is defence in depth against every
+# present or future allow reason.
+prohibited if {
+	principal_is_machine
+	input.action in {"balance.legal.release.request", "balance.legal.release.approve"}
+}

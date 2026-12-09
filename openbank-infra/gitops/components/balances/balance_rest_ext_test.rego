@@ -387,3 +387,67 @@ test_interest_renamed_client_cannot_borrow_the_rule if {
 	not rest.allow.allow with input as {"principal": object.union(interest_m2m, {"client_id": "another-client"}), "action": "balance.read"}
 		with data.rules as rules_mock
 }
+
+# --- ADR-0397/0399: human-only maker/checker release, with step-up still in shadow ---
+
+legal_rules_mock := object.union(rules_mock, {
+	"authz": {"role_action_matrix": {
+		"ROLE_LEGAL_SUPERVISOR": {"grant": ["balance.legal.release.request"]},
+		"ROLE_LEGAL_APPROVER": {"grant": ["balance.legal.release.approve"]},
+	}},
+	"step_up": {
+		"enforce": false,
+		"max_age_seconds": 300,
+		"acr": "passkey-stepup",
+		"actions": ["balance.legal.release.request", "balance.legal.release.approve"],
+	},
+})
+
+legal_supervisor := {"service_account": false, "type": "HUMAN", "id": "u-lsup", "roles": ["ROLE_LEGAL_SUPERVISOR"]}
+
+legal_approver := {"service_account": false, "type": "HUMAN", "id": "u-lapp", "roles": ["ROLE_LEGAL_APPROVER"]}
+
+legal_machine := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_APPROVER", "ROLE_API"]}
+
+legal_api_human := {"service_account": false, "type": "HUMAN", "id": "u-api", "roles": ["ROLE_API"]}
+
+test_legal_supervisor_may_only_request_release_in_shadow_step_up if {
+	request := rest.allow with input as {"principal": legal_supervisor, "action": "balance.legal.release.request"}
+		with data.rules as legal_rules_mock
+	request.allow == true
+	request.attributes.step_up_shadow_violation
+	not rest.allow.allow with input as {"principal": legal_supervisor, "action": "balance.legal.release.approve"}
+		with data.rules as legal_rules_mock
+}
+
+test_legal_approver_may_only_approve_release_in_shadow_step_up if {
+	approval := rest.allow with input as {"principal": legal_approver, "action": "balance.legal.release.approve"}
+		with data.rules as legal_rules_mock
+	approval.allow == true
+	approval.attributes.step_up_shadow_violation
+	not rest.allow.allow with input as {"principal": legal_approver, "action": "balance.legal.release.request"}
+		with data.rules as legal_rules_mock
+}
+
+test_generic_supervisor_and_api_role_have_no_legal_grant if {
+	every principal in [supervisor, legal_api_human] {
+		every action in {
+			"balance.legal.release.request",
+			"balance.legal.release.approve",
+			"balance.legal.apply",
+			"balance.legal.authorize",
+		} {
+			not rest.allow.allow with input as {"principal": principal, "action": action}
+				with data.rules as legal_rules_mock
+		}
+	}
+}
+
+test_machine_holding_legal_roles_is_explicitly_vetoed if {
+	every action in {"balance.legal.release.request", "balance.legal.release.approve"} {
+		rest.prohibited with input as {"principal": legal_machine, "action": action}
+			with data.rules as legal_rules_mock
+		not rest.allow.allow with input as {"principal": legal_machine, "action": action}
+			with data.rules as legal_rules_mock
+	}
+}
