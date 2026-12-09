@@ -143,6 +143,20 @@ mp:
         key:
           serializer: org.apache.kafka.common.serialization.StringSerializer
 
+"%prod":
+  quarkus:
+    http:
+      # Additive private-CA mTLS listener for new east-west callers. Existing clients retain 8133.
+      ssl:
+        client-auth: required
+      insecure-requests: enabled
+      # A trusted certificate authenticates transport only; API identity still requires OIDC bearer.
+      auth:
+        permission:
+          bearer-only:
+            paths: /api/*
+            policy: permit
+            auth-mechanism: bearer
 "%dev":
   quarkus:
     log:
