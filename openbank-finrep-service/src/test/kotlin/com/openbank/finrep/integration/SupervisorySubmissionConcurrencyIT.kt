@@ -203,7 +203,7 @@ class SupervisorySubmissionConcurrencyIT {
     /** Runs a suspend repository call on a Vert.x context, as a real request would. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun <T> onVertx(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        val context = Vertx.currentContext()
+        val context = requireNotNull(Vertx.currentContext()) { "repository test must run on a Vert.x context" }
         val dispatcher = object : CoroutineDispatcher() {
             override fun dispatch(context2: CoroutineContext, block: Runnable) {
                 context.runOnContext { block.run() }
