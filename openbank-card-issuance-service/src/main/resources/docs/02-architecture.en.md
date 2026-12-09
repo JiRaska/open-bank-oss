@@ -54,7 +54,7 @@ graph TB
 
 ## Delegation event fingerprints
 
-The delegation consumer uses the same Jackson 3 mapper type as the shared `RequestFingerprints` API. This keeps idempotency fingerprints type-compatible under Quarkus 4 without changing the event payload or fingerprint algorithm.
+The delegation consumer uses the same Jackson 3 mapper type as the shared `RequestFingerprints` API. This keeps idempotency fingerprints type-compatible under Quarkus 4 without changing the event payload or fingerprint algorithm. The card service, party consumer and OpenBao DEK unwrapper also inject Jackson 3 mappers; isolated Pact clients retain Jackson 2.
 
 ## Hexagonal layers
 

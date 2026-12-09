@@ -4,9 +4,6 @@
 
 package com.openbank.cardissuance.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.kotlinModule
 import com.openbank.cardissuance.application.port.`in`.IssueCardCommand
 import com.openbank.cardissuance.application.port.out.CardConfigLookup
 import com.openbank.cardissuance.application.port.out.CardProductCatalogPort
@@ -23,6 +20,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -52,9 +51,7 @@ class DelegatedCardIssuanceTest {
         false,
     )
 
-    private val mapper: ObjectMapper = ObjectMapper()
-        .registerModule(kotlinModule())
-        .registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     private val clock = Clock.fixed(Instant.parse("2026-08-08T12:00:00Z"), ZoneOffset.UTC)
 

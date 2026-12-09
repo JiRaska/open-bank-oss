@@ -4,14 +4,13 @@
 
 package com.openbank.cardissuance.domain.event
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.kotlinModule
 import com.openbank.cardissuance.domain.model.CardNetwork
 import com.openbank.cardissuance.domain.model.CardStatus
 import com.openbank.cardissuance.domain.model.CardType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -36,9 +35,7 @@ import java.util.UUID
  */
 class CardEventsTest {
 
-    private val objectMapper: ObjectMapper = ObjectMapper()
-        .registerModule(kotlinModule())
-        .registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = jacksonObjectMapper()
 
     private val now = Instant.parse("2026-08-16T10:00:00Z")
 

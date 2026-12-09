@@ -54,7 +54,7 @@ graph TB
 
 ## Fingerprinty delegation událostí
 
-Konzument delegation událostí používá stejný typ mapperu Jackson 3 jako sdílené API `RequestFingerprints`. V Quarkus 4 tak zůstávají fingerprinty idempotence typově kompatibilní bez změny obsahu události nebo algoritmu fingerprintu.
+Konzument delegation událostí používá stejný typ mapperu Jackson 3 jako sdílené API `RequestFingerprints`. V Quarkus 4 tak zůstávají fingerprinty idempotence typově kompatibilní bez změny obsahu události nebo algoritmu fingerprintu. Card služba, party konzument a OpenBao DEK unwrapper rovněž injektují Jackson 3 mappery; izolovaní Pact klienti ponechávají Jackson 2.
 
 ## Hexagonální vrstvy
 

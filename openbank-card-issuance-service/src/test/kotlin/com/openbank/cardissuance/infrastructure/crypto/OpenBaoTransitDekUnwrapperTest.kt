@@ -4,10 +4,10 @@
 
 package com.openbank.cardissuance.infrastructure.crypto
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.security.SecureRandom
 
 private const val WRAPPED_DEK_FIXTURE = "vault:v1:not-a-real-wrapped-value"
