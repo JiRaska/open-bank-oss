@@ -28,7 +28,7 @@ dependencies {
     // Serialization belongs at the runtime boundary. Preserve the existing
     // runtime/umbrella consumer classpath after narrowing the domain dependency API.
     api(libs.kotlin.reflect)
-    api(libs.jackson.module.kotlin)
+    api(libs.jackson3.module.kotlin)
 
     // EXCEPTION: BearerTokenClientHeadersFactory implements microprofile-rest-client's
     // ClientHeadersFactory. Shipped transitively as api() — see openbank-libs build.gradle.kts
@@ -168,7 +168,7 @@ dependencies {
     // NulByteGuardsTest drives the REAL ObjectMapper through the REAL customizer, so the module
     // registration and the deserializer are both exercised rather than asserted about.
     testImplementation(libs.jackson.databind)
-    testImplementation(libs.jackson.module.kotlin)
+    testImplementation(libs.jackson3.module.kotlin)
     testImplementation("io.quarkus:quarkus-jackson:${libs.versions.quarkus.asProvider().get()}")
     testImplementation("io.opentelemetry:opentelemetry-api:1.67.0")
     // ShutdownQuiescerTest constructs the real scheduler event types the observer matches by name.

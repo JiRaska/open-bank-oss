@@ -49,7 +49,7 @@ dependencies {
     // transitively at the catalog's pinned `jackson` version, and this module has no Quarkus BOM
     // to align them — the same reason the direct pins further down are spelled out.
     api(libs.jackson.databind)
-    api(libs.jackson.module.kotlin)
+    api(libs.jackson3.module.kotlin)
 
     // JAX-RS + CDI security annotation types the authz conformance kit reflects over
     // (jakarta.ws.rs.GET/POST/.../jakarta.annotation.security.PermitAll/RolesAllowed).

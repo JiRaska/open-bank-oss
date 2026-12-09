@@ -26,8 +26,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
     implementation(libs.jackson.module.kotlin)
-    // Legacy account events and Pact fixtures remain on Jackson 2 while shared consumers use Jackson 3.
-    implementation(libs.jackson2.module.kotlin)
     implementation(libs.jackson.datatype.jsr310)
 
     implementation(libs.quarkus.smallrye.fault.tolerance)

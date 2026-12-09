@@ -119,9 +119,11 @@ quarkus-smallrye-fault-tolerance = { module = "io.quarkus:quarkus-smallrye-fault
 quarkus-cache = { module = "io.quarkus:quarkus-cache" }
 quarkus-scheduler = { module = "io.quarkus:quarkus-scheduler" }
 
-jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin", version.ref = "jackson3" }
+# Keep the legacy alias on Jackson 2 for services not yet ported; the canary opts into Jackson 3 explicitly.
+jackson-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
+jackson3-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin", version.ref = "jackson3" }
 jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson3" }
-# Jackson 2 Kotlin module, ONLY for libraries that still serialise with Jackson 2 (Temporal SDK).
+# Explicit Jackson 2 alias for isolated clients and the Temporal payload converter.
 jackson2-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin", version.ref = "jackson" }
 # DEPRECATED under Quarkus 4: Jackson 3 has java.time built into databind. Kept only so un-ported
 # services still configure; remove the dependency when porting a service.
