@@ -948,7 +948,7 @@ class PaymentAdmissionJourneyIT {
     ) { it.getString(1) }.single()
 
     private fun <T> onVertx(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        val context = Vertx.currentContext()
+        val context = requireNotNull(Vertx.currentContext()) { "payment admission sweep must run on a Vert.x context" }
         val onContext = Executor { task -> context.runOnContext { task.run() } }.asCoroutineDispatcher()
         CoroutineScope(onContext).async { block() }.asUni()
     }
