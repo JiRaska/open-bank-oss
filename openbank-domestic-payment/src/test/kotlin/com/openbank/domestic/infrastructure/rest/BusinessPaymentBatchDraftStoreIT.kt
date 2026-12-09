@@ -43,8 +43,7 @@ class BusinessPaymentBatchDraftStoreIT {
             BusinessPaymentBatchDraftResource.Item(UUID.randomUUID(), "123456788", "0800", "Supplier", 125, "CZK"),
         ),
     )
-    private fun itemsJson() =
-        com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().writeValueAsString(request().items)
+    private fun itemsJson() = tools.jackson.module.kotlin.jacksonObjectMapper().writeValueAsString(request().items)
 
     @Test
     fun `company ownership and durable idempotency binding`() {
@@ -86,7 +85,7 @@ class BusinessPaymentBatchDraftStoreIT {
         assertEquals(editor, edited?.updatedByPartyId)
         val replay = db { store.replay(company, creator, row.idempotencyKey, row.requestHash) }
         assertEquals(original, replay?.originalResponseJson)
-        val originalTotal = com.fasterxml.jackson.databind.ObjectMapper()
+        val originalTotal = tools.jackson.databind.ObjectMapper()
             .readTree(replay?.originalResponseJson).path("totalAmountMinor").asInt()
         assertEquals(125, originalTotal)
         assertEquals(250, edited?.amountMinor)

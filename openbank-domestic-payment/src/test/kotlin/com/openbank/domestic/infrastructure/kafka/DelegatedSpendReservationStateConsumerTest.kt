@@ -4,8 +4,6 @@
 
 package com.openbank.domestic.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.domestic.application.port.`in`.ApplyDelegatedSpendReservationStateUseCase
 import com.openbank.domestic.application.port.out.ReservationProjectionApplyResult
 import com.openbank.libs.messaging.SyntheticTaintKafkaRail
@@ -16,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -31,7 +30,7 @@ import java.util.function.Supplier
  */
 class DelegatedSpendReservationStateConsumerTest {
     private val useCase = mockk<ApplyDelegatedSpendReservationStateUseCase>()
-    private val consumer = DelegatedSpendReservationStateConsumer(ObjectMapper().registerKotlinModule(), useCase)
+    private val consumer = DelegatedSpendReservationStateConsumer(jacksonObjectMapper(), useCase)
 
     private class Settlement {
         var acked = false

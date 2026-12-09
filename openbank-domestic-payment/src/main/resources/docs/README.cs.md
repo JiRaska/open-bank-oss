@@ -19,7 +19,8 @@ Jde o **money-path službu** (`rules.yaml: money_path_services`): změny vyžadu
 
 ## TL;DR
 
-- **Tech stack:** Kotlin / Quarkus 3.x / JDK 25 (build na JDK 20) / PostgreSQL 16 / Hibernate Reactive (Panache) + reaktivní PG klient
+- **Tech stack:** Kotlin / Quarkus 4.0.1 / JDK 25 / PostgreSQL 16 / Hibernate Reactive (Panache) + reaktivní PG klient
+- **Testovací fixtures v Quarkus 4:** parsování OpenAPI ponechává explicitní Jackson 2 YAML modul; databázové kontroly injektují sdílený Mutiny SQL `Pool` a Prometheus testy používají package `prometheusmetrics`
 - **Port:** 8116 (aplikace), 8085 (management, root-path `/q`)
 - **Perzistence:** dedikovaná databáze `openbank_domestic_payments`, Flyway migrace V1..V5 (governance manifest deklaruje logické jméno schématu `domestic_schema`)
 - **Outbox:** `domestic_payment_outbox` → Kafka topic `openbank.domestic.payment.events` (kanál `events-out`)

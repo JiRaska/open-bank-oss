@@ -26,6 +26,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.reactive)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // Shared TemporalConfig + TemporalClientProducer (ADR-0209 D1, #2572).
     implementation(project(":openbank-libs-temporal"))
     implementation("io.temporal:temporal-sdk:1.25.1")
@@ -43,6 +44,10 @@ dependencies {
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.mockk)
+    // OpenAPI fixtures retain Jackson 2 YAML; Quarkus 4 no longer supplies it transitively.
+    testImplementation(
+        "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:${libs.versions.jackson.get()}",
+    )
     // Test-only (#4221): FraudScoringMetricsTest asserts the alert expressions in
     // gitops/components/payments/prometheus-rules.yaml against a real Prometheus scrape, so the
     // dot->underscore mapping, the counter's `_total` suffix and the tag ordering come from
