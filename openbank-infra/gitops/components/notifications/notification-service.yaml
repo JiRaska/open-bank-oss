@@ -67,7 +67,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: notification-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-notification-service:sandbox-40e48fb4@sha256:ba5197cd7baae66c476817556e25405d9a4aa76528783c9ee832cfa8f1c9a8c1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-notification-service:sandbox-2501cad4@sha256:0d76c3fc20edd502bb2d9f3b9e06252a79ac651c2a78fc229eff6f0446b40c99
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -192,6 +192,8 @@ spec:
             - name: APNS_ENABLED
               value: "true"
             - name: OPENBANK_NOTIFICATION_MCP_PAYMENT_DRAFT_ENABLED
+              value: "true"
+            - name: OPENBANK_NOTIFICATION_MCP_ASSISTANT_ENABLED
               value: "true"
             - name: APNS_SANDBOX
               value: "false"

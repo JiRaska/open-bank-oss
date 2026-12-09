@@ -123,7 +123,7 @@ survives in it.
    ACCOUNT_CLIENT_SECRET=... SDD_CLIENT_SECRET=... STANDING_ORDER_CLIENT_SECRET=... \
    SEPA_PAYMENT_CLIENT_SECRET=... LENDING_CLIENT_SECRET=... CLEARING_CLIENT_SECRET=... \
    DOMESTIC_PAYMENT_CLIENT_SECRET=... SEPA_INSTANT_CLIENT_SECRET=... SWIFT_CLIENT_SECRET=... \
-   TRANSACTION_CLIENT_SECRET=... SETTLEMENT_CLIENT_SECRET=... FX_CLIENT_SECRET=... KYB_CLIENT_SECRET=... \
+   TRANSACTION_CLIENT_SECRET=... SETTLEMENT_CLIENT_SECRET=... FX_CLIENT_SECRET=... KYB_CLIENT_SECRET=... KYC_CLIENT_SECRET=... \
    ANALYTICS_SINK_CLIENT_SECRET=... BILLING_CLIENT_SECRET=... DOCUMENT_CLIENT_SECRET=... PARTY_CLIENT_SECRET=... \
    COPILOT_CLIENT_SECRET=... CAMPAIGN_CLIENT_SECRET=... DELEGATION_CLIENT_SECRET=... \
    AGENT_CLIENT_SECRET=... MCP_CLIENT_SECRET=... STATEMENT_CLIENT_SECRET=... \
@@ -436,6 +436,32 @@ document-service admits this caller only by `input.principal.id ==
 "service-account-openbank-delegation-disclosure"`, so the client needs the `profile` scope like
 every other per-service client. Without it the token has no `preferred_username` and the export
 is denied with a 403.
+
+### kyc-service — sanctions screens and party register read (#15723)
+
+Same recipe, same script, one more client. The named oidc-client `m2m` consumes it in the `kyc`
+namespace. kyc-service's case-open call to the case coordinator stays on the shared client: that
+route is `ROLE_OPERATOR`-gated and the dedicated client holds `ROLE_API` only.
+
+| Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
+|---|---|---|---|
+| `openbank-kyc` | `keycloak/kyc-service` | `kyc-service-m2m-oidc` (kyc) | `KYC_CLIENT_SECRET` |
+
+**Rollout gate:** before the kyc-service manifest or image rolls, the owner must create
+`openbank-kyc` in the LIVE realm, give `service-account-openbank-kyc` exactly `ROLE_API`, and
+write Keycloak's generated secret to `openbank/keycloak/kyc-service` as `client_id` and
+`client_secret` without printing it. Then sync `kyc-service-m2m-oidc` and confirm `SecretSynced`.
+Only then roll the pod. A missing client or KV secret makes token acquisition fail; a missing
+`ROLE_API` makes the callees answer 403. In either case both party reads and v1/v3 sanctions
+screening fail — screening fails closed and the party reconciliation does not report a successful
+pass. The required env ref keeps a missing Kubernetes Secret visible as
+`CreateContainerConfigError` rather than starting with an empty credential.
+
+Rollback is the reverse of the consumer only: revert the consuming change and the pod returns to
+the shared client for every call. The Keycloak client and Vault entry can stay, since nothing else
+presents them. At the next realm-import reconcile, pass the same secret as `KYC_CLIENT_SECRET` and
+add this client to the OpenBao import artifact by additive merge; until then the nightly drift job
+deliberately reports the new template client as absent from that artifact.
 
 ### Synthetic journey identity: Product Catalog read (#7324)
 

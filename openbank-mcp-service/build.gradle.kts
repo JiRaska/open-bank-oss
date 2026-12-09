@@ -56,6 +56,10 @@ dependencies {
     testImplementation(libs.quarkus.test.security.oidc)
     // Session-store integration tests against a real Postgres (ADR-0224 D2).
     testImplementation(libs.testcontainers.postgresql)
+    // Chaos layer (#16617 layer 7): Toxiproxy between the customer channel and Valkey, the JWKS and
+    // balance-service. Version from the Quarkus BOM's testcontainers line, the same unversioned
+    // coordinate openbank-ledger-service already uses, so dependency verification covers it.
+    testImplementation("org.testcontainers:testcontainers-toxiproxy")
 }
 
 // The fuzz layer (#16617) deliberately sends 1 MiB and 11 MiB bodies; the harness, RestAssured and

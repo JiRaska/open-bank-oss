@@ -23,7 +23,7 @@ import java.util.UUID
 /**
  * Enforcement point for account restrictions at the ledger write boundary, inside the journal's
  * own transaction (ADR-0397 D2, "Readers: Ledger"):
- * - a LEGAL restriction on the pocket ⇒ the the legal-process ADR (#17949) posting permit IS the fence: every debit
+ * - a LEGAL restriction on the pocket ⇒ the legal-process ADR (#17949) posting permit IS the fence: every debit
  *   needs a permit bound to the current account revision and to this exact posting. Protected
  *   (unseizable) funds stay payable ONLY through Balance-funded permits (PR 5); until that issuer
  *   exists, enforcing this would stop protected funds too, which is why
@@ -33,7 +33,9 @@ import java.util.UUID
  * The ledger does no amount arithmetic.
  *
  * Cost model: a journal with no customer debit returns without SQL. A debit on an account that is
- * not enrolled costs ONE primary-key lookup and takes NO lock. That lock-free path is safe: the
+ * not enrolled costs TWO primary-key lookups (revocation tombstone, enrolment) and one SHARED
+ * advisory lock on the revocation key (memory only; it waits only while a legal release of that
+ * account is mid-transaction), and takes NO restriction lock. That lock-free path is safe: the
  * enrolment transaction reads nothing the debit writes, so a debit that misses a concurrent
  * enrolment is equivalent to the debit committing first. An enrolled account takes its
  * restriction lock (shared with the projection writer and the permit issuer, held to commit) and
@@ -43,26 +45,62 @@ import java.util.UUID
  * (default OFF). Until Balance-funded permit issuance exists, enforcing it would stop protected,
  * unseizable funds too (ADR-0397: protected amounts stay payable), so the flag stays off.
  *
- * Scoped fail-closed: only an enrolled account can be blocked. There is no read of a remote
+ * Scoped fail-closed: ordinary restriction state blocks only enrolled accounts; revocation
+ * tombstones still bind released transactions on unenrolled accounts. There is no read of a remote
  * projection here, so an outage can never freeze unrestricted customers.
  */
 internal object RestrictionPostingFence {
     const val DENIED = "Account restriction: a legal restriction requires a current posting permit for this debit"
     const val REFUSED = "Account restriction: the account is blocked for debits"
+    const val REVOKED = "Account restriction: this transaction's debit was released by legal review and cannot book"
 
     fun check(session: Mutiny.Session, entry: JournalEntry, legalEnforcement: Boolean): Uni<Void> {
         val debits = entry.bookedDeltas().filter { it.delta.signum() < 0 }
         if (debits.isEmpty()) return Uni.createFrom().voidItem()
-        val accounts = debits.map { it.accountId }.distinct()
-        return session.createNativeQuery<Any>(
-            "SELECT CAST(account_id AS text) FROM ledger_restriction_account WHERE account_id IN (:ids)",
-        ).setParameter("ids", accounts).resultList.flatMap { rows ->
-            // Sorted: every multi-account writer takes the locks in the same order.
-            val enrolled = rows.map { UUID.fromString(it as String) }.sorted()
-            enrolled.fold(Uni.createFrom().voidItem()) { chain, account ->
+        val accounts = debits.map { it.accountId }.distinct().sorted()
+        // Flag- and enrolment-independent, for every debited account: once Balance released a legal
+        // debit, its revocation tombstone forbids any later posting of that transaction on the pocket
+        // (one primary-key lookup). Otherwise a release under enforcement OFF, or on a never-enrolled
+        // account whose debits are not fenced, could be followed by the very posting it released.
+        val revocations = accounts.fold(Uni.createFrom().voidItem()) { chain, account ->
+            chain.flatMap { RestrictionRows.lockRevocationShared(session, account) }
+        }.flatMap {
+            // bookedDeltas is one row per (account, currency); distinctBy keeps it one lookup each.
+            debits.distinctBy { it.accountId to it.currency }.fold(Uni.createFrom().voidItem()) { chain, debit ->
                 chain.flatMap {
-                    enforce(session, entry, account, debits.filter { it.accountId == account }, legalEnforcement)
+                    session.createNativeQuery<Any>(
+                        "SELECT count(*) FROM ledger_restriction_revocation " +
+                            "WHERE account_id = :a AND currency = :c AND transaction_id = :t",
+                    ).setParameter("a", debit.accountId).setParameter("c", debit.currency)
+                        .setParameter("t", entry.transactionId).singleResult
+                        .invoke { n ->
+                            if ((n as Number).toLong() > 0 &&
+                                entry.reversalOf == null
+                            ) {
+                                throw LedgerConflictException(REVOKED)
+                            }
+                        }
+                        .replaceWithVoid()
                 }
+            }
+        }
+        return revocations.flatMap { enrolment(session, entry, debits, accounts, legalEnforcement) }
+    }
+
+    private fun enrolment(
+        session: Mutiny.Session,
+        entry: JournalEntry,
+        debits: List<AccountBookedDelta>,
+        accounts: List<UUID>,
+        legalEnforcement: Boolean,
+    ): Uni<Void> = session.createNativeQuery<Any>(
+        "SELECT CAST(account_id AS text) FROM ledger_restriction_account WHERE account_id IN (:ids)",
+    ).setParameter("ids", accounts).resultList.flatMap { rows ->
+        // Sorted: every multi-account writer takes the locks in the same order.
+        val enrolled = rows.map { UUID.fromString(it as String) }.sorted()
+        enrolled.fold(Uni.createFrom().voidItem()) { chain, account ->
+            chain.flatMap {
+                enforce(session, entry, account, debits.filter { it.accountId == account }, legalEnforcement)
             }
         }
     }
@@ -110,7 +148,7 @@ internal object RestrictionPostingFence {
         UPDATE ledger_restriction_permit p SET consumed_by = :journal
         WHERE p.account_id = :a AND p.currency = :c AND p.transaction_id = :payment
           AND p.account_revision = :rev AND p.intent = CAST(CAST(:intent AS text) AS jsonb)
-          AND p.consumed_by IS NULL AND p.valid_until > clock_timestamp()
+          AND p.consumed_by IS NULL AND p.revoked_at IS NULL AND p.valid_until > clock_timestamp()
           AND NOT EXISTS (
               SELECT 1 FROM ledger_restriction_permit used
               WHERE used.account_id = p.account_id AND used.currency = p.currency

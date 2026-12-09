@@ -75,7 +75,7 @@ spec:
               app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-31d99e84@sha256:9da3253ff31d466874218c2103674b3851d40225b271cc597fbc37bec16289f8
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-6986d197@sha256:6e7fe369a6cac14e1e7c90fc96170141ab68f1ad64626bf90a786e0b7033bb0a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -126,7 +126,7 @@ spec:
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "false"
             # ADR-0384 D2: the code default is true, so pin the producer off explicitly. Activation
-            # requires a separate reviewed change after the #18007 consumer and its GDPR controls
+            # requires a separate reviewed change after the #18438 consumer and its GDPR controls
             # are deployed; this PR creates the topic and Write ACL but must not emit the stream.
             - name: MCP_TOOL_CALL_FACTS_ENABLED
               value: "false"

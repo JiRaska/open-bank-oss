@@ -82,7 +82,7 @@ spec:
           # live in the Dockerfile now and MUST NOT be re-set as env below, or
           # `--optimized` aborts on a build-option mismatch. Bump = rebuild via
           # openbank-infra/scripts/build-push-keycloak.sh, then bump this tag.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-keycloak:26.8.2-3-optimized-6e72604143f0@sha256:57e71885e2471fcfc33f7f7e93c77d212d4afb04bcaeb7ebc31610dc9f6ed506
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-keycloak:26.8.2-3-optimized-c86eb098d6bd@sha256:f1bff90fd46d98296d83dc4bfbb84e99bd191cdae5bc3f9712e7eea4634655f5
           args: ["start", "--optimized", "--import-realm"]
           env:
             # --- front/back-channel hostname split ---
@@ -132,6 +132,15 @@ spec:
                 secretKeyRef:
                   name: keycloak-mcp-sca-client
                   key: client-secret
+                  optional: true
+            # Optional so an absent observability key cannot prevent the bank's sole IdP
+            # from starting. The listener still emits only subject_ref=unkeyed until the
+            # owner provisions it; an optional ref is not evidence of a keyed report.
+            - name: KC_SPI_EVENTS_LISTENER__OPENBANK_MCP_FAMILY_REVOCATION__SUBJECT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-mcp-family-revocation
+                  key: subject-key
                   optional: true
             # KC_HEALTH_ENABLED, KC_CACHE=local, KC_METRICS_ENABLED and KC_FEATURES
             # (token-exchange, admin-fine-grained-authz:v1 — mobile/SCA, ADR-0021/0065)
