@@ -1111,7 +1111,20 @@
         "roles",
         "catalog:read"
       ],
-      "secret": "__ACCOUNT_CLIENT_SECRET__"
+      "secret": "__ACCOUNT_CLIENT_SECRET__",
+      "protocolMappers": [
+        {
+          "name": "legal-process-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openbank-legal-process-service",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "openbank-sdd",

@@ -34,7 +34,11 @@ data class ProtectedAccountRequestedEvent(
     override val eventType = "ProtectedAccountRequested"
 }
 
-/** Carries the payer and enforced accounts: the inputs the follow-up funds-routing consumer needs. */
+/**
+ * Audit data only. A funds-routing consumer MUST stay fail-closed disabled until payerAccount,
+ * enforcedAccount and receivedOn are cryptographically/versionably bound to this signed evidence;
+ * this event's fields alone are not authorization to move money.
+ */
 data class ProtectedAccountCourtNoticeReceivedEvent(
     override val aggregateId: UUID,
     override val version: Long,

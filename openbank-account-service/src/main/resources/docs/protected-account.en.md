@@ -52,11 +52,14 @@ needs the debtor's signed document and is confirmed by a second identity.
   Check `openbank.protected_account.escalation.failures` and the log line
   `protected-account deadline escalation failed for request <id>`; fix or escalate that row by
   hand. The other requests are still being escalated.
-- **Approval answers 409 `COURT_NOTICE_UNVERIFIED`.** The court notice was not matched to one
-  signature-verified inbound data-box message with the same court reference and a legal-intake
-  attestation naming this debtor, or legal-process was unavailable. Confirm the receipt extraction
-  and attestation in legal-process and check `LEGAL_PROCESS_SERVICE_URL`; do not switch
-  `require-verified-notice` off in production.
+- **Approval or OPENING resume answers 409 `COURT_NOTICE_UNVERIFIED`.** The court notice was not
+  matched to one signature-verified inbound data-box message with the same court reference and a
+  legal-intake attestation naming this debtor, its evidence version changed after approval, or
+  legal-process was unavailable. Confirm the receipt extraction and attestation in legal-process and
+  check `LEGAL_PROCESS_SERVICE_URL`; do not switch `require-verified-notice` off in production.
+  A transient outage is recoverable: restore legal-process and repeat the approval/resume. Approval
+  stores the verified evidence version; every OPENING resume requires VERIFIED with that exact
+  version before account creation and before completion. A changed or missing version never resumes.
 - **Approval answers 422 and the request stays `OPENING`.** The opened account did not belong to
   the debtor or product, or the debtor did not match the party directory. Nothing was recorded;
   investigate before the approver retries.

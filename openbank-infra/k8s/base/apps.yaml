@@ -1539,3 +1539,75 @@ spec:
         target:
           type: Utilization
           averageUtilization: 70
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: legal-process-service-config
+data:
+  JDBC_URL: jdbc:postgresql://openbank-cnpg-rw:5432/openbank_legal_process
+  LEGAL_INBOX_MAILBOXES: synthetic-inbox
+  AUTHZ_ENFORCE: "false"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: legal-process-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: legal-process-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: legal-process-service
+        app.kubernetes.io/component: service
+    spec:
+      containers:
+        - name: legal-process-service
+          image: openbank-legal-process-service:dev
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: openbank-shared-config
+            - secretRef:
+                name: openbank-shared-secrets
+            - configMapRef:
+                name: legal-process-service-config
+          ports:
+            - name: http
+              containerPort: 8191
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: http
+          startupProbe:
+            httpGet:
+              path: /q/health/live
+              port: http
+            failureThreshold: 30
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: legal-process-service
+spec:
+  selector:
+    app.kubernetes.io/name: legal-process-service
+  ports:
+    - name: http
+      port: 8191
+      targetPort: http

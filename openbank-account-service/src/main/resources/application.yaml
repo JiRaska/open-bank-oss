@@ -421,6 +421,17 @@ authz:
           pem:
             certs: /mnt/party-tls/ca.crt
         protocols: TLSv1.3
+      legal-process-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/sca-tls/tls.crt
+              key: /mnt/sca-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/sca-tls/ca.crt
+        protocols: TLSv1.3
       sca-authority:
         # Re-read the client pair cert-manager rewrites before expiry (check-tls-certificate-reload.py).
         reload-period: 1h
@@ -438,3 +449,5 @@ authz:
         tls-configuration-name: sca-authority
       party-service:
         tls-configuration-name: party-authority
+      legal-process-service:
+        tls-configuration-name: legal-process-authority

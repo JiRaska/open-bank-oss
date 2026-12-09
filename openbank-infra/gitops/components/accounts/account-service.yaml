@@ -168,6 +168,12 @@ spec:
             # sca_rest_ext.rego's service-sca-shared-client-m2m rule.
             - name: SCA_SERVICE_URL
               value: https://sca-service.sca.svc:8443
+            # Court-notice verification uses account's named M2M identity over mTLS. The protected
+            # product UUID is provisioned with the catalog entry; approval fails closed if unset.
+            - name: LEGAL_PROCESS_SERVICE_URL
+              value: https://legal-process-service.legal-process.svc:8443
+            - name: OPENBANK_PROTECTED_ACCOUNT_PRODUCT_ID
+              valueFrom: {secretKeyRef: {name: account-service-protected-account, key: OPENBANK_PROTECTED_ACCOUNT_PRODUCT_ID, optional: false}}
             # Welcome bonus (sandbox only): on account activation, account-service initiates a
             # 100k CZK incoming credit via transaction-service (M2M openbank-services token).
             - name: TRANSACTION_SERVICE_URL

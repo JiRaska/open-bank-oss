@@ -1,0 +1,122 @@
+# Statutory ISDS inbox. No public ingress; account-service is the only evidence-verification caller.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: legal-process-service
+  namespace: legal-process
+  labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels: {app.kubernetes.io/name: legal-process-service}
+  template:
+    metadata:
+      annotations:
+        openbank.tech/policy-checksum: "300bb1491087f670"
+      labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: legal-process-service
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-pending
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8191}
+            - {name: https, containerPort: 8443}
+            - {name: management, containerPort: 8085}
+          env:
+            - {name: JDBC_URL, value: jdbc:postgresql://legal-process-db-rw.legal-process.svc:5432/openbank_legal_process}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: legal-process-db-app, key: password}}
+            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://keycloak.iam.svc:8080/realms/openbank}
+            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256}
+            - {name: LEGAL_INBOX_AUDIENCE, value: openbank-legal-process-service}
+            - {name: LEGAL_INBOX_MAILBOXES, value: statutory-inbox}
+            - {name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES, value: /mnt/internal-tls/tls.crt}
+            - {name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES, value: /mnt/internal-tls/tls.key}
+            - {name: QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES, value: /mnt/internal-tls/ca.crt}
+            - {name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD, value: 1h}
+            - {name: QUARKUS_HTTP_SSL_PORT, value: "8443"}
+            - {name: QUARKUS_HTTP_SSL_CLIENT_AUTH, value: required}
+            - {name: QUARKUS_HTTP_SSL_PROTOCOLS, value: TLSv1.3}
+            - {name: AUTHZ_ENFORCE, value: "true"}
+            - {name: LEGAL_ISDS_POLL_ENABLED, value: "false"}
+            - name: LEGAL_ISDS_AUTH_BASIC
+              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_ISDS_AUTH_BASIC, optional: false}}
+            - name: LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD
+              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD, optional: false}}
+            - {name: LEGAL_REPLY_SEND_ENABLED, value: "false"}
+            - {name: LEGAL_WORM_BACKEND, value: POSTGRES}
+            - {name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT, value: http://tempo.observability.svc:4317}
+            - {name: OTEL_TRACES_SAMPLER_ARG, value: "0.1"}
+          resources:
+            requests: {cpu: 150m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /q/health/ready, port: management}
+            initialDelaySeconds: 10
+          livenessProbe:
+            httpGet: {path: /q/health/live, port: management}
+            initialDelaySeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: internal-tls, mountPath: /mnt/internal-tls, readOnly: true}
+        - name: opa
+          image: docker.io/openpolicyagent/opa:1.21.1
+          args: [run, --server, --addr=0.0.0.0:8181, --log-level=info, --bundle, /bundle]
+          ports: [{name: opa, containerPort: 8181}]
+          readinessProbe:
+            httpGet: {path: "/health?bundles=true", port: 8181}
+            initialDelaySeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 101
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: opa-tmp, mountPath: /tmp}
+            - {name: opa-bundle, mountPath: /bundle/rest.rego, subPath: rest.rego, readOnly: true}
+            - {name: opa-bundle, mountPath: /bundle/legal_process_rest_ext.rego, subPath: legal_process_rest_ext.rego, readOnly: true}
+            - {name: opa-bundle, mountPath: /bundle/agents.rego, subPath: agents.rego, readOnly: true}
+            - {name: opa-bundle, mountPath: /bundle/agents/data.yaml, subPath: agents-data.yaml, readOnly: true}
+            - {name: opa-bundle, mountPath: /bundle/rules/data.yaml, subPath: rules-data.yaml, readOnly: true}
+            - {name: opa-bundle, mountPath: /bundle/.manifest, subPath: manifest.json, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: opa-tmp, emptyDir: {}}
+        - name: internal-tls
+          secret: {secretName: legal-process-internal-tls, optional: false}
+        - name: opa-bundle
+          configMap: {name: legal-process-opa-bundle}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: legal-process-service
+  namespace: legal-process
+  labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: legal-process-service}
+  ports:
+    - {name: http, port: 8191, targetPort: http}
+    - {name: https, port: 8443, targetPort: https}
+    - {name: management, port: 8085, targetPort: management}

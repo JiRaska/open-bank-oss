@@ -78,7 +78,8 @@ class LegalProcessPactFolderProviderVerificationTest {
         dataSource.connection.use { db ->
             db.prepareStatement(
                 "INSERT INTO legal_inbox_review (receipt_id, extraction_status, sender_reference) " +
-                    "VALUES (?, 'DRAFT', 'REF-PACT')",
+                    "VALUES (?, 'DRAFT', 'REF-PACT') ON CONFLICT (receipt_id) DO UPDATE SET " +
+                    "extraction_status = EXCLUDED.extraction_status, sender_reference = EXCLUDED.sender_reference",
             ).use { sql ->
                 sql.setObject(1, id)
                 check(sql.executeUpdate() == 1)
@@ -100,6 +101,16 @@ class LegalProcessPactFolderProviderVerificationTest {
     }
 
     private fun importSignedNotice(): UUID {
+        // A previous replay may have retained the same WORM evidence. Reuse that receipt; never
+        // truncate, delete or re-import a differently timestamped CMS signature over its identity.
+        dataSource.connection.use { db ->
+            db.prepareStatement(
+                "SELECT receipt_id FROM legal_delivery_inbox WHERE source_namespace = 'pact-inbox' AND delivery_id = ?",
+            ).use { sql ->
+                sql.setString(1, MESSAGE)
+                sql.executeQuery().use { rows -> if (rows.next()) return rows.getObject(1, UUID::class.java) }
+            }
+        }
         val source = pki.sign(TestPki.envelope(MESSAGE))
         val delivery = pki.sign(TestPki.deliveryXml(MESSAGE, 4, "2026-03-02T10:00:00+01:00", null))
         val downloads = IsdsSoapDownloads.usingTransport { endpoint, _ ->
