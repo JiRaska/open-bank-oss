@@ -43,9 +43,15 @@ class TruncatedMultipartIT {
 
     @Test
     fun `a complete multipart body is accepted`() {
+        val body =
+            "--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"note\"\r\n" +
+                "\r\n" +
+                "hello\r\n" +
+                "--$boundary--\r\n"
         given()
             .contentType("multipart/form-data; boundary=$boundary")
-            .body("--$boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhello\r\n--$boundary--\r\n")
+            .body(body.toByteArray())
             .post("/test-only/multipart-probe")
             .then()
             .statusCode(200)
@@ -55,7 +61,7 @@ class TruncatedMultipartIT {
     fun `a multipart body truncated before its closing boundary answers 400, not 500`() {
         given()
             .contentType("multipart/form-data; boundary=$boundary")
-            .body("--$boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhel")
+            .body("--$boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhel".toByteArray())
             .post("/test-only/multipart-probe")
             .then()
             .statusCode(400)
