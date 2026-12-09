@@ -59,7 +59,7 @@ spec:
               drop: ["ALL"]
           env:
             - name: REPLAY_PLAN_SHA256
-              value: "769370b98967f1a8f3f460b3e56e497dbf614f08ffcf4d5f82bf1cf26fd2840c"
+              value: "80825a511a12edaa730cef075fe715939ac120879010870a4f325f5418a319c1"
             - name: CLICKHOUSE_URL
               value: http://clickhouse.analytics.svc:8123
             - name: CLICKHOUSE_USER

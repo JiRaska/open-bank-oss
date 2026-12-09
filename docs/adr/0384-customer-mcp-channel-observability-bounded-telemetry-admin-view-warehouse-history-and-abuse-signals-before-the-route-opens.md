@@ -579,6 +579,51 @@ removed. In the sandbox the route stays closed until all pass.
 - **Order.** `kubectl get httproute,ingress -A | grep mcp` lists nothing until every line above
   holds, and the gate fails if one is added earlier.
 
+## Amendment — replacement consumer and the published v1 contract (2026-12-09)
+
+The closed consumer PR #18007 is replaced rather than reopened. Its replacement is stacked on the
+producer work in PR #18421; after #18421 merges, the replacement must be rebased onto current `main`
+so the producer commit disappears from its diff and only the consumer change remains. The rebase must
+also retain removal of the producer-only consumer-liveness allowlist entry.
+
+**The producer's `ToolCallFactV1` schema is authoritative.** It has exactly 13 required properties:
+`schemaVersion`, `eventId`, `occurredAt`, `channel`, `clientId`, `partyId`, `tool`, `capability`,
+`outcome`, `reason`, `latencyMs`, `responseBytes` and `synthetic`; additional properties are refused.
+Only `partyId`, `capability` and `reason` are nullable. `schemaVersion` is 1 and `channel` is
+`customer`. Outcome is `SUCCESS | DENIED | UNAVAILABLE | DOWNSTREAM_REJECTED`; reason is
+`NO_PARTY | GRANT_LOOKUP_UNAVAILABLE | REFUSED | REFUSED_UNAVAILABLE | DOWNSTREAM_REJECTED | null`.
+The sink derives decision and reject layer from outcome and reason. It does not accept the superseded
+`decision`, `rejectLayer`, `pageCount` or `windowDays` fields, and it never invents a missing event id
+or occurrence time. Consequently the earlier read-sweep indicator is not delivered: the wire contract
+has neither pages nor requested window days, and inferring either from latency or response size would
+fabricate a measurement.
+
+The channel pseudonym subject is **`MCP_PARTY`**, classified as behavioural and erasable. Its Transit
+key is **`<prefix>-mcp_party-<partyId>`** (default `<prefix> = analytics`), not the earlier
+`analytics-party-<partyId>` design. `McpPartyErasure` applies only a `PARTY_ERASED` fact received on
+`openbank.party.events`; the existing `PARTY` KYC legal hold is unchanged. Tombstone, cache-eviction,
+key-deletion and post-creation race-cleanup ordering is part of the control, not an implementation
+detail that may be dropped during review.
+
+Tool calls go only to 90-day `silver_mcp_tool_calls`; per-party abuse rows also expire after 90 days.
+Connection lifecycle and proposal facts enter bronze through allowlisted projections. The durable
+sink-internal `erased_subjects` tombstone has no TTL and is not a report. The persistent-failure
+SmallRye DLQ retains the original record, including its raw party UUID, for 30 days; malformed-record
+quarantine is separate and redacts the body. This distinction must remain in operations and compliance
+documentation.
+
+The per-party REST activity lookup described earlier in D3 is **not** in the replacement consumer
+scope. Eight governed admin-ui reports cover daily activity, reject mix, client scorecard, connection
+cohorts, proposal funnel, thresholded per-party abuse, key reuse and grant bursts. Registry governance
+is the admin read path, not a claim about unrelated direct ClickHouse grants.
+
+Deployment is two stages. The replacement ships code, channel declaration, schema, DLQ and ACLs for
+both the interim `openbank-analytics-sink` and target `analytics-sink-mcp` groups, with MCP ingest off.
+After an image containing the channel deploys, a separate follow-up adds its `group.id` and
+`auto.offset.reset` to `analytics-sink-msg-override`; only then is ingest enabled with verified
+ClickHouse and Vault bindings. Rollback disables the flag or rolls back the image and never deletes
+tombstones, Vault keys or DLQ evidence.
+
 ## Delivery status
 
 The repository includes bounded customer tool metrics, a capped client-label allowlist and an
