@@ -452,8 +452,9 @@ markers. Entries recorded before this section adopted fragments follow the block
   API routes continue to authenticate with the existing bearer and service-account checks.
   **Rollout:** the owner verifies the actual Keycloak authority certificate chain before the
   listener change ships. Balance uses server-only TLS. After the listener and MCP ingress have
-  been verified and the new MCP client certificate is ready, a separate GitOps change switches the
-  MCP client to HTTPS. A full day of successful traffic with no potential refusals gates enforcement
+  been verified and the new MCP client certificate is ready, the separate client-switch phase
+  mounts that identity and switches the MCP client to HTTPS. The guard stays in `report`; a full
+  day of successful traffic with no potential refusals gates the later enforcement change
   (runbook `docs/runbooks/mcp-transport-mtls-cutover.md`).
   **Residual:** shared-CA issuance leaves the SAN pin dependent on certificate issuer policy.
   The bearer and service-account checks continue to enforce request identity. A dedicated issuer

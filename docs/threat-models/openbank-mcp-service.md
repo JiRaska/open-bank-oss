@@ -688,10 +688,11 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 - **2026-12-02** — The Delegation REST client gains configuration for a dedicated client
   certificate on the HTTPS hop (ADR-0383 D3). The first phase provisions the certificate and
-  TLS configuration while keeping the existing URL. A separate GitOps change mounts the new
-  material and switches the client to HTTPS after verifying Delegation ingress. Enforcement
-  follows observed successful traffic. The ASVS V9.1 plaintext baseline entry stays until the
-  client switches transports.
+  TLS configuration while keeping the existing URL. The separate client-switch phase mounts the
+  new material, projects the TLS bucket as `application.yaml`, selects `delegation-mtls` and
+  switches the client to HTTPS after verifying Delegation ingress. It retires only the
+  mcp-service to Delegation ASVS V9.1 plaintext baseline entry. Enforcement remains a later
+  change gated by observed successful traffic.
 
 - **2026-12-02 (ADR-0383 D5, #16847; C-S4 go-live blocker, phase 1)** — Dedicated CA for the edge gateway's client identity. Gitops only.
   - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN comes from the `openbank-ca` ClusterIssuer, so any
