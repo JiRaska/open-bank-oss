@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.51.0...ledger-service-v1.52.0) (2026-12-09)
+
+
+### Features
+
+* **ledger:** add restriction permit lifecycle API ([#18401](https://github.com/JiRaska/open-bank-oss/issues/18401)) ([689ca00](https://github.com/JiRaska/open-bank-oss/commit/689ca00008f6249debbdb30fa2360405324f8269))
+
 ## [1.51.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.50.0...ledger-service-v1.51.0) (2026-12-08)
 
 
