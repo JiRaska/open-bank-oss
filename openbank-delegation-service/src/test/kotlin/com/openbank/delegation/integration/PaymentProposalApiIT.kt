@@ -15,10 +15,14 @@ import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.ProposalActor
+import com.openbank.delegation.domain.model.ProposalFraudEvidence
+import com.openbank.delegation.infrastructure.client.FraudProposalAssessmentAdapter
 import com.openbank.delegation.infrastructure.client.RestResourceOwnershipClient
 import com.openbank.delegation.it.PostgresTestResource
+import com.openbank.libs.fincrime.FraudVerdict
 import io.micrometer.core.instrument.MeterRegistry
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusMock
@@ -1084,6 +1088,59 @@ class PaymentProposalApiIT {
         assertThat(count("approved")).isEqualTo(before + 1)
         assertThat(outboxCount(id, "PaymentProposalApproved")).isEqualTo(1)
         assertThat(outboxCount(id, "PaymentProposalExecuted")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `approval commits checked mandate and fraud evidence with one outbox event`() {
+        val evidence = ProposalFraudEvidence.Assessed(
+            FraudVerdict.ALLOW,
+            "v4",
+            FraudVerdict.CHALLENGE,
+            40,
+            listOf("NEW_PAYEE", "HASTY_APPROVAL"),
+            "mcp-channel-rules-v1",
+        )
+        val fraud = mockk<FraudProposalAssessmentAdapter>()
+        coEvery { fraud.assess(any(), any()) } returns evidence
+        QuarkusMock.installMockForType(fraud, FraudProposalAssessmentAdapter::class.java)
+        val id = seedProposal(grant = seedGrant().also { seedMandate(it) })
+        val hash = hashOf(id)
+
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+
+        jdbc().use { connection ->
+            connection.prepareStatement(
+                """
+                select p.status, p.checked_mandate_id is not null, p.fraud_evidence_status,
+                       p.fraud_verdict, p.fraud_shadow_verdict, p.fraud_shadow_score, o.payload
+                  from delegation_payment_proposals p
+                  join delegation_outbox o on o.aggregate_id = p.id and o.event_type = 'PaymentProposalApproved'
+                 where p.id = ?
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setObject(1, id)
+                statement.executeQuery().use { row ->
+                    assertThat(row.next()).isTrue()
+                    assertThat(row.getString(1)).isEqualTo("APPROVED")
+                    assertThat(row.getBoolean(2)).isTrue()
+                    assertThat(row.getString(3)).isEqualTo("ASSESSED")
+                    assertThat(row.getString(4)).isEqualTo("ALLOW")
+                    assertThat(row.getString(5)).isEqualTo("CHALLENGE")
+                    assertThat(row.getInt(6)).isEqualTo(40)
+                    assertThat(row.getString(7)).contains("\"fraudEvidence\"").contains("\"shadowScore\":40")
+                    assertThat(row.next()).isFalse()
+                }
+            }
+        }
+        coVerify(exactly = 1) { fraud.assess(any(), any()) }
     }
 
     @Test

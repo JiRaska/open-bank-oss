@@ -79,6 +79,15 @@ allowed_reasons contains "service-fraud-scoring" if {
 	input.action == "fraud.score"
 }
 
+# Proposal approval evidence calls the SAME scoring route under delegation-service's dedicated
+# client. The observation is persisted and returned as mcpShadow; this grant opens no new action
+# and no customer-edge or summary access.
+allowed_reasons contains "service-delegation-fraud-scoring" if {
+    input.principal.type == "HUMAN"
+    machine_named("service-account-openbank-delegation")
+    input.action == "fraud.score"
+}
+
 # Fail-closed veto for the customer-edge M2M identity on fraud.score (#3734). The
 # service-account exclusion on operator-fraud-write is NOT sufficient by itself:
 # rules.yaml's role_action_matrix grants fraud.score to ROLE_OPERATOR, and base
