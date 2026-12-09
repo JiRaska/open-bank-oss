@@ -50,7 +50,7 @@ class CatalogPackSeeder(
         require(manifest.path("pack").asText() == pack) {
             "$resource declares pack '${manifest.path("pack").asText()}'"
         }
-        return manifest.path("schemas").map { entry ->
+        return manifest.path("schemas").values().map { entry ->
             PackSchema(
                 pack = pack,
                 id = entry.path("id").asText(),

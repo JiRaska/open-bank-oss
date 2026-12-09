@@ -4,7 +4,6 @@
 
 package com.openbank.psd2.infrastructure.rest
 
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.idempotency.IdempotencyRecord
 import com.openbank.libs.idempotency.IdempotencyStore
@@ -39,7 +38,7 @@ class ConsentResourceTest {
 
     private val consentMgmt = mockk<ConsentManagementUseCase>()
     private val idempotencyStore = mockk<IdempotencyStore>()
-    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
     private val resource = ConsentResource(consentMgmt, idempotencyStore, objectMapper)
 
     private fun ctxWithTpp(tppId: String?, tppName: String? = null): ContainerRequestContext {

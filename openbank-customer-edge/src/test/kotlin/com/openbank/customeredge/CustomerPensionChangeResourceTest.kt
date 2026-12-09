@@ -260,7 +260,7 @@ class CustomerPensionChangeResourceTest {
         val body = json(response)
         assertThat(response.status).isEqualTo(422)
         assertThat(body["code"].asText()).isEqualTo("INCONSISTENT_ANSWERS")
-        assertThat(body["inconsistencies"][0]["questions"].map { it.asText() }).containsExactly("q1", "q2")
+        assertThat(body["inconsistencies"][0]["questions"].values().map { it.asText() }).containsExactly("q1", "q2")
         assertThat(response.entity as String).doesNotContain("debug")
     }
 

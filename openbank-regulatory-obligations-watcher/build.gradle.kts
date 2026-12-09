@@ -18,10 +18,9 @@ dependencies {
     implementation(libs.quarkus.flyway)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // The register is parsed, not grepped. Version comes from the Quarkus BOM.
-    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml")
+    implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
     // Apache-2.0 shared libs (ADR-0136): LlmGatewayPort (ADR-0174), SafeHttpClient (ADR-0320),
     // DomainMetrics workflow liveness (ADR-0237).
     implementation(project(":openbank-libs-domain"))

@@ -22,7 +22,7 @@ import java.time.LocalDate
  * sum of all four; the YTD P&L only of the 2025 months.
  */
 class CompanyBooksCalculatorTest {
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     private fun load(name: String): FrozenTrialBalanceDto = mapper.readValue(
         CompanyBooksCalculatorTest::class.java.classLoader.getResource("company-ledger/$name.json")!!.readText(),

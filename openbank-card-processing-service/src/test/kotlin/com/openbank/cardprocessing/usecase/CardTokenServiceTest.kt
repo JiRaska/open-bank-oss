@@ -4,9 +4,7 @@
 
 package com.openbank.cardprocessing.usecase
 
-import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.cardprocessing.application.port.`in`.ChangeTokenStatusCommand
 import com.openbank.cardprocessing.application.port.`in`.ProvisionTokenCommand
 import com.openbank.cardprocessing.application.port.out.CardIssuerUnavailableException
@@ -66,7 +64,7 @@ class CardTokenServiceTest {
     private val registrations = mockk<CardTokenRegistrationRepository>()
     private val cards = mockk<CardLookupPort>()
     private val metrics = mockk<CardLifecycleMetricsPort>(relaxed = true)
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     // The real simulator, not a mock: it is the binding this repository ships, and a mock would let
     // the reconcile and terminal-status paths pass without the port ever being exercised.

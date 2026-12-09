@@ -102,12 +102,12 @@ class NetWorthComposerTest {
         assertThat(loans.path("status").asText()).isEqualTo("UNAVAILABLE")
         assertThat(loans.path("leaves")).isEmpty()
         assertThat(root.path("totals").path("complete").asBoolean()).isFalse()
-        assertThat(root.path("totals").path("missingBranches").map { it.asText() }).contains("LOANS")
+        assertThat(root.path("totals").path("missingBranches").values().map { it.asText() }).contains("LOANS")
 
         // And the decisive one: the mortgage must NOT have been netted off as zero. Had the branch
         // contributed zero, this would read 5 150 000 and look like a perfectly good answer.
         assertThat(czk(root)).isEqualByComparingTo("5150000.00")
-        assertThat(root.path("totals").path("contributingBranches").map { it.asText() })
+        assertThat(root.path("totals").path("contributingBranches").values().map { it.asText() })
             .doesNotContain("LOANS")
     }
 
@@ -202,7 +202,7 @@ class NetWorthComposerTest {
     @Test
     fun `every leaf names the service that answered for it`() {
         val root = composer(healthyUpstream()).compose(party)
-        val sources = root.path("branches").flatMap { b -> b.path("leaves").map { it.path("owningService").asText() } }
+        val sources = root.path("branches").flatMap { b -> b.path("leaves").values().map { it.path("owningService").asText() } }
 
         assertThat(sources).isNotEmpty
         assertThat(sources).allSatisfy { assertThat(it).isNotBlank() }

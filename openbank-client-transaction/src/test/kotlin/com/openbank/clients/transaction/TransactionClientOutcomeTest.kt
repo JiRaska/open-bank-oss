@@ -5,7 +5,6 @@
 package com.openbank.clients.transaction
 
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.sun.net.httpserver.HttpServer
@@ -42,7 +41,7 @@ import java.util.UUID
  */
 class TransactionClientOutcomeTest {
 
-    private val mapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonObjectMapper()
     private val client = ClientBuilder.newBuilder().register(JsonReader(mapper)).build()
     private lateinit var server: HttpServer
     private var status = 201

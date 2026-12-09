@@ -4,8 +4,7 @@
 
 package com.openbank.securityscanner.application
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.SerializationFeature
+import tools.jackson.databind.cfg.DateTimeFeature
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.security.application.port.out.IctIncidentRepository
 import com.openbank.securityscanner.domain.IctIncident
@@ -44,9 +43,7 @@ class IctIncidentServiceBehaviourTest {
     // WRITE_DATES_AS_TIMESTAMPS enabled, so an Instant goes on the wire as an epoch float
     // ("1.7868744E9") instead of ISO-8601. Quarkus disables it on the mapper it injects, so the
     // test mapper has to disable it too or it asserts against a wire format nothing produces.
-    private val objectMapper = ObjectMapper()
-        .findAndRegisterModules()
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
     private val repository = mockk<IctIncidentRepository>()
     private val service = IctIncidentService(objectMapper, clock, repository)
 

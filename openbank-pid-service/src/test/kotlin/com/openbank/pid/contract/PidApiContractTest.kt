@@ -317,7 +317,7 @@ class PidApiContractTest {
     @TestSecurity(user = "contract-test", roles = ["ROLE_OPERATOR"])
     fun `the deprecated risk field is optional on the wire and a new party remains unrated`() {
         val schema = requestSchema(KYC_PATH, "put")
-        assertThat(schema.path("required").map { it.asText() }).doesNotContain("amlRiskScore")
+        assertThat(schema.path("required").values().map { it.asText() }).doesNotContain("amlRiskScore")
         assertThat(schema.at("/properties/amlRiskScore/deprecated").asBoolean()).isTrue()
         assertThat(schema.at("/properties/kycLevel/enum").map { it.asText() }).contains("ENHANCED")
 

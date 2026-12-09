@@ -277,11 +277,11 @@ internal object PensionProjection {
             "fundStrategy" to attributes.text("fundStrategy"),
             "currency" to attributes.text("currency"),
             "riskClass" to attributes.int("riskClass"),
-            "permittedProviderTypes" to attributes.path("permittedProviderTypes").map { it.asText() },
+            "permittedProviderTypes" to attributes.path("permittedProviderTypes").values().map { it.asText() },
             "feeSchedule" to objectOf(attributes.path("feeSchedule")),
             "contributionLimits" to objectOf(attributes.path("contributionLimits")),
             "sfdrArticle" to attributes.path("sustainability").text("sfdrArticle"),
-            "requiredDocuments" to attributes.path("requiredDocuments").map { it.asText() },
+            "requiredDocuments" to attributes.path("requiredDocuments").values().map { it.asText() },
             "reviewStatus" to attributes.text("reviewStatus"),
         )
     }
@@ -359,8 +359,8 @@ internal object PensionProjection {
  * when it hands the linking to the app and when it consumes the challenge.
  */
 internal object PensionScaLinking {
-    private val canonical = EdgeJson.mapper.copy()
-        .configure(tools.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+    private val canonical = (EdgeJson.mapper as tools.jackson.databind.json.JsonMapper).rebuild()
+        .configure(tools.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true).build()
 
     fun of(operation: String, contractId: UUID, payload: Any): Map<String, String> {
         val document = mapOf("operation" to operation, "contractId" to contractId.toString(), "payload" to payload)

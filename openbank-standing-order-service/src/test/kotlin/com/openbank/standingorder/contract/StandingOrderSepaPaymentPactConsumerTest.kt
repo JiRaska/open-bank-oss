@@ -13,7 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.SerializationFeature
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.standingorder.infrastructure.client.CreateSepaPaymentRequest
 import com.openbank.standingorder.infrastructure.client.SepaPaymentClient
 import io.restassured.RestAssured.given
@@ -137,7 +137,7 @@ class StandingOrderSepaPaymentPactConsumerTest {
         /** LITERAL, retyped from sepa-payment's `SepaPaymentResource` — never derived from the client. */
         const val EXPECTED_PAYMENTS_PATH = "/api/v1/sepa-payments"
 
-        val MAPPER = jacksonObjectMapper().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        val MAPPER = jacksonMapperBuilder().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
 
         /** This client declares the route on the method, not the interface. */
         fun clientDerivedPaymentsPath(): String {

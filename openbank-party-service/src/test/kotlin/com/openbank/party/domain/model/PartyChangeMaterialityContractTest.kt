@@ -4,7 +4,7 @@
 
 package com.openbank.party.domain.model
 
-import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.cfg.DateTimeFeature
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -31,8 +31,7 @@ class PartyChangeMaterialityContractTest {
     // written against it would assert a wire shape no consumer ever receives (Quarkus defaults
     // `quarkus.jackson.write-dates-as-timestamps` to false). The `Z` assertion below is the one
     // that caught it; `PartyOutboxWriteIT` re-asserts it against the real serialized outbox row.
-    private val mapper = ObjectMapper().findAndRegisterModules()
-        .disable(tools.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().disable(tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
     private val at = Instant.parse("2026-08-14T08:00:00Z")
 
     private fun party() = Party(

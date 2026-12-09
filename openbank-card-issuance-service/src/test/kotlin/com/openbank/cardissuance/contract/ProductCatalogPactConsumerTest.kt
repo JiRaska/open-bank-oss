@@ -14,7 +14,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.cardissuance.infrastructure.client.ProductCardConfigResponse
 import com.openbank.cardissuance.infrastructure.client.ProductCatalogClient
 import org.assertj.core.api.Assertions.assertThat
@@ -80,7 +80,7 @@ import jakarta.ws.rs.Path as JaxrsPath
 @PactTestFor(providerName = "openbank-product-catalog", pactVersion = PactSpecVersion.V3)
 class ProductCatalogPactConsumerTest {
 
-    private val mapper: ObjectMapper = ObjectMapper().registerKotlinModule()
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     @Pact(consumer = "openbank-card-issuance-service", provider = "openbank-product-catalog")
     fun cardEnabledProductPact(builder: PactDslWithProvider): RequestResponsePact = builder

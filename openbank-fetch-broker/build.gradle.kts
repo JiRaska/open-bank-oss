@@ -10,10 +10,9 @@ plugins {
 dependencies {
     implementation(libs.quarkus.opentelemetry)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // agents.yaml is parsed, not grepped (ADR-0387 D1). Version comes from the Quarkus BOM.
-    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml")
+    implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
     // In-cluster PDF text extraction (ADR-0387 D3) — already in the catalog for document-service.
     implementation(libs.pdfbox)
     // Apache-2.0 shared libs (ADR-0136): SafeHttpClient/EgressPolicy (ADR-0320), the shared PDP

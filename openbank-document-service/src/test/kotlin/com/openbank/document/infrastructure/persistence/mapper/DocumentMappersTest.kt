@@ -5,8 +5,7 @@
 package com.openbank.document.infrastructure.persistence.mapper
 
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.document.domain.model.CeremonyStatus
 import com.openbank.document.domain.model.Document
 import com.openbank.document.domain.model.DocumentStatus
@@ -31,7 +30,7 @@ import java.util.UUID
  */
 class DocumentMappersTest {
 
-    private val mapper: ObjectMapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonObjectMapper()
     private val now: Instant = Instant.now().truncatedTo(ChronoUnit.MILLIS)
 
     private fun template() = DocumentTemplate(

@@ -6,7 +6,6 @@ package com.openbank.risk.integration
 
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.lendingLoan
@@ -39,7 +38,7 @@ class RiskCapitalApiIT {
     @Inject
     lateinit var lending: FakeLendingPort
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     @Inject
     lateinit var treasury: com.openbank.risk.application.port.out.TreasuryDealBook
@@ -124,7 +123,7 @@ class RiskCapitalApiIT {
         assertThat(body["ratiosNotComputable"].isNull).isTrue()
 
         // 1000 "Cash and Cash Equivalents" is NOT mapped: listed, never counted.
-        assertThat(body["unclassified"].map { it["glAccountCode"].asText() }).containsExactly("1000")
+        assertThat(body["unclassified"].values().map { it["glAccountCode"].asText() }).containsExactly("1000")
 
         val a = body["assumptions"]
         assertThat(a["scope"].asText()).startsWith("EU CRR SA weights")
@@ -194,7 +193,7 @@ class RiskCapitalApiIT {
         assertThat(fx["rate"].decimalValue()).isEqualByComparingTo("24.335")
         assertThat(fx["fixingDate"].asText()).isEqualTo("2026-09-25")
         assertThat(fx["source"].asText()).isEqualTo("CNB")
-        assertThat(body["currencies"].map { it["currency"].asText() }).containsExactly("CZK", "EUR")
+        assertThat(body["currencies"].values().map { it["currency"].asText() }).containsExactly("CZK", "EUR")
         assertThat(body["assumptions"]["currencyAggregation"].asText()).contains("ČNB fixing")
     }
 
@@ -230,7 +229,7 @@ class RiskCapitalApiIT {
         lending.loans = listOf(loan)
         val body = capital(snapshot("2026-09-06", "TIED_OUT"))
 
-        assertThat(body["unclassified"].map { it["glAccountCode"].asText() }).isEmpty()
+        assertThat(body["unclassified"].values().map { it["glAccountCode"].asText() }).isEmpty()
         assertThat(body["totalNotStated"].isNull).isTrue()
         val total = body["total"]
         assertThat(total["currency"].asText()).isEqualTo("CZK")
@@ -252,7 +251,7 @@ class RiskCapitalApiIT {
         assertThat(body["ownFundsRequirement"].decimalValue()).isEqualByComparingTo("2195.86")
         // EU-specific: under bcbs-d424-sa the loan is "retail" (d424 ¶57) and citations are d424 ¶.
         assertThat(total["lines"].all { it["citation"].asText().startsWith("CRR Art. ") }).isTrue()
-        assertThat(total["lines"].map { it["glAccountCode"].asText() })
+        assertThat(total["lines"].values().map { it["glAccountCode"].asText() })
             .doesNotContain("1400", "1990", "1991", "1995")
     }
 

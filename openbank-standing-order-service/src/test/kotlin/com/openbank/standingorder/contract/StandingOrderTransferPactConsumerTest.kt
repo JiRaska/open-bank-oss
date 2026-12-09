@@ -12,9 +12,8 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.clients.transaction.api.TransactionsApi
 import com.openbank.clients.transaction.model.InitiateTransactionRequest
 import com.openbank.standingorder.infrastructure.client.TransactionServiceClient
@@ -83,10 +82,10 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-transaction-service", pactVersion = PactSpecVersion.V3)
 class StandingOrderTransferPactConsumerTest {
 
-    private val mapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
+    private val mapper = jacksonMapperBuilder()
+
         // Quarkus' mapper writes java.time as ISO strings; the bare test mapper would write an array.
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
 
     /**
      * Exactly what `StandingOrderDueConsumer.executeDomesticOrInternal` builds for a resolved

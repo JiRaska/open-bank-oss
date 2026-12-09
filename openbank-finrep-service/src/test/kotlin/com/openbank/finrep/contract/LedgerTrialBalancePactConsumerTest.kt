@@ -84,7 +84,7 @@ import java.time.LocalDate
 @PactTestFor(providerName = "openbank-ledger-service", pactVersion = PactSpecVersion.V3)
 class LedgerTrialBalancePactConsumerTest {
 
-    private val json = jacksonObjectMapper().findAndRegisterModules()
+    private val json = jacksonObjectMapper()
 
     @Pact(consumer = "openbank-finrep-service", provider = "openbank-ledger-service")
     fun trialBalanceWithEntriesPact(builder: PactDslWithProvider): RequestResponsePact = builder

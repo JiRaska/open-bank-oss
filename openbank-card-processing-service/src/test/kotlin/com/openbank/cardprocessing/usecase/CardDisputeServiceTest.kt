@@ -4,9 +4,7 @@
 
 package com.openbank.cardprocessing.usecase
 
-import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.cardprocessing.application.port.`in`.OpenDisputeCommand
 import com.openbank.cardprocessing.application.port.`in`.RefreshDisputeCommand
 import com.openbank.cardprocessing.application.port.`in`.SubmitEvidenceCommand
@@ -68,7 +66,7 @@ class CardDisputeServiceTest {
     private val cases = mockk<CardDisputeCaseRepository>()
     private val authorizations = mockk<CardAuthorizationRepository>()
     private val metrics = mockk<CardLifecycleMetricsPort>(relaxed = true)
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
     private val simulator = SimulatedDisputeAdapter(clock)
 
     private fun service(port: DisputePort = simulator) =

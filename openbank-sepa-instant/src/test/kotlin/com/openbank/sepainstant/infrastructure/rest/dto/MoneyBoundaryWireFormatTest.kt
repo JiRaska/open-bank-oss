@@ -4,9 +4,7 @@
 
 package com.openbank.sepainstant.infrastructure.rest.dto
 
-import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.domain.money.InvalidMoneyException
 import com.openbank.libs.domain.money.Money
 import com.openbank.sepainstant.domain.event.SctInstPaymentSubmitted
@@ -29,7 +27,7 @@ import java.util.UUID
  */
 class MoneyBoundaryWireFormatTest {
 
-    private val json = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val json = jacksonObjectMapper()
     private val mapper = SctInstMapper()
     private val now = OffsetDateTime.parse("2026-10-03T10:00:00Z")
 

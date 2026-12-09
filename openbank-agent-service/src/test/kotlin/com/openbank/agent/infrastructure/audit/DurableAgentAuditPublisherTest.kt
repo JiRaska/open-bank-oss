@@ -31,7 +31,7 @@ class DurableAgentAuditPublisherTest {
             )
         every { outbox.enqueue(any(), any()) } returns Unit
 
-        DurableAgentAuditPublisher(outbox, jacksonObjectMapper().findAndRegisterModules()).publish(event)
+        DurableAgentAuditPublisher(outbox, jacksonObjectMapper()).publish(event)
 
         verify {
             outbox.enqueue(
@@ -57,7 +57,7 @@ class DurableAgentAuditPublisherTest {
                 )
             every { outbox.enqueue(any(), any()) } returns Unit
 
-            DurableAgentAuditPublisher(outbox, jacksonObjectMapper().findAndRegisterModules()).publish(event)
+            DurableAgentAuditPublisher(outbox, jacksonObjectMapper()).publish(event)
 
             verify {
                 outbox.enqueue(

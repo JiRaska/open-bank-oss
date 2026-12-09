@@ -12,10 +12,9 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.cardprocessing.infrastructure.client.CardClearingLedgerKey
 import com.openbank.cardprocessing.infrastructure.client.TransactionServiceClient
@@ -65,11 +64,11 @@ class CardClearingTransactionPactConsumerTest {
 
     // The real REST client ignores unknown properties (Quarkus default); bind the same way, since
     // transaction-service answers with many more fields than this consumer reads.
-    private val mapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
+    private val mapper = jacksonMapperBuilder()
+
         // Quarkus' mapper writes java.time as ISO strings; the bare test mapper would write an array.
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
 
     /** Exactly what `TransactionLedgerPostingAdapter.postClearedSpend` builds for a 123.45 CZK clearing. */
     private val clearingDebit = InitiateTransactionRequest(

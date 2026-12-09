@@ -61,7 +61,7 @@ class AuthorizationRequestFactoryTest {
         assertThat(p["nonce"]).isEqualTo("nonce-xyz")
         assertThat(p["state"]).isEqualTo("tx-42")
         val pd = mapper.readTree(p["presentation_definition"])
-        val paths = pd["input_descriptors"][0]["constraints"]["fields"].map { it["path"][0].asText() }
+        val paths = pd["input_descriptors"][0]["constraints"]["fields"].values().map { it["path"][0].asText() }
         assertThat(paths).containsExactlyInAnyOrder("$.given_name", "$.family_name", "$.birthdate")
     }
 

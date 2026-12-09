@@ -26,8 +26,7 @@ dependencies {
     testImplementation(libs.pact.provider)
     // consumer: AmlCaseStatusPactConsumerTest publishes the context→aml consumer contract
     testImplementation(libs.pact.consumer)
-    testImplementation(libs.jackson.module.kotlin)
-    testImplementation(libs.jackson.datatype.jsr310)
+    testImplementation(libs.jackson3.module.kotlin)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
     testImplementation(project(":openbank-libs-testing"))
 }

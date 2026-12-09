@@ -25,8 +25,7 @@ dependencies {
     implementation(libs.quarkus.cache)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
     testImplementation(libs.mockk)
@@ -48,7 +47,7 @@ dependencies {
     // KycCasePageApiContractTest PARSES the committed openapi.yaml (#8163) rather than grepping it.
     // Unversioned: the Quarkus BOM is already on the test classpath (testImplementation extends
     // implementation), so the YAML dataformat cannot drift from the runtime's Jackson.
-    testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml")
+    testImplementation("tools.jackson.dataformat:jackson-dataformat-yaml")
     // Shared, secret-free lifecycle evidence collected into the Test Intelligence envelope in CI.
     testImplementation(project(":openbank-libs-testing"))
 }

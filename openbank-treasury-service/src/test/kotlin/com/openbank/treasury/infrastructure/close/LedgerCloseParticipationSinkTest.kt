@@ -47,7 +47,7 @@ class LedgerCloseParticipationSinkTest {
         assertThat(json.path("journalsPosted").asInt()).isEqualTo(2)
         assertThat(json.path("itemsProcessed").asInt()).isEqualTo(3)
         assertThat(json.path("exercisedJobs").isArray).isTrue()
-        assertThat(json.path("exercisedJobs").map { it.asText() }).containsExactly("accrual")
+        assertThat(json.path("exercisedJobs").values().map { it.asText() }).containsExactly("accrual")
     }
 
     @Test

@@ -24,8 +24,7 @@ dependencies {
     implementation(libs.quarkus.flyway)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // Shared TemporalConfig + TemporalClientProducer (ADR-0209 D1, #2572).
     implementation(project(":openbank-libs-temporal"))
     implementation("io.temporal:temporal-sdk:1.25.1")
@@ -35,6 +34,8 @@ dependencies {
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.mockk)
     testImplementation(project(":openbank-libs-testing"))
+    // Temporal payload conversion remains on Jackson 2.
+    testImplementation(libs.jackson2.module.kotlin)
     testImplementation(libs.testcontainers.postgresql)
     // Git-pact for the Admin UI's bounded operator trigger (ADR-0063): the
     // consumer shape and provider replay protect the 202/workflowId contract.

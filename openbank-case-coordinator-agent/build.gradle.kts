@@ -25,8 +25,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.reactive)
     // ADR-0244 D7: case outbox dispatches onto the proposal-events topic.
     implementation(libs.quarkus.smallrye.kafka)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // Shared TemporalConfig + TemporalClientProducer (ADR-0209 D1, #2572).
     implementation(project(":openbank-libs-temporal"))
     implementation("io.temporal:temporal-sdk:1.25.1")
@@ -37,6 +36,8 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(project(":openbank-libs-testing"))
+    // Temporal payload conversion remains on Jackson 2.
+    testImplementation(libs.jackson2.module.kotlin)
     // Phase 2 (#4185): git-pact for the admin-ui read contract — consumer test generates
     // pacts/openbank-admin-ui-openbank-case-coordinator-agent.json, provider replays it (ADR-0063).
     testImplementation(libs.pact.consumer)

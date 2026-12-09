@@ -4,10 +4,9 @@
 
 package com.openbank.interest.infrastructure.adapter
 
-import tools.jackson.core.JsonProcessingException
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.interest.application.port.out.CatalogRevisionIrPort
 import com.openbank.interest.application.port.out.CatalogRevisionMismatchException
 import com.openbank.interest.application.port.out.CatalogRevisionUnavailableException
@@ -33,9 +32,8 @@ import java.util.UUID
 @ApplicationScoped
 class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogClient) : CatalogRevisionIrPort {
 
-    private val mapper = ObjectMapper()
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-        .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS).build()
 
     override suspend fun fetch(revisionId: String): StoredRevisionIr = try {
         parse(revisionId, catalog.revisionJson(UUID.fromString(revisionId)).awaitSuspending())
@@ -43,7 +41,7 @@ class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogC
         throw CatalogRevisionUnavailableException("catalog answered HTTP ${e.response?.status}", e)
     } catch (e: ProcessingException) {
         throw CatalogRevisionUnavailableException("catalog unreachable", e)
-    } catch (e: JsonProcessingException) {
+    } catch (e: JacksonException) {
         throw CatalogRevisionUnavailableException("catalog returned an unreadable revision", e)
     }
 

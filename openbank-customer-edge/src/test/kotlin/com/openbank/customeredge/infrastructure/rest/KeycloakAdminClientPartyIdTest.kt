@@ -23,11 +23,11 @@ class KeycloakAdminClientPartyIdTest {
             "enabled":true,"attributes":{"locale":["cs"],"party_id":["old"]}}"""
         val out = mapper.readTree(client.withPartyId(user, "11111111-1111-4111-8111-111111111111"))
         assertThat(
-            out["attributes"]["party_id"].map {
+            out["attributes"]["party_id"].values().map {
                 it.asText()
             },
         ).containsExactly("11111111-1111-4111-8111-111111111111")
-        assertThat(out["attributes"]["locale"].map { it.asText() }).containsExactly("cs")
+        assertThat(out["attributes"]["locale"].values().map { it.asText() }).containsExactly("cs")
         listOf("username", "email", "firstName", "lastName").forEach {
             assertThat(out[it]).`as`(it).isEqualTo(mapper.readTree(user)[it])
         }
@@ -56,7 +56,7 @@ class KeycloakAdminClientPartyIdTest {
     @Test
     fun `a user without attributes gets the attribute map`() {
         val out = mapper.readTree(client.withPartyId("""{"id":"u1","email":"a@b.c"}""", "p"))
-        assertThat(out["attributes"]["party_id"].map { it.asText() }).containsExactly("p")
+        assertThat(out["attributes"]["party_id"].values().map { it.asText() }).containsExactly("p")
         assertThat(out["email"].asText()).isEqualTo("a@b.c")
     }
 }

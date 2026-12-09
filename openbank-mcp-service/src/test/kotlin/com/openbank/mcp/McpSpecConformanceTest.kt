@@ -200,7 +200,7 @@ class McpSpecConformanceTest {
 
     @Test
     fun `tool names are unique, since a client keys its tool table by name`() {
-        val names = bodyOf(send(request("tools/list"))).path("result").path("tools").map { it.path("name").asText() }
+        val names = bodyOf(send(request("tools/list"))).path("result").path("tools").values().map { it.path("name").asText() }
         assertThat(names).doesNotHaveDuplicates()
     }
 

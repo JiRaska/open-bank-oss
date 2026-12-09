@@ -52,7 +52,7 @@ class DelegatedActionAuditChainIT {
 
     private fun consumerFor(): AuditConsumer = consumer.also {
         it.repo = repository
-        it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+        it.objectMapper = jacksonObjectMapper()
         it.clock = java.time.Clock.systemUTC()
     }
 

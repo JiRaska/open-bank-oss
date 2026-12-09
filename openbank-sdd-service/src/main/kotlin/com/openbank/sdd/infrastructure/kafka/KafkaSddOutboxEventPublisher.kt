@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.sdd.infrastructure.kafka
 
-import tools.jackson.core.JsonProcessingException
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.ObjectNode
 import com.openbank.libs.persistence.outbox.OutboxEntry
@@ -74,7 +74,7 @@ class KafkaSddOutboxEventPublisher(
             is ObjectNode -> objectMapper.writeValueAsString(node.put("sourceService", SOURCE_SERVICE))
             else -> payload.also { log.warn("outbox payload is not a JSON object; emitting without sourceService") }
         }
-    } catch (e: JsonProcessingException) {
+    } catch (e: JacksonException) {
         log.warn("outbox payload is not parseable JSON; emitting without sourceService", e)
         payload
     }

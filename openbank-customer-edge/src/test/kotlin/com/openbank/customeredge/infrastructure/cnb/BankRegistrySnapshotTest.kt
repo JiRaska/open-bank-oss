@@ -2,8 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 package com.openbank.customeredge.infrastructure.cnb
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -22,7 +21,7 @@ import java.time.LocalDate
  */
 class BankRegistrySnapshotTest {
 
-    private fun client() = CnbBanksClient().apply { objectMapper = ObjectMapper().registerKotlinModule() }
+    private fun client() = CnbBanksClient().apply { objectMapper = jacksonObjectMapper() }
 
     @Test
     fun `the committed snapshot loads, is non-empty, dated and sorted`() {
@@ -79,7 +78,7 @@ class BankRegistrySnapshotTest {
 
     /** Runs the real parse/validate path over an arbitrary document, the way `load()` does. */
     private fun parse(json: String) {
-        val mapper = ObjectMapper().registerKotlinModule()
+        val mapper = jacksonObjectMapper()
         val snapshot = mapper.readValue(json, CnbBanksClient.BankSnapshot::class.java)
         check(snapshot.banks.isNotEmpty()) { "Bank registry snapshot /banks.json contains no banks" }
         LocalDate.parse(snapshot.snapshotDate)

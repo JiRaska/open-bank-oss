@@ -4,9 +4,7 @@
 
 package com.openbank.document.application.usecase
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import tools.jackson.databind.cfg.DateTimeFeature
 import com.openbank.document.application.port.`in`.RenderDocumentCommand
 import com.openbank.document.application.port.out.DocumentRepositoryPort
 import com.openbank.document.application.port.out.PdfRenderPort
@@ -46,8 +44,7 @@ class DocumentRenderServiceTest {
     // the event time with `Instant.parse`, so the numeric form is unreadable to it — the audit-event-
     // time test below is red against a timestamps-on mapper even with the field correctly named (#3914).
     // Same reason DelegationEventPactFolderProviderVerificationTest states in place.
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
     private val service = DocumentRenderService(
         templateRepo = templateRepo,
         documentRepo = documentRepo,

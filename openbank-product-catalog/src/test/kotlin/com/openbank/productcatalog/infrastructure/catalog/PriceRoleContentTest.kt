@@ -23,7 +23,7 @@ import java.math.BigDecimal
  * component with one round-trips it.
  */
 class PriceRoleContentTest {
-    private val mapper = ObjectMapper().findAndRegisterModules()
+    private val mapper = ObjectMapper()
     private val json = CatalogJson(mapper)
 
     private fun content(role: PriceRole?) = RevisionContent(

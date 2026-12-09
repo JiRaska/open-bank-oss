@@ -62,7 +62,7 @@ class LegacyFeesTest {
         )
         assertThat(java.nio.file.Files.exists(schema)).describedAs("catalog schema readable from the build").isTrue()
         val enumValues = tools.jackson.databind.ObjectMapper().readTree(schema.toFile())
-            .path("properties").path("productType").path("enum").map { it.asText() }
+            .path("properties").path("productType").path("enum").values().map { it.asText() }
         assertThat(LegacyProductTypes.KNOWN).containsExactlyInAnyOrderElementsOf(enumValues)
     }
 }

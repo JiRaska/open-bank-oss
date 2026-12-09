@@ -91,7 +91,7 @@ class LedgerBackfillService(
     private val clock: Clock,
 ) {
     private val log = Logger.getLogger(LedgerBackfillService::class.java)
-    private val json = ObjectMapper().findAndRegisterModules()
+    private val json = ObjectMapper()
 
     /** Pure read: the exact journal set, per-GL-relevant totals and the tie-out. Writes nothing anywhere. */
     fun dryRun(scope: BackfillScope): Uni<BackfillPlan> {

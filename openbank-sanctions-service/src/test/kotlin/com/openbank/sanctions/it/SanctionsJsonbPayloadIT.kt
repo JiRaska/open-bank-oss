@@ -64,7 +64,7 @@ class SanctionsJsonbPayloadIT {
 
     // Same mix-ins as the production mappers: a match without a kind is stored without the key,
     // i.e. in exactly the shape it had before the screening-profile fields existed.
-    private val mapper = jacksonObjectMapper().findAndRegisterModules().omitAbsentScreeningProfileFields()
+    private val mapper = jacksonObjectMapper().omitAbsentScreeningProfileFields()
     private val id = UUID.fromString("a1313131-1313-4131-8131-131313131313")
     private val columns = listOf("aliases", "identifiers", "matches", "checked_lists")
     private val payloads = listOf(

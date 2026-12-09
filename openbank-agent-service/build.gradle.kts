@@ -27,8 +27,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.reactive)
     // Parse the same bundled governance declarations as the catalog; already supplied by Quarkus YAML.
     implementation("org.yaml:snakeyaml")
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
 
     // Proposals store: plain Agroal JDBC (sync MCP path) + Flyway. NOT Hibernate ORM —
     // openbank-libs ships reactive Panache entities that the ORM entity scanner can't index

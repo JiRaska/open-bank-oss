@@ -21,7 +21,7 @@ class DepositLoanTermsTest {
     fun `valid terms pass and survive the stored JSON`() {
         val t = DepositLoanTerms("ACC-P", "ACC-I", EarlyWithdrawalTerms(true, 31, 50, "with notice"))
         header(t).validate()
-        val mapper = jacksonObjectMapper().findAndRegisterModules()
+        val mapper = jacksonObjectMapper()
         assertThat(mapper.readValue<DealHeader>(mapper.writeValueAsString(header(t))).depositLoanTerms).isEqualTo(t)
     }
 

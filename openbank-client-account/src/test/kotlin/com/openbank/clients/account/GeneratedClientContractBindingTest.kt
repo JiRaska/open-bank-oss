@@ -7,8 +7,7 @@ package com.openbank.clients.account
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountResponse
 import io.smallrye.mutiny.Uni
@@ -32,8 +31,7 @@ class GeneratedClientContractBindingTest {
 
     // Unknown keys tolerated, as under the Quarkus default the consumers run with. Types, enum values and
     // formats of every KNOWN key are still bound strictly.
-    private val mapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
-        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    private val mapper: ObjectMapper = jacksonMapperBuilder().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 
     @Test
     fun `facade operations resolve to the literal provider routes`() {

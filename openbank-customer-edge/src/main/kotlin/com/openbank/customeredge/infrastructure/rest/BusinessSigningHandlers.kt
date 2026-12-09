@@ -218,7 +218,7 @@ class BusinessSigningHandlers(
     private fun refuseSigner(approval: JsonNode, human: UUID): Response? {
         val me = human.toString()
         val isInitiator = approval.path("initiatorPartyId").asText() == me
-        val signed = me in approval.path("signatures").map { it.path("partyId").asText() }
+        val signed = me in approval.path("signatures").values().map { it.path("partyId").asText() }
         return when (approval.path("status").asText()) {
             AWAITING_INITIATOR -> if (isInitiator && !signed) {
                 null
@@ -250,7 +250,7 @@ class BusinessSigningHandlers(
         val out = (node.deepCopy<JsonNode>() as ObjectNode).also(::projectDomesticReleaseStatus)
         val me = human.toString()
         val signedBy = node.path("signatures").associate { it.path("partyId").asText() to it.path("at").asText(null) }
-        val eligible = node.path("eligibleSignerIds").map { it.asText() }
+        val eligible = node.path("eligibleSignerIds").values().map { it.asText() }
         val signers = (eligible + signedBy.keys).distinct().map { id ->
             mapOf(
                 "partyId" to id,

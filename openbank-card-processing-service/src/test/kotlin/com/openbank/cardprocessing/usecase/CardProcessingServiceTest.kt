@@ -4,9 +4,7 @@
 
 package com.openbank.cardprocessing.usecase
 
-import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.cardprocessing.application.port.`in`.AuthorizationCommand
 import com.openbank.cardprocessing.application.port.`in`.PresentmentCommand
 import com.openbank.cardprocessing.application.port.out.CardAuthorizationRepository
@@ -81,7 +79,7 @@ class CardProcessingServiceTest {
     // mock would let the fail-open behaviour below pass without the port ever being consulted.
     private val merchants = SimulatedSchemeAdapter()
     private val metrics = mockk<CardProcessingMetricsPort>(relaxed = true)
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     private fun service() = CardProcessingService(
         repository = repository,

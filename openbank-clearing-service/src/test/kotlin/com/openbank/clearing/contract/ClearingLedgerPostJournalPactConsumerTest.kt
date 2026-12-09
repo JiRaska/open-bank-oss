@@ -13,7 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.SerializationFeature
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.clearing.application.port.out.NetSettlementPosting
 import com.openbank.clearing.infrastructure.client.ClearingLedgerRestClient
 import com.openbank.clearing.infrastructure.client.JournalResponse
@@ -149,7 +149,7 @@ class ClearingLedgerPostJournalPactConsumerTest {
         const val EXPECTED_JOURNALS_PATH = "/api/v1/journals"
 
         /** Same Jackson shape the REST client uses; plain BigDecimal keeps the amount scale on the wire. */
-        val MAPPER = jacksonObjectMapper().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        val MAPPER = jacksonMapperBuilder().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
 
         fun clientDerivedJournalsPath(): String =
             ClearingLedgerRestClient::class.java.getAnnotation(Path::class.java).value

@@ -13,7 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.DeserializationFeature
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.tax.infrastructure.returns.crsfatca.AccountBalanceDto
 import com.openbank.tax.infrastructure.returns.crsfatca.BalanceReportingClient
@@ -41,8 +41,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = TaxReportingBalancePactConsumerTest.PROVIDER, pactVersion = PactSpecVersion.V3)
 class TaxReportingBalancePactConsumerTest {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
-        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    private val mapper = jacksonMapperBuilder().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun bookedAsOfPact(builder: PactDslWithProvider): RequestResponsePact = builder

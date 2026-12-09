@@ -4,7 +4,6 @@
 
 package com.openbank.kyc.domain.model
 
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -29,7 +28,7 @@ import java.util.UUID
  */
 class KycEventsTest {
 
-    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
 
     private val at: Instant = Instant.parse("2026-08-16T10:00:00Z")
 

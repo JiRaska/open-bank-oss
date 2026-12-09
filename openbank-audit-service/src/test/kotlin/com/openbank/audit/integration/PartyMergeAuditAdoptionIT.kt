@@ -58,7 +58,7 @@ class PartyMergeAuditAdoptionIT {
     private fun consumerFor(): AuditConsumer = consumer.also {
         it.repo = repository
         it.mergeIndex = mergeIndex
-        it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+        it.objectMapper = jacksonObjectMapper()
         it.clock = Clock.systemUTC()
     }
 

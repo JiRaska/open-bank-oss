@@ -5,7 +5,7 @@
 
 package com.openbank.flakytest.application.workflow
 
-import tools.jackson.module.kotlin.registerKotlinModule
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.flakytest.domain.model.FindingSeverity
 import com.openbank.flakytest.domain.model.FindingStatus
 import com.openbank.flakytest.domain.model.FlakyTestCheckType

@@ -481,7 +481,7 @@ class GitHubProposalAdapterTest {
         // Structured fields only — never the finding's free text.
         assertThat(issue.path("title").asText())
             .startsWith("flaky-test-hunter: TEST_COUNT_DRIFT in openbank-ledger-service [")
-        assertThat(issue.path("labels").map { it.asText() }).containsExactly("flaky-test")
+        assertThat(issue.path("labels").values().map { it.asText() }).containsExactly("flaky-test")
         assertThat(issue.path("body").asText())
             .contains("fedcba9876543210")
             .contains("<!-- flaky-test-hunter:key=")

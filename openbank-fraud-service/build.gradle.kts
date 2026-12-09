@@ -30,8 +30,7 @@ dependencies {
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.oidc.client.reactive.filter)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     // ADR-0353: the financial-crime published language, declared once for producers and rails.
     implementation(project(":openbank-libs-fincrime"))

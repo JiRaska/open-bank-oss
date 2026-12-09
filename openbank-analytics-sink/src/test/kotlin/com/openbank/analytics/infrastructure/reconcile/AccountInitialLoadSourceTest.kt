@@ -5,7 +5,6 @@
 package com.openbank.analytics.infrastructure.reconcile
 
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.analytics.application.port.out.DurableBackfillUnavailableException
 import com.openbank.libs.analytics.BackfillRequest
 import com.openbank.libs.analytics.BackfillWindow
@@ -22,7 +21,7 @@ import java.util.UUID
 
 class AccountInitialLoadSourceTest {
 
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
+    private val mapper = ObjectMapper()
 
     // Vetoed: it implements a @RegisterRestClient interface, so ArC would otherwise treat it as a
     // bean and try to inject its List constructor parameter.

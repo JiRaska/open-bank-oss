@@ -8,8 +8,7 @@ plugins {
 
 dependencies {
     implementation(libs.quarkus.opentelemetry)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
 
     // Loan stage-changed event ingestion (ADR-0037 follow-up, issue #638): the projection is
     // anacredit-service's first persisted state, scoped narrowly to `loan_stage_projection` — the

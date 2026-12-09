@@ -33,7 +33,7 @@ import java.util.UUID
 class IctIncidentServiceTest {
 
     private val fixedClock: Clock = Clock.fixed(Instant.parse("2026-08-16T10:00:00Z"), ZoneOffset.UTC)
-    private val objectMapper = ObjectMapper().findAndRegisterModules()
+    private val objectMapper = ObjectMapper()
     private val repository = mockk<IctIncidentRepository>()
 
     @Test

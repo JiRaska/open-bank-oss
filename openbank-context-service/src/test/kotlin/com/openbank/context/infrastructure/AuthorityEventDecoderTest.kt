@@ -9,7 +9,7 @@ import java.time.Instant
 import java.util.UUID
 
 class AuthorityEventDecoderTest {
-    private val mapper = ObjectMapper().findAndRegisterModules()
+    private val mapper = ObjectMapper()
     private val decoder = AuthorityEventDecoder(mapper)
 
     @Test

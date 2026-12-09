@@ -24,7 +24,7 @@ import java.util.UUID
  */
 class ScreeningProfileJsonTest {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules().omitAbsentScreeningProfileFields()
+    private val mapper = jacksonObjectMapper().omitAbsentScreeningProfileFields()
 
     private val match =
         SanctionsMatch(SanctionsListType.OFAC_SDN, MatchType.EXACT, 0.97, "Synthetic", "x-1", null, emptyList())

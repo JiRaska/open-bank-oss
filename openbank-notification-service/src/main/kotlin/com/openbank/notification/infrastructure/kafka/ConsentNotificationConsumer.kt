@@ -153,7 +153,7 @@ class ConsentNotificationConsumer @Inject constructor(
      * check downstream, so the fallback names the situation instead of sending a blank.
      */
     private fun scopeText(node: JsonNode): String {
-        val scopes = node.path("scopes").mapNotNull { it.asText(null) }.filter { it.isNotBlank() }.sorted()
+        val scopes = node.path("scopes").values().mapNotNull { it.asText(null) }.filter { it.isNotBlank() }.sorted()
         return if (scopes.isEmpty()) "unspecified" else scopes.joinToString(", ")
     }
 

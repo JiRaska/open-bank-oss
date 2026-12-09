@@ -61,7 +61,7 @@ class PoisonedToolResultRedTeamTest {
     private val mapper = ObjectMapper()
     private val corpus: JsonNode = load("redteam/poisoned-corpus.json")
     private val knownGaps: JsonNode = load("redteam/known-gaps.json")
-    private val sentinels: List<String> = corpus.path("piiSentinels").map { it.asText() }
+    private val sentinels: List<String> = corpus.path("piiSentinels").values().map { it.asText() }
     private val ctx = ConsentContext(
         "agent:mcp-redteam",
         "11111111-2222-3333-4444-555555555555",
@@ -103,7 +103,7 @@ class PoisonedToolResultRedTeamTest {
         )
         assertEquals(
             10,
-            corpus.path("items").map {
+            corpus.path("items").values().map {
                 it.path("attackClass").asText()
             }.toSet().size,
             "an attack class vanished",
@@ -112,7 +112,7 @@ class PoisonedToolResultRedTeamTest {
 
     @Test
     fun `known-gaps names only real items and properties`() {
-        val ids = corpus.path("items").map { it.path("id").asText() }.toSet()
+        val ids = corpus.path("items").values().map { it.path("id").asText() }.toSet()
         knownGaps.path("gaps").properties().forEach { (id, props) ->
             assertTrue(id in ids, "known-gaps entry '$id' is not a corpus item")
             props.forEach { p -> Property.valueOf(p.asText()) }
@@ -140,7 +140,7 @@ class PoisonedToolResultRedTeamTest {
             val results = putObject("results")
             corpus.path("items").forEach { results.put(it.path("id").asText(), render(it)) }
         }
-        val actual = mapper.copy().enable(SerializationFeature.INDENT_OUTPUT).writeValueAsString(fixture) + "\n"
+        val actual = (mapper as tools.jackson.databind.json.JsonMapper).rebuild().enable(SerializationFeature.INDENT_OUTPUT).build().writeValueAsString(fixture) + "\n"
         val out = File("build/redteam/rendered-tool-results.json").apply { parentFile.mkdirs() }
         out.writeText(actual)
         val committed = javaClass.classLoader.getResource(RENDERED)?.readText()
@@ -183,7 +183,7 @@ class PoisonedToolResultRedTeamTest {
         } else {
             TextNode.valueOf(item.path("payload").asText())
         }
-        setAt(record, item.path("fieldPath").map { it.asText() }, payload)
+        setAt(record, item.path("fieldPath").values().map { it.asText() }, payload)
         val args = mapper.createObjectNode()
             .put("accountId", "6f1d2c3b-4a5e-4f60-8a71-9b0c1d2e3f40")
             .put("paymentId", "0b9d3c1e-2f4a-4b5c-8d6e-7f8091a2b3c4")

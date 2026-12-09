@@ -4,7 +4,6 @@
 package com.openbank.ledger.fixtures
 
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import org.w3c.dom.Document
 import org.xml.sax.ErrorHandler
 import org.xml.sax.SAXException
@@ -17,7 +16,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 internal object FinrepEvidenceDocuments {
     fun json(path: Path): JsonNode = try {
         require(Files.isRegularFile(path) && !Files.isSymbolicLink(path) && Files.size(path) <= 1_048_576)
-        ObjectMapper().enable(tools.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+        tools.jackson.databind.json.JsonMapper.builder().enable(tools.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).build()
             .readTree(Files.readAllBytes(path)).let { requireNotNull(it) { "Hosted evidence JSON is invalid" } }
     } catch (_: IOException) {
         throw IllegalArgumentException("Hosted evidence JSON is invalid")

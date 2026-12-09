@@ -59,7 +59,7 @@ class CustomerGameResource(
             ) {
                 return Response.status(Response.Status.BAD_GATEWAY).build()
             }
-            val levels = node.path("levels").map { entry ->
+            val levels = node.path("levels").values().map { entry ->
                 projectGameLevel(entry) ?: return Response.status(Response.Status.BAD_GATEWAY).build()
             }
             return Response.ok(

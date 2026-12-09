@@ -7,8 +7,7 @@ package com.openbank.copilot.evals
 
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.copilot.application.CopilotPolicyGate
 import com.openbank.copilot.application.port.out.ProposalResult
 import com.openbank.copilot.application.port.out.ToolPolicyDecision
@@ -89,7 +88,7 @@ object CopilotProposalEvalRunner {
     const val SUITE = "copilot-proposal-quality"
     const val VERSION = "v1"
 
-    private val mapper = ObjectMapper().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
     private val paymentTool = PaymentProposalTool()
     private val cardFreezeTool = CardFreezeProposalTool()
     private val gate = CopilotPolicyGate(DiscardingAuditPublisher, AlwaysAllowPolicy, opaEnforce = true)
@@ -191,9 +190,8 @@ object CopilotProposalEvalRunner {
     }
 }
 
-private val proposalReportMapper: ObjectMapper = ObjectMapper()
-    .registerKotlinModule()
-    .registerModule(JavaTimeModule())
-    .apply { enable(SerializationFeature.INDENT_OUTPUT) }
+private val proposalReportMapper: ObjectMapper = jacksonMapperBuilder()
+    .enable(SerializationFeature.INDENT_OUTPUT)
+    .build()
 
 fun ProposalSuiteReport.toJson(): String = proposalReportMapper.writeValueAsString(this)

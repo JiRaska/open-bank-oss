@@ -21,7 +21,7 @@ import java.time.Instant
  * Floats are read as [BigDecimal] so a money amount never passes through a binary double.
  */
 internal object EdgeJson {
-    val mapper: ObjectMapper = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    val mapper: ObjectMapper = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     /** Preserve numeric money and retain the caller's Jackson modules and input limits. */
     fun decimalReader(mapper: ObjectMapper): ObjectReader =

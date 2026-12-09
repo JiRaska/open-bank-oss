@@ -4,7 +4,6 @@
 
 package com.openbank.transaction.infrastructure.messaging
 
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.domain.money.Money
 import com.openbank.transaction.domain.model.Transaction
@@ -39,7 +38,7 @@ import java.util.UUID
  */
 class LoggingTransactionEventPublisherTest {
 
-    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
 
     private val clock = Clock.fixed(Instant.parse("2026-08-16T10:00:00Z"), ZoneOffset.UTC)
 

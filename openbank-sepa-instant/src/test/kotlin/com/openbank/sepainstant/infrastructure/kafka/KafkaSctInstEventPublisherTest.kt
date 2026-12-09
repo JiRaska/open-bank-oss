@@ -4,7 +4,6 @@
 package com.openbank.sepainstant.infrastructure.kafka
 
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.libs.persistence.outbox.OutboxStatus
@@ -52,7 +51,7 @@ class KafkaSctInstEventPublisherTest {
 
     @Test
     fun `outbox payload carries the same sourceService attribution and identifiers`() {
-        val mapper = ObjectMapper().registerModule(JavaTimeModule())
+        val mapper = ObjectMapper()
         val event = SctInstPaymentSubmitted(
             paymentId = UUID.randomUUID(),
             debtorIban = "DE89370400440532013000",

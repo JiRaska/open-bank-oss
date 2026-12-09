@@ -36,7 +36,7 @@ class AuditLongIdentityValuesIT {
 
     private fun consumer() = AuditConsumer().also {
         it.repo = repository
-        it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+        it.objectMapper = jacksonObjectMapper()
         it.clock = java.time.Clock.systemUTC()
     }
 

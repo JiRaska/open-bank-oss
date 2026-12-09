@@ -33,7 +33,7 @@ class AuditDurabilityTest {
     private val repository = mockk<AuditRepository>()
     private val consumer = AuditConsumer().also {
         it.repo = repository
-        it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+        it.objectMapper = jacksonObjectMapper()
         it.clock = Clock.systemUTC()
         it.meterRegistry = SimpleMeterRegistry()
     }

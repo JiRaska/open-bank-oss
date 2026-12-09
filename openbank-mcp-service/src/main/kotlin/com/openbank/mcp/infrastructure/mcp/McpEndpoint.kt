@@ -4,7 +4,7 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.mcp
 
-import tools.jackson.core.JsonProcessingException
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.NullNode
@@ -261,7 +261,7 @@ class McpEndpoint(
         // here rather than by a 415, so a JSON-RPC client still gets a JSON-RPC answer.
         return try {
             mapper.readTree(body.removePrefix(bom.toString()))
-        } catch (_: JsonProcessingException) {
+        } catch (_: JacksonException) {
             // The parser's message can quote the body, so it is never logged or echoed.
             null
         }

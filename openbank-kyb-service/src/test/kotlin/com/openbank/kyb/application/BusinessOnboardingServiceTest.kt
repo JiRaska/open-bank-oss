@@ -1367,7 +1367,7 @@ class BusinessOnboardingServiceTest {
         return started.id
     }
 
-    private val json = tools.jackson.module.kotlin.jacksonObjectMapper().findAndRegisterModules()
+    private val json = tools.jackson.module.kotlin.jacksonObjectMapper()
 
     @Test
     fun `resolving a review cannot approve a hit that the same call discovered`(): Unit = runBlocking {

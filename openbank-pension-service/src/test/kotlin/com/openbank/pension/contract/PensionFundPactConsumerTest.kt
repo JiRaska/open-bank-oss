@@ -14,8 +14,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.pension.infrastructure.fund.ContractValuationDto
 import com.openbank.pension.infrastructure.fund.FundRegister
@@ -57,9 +56,7 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-pension-fund-service", pactVersion = PactSpecVersion.V3)
 class PensionFundPactConsumerTest {
 
-    private val mapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
-        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    private val mapper = jacksonMapperBuilder().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
 
     // --- holdings ---------------------------------------------------------------------------
 

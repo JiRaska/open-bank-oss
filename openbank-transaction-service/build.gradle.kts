@@ -27,8 +27,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
 
     implementation(libs.quarkus.smallrye.fault.tolerance)
     implementation(libs.quarkus.rest.client.reactive)
@@ -49,6 +48,8 @@ dependencies {
     testImplementation(libs.wiremock.standalone)
     // Consumer-driven contract tests (ADR-0063 P1 ledger, P2 fx + balance cover).
     testImplementation(libs.pact.consumer)
+    // Restored Pact consumers use the external Jackson 2 API.
+    testImplementation(libs.jackson2.module.kotlin)
     // Provider verification (ADR-0063 P2 Batch A): account-service calls POST /api/v1/transactions.
     testImplementation(libs.pact.provider)
     // CI infra sweep (#578): isolated PostgreSQL + Redpanda (Kafka) per test JVM.

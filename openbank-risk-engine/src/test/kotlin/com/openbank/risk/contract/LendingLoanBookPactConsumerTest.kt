@@ -13,9 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.risk.domain.model.InstrumentKind
 import com.openbank.risk.domain.model.LoanInstrumentMapper
 import com.openbank.risk.infrastructure.client.LendingAdapter
@@ -52,8 +50,7 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-lending-service", pactVersion = PactSpecVersion.V3)
 class LendingLoanBookPactConsumerTest {
 
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val mapper = jacksonMapperBuilder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     @Pact(consumer = "openbank-risk-engine", provider = "openbank-lending-service")
     fun loanBookPact(builder: PactDslWithProvider): RequestResponsePact = builder

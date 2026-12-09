@@ -68,7 +68,7 @@ class BusinessPaymentBatchOpenApiTest {
             "id", "state", "debtorAccountId", "itemCount", "totalAmountMinor", "currency",
             "revision", "createdAt", "updatedAt", "items",
         )
-        assertThat(draft.path("required").map { it.asText() }).containsAll(
+        assertThat(draft.path("required").values().map { it.asText() }).containsAll(
             listOf("id", "state", "debtorAccountId", "itemCount", "totalAmountMinor", "revision"),
         )
         assertThat(draft.path("properties").path("items").path("items").path("\$ref").asText())

@@ -12,9 +12,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.lending.infrastructure.client.AuditEvidenceResponse
 import com.openbank.lending.infrastructure.client.AuditEvidenceRestClient
 import io.restassured.RestAssured.given
@@ -33,7 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = "openbank-audit-service", pactVersion = PactSpecVersion.V3)
 class AuditEvidencePactConsumerTest {
 
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun evidenceBundlePact(builder: PactDslWithProvider): RequestResponsePact = builder

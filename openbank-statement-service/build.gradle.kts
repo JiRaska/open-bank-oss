@@ -29,8 +29,7 @@ dependencies {
     // Shared TemporalConfig + TemporalClientProducer (ADR-0209 D1, #2572).
     implementation(project(":openbank-libs-temporal"))
     implementation("io.temporal:temporal-sdk:1.25.1")
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
     testImplementation(libs.mockk)
@@ -53,6 +52,8 @@ dependencies {
     // publishes the document-service template/preview contract that
     // DocumentPactProviderVerificationTest replays on every PR.
     testImplementation(libs.pact.consumer)
+    // Restored Pact consumers use the external Jackson 2 API.
+    testImplementation(libs.jackson2.module.kotlin)
 }
 
 // Pact: write generated consumer contracts to pacts/ and forward broker config for provider

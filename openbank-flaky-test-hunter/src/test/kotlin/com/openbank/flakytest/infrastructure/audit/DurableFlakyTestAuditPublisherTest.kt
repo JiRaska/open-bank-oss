@@ -41,7 +41,7 @@ class DurableFlakyTestAuditPublisherTest {
         )
         coEvery { outbox.enqueue(any(), any()) } just Runs
 
-        DurableFlakyTestAuditPublisher(outbox, jacksonObjectMapper().findAndRegisterModules()).publish(event)
+        DurableFlakyTestAuditPublisher(outbox, jacksonObjectMapper()).publish(event)
 
         coVerify {
             outbox.enqueue(
@@ -67,7 +67,7 @@ class DurableFlakyTestAuditPublisherTest {
         )
         coEvery { outbox.enqueue(any(), any()) } just Runs
 
-        DurableFlakyTestAuditPublisher(outbox, jacksonObjectMapper().findAndRegisterModules()).publish(event)
+        DurableFlakyTestAuditPublisher(outbox, jacksonObjectMapper()).publish(event)
 
         coVerify {
             outbox.enqueue(

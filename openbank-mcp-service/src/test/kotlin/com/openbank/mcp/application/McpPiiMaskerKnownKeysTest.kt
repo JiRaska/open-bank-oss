@@ -21,7 +21,7 @@ import java.io.File
  */
 class McpPiiMaskerKnownKeysTest {
 
-    private val mapper: ObjectMapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     /** The PRODUCTION normalisation — a copy here could not catch a defect in it. */
     private fun normalise(name: String) = McpPiiMasker.normalise(name)

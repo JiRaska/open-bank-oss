@@ -6,7 +6,7 @@ package com.openbank.lending.application.usecase
 
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.lending.application.port.out.CompliancePackActivationRepository
 import com.openbank.lending.application.port.out.CompliancePackCodec
 import com.openbank.lending.infrastructure.persistence.entity.CompliancePackActivationEntity
@@ -208,7 +208,7 @@ class CompliancePackActivationServiceTest {
      * directly here so this application-layer test does not depend on the infrastructure class.
      */
     private class JacksonCompliancePackCodec : CompliancePackCodec {
-        private val mapper: ObjectMapper = ObjectMapper().registerKotlinModule()
+        private val mapper: ObjectMapper = jacksonObjectMapper()
 
         override fun fromJson(json: String): CompliancePack = CompliancePackParser.fromMap(mapper.readValue(json))
     }

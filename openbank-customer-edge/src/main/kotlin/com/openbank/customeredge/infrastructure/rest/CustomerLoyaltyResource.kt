@@ -69,7 +69,7 @@ class CustomerLoyaltyResource(private val upstream: UpstreamClient, private val 
                 "balance" to (node.int("balance") ?: 0),
                 "earnedThisYear" to (node.int("earnedThisYear") ?: 0),
                 "nextExpiry" to node.instant("nextExpiry")?.toString(),
-                "history" to node.path("history").map { e ->
+                "history" to node.path("history").values().map { e ->
                     mapOf(
                         "id" to e.text("id"),
                         "type" to e.text("type"),

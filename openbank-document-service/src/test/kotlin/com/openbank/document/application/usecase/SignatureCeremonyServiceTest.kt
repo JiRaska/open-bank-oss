@@ -4,9 +4,7 @@
 
 package com.openbank.document.application.usecase
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import tools.jackson.databind.cfg.DateTimeFeature
 import com.openbank.document.application.port.`in`.OpenCeremonyCommand
 import com.openbank.document.application.port.out.CeremonyRepositoryPort
 import com.openbank.document.application.port.out.ClientSignatureIssuerPort
@@ -61,8 +59,7 @@ class SignatureCeremonyServiceTest {
         // See DocumentRenderServiceTest for why the timestamps feature must be disabled here: a
         // hand-built mapper that keeps it on serialises Instants as epoch numbers, which
         // AuditConsumer's Instant.parse cannot read (#3914).
-        objectMapper = ObjectMapper().registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS),
+        objectMapper = tools.jackson.databind.json.JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build(),
     )
 
     @Test

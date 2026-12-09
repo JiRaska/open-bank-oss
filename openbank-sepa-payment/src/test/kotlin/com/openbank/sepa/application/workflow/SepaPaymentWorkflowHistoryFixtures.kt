@@ -4,7 +4,7 @@
 
 package com.openbank.sepa.application.workflow
 
-import tools.jackson.module.kotlin.registerKotlinModule
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.temporal.client.WorkflowClientOptions
 import io.temporal.common.converter.DataConverter
 import io.temporal.common.converter.DefaultDataConverter

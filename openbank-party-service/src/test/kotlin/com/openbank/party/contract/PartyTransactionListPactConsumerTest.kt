@@ -256,7 +256,7 @@ class PartyTransactionListPactConsumerTest {
                     every { response.status } returns wire.statusCode
                     every { response.hasEntity() } returns (wire.body.asString().isNotBlank())
                     if (wire.statusCode == OK) {
-                        val page = jacksonObjectMapper().findAndRegisterModules()
+                        val page = jacksonObjectMapper()
                             .readValue(wire.body.asString(), TransactionPage::class.java)
                         every { response.readEntity(TransactionPage::class.java) } returns page
                     }

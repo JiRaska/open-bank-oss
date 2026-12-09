@@ -47,7 +47,7 @@ class AuditAttributionTest {
     fun setUp() {
         consumer = AuditConsumer().also {
             it.repo = repo
-            it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+            it.objectMapper = jacksonObjectMapper()
             it.clock = Clock.fixed(Instant.parse("2026-08-09T12:00:00Z"), ZoneOffset.UTC)
             it.meterRegistry = registry
         }

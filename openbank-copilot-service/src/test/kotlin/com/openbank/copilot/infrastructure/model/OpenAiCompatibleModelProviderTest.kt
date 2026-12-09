@@ -5,8 +5,7 @@
 
 package com.openbank.copilot.infrastructure.model
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.copilot.domain.model.ChatMessage
 import com.openbank.copilot.domain.model.ChatRole
 import com.openbank.copilot.domain.model.ModelDescriptor
@@ -18,7 +17,7 @@ import org.junit.jupiter.api.Test
 
 class OpenAiCompatibleModelProviderTest {
 
-    private val mapper = ObjectMapper().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
     private val provider = OpenAiCompatibleModelProvider().also { it.objectMapper = mapper }
 
     @Test

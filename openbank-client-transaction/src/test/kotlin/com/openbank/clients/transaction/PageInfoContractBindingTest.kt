@@ -48,7 +48,7 @@ class PageInfoContractBindingTest {
             PageInfo(limit = 20, hasNextPage = true, nextCursor = "n", previousCursor = "p", totalCount = 41L),
         )
 
-        val bound = mapper.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        val bound = (mapper as tools.jackson.databind.json.JsonMapper).rebuild().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
             .readValue(json, TransactionPagePagination::class.java)
 
         assertThat(bound.limit).isEqualTo(20)

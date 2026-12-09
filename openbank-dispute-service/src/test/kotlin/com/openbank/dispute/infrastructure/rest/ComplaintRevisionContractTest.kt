@@ -29,7 +29,7 @@ class ComplaintRevisionContractTest {
             aggregateRevision = 7,
         )
 
-        val response = ObjectMapper().findAndRegisterModules()
+        val response = ObjectMapper()
             .valueToTree<tools.jackson.databind.JsonNode>(complaint)
         assertThat(response.path("aggregateRevision").asLong())
             .isEqualTo(7L)

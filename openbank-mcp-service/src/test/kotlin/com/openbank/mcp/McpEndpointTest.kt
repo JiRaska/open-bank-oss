@@ -409,7 +409,7 @@ class McpEndpointTest {
     @Test
     fun `tools list exposes the curated tool set`() {
         val resp = body(endpoint(allowAll()).handle(rpc("tools/list")).entity)
-        val names = resp.path("result").path("tools").map { it.path("name").asText() }
+        val names = resp.path("result").path("tools").values().map { it.path("name").asText() }
         assertThat(
             names,
         ).contains("list_accounts", "get_balance", "list_transactions", "list_consents", "propose_payment")
@@ -422,7 +422,7 @@ class McpEndpointTest {
         val resp = body(
             endpoint(allowOnly("query.account.readonly", "query.balance.readonly")).handle(rpc("tools/list")).entity,
         )
-        val names = resp.path("result").path("tools").map { it.path("name").asText() }
+        val names = resp.path("result").path("tools").values().map { it.path("name").asText() }
         assertThat(names)
             .containsExactlyInAnyOrder("list_accounts", "get_balance")
             .doesNotContain("list_transactions", "propose_payment", "count_marketing_consents")

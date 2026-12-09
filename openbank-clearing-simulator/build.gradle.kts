@@ -12,8 +12,7 @@ dependencies {
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // The ISO 20022 message core (builders + reader + XSD validation). The simulator builds NO
     // messages of its own — it reuses the shared library so the wire format is identical to the
     // rail's (ADR-0104). No database: the simulator is a stateless, deterministic counterparty.

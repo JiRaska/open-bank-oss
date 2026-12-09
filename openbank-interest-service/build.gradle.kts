@@ -28,8 +28,7 @@ dependencies {
     implementation(libs.quarkus.oidc.client.reactive.filter)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
     // ADR-0352 phase 3: the product-IR shadow evaluates the pinned revision with the pure interpreter;
@@ -59,6 +58,8 @@ dependencies {
     // the only layer at which an omitted @QueryParam can be observed at all.
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.pact.consumer)
+    // Restored Pact consumers use the external Jackson 2 API.
+    testImplementation(libs.jackson2.module.kotlin)
 }
 
 kover {

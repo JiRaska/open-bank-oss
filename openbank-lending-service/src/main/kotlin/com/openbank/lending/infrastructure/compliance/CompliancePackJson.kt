@@ -6,7 +6,7 @@ package com.openbank.lending.infrastructure.compliance
 
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.lending.application.port.out.CompliancePackCodec
 import com.openbank.libs.lending.compliance.CompliancePack
 import com.openbank.libs.lending.compliance.CompliancePackParser
@@ -36,7 +36,7 @@ import jakarta.enterprise.context.ApplicationScoped
 @ApplicationScoped
 class CompliancePackJson : CompliancePackCodec {
 
-    private val mapper: ObjectMapper = ObjectMapper().registerKotlinModule()
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     /** Strict, fail-closed: a malformed document or an unknown key rejects the pack whole. */
     override fun fromJson(json: String): CompliancePack = CompliancePackParser.fromMap(mapper.readValue(json))

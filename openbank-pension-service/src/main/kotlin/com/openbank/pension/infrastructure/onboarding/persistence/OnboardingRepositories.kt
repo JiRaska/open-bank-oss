@@ -34,7 +34,7 @@ import java.util.UUID
 /** The payload mapper: tolerant of derived getters the domain exposes (they are not state). */
 @ApplicationScoped
 class PayloadMapper(objectMapper: ObjectMapper) {
-    val mapper: ObjectMapper = objectMapper.copy().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    val mapper: ObjectMapper = (objectMapper as tools.jackson.databind.json.JsonMapper).rebuild().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 
     fun write(value: Any): String = mapper.writeValueAsString(value)
     fun <T> read(json: String, type: Class<T>): T = mapper.readValue(json, type)

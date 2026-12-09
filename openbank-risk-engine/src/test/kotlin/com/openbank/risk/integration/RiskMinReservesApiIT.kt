@@ -6,7 +6,6 @@ package com.openbank.risk.integration
 
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.out.TreasuryDealBook
 import com.openbank.risk.application.port.out.TreasuryDealEvent
@@ -67,7 +66,7 @@ class RiskMinReservesApiIT {
         )
     }
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     @BeforeEach
     fun facts() = TestDb.seedReserveFacts()
@@ -124,9 +123,9 @@ class RiskMinReservesApiIT {
         assertThat(body["remuneration"].decimalValue()).isEqualByComparingTo("0")
         assertThat(czk["requirementNotStated"].isNull).isTrue()
         assertThat(body["unclassified"]).isEmpty()
-        assertThat(body["excluded"].map { it["glAccountCode"].asText() })
+        assertThat(body["excluded"].values().map { it["glAccountCode"].asText() })
             .containsExactlyInAnyOrder("1001", "1510", "2300", "6000")
-        assertThat(body["notes"].map { it.asText() }.any { it.contains("maintenance period") }).isTrue()
+        assertThat(body["notes"].values().map { it.asText() }.any { it.contains("maintenance period") }).isTrue()
     }
 
     @Test
@@ -152,7 +151,7 @@ class RiskMinReservesApiIT {
         assertThat(czk["requirementNotStated"].asText()).contains("not classified")
         assertThat(body["requirement"].isNull).isTrue()
         assertThat(body["surplus"].isNull).isTrue()
-        assertThat(body["unclassified"].map { it["glAccountCode"].asText() }).containsExactly("2200")
+        assertThat(body["unclassified"].values().map { it["glAccountCode"].asText() }).containsExactly("2200")
     }
 
     @Test
@@ -195,21 +194,21 @@ class RiskMinReservesApiIT {
         )
 
         assertThat(body["calendarStatus"].asText()).isEqualTo("sample-unverified")
-        assertThat(body["notes"].map { it.asText() }.any { it.startsWith("SAMPLE / UNVERIFIED") }).isTrue()
+        assertThat(body["notes"].values().map { it.asText() }.any { it.startsWith("SAMPLE / UNVERIFIED") }).isTrue()
         assertThat(body["requirement"].isNull).isTrue()
         assertThat(body["requirementNotStated"].asText()).contains("2026-10-31")
         assertThat(body["averageHoldings"].isNull).isTrue() // never a stand-in zero
         assertThat(body["averageNotStated"].asText()).contains("current account at the ČNB")
         assertThat(body["daysWithData"].asInt()).isEqualTo(2)
         assertThat(body["daysElapsed"].asInt()).isEqualTo(3)
-        assertThat(body["missingDays"].map { it.asText() }).containsExactly("2026-11-03")
+        assertThat(body["missingDays"].values().map { it.asText() }).containsExactly("2026-11-03")
         assertThat(body["proposal"].isNull).isTrue()
 
         val listed: JsonNode = json.readTree(
             given().queryParam("asOf", "2026-11-15").`when`().get("/api/v1/risk/min-reserves/periods")
                 .then().statusCode(200).extract().asString(),
         )
-        assertThat(listed["periods"].map { it["id"].asText() }).containsExactly("2026-11")
+        assertThat(listed["periods"].values().map { it["id"].asText() }).containsExactly("2026-11")
         assertThat(listed["calendarStatus"].asText()).isEqualTo("sample-unverified")
     }
 

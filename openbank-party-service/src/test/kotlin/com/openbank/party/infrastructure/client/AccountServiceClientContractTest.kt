@@ -4,8 +4,7 @@
 
 package com.openbank.party.infrastructure.client
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.api.pagination.PageInfo
 import org.assertj.core.api.Assertions.assertThat
@@ -25,7 +24,7 @@ import java.util.UUID
  */
 class AccountServiceClientContractTest {
 
-    private val mapper = ObjectMapper().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
 
     private data class AccountResponseLike(
         val id: UUID,

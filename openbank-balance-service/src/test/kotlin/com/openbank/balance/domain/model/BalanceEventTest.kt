@@ -4,7 +4,6 @@
 
 package com.openbank.balance.domain.model
 
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.domain.event.EventActor
 import org.assertj.core.api.Assertions.assertThat
@@ -36,7 +35,7 @@ import java.util.UUID
  */
 class BalanceEventTest {
 
-    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
 
     private val now = OffsetDateTime.parse("2026-08-16T10:00:00Z")
 

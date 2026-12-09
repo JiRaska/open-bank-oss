@@ -4,7 +4,7 @@
 
 package com.openbank.pension.testsupport
 
-import tools.jackson.module.kotlin.registerKotlinModule
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.pension.infrastructure.exit.temporal.ExitActivitiesImpl
 import com.openbank.pension.infrastructure.onboarding.temporal.PensionActivitiesImpl
 import com.openbank.pension.infrastructure.temporal.PensionWorkerRegistrar

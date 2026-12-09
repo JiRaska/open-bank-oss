@@ -149,7 +149,7 @@ class DeclineReviewServiceTest {
         val payload = ObjectMapper().readTree(emitted.single().payload)
         assertThat(payload["schemaVersion"].asInt()).isEqualTo(1)
         assertThat(
-            payload["engineReasonCodes"].map {
+            payload["engineReasonCodes"].values().map {
                 it.asText()
             },
         ).containsExactly("AFFORDABILITY_FAILED:starter-aff-dsti")

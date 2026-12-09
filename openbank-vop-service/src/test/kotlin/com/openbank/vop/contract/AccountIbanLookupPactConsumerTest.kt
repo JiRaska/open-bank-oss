@@ -13,7 +13,6 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.AccountClient
 import com.openbank.clients.account.AccountLookup
@@ -88,7 +87,7 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-account-service", pactVersion = PactSpecVersion.V3)
 class AccountIbanLookupPactConsumerTest {
 
-    private val mapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun accountByIbanPact(builder: PactDslWithProvider): RequestResponsePact = builder

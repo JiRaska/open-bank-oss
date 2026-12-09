@@ -28,8 +28,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
 
     implementation(project(":openbank-libs-domain"))
     // ADR-0344 D8: schedules, projection, pricing and sensitivities of the own book. One library,

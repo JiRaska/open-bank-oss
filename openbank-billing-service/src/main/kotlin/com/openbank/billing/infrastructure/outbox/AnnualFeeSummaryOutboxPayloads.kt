@@ -43,7 +43,6 @@ internal object AnnualFeeSummaryOutboxPayloads {
     // output is asserted unchanged by AnnualFeeSummaryOutboxPayloadsTest, which matters here
     // because this payload carries money.
     private val mapper = jacksonObjectMapper()
-        .findAndRegisterModules()
         .setDefaultPropertyInclusion(JsonInclude.Include.NON_NULL)
 
     fun toJson(summary: AnnualFeeSummary, occurredAt: Instant): String = mapper.writeValueAsString(

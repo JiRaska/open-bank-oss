@@ -63,7 +63,7 @@ class BusinessApprovalOpenApiTest {
         val lookup = paths.path("/domestic-payments/submissions/approval-lookup").path("post")
         assertThat(lookup.path("operationId").asText()).isEqualTo("lookupDomesticPaymentApproval")
         val found = schemas.path("DomesticApprovalSubmission").path("oneOf")[1]
-        assertThat(found.path("properties").path("approvalStatus").path("enum").map { it.asText() })
+        assertThat(found.path("properties").path("approvalStatus").path("enum").values().map { it.asText() })
             .containsExactly(
                 "AWAITING_INITIATOR",
                 "PENDING",
@@ -74,13 +74,13 @@ class BusinessApprovalOpenApiTest {
                 "RELEASE_FAILED",
             )
         assertThat(
-            found.path("required").map {
+            found.path("required").values().map {
                 it.asText()
             },
         ).containsExactly("outcome", "approvalId", "approvalStatus")
         assertThat(found.path("properties").path("paymentId").path("format").asText()).isEqualTo("uuid")
         val approval = schemas.path("BusinessApprovalRequest")
-        assertThat(approval.path("required").map { it.asText() }).doesNotContain("release")
+        assertThat(approval.path("required").values().map { it.asText() }).doesNotContain("release")
     }
 
     @Test
@@ -111,7 +111,7 @@ class BusinessApprovalOpenApiTest {
             )
                 .isEqualTo("#/components/schemas/ApprovalCreated")
         }
-        assertThat(schemas.path("ApprovalCreated").path("properties").path("status").path("enum").map { it.asText() })
+        assertThat(schemas.path("ApprovalCreated").path("properties").path("status").path("enum").values().map { it.asText() })
             .containsExactly("AWAITING_INITIATOR")
         listOf("/business/approvals", "/business/trusted-payees", "/me/approvals/pending").forEach { p ->
             val schema = paths.path(

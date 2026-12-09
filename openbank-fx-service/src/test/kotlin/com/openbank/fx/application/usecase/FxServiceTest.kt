@@ -5,7 +5,6 @@
 package com.openbank.fx.application.usecase
 
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.kotlinModule
 import com.openbank.fx.application.port.`in`.ConvertCommand
 import com.openbank.fx.application.port.`in`.GetRateHistoryQuery
@@ -56,9 +55,8 @@ class FxServiceTest {
 
     private lateinit var rateRepo: FxRateRepository
     private lateinit var convRepo: FxConversionRepository
-    private val objectMapper: ObjectMapper = ObjectMapper()
-        .registerModule(kotlinModule())
-        .registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = tools.jackson.databind.json.JsonMapper.builder().addModule(kotlinModule()).build()
+
     private lateinit var screeningPort: SanctionsScreeningPort
     private lateinit var amlCasePort: AmlCasePort
     private lateinit var metrics: DomainMetrics

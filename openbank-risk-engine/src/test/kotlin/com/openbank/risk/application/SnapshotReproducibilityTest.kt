@@ -4,9 +4,8 @@
 
 package com.openbank.risk.application
 
+import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.databind.MapperFeature
-import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.risk.application.port.out.LedgerPort
 import com.openbank.risk.application.port.out.LendingPort
@@ -81,8 +80,7 @@ class SnapshotReproducibilityTest {
     }
 
     private val mapper = jacksonMapperBuilder()
-        .addModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
         .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
         .build()
 

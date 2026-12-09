@@ -6,7 +6,7 @@ package com.openbank.pension.infrastructure.onboarding.pack
 
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.domain.onboarding.OnboardingRules
@@ -52,9 +52,8 @@ object QuestionSetLoader {
 
     private const val ROOT = "jurisdiction-packs/questionnaire"
 
-    private val mapper: ObjectMapper = jacksonObjectMapper()
-        .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-        .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+    private val mapper: ObjectMapper = jacksonMapperBuilder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build()
 
     fun loadAll(): List<QuestionSet> {
         val files: List<String> = mapper.readValue(read("$ROOT/index.json"))

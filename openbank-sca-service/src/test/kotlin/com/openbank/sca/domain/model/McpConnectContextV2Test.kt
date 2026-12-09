@@ -31,8 +31,8 @@ class McpConnectContextV2Test {
         assertEquals(McpConnectContextV2.VERSION, fixture["version"].asText())
         fixture["cases"].forEach { row ->
             val input = row["input"]
-            val capabilities = input["accounts"].map { account ->
-                account["capabilities"].map(JsonNode::asText).toMutableList()
+            val capabilities = input["accounts"].values().map { account ->
+                account["capabilities"].values().map(JsonNode::asText).toMutableList()
             }
             val accounts = input["accounts"].mapIndexed { index, account ->
                 McpConnectContextV2.AccountScope(account["id"].asText(), capabilities[index])
@@ -51,8 +51,8 @@ class McpConnectContextV2Test {
     fun `shared V2 fixture rejects invalid scope and provenance shape`() {
         fixture["invalid"].forEach { row ->
             val input = row["input"]
-            val accounts = input["accounts"].map { account ->
-                McpConnectContextV2.AccountScope(account["id"].asText(), account["capabilities"].map(JsonNode::asText))
+            val accounts = input["accounts"].values().map { account ->
+                McpConnectContextV2.AccountScope(account["id"].asText(), account["capabilities"].values().map(JsonNode::asText))
             }
             assertThrows(IllegalArgumentException::class.java, { build(input, accounts) }, row["name"].asText())
         }

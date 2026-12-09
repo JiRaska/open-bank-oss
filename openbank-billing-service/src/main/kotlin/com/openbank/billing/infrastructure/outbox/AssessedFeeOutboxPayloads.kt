@@ -36,7 +36,7 @@ import com.openbank.billing.infrastructure.persistence.entity.AssessedFeeEntity
  */
 internal object AssessedFeeOutboxPayloads {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     fun postIntent(fee: AssessedFeeEntity): String = mapper.writeValueAsString(
         FeePostIntentWirePayload(

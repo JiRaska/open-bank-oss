@@ -376,7 +376,7 @@ class BalanceServiceTest {
     @Test
     fun `the serialised event puts the actor on the wire under the key AuditConsumer reads`() {
         // findAndRegisterModules mirrors the Quarkus-configured mapper the real publisher uses.
-        val mapper = ObjectMapper().findAndRegisterModules()
+        val mapper = ObjectMapper()
         val json: JsonNode = mapper.readTree(
             mapper.writeValueAsString(
                 BalanceEvent(

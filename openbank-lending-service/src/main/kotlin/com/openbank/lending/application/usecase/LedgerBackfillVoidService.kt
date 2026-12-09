@@ -104,7 +104,7 @@ class LedgerBackfillVoidService(
     private val clock: Clock,
 ) {
     private val log = Logger.getLogger(LedgerBackfillVoidService::class.java)
-    private val json = ObjectMapper().findAndRegisterModules()
+    private val json = ObjectMapper()
 
     /** Pure read: every leg that would be offset, for the loans of [sourceRequestId] still ACTIVE. */
     fun dryRun(sourceRequestId: UUID): Uni<BackfillPlan> = backfills.findById(sourceRequestId).flatMap { source ->

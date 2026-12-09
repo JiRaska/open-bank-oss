@@ -47,7 +47,7 @@ class IdentifierSpecConformanceTest {
     fun `every spec vector gets the specified verdict`(): List<DynamicTest> = owned().flatMap { v ->
         val id = v["identifier"].asText()
         val validate = validators.getValue(id)
-        v["cases"].map { c ->
+        v["cases"].values().map { c ->
             val value = c["value"].asText()
             val defect = c["known_defect"]
             val expected = defect?.get("current")?.asBoolean() ?: c["valid"].asBoolean()

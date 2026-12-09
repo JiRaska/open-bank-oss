@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import tools.jackson.core.JsonProcessingException
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.jacksonObjectMapper
@@ -157,7 +157,7 @@ class McpToolCallFuzzTest {
     private fun violations(h: Harness, case: Case): List<String> {
         val request = try {
             h.mapper.readTree(case.build())
-        } catch (ex: JsonProcessingException) {
+        } catch (ex: JacksonException) {
             // Over the parser's nesting limit the platform answers 400 before the endpoint runs;
             // the wire-level sweep asserts that. Anything ELSE unparseable is a corpus bug.
             return if (case.payload.isUnparseableDeep) emptyList() else listOf("corpus produced invalid JSON: $ex")

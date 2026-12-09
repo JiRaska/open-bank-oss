@@ -122,7 +122,7 @@ class ConnectionActivityRecorderTest {
         r.flush()
         assertThat(sent.single().entries.map { it.outcome }).containsExactly("PROPOSED", "FAILED", "DENIED")
         assertThat(sent.single().entries.map { it.tool }).doesNotContain("evil")
-        val json = ObjectMapper().findAndRegisterModules().writeValueAsString(sent.single().entries.first())
+        val json = ObjectMapper().writeValueAsString(sent.single().entries.first())
         assertThat(json).doesNotContain("arguments", "iban", "jkt", "keyThumbprint")
     }
 

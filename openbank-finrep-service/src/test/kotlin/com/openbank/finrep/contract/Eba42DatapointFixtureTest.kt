@@ -36,7 +36,7 @@ class Eba42DatapointFixtureTest {
         assertThat(fixture["annotatedTemplatesSha256"].asText())
             .isEqualTo("e022598f9f98408d6920555a90c899bea5a1a2519b696703c232526a45b7cc07")
         assertThat(fixture["supportedFacts"]).hasSize(36)
-        assertThat(fixture["supportedFacts"].map { it["meaning"].asText() })
+        assertThat(fixture["supportedFacts"].values().map { it["meaning"].asText() })
             .contains("TOTAL ASSETS", "TOTAL LIABILITIES", "TOTAL EQUITY", "PROFIT OR LOSS FOR THE YEAR")
 
         val snapshot = TrialBalanceSnapshot(
@@ -55,7 +55,7 @@ class Eba42DatapointFixtureTest {
             F0103Mapper.map(snapshot, asOf),
             F0200Mapper.map(snapshot, asOf),
         ).flatMap { template -> template.cells.map { Triple(template.templateId, it.rowRef, it.colRef) } }
-        val expected = fixture["supportedFacts"].map {
+        val expected = fixture["supportedFacts"].values().map {
             Triple(it["templateId"].asText(), it["rowRef"].asText(), it["colRef"].asText())
         }
 
@@ -77,7 +77,7 @@ class Eba42DatapointFixtureTest {
 
     @Test
     fun `a coordinate outside the pinned fixture is notFound and never a supported fact`() {
-        val supported = fixture["supportedFacts"].map { it["templateId"].asText() to it["rowRef"].asText() }
+        val supported = fixture["supportedFacts"].values().map { it["templateId"].asText() to it["rowRef"].asText() }
 
         assertThat(supported).doesNotContain("F99.99" to "r0010", "F01.01" to "r9999")
     }

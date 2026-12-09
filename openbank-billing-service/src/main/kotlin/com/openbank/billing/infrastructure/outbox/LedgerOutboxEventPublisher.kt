@@ -66,7 +66,7 @@ class LedgerOutboxEventPublisher @Inject constructor(
         meters: MeterRegistry,
     ) : this(ledger, assessments, emitter, meters, FeeRebillPort { _, _ -> false })
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     override suspend fun publish(entry: OutboxEntry) {
         when (entry.eventType) {

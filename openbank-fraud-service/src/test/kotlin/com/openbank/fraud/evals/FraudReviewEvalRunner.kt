@@ -6,8 +6,7 @@ package com.openbank.fraud.evals
 
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.fraud.domain.model.FraudVerdict
 import com.openbank.fraud.domain.rules.FraudRuleEngine
 import com.openbank.fraud.domain.rules.FraudThresholdFixtures
@@ -97,9 +96,8 @@ object FraudReviewEvalRunner {
     }
 }
 
-private val reportMapper: ObjectMapper = ObjectMapper()
-    .registerKotlinModule()
-    .registerModule(JavaTimeModule())
-    .apply { enable(SerializationFeature.INDENT_OUTPUT) }
+private val reportMapper: ObjectMapper = jacksonMapperBuilder()
+    .enable(SerializationFeature.INDENT_OUTPUT)
+    .build()
 
 fun SuiteReport.toJson(): String = reportMapper.writeValueAsString(this)

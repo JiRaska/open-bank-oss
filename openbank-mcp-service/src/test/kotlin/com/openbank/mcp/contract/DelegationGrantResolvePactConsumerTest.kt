@@ -13,8 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.mcp.infrastructure.customer.CreatePaymentProposalRequest
 import com.openbank.mcp.infrastructure.customer.CustomerCapabilities
@@ -51,8 +50,7 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-delegation-service", pactVersion = PactSpecVersion.V3)
 class DelegationGrantResolvePactConsumerTest {
 
-    private val mapper = jacksonObjectMapper().registerModule(JavaTimeModule())
-        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true)
+    private val mapper = jacksonMapperBuilder().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true).build()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun activeGrantPact(builder: PactDslWithProvider): RequestResponsePact = builder

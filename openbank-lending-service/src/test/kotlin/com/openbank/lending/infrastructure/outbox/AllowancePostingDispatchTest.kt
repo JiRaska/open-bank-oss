@@ -26,7 +26,7 @@ class AllowancePostingDispatchTest {
     private val publisher = KafkaLendingOutboxEventPublisher(
         emitter,
         ledger,
-        jacksonObjectMapper().findAndRegisterModules(),
+        jacksonObjectMapper(),
     )
     private val loanId = UUID.fromString("77777777-7777-7777-7777-777777777777")
     private val partyId = UUID.fromString("88888888-8888-8888-8888-888888888888")

@@ -5,11 +5,10 @@
 package com.openbank.pension.infrastructure.annuity
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.pension.application.annuity.AnnuityApplication
 import com.openbank.pension.application.annuity.AnnuityProviderAdapter
@@ -196,11 +195,9 @@ class ReferenceRestAnnuityAdapter internal constructor(
         private val HTTP_OK_RANGE = 200..299
 
         /** Wire mapper: tolerant of fields a partner adds (forward compatibility), strict on types. */
-        internal val MAPPER: ObjectMapper = jacksonObjectMapper()
-            .registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        internal val MAPPER: ObjectMapper = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
             .setDefaultPropertyInclusion(
                 JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL),
             )

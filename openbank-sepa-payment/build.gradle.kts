@@ -24,8 +24,7 @@ dependencies {
     implementation(libs.quarkus.cache)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // Shared TemporalConfig + TemporalClientProducer (ADR-0209 D1, #2572).
     implementation(project(":openbank-libs-temporal"))
     implementation("io.temporal:temporal-sdk:1.25.1")
@@ -47,6 +46,8 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(project(":openbank-libs-testing"))
+    // Temporal payload conversion remains on Jackson 2.
+    testImplementation(libs.jackson2.module.kotlin)
     // ADR-0104 D3 cross-service IT: stub the clearing simulator over real HTTP so the scheme
     // gateway adapter's REST-client / XML / oidc-client wiring is exercised, not mocked.
     testImplementation(libs.wiremock.standalone)

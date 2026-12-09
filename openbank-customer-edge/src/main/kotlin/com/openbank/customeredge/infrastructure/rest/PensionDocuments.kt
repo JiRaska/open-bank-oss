@@ -170,7 +170,7 @@ internal object PensionFailure {
                     item.text("code")?.takeIf(TOKEN::matches)?.let { c ->
                         mapOf(
                             "code" to c,
-                            "questions" to item.path("questions").mapNotNull { q ->
+                            "questions" to item.path("questions").values().mapNotNull { q ->
                                 q.takeIf { it.isTextual }?.textValue()?.takeIf(QUESTION::matches)
                             },
                         )

@@ -13,7 +13,6 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.aml.infrastructure.client.AccountServiceClient
 import com.openbank.aml.infrastructure.client.AccountServiceRestClient
@@ -137,7 +136,7 @@ class AmlAccountOwnershipPactConsumerTest {
     }
 
     private companion object {
-        val mapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+        val mapper: ObjectMapper = jacksonObjectMapper()
 
         /** Must match AccountPactFolderProviderVerificationTest's ACCOUNT_ID / OWNER_PARTY_ID. */
         const val ACCOUNT_ID = "11111111-2222-4333-8444-555555555555"

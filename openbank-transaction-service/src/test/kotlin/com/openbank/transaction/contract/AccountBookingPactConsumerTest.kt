@@ -11,8 +11,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.transaction.infrastructure.client.AccountBookingView
 import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
@@ -58,7 +57,7 @@ class AccountBookingPactConsumerTest {
     fun `legacy account identity does not fabricate a booking context`(server: MockServer) {
         val json = given().baseUri(server.getUrl()).get("/api/v1/accounts/$accountId")
             .then().statusCode(200).extract().asString()
-        val account = ObjectMapper().registerKotlinModule().readValue(json, AccountBookingView::class.java)
+        val account = jacksonObjectMapper().readValue(json, AccountBookingView::class.java)
         assertThat(account.id).isEqualTo(UUID.fromString(accountId))
         assertThat(account.bookingContext).isNull()
         assertThat(account.currencyCode).isEqualTo("CZK")

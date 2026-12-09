@@ -6,7 +6,6 @@ package com.openbank.risk.integration
 
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.sl
@@ -36,7 +35,7 @@ class RiskLimitsApiIT {
     @Inject
     lateinit var ledger: FakeLedgerPort
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     @AfterEach
     fun reset() {
@@ -81,7 +80,7 @@ class RiskLimitsApiIT {
         assertThat(body["limitSet"]["id"].asText()).isEqualTo("openbank-risk-appetite")
         assertThat(body["limitSet"]["version"].asText()).isEqualTo("2")
         assertThat(body["provenance"].asText()).isEqualTo("synthetic")
-        assertThat(body["limits"].map { it["limitId"].asText() }).containsExactlyInAnyOrder(
+        assertThat(body["limits"].values().map { it["limitId"].asText() }).containsExactlyInAnyOrder(
             "lcr-min",
             "nsfr-min",
             "total-capital-ratio-min",

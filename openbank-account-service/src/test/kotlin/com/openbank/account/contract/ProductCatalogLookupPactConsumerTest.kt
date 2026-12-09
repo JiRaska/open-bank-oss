@@ -13,7 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.account.domain.model.AccountBookingContext
 import com.openbank.account.infrastructure.client.CatalogRevisionResponse
 import com.openbank.account.infrastructure.client.PassportAdmissionClient
@@ -56,7 +56,7 @@ import jakarta.ws.rs.Path as JaxrsPath
 @PactTestFor(providerName = "openbank-product-catalog", pactVersion = PactSpecVersion.V3)
 class ProductCatalogLookupPactConsumerTest {
 
-    private val mapper: ObjectMapper = ObjectMapper().registerKotlinModule()
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     @Pact(consumer = "openbank-account-service", provider = "openbank-product-catalog")
     fun productFoundPact(builder: PactDslWithProvider): RequestResponsePact = builder

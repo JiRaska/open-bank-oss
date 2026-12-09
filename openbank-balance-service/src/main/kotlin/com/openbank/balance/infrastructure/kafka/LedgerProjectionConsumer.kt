@@ -42,7 +42,7 @@ class LedgerProjectionConsumer(
         abortOn = [
             IllegalStateException::class,
             IllegalArgumentException::class, NullPointerException::class,
-            tools.jackson.core.JsonProcessingException::class, java.time.DateTimeException::class,
+            tools.jackson.core.JacksonException::class, java.time.DateTimeException::class,
             com.openbank.libs.domain.money.InvalidMoneyException::class,
         ],
     )

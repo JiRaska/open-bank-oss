@@ -5,7 +5,6 @@
 package com.openbank.sepa.infrastructure.kafka
 
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxStatus
@@ -36,7 +35,7 @@ class KafkaSepaPaymentEventPublisherTest {
     @BeforeEach
     fun setUp() {
         emitter = mockk()
-        objectMapper = ObjectMapper().registerModule(JavaTimeModule())
+        objectMapper = ObjectMapper()
         publisher = KafkaSepaPaymentEventPublisher(emitter, objectMapper)
     }
 

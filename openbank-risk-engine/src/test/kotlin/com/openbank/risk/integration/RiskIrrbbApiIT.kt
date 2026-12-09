@@ -6,7 +6,6 @@ package com.openbank.risk.integration
 
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.out.TreasuryDealBook
 import com.openbank.risk.application.port.out.TreasuryDealEvent
@@ -52,7 +51,7 @@ class RiskIrrbbApiIT {
     private val placement = UUID.randomUUID()
     private val lateDeal = UUID.randomUUID()
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     private val loan = lendingLoan(id = Fixtures.LOAN_A, principal = "60000.00", currency = "EUR", term = 60, paid = 6)
 
@@ -128,7 +127,7 @@ class RiskIrrbbApiIT {
         assertThat(gap["totalGap"].decimalValue())
             .isEqualByComparingTo(loan.outstandingPrincipal.subtract(BigDecimal("200.00")))
 
-        assertThat(body["scenarios"].map { it["scenario"].asText() }).containsExactly(
+        assertThat(body["scenarios"].values().map { it["scenario"].asText() }).containsExactly(
             "parallel-up",
             "parallel-down",
             "steepener",
@@ -154,7 +153,7 @@ class RiskIrrbbApiIT {
         }
         assertThat(flat["lastPillarDate"].asText()).isEqualTo("2026-11-30")
         assertThat(flat["flowsBeyond"].asInt()).isPositive()
-        assertThat(body["dataGaps"].map { it["code"].asText() })
+        assertThat(body["dataGaps"].values().map { it["code"].asText() })
             .contains("PREPAYMENT_NOT_MODELLED", "NMD_BEHAVIOUR_SIMPLIFIED")
         assertThat(body["assumptions"]["shockSource"].asText()).contains("2024/856")
         val eurSizes = body["assumptions"]["shockSizes"].single { it["currency"].asText() == "EUR" }
@@ -205,7 +204,7 @@ class RiskIrrbbApiIT {
         ledger.inputs = Fixtures.tiedOut()
         val asOf = "2026-01-30"
         val body = irrbb(snapshot(asOf, "TIED_OUT"), curveSet(asOf), "&tier1Capital=1000")
-        assertThat(body["shockNotConfigured"].map { it.asText() }).isEmpty()
+        assertThat(body["shockNotConfigured"].values().map { it.asText() }).isEmpty()
         assertThat(body["gaps"].single()["currency"].asText()).isEqualTo("CZK")
         assertThat(body["scenarios"]).hasSize(6)
         assertThat(body["scenarios"].all { s -> s["currencies"].any { it["currency"].asText() == "CZK" } }).isTrue()
@@ -276,7 +275,7 @@ class RiskIrrbbApiIT {
         assertThat(up.signum()).isNegative()
         val czkUp = before["scenarios"].single { it["scenario"].asText() == "parallel-up" }["currencies"].single()
         assertThat(czkUp["deltaNii"].decimalValue().signum()).isPositive() // the placement re-lends higher
-        assertThat(before["dataGaps"].map { it["code"].asText() }).doesNotContain("INSTRUMENTS_NOT_PROJECTED")
+        assertThat(before["dataGaps"].values().map { it["code"].asText() }).doesNotContain("INSTRUMENTS_NOT_PROJECTED")
 
         // A deal valued on or before asOf that only reaches the engine now: visible to a fresh read
         // (so this is not vacuous), but the run's IRRBB reads the instruments frozen on the run.

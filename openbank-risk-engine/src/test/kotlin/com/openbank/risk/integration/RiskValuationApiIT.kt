@@ -6,7 +6,6 @@ package com.openbank.risk.integration
 
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.out.TreasuryDealBook
 import com.openbank.risk.application.port.out.TreasuryDealEvent
@@ -42,7 +41,7 @@ class RiskValuationApiIT {
     @Inject
     lateinit var book: TreasuryDealBook
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
     private val asOf = "2025-03-14"
     private val irsDeal = UUID.randomUUID()
     private val legacyDeal = UUID.randomUUID()
@@ -110,7 +109,7 @@ class RiskValuationApiIT {
         val again = read("/api/v1/risk/snapshots/$runId/valuation?curveSetId=$curveSetId")
         assertThat(again).isEqualTo(first) // ADR-0314 D2: same inputs, byte-identical output
         val v = json.readTree(first)
-        val ids = v["deals"].map { it["dealId"].asText() }
+        val ids = v["deals"].values().map { it["dealId"].asText() }
         assertThat(ids).contains(irsDeal.toString(), legacyDeal.toString()).doesNotContain(plannedDeal.toString())
         assertThat(v["deals"].all { it["flowSource"].asText() == "DERIVED" }).isTrue()
         assertThat(v["book"].isNull).isFalse()
@@ -120,7 +119,7 @@ class RiskValuationApiIT {
         val filtered = json.readTree(
             read("/api/v1/risk/snapshots/$runId/valuation?curveSetId=$curveSetId&bookId=TRADING-1"),
         )
-        assertThat(filtered["deals"].map { it["dealId"].asText() }).containsExactly(irsDeal.toString())
+        assertThat(filtered["deals"].values().map { it["dealId"].asText() }).containsExactly(irsDeal.toString())
 
         val s = json.readTree(
             read("/api/v1/risk/snapshots/$runId/sensitivity?curveSetId=$curveSetId&bookId=TRADING-1&buckets=1Y,5Y"),
@@ -129,7 +128,7 @@ class RiskValuationApiIT {
         assertThat(s["dv01Buckets"]).hasSize(2)
 
         val fx = json.readTree(read("/api/v1/risk/snapshots/$runId/fx-position?curveSetId=$curveSetId"))
-        assertThat(fx["currencies"].map { it["currency"].asText() }).containsExactly("CZK")
+        assertThat(fx["currencies"].values().map { it["currency"].asText() }).containsExactly("CZK")
 
         val gap = json.readTree(read("/api/v1/risk/snapshots/$runId/var?confidence=0.99&horizonDays=1"))
         assertThat(gap["valueAtRisk"].isNull).isTrue()
@@ -192,7 +191,7 @@ class RiskValuationApiIT {
         assertCaptureRejections(original, curveSetId)
         fun forecast(id: String) = "/api/v1/risk/snapshots/$id/liquidity-forecast?curveSetId=$curveSetId"
         val runoff = read("${forecast(original)}&includePlanned=false")
-        assertThat(json.readTree(runoff)["assumptions"].map { it["key"].asText() })
+        assertThat(json.readTree(runoff)["assumptions"].values().map { it["key"].asText() })
             .contains("planned-treasury-flows-excluded")
 
         runBlocking {

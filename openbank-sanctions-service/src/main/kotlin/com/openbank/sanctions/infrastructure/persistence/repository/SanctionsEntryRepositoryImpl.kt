@@ -35,7 +35,7 @@ import io.vertx.sqlclient.Tuple as CoreTuple
 @Suppress("TooManyFunctions") // one method per persistence port shape plus shared fenced implementations
 class SanctionsEntryRepositoryImpl(private val pool: Pool, private val clock: Clock) : SanctionsEntryRepository {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     override suspend fun search(
         normalizedQuery: String,

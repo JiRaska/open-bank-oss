@@ -57,7 +57,7 @@ class PanachePensionFundStore(
     private val receipts: ClassificationReceiptRepository,
 ) : PensionFundStore {
 
-    private val json = jacksonObjectMapper().findAndRegisterModules()
+    private val json = jacksonObjectMapper()
 
     /**
      * One transaction, written in dependency order with a flush after each NAV: a correction's

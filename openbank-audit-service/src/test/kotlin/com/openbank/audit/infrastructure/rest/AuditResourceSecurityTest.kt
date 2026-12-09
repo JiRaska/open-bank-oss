@@ -166,6 +166,6 @@ class AuditResourceSecurityTest {
 
         val realm = jacksonObjectMapper().readTree(template!!)
         val user = realm["users"].first { it["username"]?.asText() == "service-account-openbank-edge" }
-        return user["realmRoles"].map { it.asText() }.toSet()
+        return user["realmRoles"].values().map { it.asText() }.toSet()
     }
 }

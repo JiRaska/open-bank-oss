@@ -4,8 +4,7 @@
 
 package com.openbank.document.infrastructure.rest.dto
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.document.domain.model.CeremonyStatus
 import com.openbank.document.domain.model.SignatureCeremony
 import com.openbank.document.domain.model.SignatureLevel
@@ -25,7 +24,7 @@ import java.util.UUID
  */
 class SignatureDtosTest {
 
-    private val mapper = ObjectMapper().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
     private val documentId: UUID = UUID.randomUUID()
 
     @Test

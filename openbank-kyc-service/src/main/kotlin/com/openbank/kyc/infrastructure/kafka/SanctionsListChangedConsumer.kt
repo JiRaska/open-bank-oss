@@ -144,8 +144,8 @@ class SanctionsListChangedConsumer {
             publicationId = publicationId,
             chunkIndex = node.path("chunkIndex").asLong(0),
             listType = node.path("listType").asText(null),
-            changedExternalIds = node.path("changedExternalIds").map { it.asText() },
-            deactivatedExternalIds = node.path("deactivatedExternalIds").map { it.asText() },
+            changedExternalIds = node.path("changedExternalIds").values().map { it.asText() },
+            deactivatedExternalIds = node.path("deactivatedExternalIds").values().map { it.asText() },
         )
         if (!enabled.toBoolean()) {
             // Switch off: record, never act. Same retry-then-rethrow as the live path — losing the

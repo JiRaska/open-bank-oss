@@ -20,8 +20,7 @@ dependencies {
     // Needed once the REST layer has suspend methods over a reactive Panache repository
     // (the ICT incident register, #4728) — mirrors consent/lending, which have the same shape.
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs"))
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.mockk)

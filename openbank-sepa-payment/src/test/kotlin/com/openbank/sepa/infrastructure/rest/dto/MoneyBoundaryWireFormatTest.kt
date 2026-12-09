@@ -4,9 +4,7 @@
 
 package com.openbank.sepa.infrastructure.rest.dto
 
-import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.domain.error.PlatformErrorCode
 import com.openbank.libs.domain.money.InvalidMoneyException
 import com.openbank.libs.domain.money.Money
@@ -35,7 +33,7 @@ import java.util.UUID
  */
 class MoneyBoundaryWireFormatTest {
 
-    private val objectMapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
 
     @Test
     fun `a canonical amount reaches the response, the created event and the entity byte-identical`() {

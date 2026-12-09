@@ -6,8 +6,7 @@ package com.openbank.clients.account
 
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountResponse
 import com.openbank.clients.account.read.AccountReadApi
@@ -112,10 +111,8 @@ class AccountClient private constructor(
          * whole read: for VoP that keeps a real 2xx a `Found`, rather than a "failure" that trips retry and the
          * circuit breaker. Unknown properties are tolerated for the same reason.
          */
-        internal val mapper: ObjectMapper = jacksonObjectMapper()
-            .registerModule(JavaTimeModule())
-            .enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
-            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        internal val mapper: ObjectMapper = jacksonMapperBuilder().enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 
         @Suppress("TooGenericExceptionCaught")
         private fun readAccount(response: Response, status: Int): AccountResponse {

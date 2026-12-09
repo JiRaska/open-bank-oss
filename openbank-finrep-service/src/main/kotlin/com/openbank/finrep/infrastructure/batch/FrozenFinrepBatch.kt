@@ -2,8 +2,7 @@
 package com.openbank.finrep.infrastructure.batch
 
 import tools.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.finrep.application.port.out.TrialBalanceSnapshot
 import com.openbank.finrep.domain.mapper.F0101Mapper
@@ -50,10 +49,8 @@ object FrozenFinrepBatch {
     private const val MAX_LINES = 50_000
     private val countryCode = Regex("[A-Z]{2}")
     private val digest = Regex("[0-9a-f]{64}")
-    private val mapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
-        .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-        .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+    private val mapper = jacksonMapperBuilder().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+        .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build()
 
     @JvmStatic
     fun main(args: Array<String>) {

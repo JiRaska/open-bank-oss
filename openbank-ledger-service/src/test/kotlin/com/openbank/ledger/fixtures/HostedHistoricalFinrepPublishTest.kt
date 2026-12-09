@@ -4,7 +4,6 @@
 package com.openbank.ledger.fixtures
 
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import java.net.URI
@@ -15,7 +14,7 @@ import java.nio.file.StandardOpenOption
 /** Separate opt-in post-run publication; never depends on or reruns provider tests. */
 @EnabledIfEnvironmentVariable(named = "FINREP_PUBLICATION_ENABLED", matches = "true")
 class HostedHistoricalFinrepPublishTest {
-    private val mapper = ObjectMapper().enable(tools.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(tools.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION).build()
 
     private fun json(path: String): JsonNode = FinrepEvidenceDocuments.json(Path.of(HostedFinrepRun.input(path)))
 

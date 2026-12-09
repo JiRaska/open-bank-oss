@@ -46,7 +46,7 @@ class McpConnectionPactCoverageTest {
             "no customer-edge MCP connection interactions committed yet (#18013): the provider replay is NOT evidence",
         )
         connection.forEach { interaction ->
-            val states = interaction.path("providerStates").map { it.path("name").asText() }
+            val states = interaction.path("providerStates").values().map { it.path("name").asText() }
             assertThat(states).describedAs(interaction.path("description").asText()).isNotEmpty.allMatch {
                 it in served
             }

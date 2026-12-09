@@ -174,7 +174,7 @@ class HistoricalFinrepPactArtifactTest {
         val (file, metadata) = write(bytes, manifest(bytes))
         Files.writeString(metadata, "{\"consumer\":\"openbank-finrep-service\",\"consumer\":\"other\"}")
         assertThatThrownBy { HistoricalFinrepPactArtifact.validate(file, metadata, origin, expectation(bytes)) }
-            .isInstanceOf(tools.jackson.core.JsonParseException::class.java)
+            .isInstanceOf(tools.jackson.core.exc.StreamReadException::class.java)
         val duplicate = "{\"consumer\":{},\"consumer\":{}}".toByteArray()
         write(duplicate, manifest(bytes).apply { put("contentSha256", HistoricalFinrepPactArtifact.sha256(duplicate)) })
         assertThatThrownBy {
@@ -186,7 +186,7 @@ class HistoricalFinrepPactArtifactTest {
                     contentSha256 = HistoricalFinrepPactArtifact.sha256(duplicate),
                 ),
             )
-        }.isInstanceOf(tools.jackson.core.JsonParseException::class.java)
+        }.isInstanceOf(tools.jackson.core.exc.StreamReadException::class.java)
     }
 
     @Test

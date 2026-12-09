@@ -21,8 +21,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(libs.quarkus.redis.client)
     // copilot conversation memory T1 (#3710): durable conversation history (Postgres, #3710).
     implementation(libs.quarkus.hibernate.reactive.panache)
@@ -51,6 +50,8 @@ dependencies {
     testImplementation(project(":openbank-libs-testing"))
     // Consumer-driven contract with customer-edge (ADR-0063, issue #2322).
     testImplementation(libs.pact.consumer)
+    // Restored Pact consumers use the external Jackson 2 API.
+    testImplementation(libs.jackson2.module.kotlin)
 }
 
 // Package the live ADR-0148 registry prompts onto the classpath (mirrors openbank-agent-service's

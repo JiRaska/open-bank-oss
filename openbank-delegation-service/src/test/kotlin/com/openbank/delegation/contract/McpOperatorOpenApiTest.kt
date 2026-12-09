@@ -40,7 +40,7 @@ class McpOperatorOpenApiTest {
 
     @Test
     fun `the published reason codes are exactly the closed domain set`() {
-        val published = spec["components"]["schemas"]["McpOperatorReasonCode"]["enum"].map { it.asText() }.toSet()
+        val published = spec["components"]["schemas"]["McpOperatorReasonCode"]["enum"].values().map { it.asText() }.toSet()
         assertThat(published).isEqualTo(McpOperatorReasonCode.entries.map { it.name }.toSet())
     }
 

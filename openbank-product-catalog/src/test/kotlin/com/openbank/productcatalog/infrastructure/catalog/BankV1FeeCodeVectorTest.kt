@@ -4,8 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.productcatalog.domain.Fee
 import com.openbank.productcatalog.domain.ProductSeed
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMapping
@@ -20,7 +19,7 @@ import org.junit.jupiter.api.Test
  * new idempotency key.
  */
 class BankV1FeeCodeVectorTest {
-    private val mapper = ObjectMapper().registerKotlinModule().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
     private val mapping = BankV1CatalogMapping(mapper, CatalogJson(mapper))
 
     private fun codeOf(feeId: String): String {

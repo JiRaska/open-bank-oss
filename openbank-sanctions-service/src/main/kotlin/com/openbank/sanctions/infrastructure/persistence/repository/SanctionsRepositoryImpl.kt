@@ -28,7 +28,7 @@ class SanctionsRepositoryImpl(private val outboxRepo: SanctionsOutboxRepository)
     SanctionsRepository,
     PanacheRepository<SanctionsCheckEntity> {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules().omitAbsentScreeningProfileFields()
+    private val mapper = jacksonObjectMapper().omitAbsentScreeningProfileFields()
 
     override suspend fun save(check: SanctionsCheck): SanctionsCheck {
         val e = check.toEntity()

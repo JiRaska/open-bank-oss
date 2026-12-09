@@ -62,7 +62,7 @@ class HostedMcpDispatchTest {
         assertThat(upstreamCalls).isZero()
 
         val response = dispatch.dispatch("active", list, "2025-03-26") as Outcome.Forwarded
-        val names = response.reply.body!!.path("result").path("tools").map { it.path("name").textValue() }
+        val names = response.reply.body!!.path("result").path("tools").values().map { it.path("name").textValue() }
         assertThat(names).containsExactly("list_accounts", "get_balance")
         assertThat(upstreamCalls).isEqualTo(1)
 
@@ -80,8 +80,8 @@ class HostedMcpDispatchTest {
     private fun assertPackageTools(mapper: ObjectMapper, names: List<String>, descriptors: JsonNode) {
         val listing = Path.of("../integrations/assistant-plugins/listing.json")
         val profile = mapper.readTree(listing.toFile()).at("/server/chatgptHosted")
-        val readTools = profile["tools"].map { it.asText() }
-        val proposalTools = profile["proposalTools"].map { it.asText() }
+        val readTools = profile["tools"].values().map { it.asText() }
+        val proposalTools = profile["proposalTools"].values().map { it.asText() }
         assertThat(names).containsExactlyInAnyOrderElementsOf(readTools)
         assertThat(descriptors.map { it.path("name").asText() })
             .containsExactlyInAnyOrderElementsOf(readTools + proposalTools)
@@ -138,7 +138,7 @@ class HostedMcpDispatchTest {
         assertThat(tools[1].path("annotations").path("readOnlyHint").booleanValue()).isTrue()
         assertThat(tools[1].path("annotations").path("title").asText()).isEqualTo("Draft status")
         val disabledCatalogue = disabled.dispatch("enhanced", list) as Outcome.Forwarded
-        assertThat(disabledCatalogue.reply.body!!.path("result").path("tools").map { it.path("name").asText() })
+        assertThat(disabledCatalogue.reply.body!!.path("result").path("tools").values().map { it.path("name").asText() })
             .containsExactly("get_balance")
         val readCatalogue = enabled.dispatch("read", list) as Outcome.Forwarded
         val readTools = readCatalogue.reply.body!!.path("result").path("tools")
@@ -146,7 +146,7 @@ class HostedMcpDispatchTest {
         val readOffer = readTools.last()
         assertThat(readOffer.path("inputSchema").path("properties").has("debtorAccountId")).isTrue()
         assertThat(readOffer.path("securitySchemes")).isEqualTo(readOffer.path("_meta").path("securitySchemes"))
-        assertThat(readOffer.path("securitySchemes")[0].path("scopes").map { it.asText() })
+        assertThat(readOffer.path("securitySchemes")[0].path("scopes").values().map { it.asText() })
             .containsExactly("mcp:balance:read", "mcp:payment:propose")
     }
 

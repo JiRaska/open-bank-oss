@@ -131,7 +131,7 @@ class PartyEventConsumer {
             log.warnf("[party-events-in] AML_PROFILE_DECLARED without a valid partyId, skipping")
             return
         }
-        val factors = node.path("amlRiskFactors").map { it.asText() }.filter { it.isNotBlank() }
+        val factors = node.path("amlRiskFactors").values().map { it.asText() }.filter { it.isNotBlank() }
         EventRetry.withRetry(log, "AML profile EDD routing", partyId) {
             val escalated = kycService.escalateForDeclaredAmlRisk(partyId, factors)
             if (escalated != null) {

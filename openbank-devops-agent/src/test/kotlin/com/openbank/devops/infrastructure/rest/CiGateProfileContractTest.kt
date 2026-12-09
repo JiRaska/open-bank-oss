@@ -3,11 +3,9 @@
 package com.openbank.devops.infrastructure.rest
 
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.ArrayNode
 import tools.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.networknt.schema.InputFormat
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
@@ -18,7 +16,7 @@ import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
 
 class CiGateProfileContractTest {
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     @Test
     fun `unavailable evidence round trips without inventing zero cost or provenance`() {
@@ -45,7 +43,7 @@ class CiGateProfileContractTest {
         assertThat(report.at("/\$ref").asText())
             .isEqualTo("#/components/schemas/CiGateProfileEvidence")
         val evidence = tree.at("/components/schemas/CiGateProfileEvidence")
-        assertThat(evidence["required"].map { it.asText() })
+        assertThat(evidence["required"].values().map { it.asText() })
             .contains("repository", "observedAt", "state", "gates")
         assertThat(evidence.at("/properties/state/enum").map { it.asText() })
             .containsExactly("COMPLETE", "PARTIAL", "UNAVAILABLE")

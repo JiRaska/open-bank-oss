@@ -24,7 +24,7 @@ class DelegatedBoundCreateOpenApiTest {
         val dto = requireNotNull(CreateDelegatedDomesticPaymentRequest::class.primaryConstructor)
             .parameters.map { it.name }.toSet()
         assertThat(schema.path("properties").properties().map { it.key }.asSequence().toSet()).isEqualTo(dto)
-        val required = schema.path("required").map { it.asText() }.toSet()
+        val required = schema.path("required").values().map { it.asText() }.toSet()
         assertThat(required).contains("reservationId", "delegationId", "actingPartyId", "amount", "currency")
         assertThat(dto).containsAll(required)
     }
@@ -38,7 +38,7 @@ class DelegatedBoundCreateOpenApiTest {
         assertThat(operation.path("responses").properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrder("201", "400", "403", "409", "503")
         val codes = spec.path("components").path("schemas").path("DelegatedPaymentRefusal")
-            .path("properties").path("code").path("enum").map { it.asText() }
+            .path("properties").path("code").path("enum").values().map { it.asText() }
         assertThat(codes).containsExactlyInAnyOrder(
             "RESERVATION_PROJECTION_PENDING",
             "RESERVATION_NOT_RESERVED",

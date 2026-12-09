@@ -13,7 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import tools.jackson.databind.DeserializationFeature
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.treasury.domain.model.CurvePillar
 import com.openbank.treasury.domain.model.CurveSetView
@@ -51,8 +51,7 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-risk-engine", pactVersion = PactSpecVersion.V3)
 class TreasuryRiskCurvePactConsumerTest {
 
-    private val json = jacksonObjectMapper().findAndRegisterModules()
-        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    private val json = jacksonMapperBuilder().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 
     @Pact(consumer = "openbank-treasury-service", provider = "openbank-risk-engine")
     fun latestCurveSetPact(builder: PactDslWithProvider): RequestResponsePact = builder

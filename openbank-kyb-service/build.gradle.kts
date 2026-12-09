@@ -25,9 +25,8 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
     implementation(libs.jackson3.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
 
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
@@ -38,7 +37,7 @@ dependencies {
     implementation("io.temporal:temporal-sdk:1.25.1")
 
     // Isolated OpenAPI fixture: Jackson 3 has no YAML dataformat; production JSON stays Jackson 3.
-    testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:${libs.versions.jackson.get()}")
+    testImplementation("tools.jackson.dataformat:jackson-dataformat-yaml")
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.mockk)

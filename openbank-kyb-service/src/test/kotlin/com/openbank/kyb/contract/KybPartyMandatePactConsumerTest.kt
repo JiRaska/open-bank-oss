@@ -13,8 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import tools.jackson.module.kotlin.readValue
 import com.openbank.kyb.application.port.out.StatutoryRepresentationEvidence
@@ -179,8 +178,7 @@ class KybPartyMandatePactConsumerTest {
                 StatutoryRepresentative(UUID.fromString(actor), setOf(index), digest.hex)
             },
         )
-        return jacksonObjectMapper().registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        return jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
             .writeValueAsString(evidence)
     }
 

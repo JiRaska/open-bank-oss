@@ -21,7 +21,7 @@ import java.time.Instant
 
 class CpuOptimizationAdvisoryActivityTest {
     private val repository = mockk<FindingRepository>()
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
     private val activity = object : CpuOptimizationAdvisoryActivityImpl(repository, mapper) {
         override fun <T> runOnVertxContext(block: suspend () -> T): T = runBlocking { block() }
     }

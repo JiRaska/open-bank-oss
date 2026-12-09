@@ -31,7 +31,7 @@ class AuditConsumerTest {
     fun setUp() {
         consumer = AuditConsumer().also {
             it.repo = repo
-            it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+            it.objectMapper = jacksonObjectMapper()
             // ADR-0100: recordedAt is stamped via Instant.now(clock); fix it for determinism.
             it.clock = Clock.fixed(INGEST_TIME, ZoneOffset.UTC)
             it.meterRegistry = registry
@@ -358,7 +358,7 @@ class AuditConsumerTest {
     fun `body-only replay propagates malformed payloads without persisting`() {
         assertThatThrownBy {
             runBlocking { consumer.consume("{bad-json") }
-        }.isInstanceOf(tools.jackson.core.JsonProcessingException::class.java)
+        }.isInstanceOf(tools.jackson.core.JacksonException::class.java)
 
         coVerify(exactly = 0) { repo.save(any()) }
     }

@@ -26,8 +26,7 @@ dependencies {
     implementation(libs.quarkus.scheduler)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     // ADR-0353: screening, AML case severity and fraud verdict, shared with aml/sanctions/fraud.
     implementation(project(":openbank-libs-fincrime"))
@@ -54,6 +53,8 @@ dependencies {
     // Consumer-driven contract for the aml-service case store (issue #2255, C3): fx is the consumer
     // of POST /api/v1/aml/cases, so this module also generates a pact.
     testImplementation(libs.pact.consumer)
+    // Restored Pact consumers use the external Jackson 2 API.
+    testImplementation(libs.jackson2.module.kotlin)
 }
 
 kover {

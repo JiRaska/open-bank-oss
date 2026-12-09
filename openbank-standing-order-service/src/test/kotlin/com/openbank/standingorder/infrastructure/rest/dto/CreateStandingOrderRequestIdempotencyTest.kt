@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test
  */
 class CreateStandingOrderRequestIdempotencyTest {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     private val validBody = """
         {

@@ -173,8 +173,8 @@ class CatalogClassificationPackResourceTest {
         val seen = ids.flatMap { id ->
             val schema = requireNotNull(javaClass.getResourceAsStream("/catalog-packs/$id.schema.json"))
                 .use(mapper::readTree)
-            assertThat(schema["required"].map { it.asText() }).contains("accountingClass", "regulatoryClass")
-            schema["properties"]["accountingClass"]["enum"].map { it.asText() }
+            assertThat(schema["required"].values().map { it.asText() }).contains("accountingClass", "regulatoryClass")
+            schema["properties"]["accountingClass"]["enum"].values().map { it.asText() }
         }
         assertThat(seen).isSubsetOf(VOCABULARY).doesNotHaveDuplicates()
     }

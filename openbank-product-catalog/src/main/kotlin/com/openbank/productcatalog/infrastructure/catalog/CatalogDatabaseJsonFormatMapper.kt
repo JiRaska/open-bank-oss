@@ -19,7 +19,7 @@ import org.hibernate.type.format.jackson.JacksonJsonFormatMapper
 @JsonFormat
 @PersistenceUnitExtension
 class CatalogDatabaseJsonFormatMapper(mapper: ObjectMapper) : FormatMapper {
-    private val delegate = JacksonJsonFormatMapper(mapper.copy())
+    private val delegate = JacksonJsonFormatMapper(mapper)
 
     override fun <T> fromString(charSequence: CharSequence, javaType: JavaType<T>, wrapperOptions: WrapperOptions): T =
         if (javaType.javaTypeClass == JsonObject::class.java) {

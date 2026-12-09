@@ -44,9 +44,10 @@ internal abstract class SanctionsMatchAbsentFields {
 }
 
 /** Apply the mix-ins to a mapper this service builds by hand (persistence and outbox payloads). */
-fun ObjectMapper.omitAbsentScreeningProfileFields(): ObjectMapper = this
+fun ObjectMapper.omitAbsentScreeningProfileFields(): ObjectMapper = (this as tools.jackson.databind.json.JsonMapper).rebuild()
     .addMixIn(SanctionsCheck::class.java, SanctionsCheckAbsentFields::class.java)
     .addMixIn(SanctionsMatch::class.java, SanctionsMatchAbsentFields::class.java)
+    .build()
 
 /** Apply the same mix-ins to the container-managed mapper that renders REST responses. */
 @Singleton

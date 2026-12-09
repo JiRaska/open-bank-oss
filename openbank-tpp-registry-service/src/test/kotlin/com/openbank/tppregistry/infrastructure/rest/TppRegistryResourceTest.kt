@@ -5,7 +5,6 @@
 package com.openbank.tppregistry.infrastructure.rest
 
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.libs.idempotency.IdempotencyRecord
 import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.idempotency.ReserveResult
@@ -41,7 +40,7 @@ class TppRegistryResourceTest {
 
     private val svc = mockk<TppRegistryUseCase>()
     private val store = mockk<IdempotencyStore>(relaxed = true)
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
+    private val mapper = ObjectMapper()
     private val resource = TppRegistryResource(svc, store, mapper)
 
     private val now = OffsetDateTime.of(2026, 3, 4, 5, 6, 7, 0, ZoneOffset.UTC)

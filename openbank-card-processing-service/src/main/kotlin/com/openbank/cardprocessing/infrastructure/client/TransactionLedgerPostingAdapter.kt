@@ -4,7 +4,7 @@
 
 package com.openbank.cardprocessing.infrastructure.client
 
-import tools.jackson.core.JsonParseException
+import tools.jackson.core.exc.StreamReadException
 import tools.jackson.databind.exc.MismatchedInputException
 import com.openbank.cardprocessing.application.port.out.LedgerPostingPort
 import com.openbank.cardprocessing.application.port.out.PostingOutcome
@@ -157,7 +157,7 @@ class TransactionLedgerPostingAdapter(
 
     private fun isUncertainResponse(e: Throwable): Boolean = e is TransactionCompletionUncertainException ||
         e is ProcessingException ||
-        generateSequence(e) { it.cause }.any { it is MismatchedInputException || it is JsonParseException }
+        generateSequence(e) { it.cause }.any { it is MismatchedInputException || it is StreamReadException }
 
     private fun toMajorUnits(minorUnits: Long, currencyCode: String): BigDecimal {
         val digits = runCatching { Currency.getInstance(currencyCode.uppercase()).defaultFractionDigits }

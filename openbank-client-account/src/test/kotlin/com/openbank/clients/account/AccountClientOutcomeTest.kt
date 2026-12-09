@@ -5,7 +5,6 @@
 package com.openbank.clients.account
 
 import tools.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.model.AccountResponse
 import com.sun.net.httpserver.HttpServer
@@ -37,7 +36,7 @@ import java.util.UUID
  */
 class AccountClientOutcomeTest {
 
-    private val mapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonObjectMapper()
     private val client = ClientBuilder.newBuilder().register(JsonReader(mapper)).build()
     private lateinit var server: HttpServer
     private var status = 200
@@ -93,7 +92,7 @@ class AccountClientOutcomeTest {
 
     @Test
     fun `the tolerance is scoped to this client - a default mapper still rejects the unknown status`() {
-        val strict = jacksonObjectMapper().registerModule(JavaTimeModule())
+        val strict = jacksonObjectMapper()
         assertThatThrownBy {
             strict.readValue("""{"status":"SOME_FUTURE_STATUS"}""", AccountResponse::class.java)
         }.isInstanceOf(tools.jackson.databind.exc.InvalidFormatException::class.java)

@@ -12,9 +12,8 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.readValue
 import com.openbank.pension.application.onboarding.KidRequest
 import com.openbank.pension.domain.model.ProductLine
@@ -144,9 +143,7 @@ class PensionDocumentServicePactConsumerTest {
         const val RENDER_PATH = "/api/v1/documents/render"
         const val TEMPLATE_CODE = "pension-dps-key-information-cs"
 
-        val MAPPER = jacksonObjectMapper()
-            .registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        val MAPPER = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
 
         val KID = KidRequest(
             applicationId = UUID.fromString("a0000000-0000-4000-8000-000000000001"),

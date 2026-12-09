@@ -83,13 +83,13 @@ open class ApicurioSchemaCatalogSource : SchemaCatalogSource {
     }
 
     /** `{ "artifacts": [ { "id": "..." }, ... ] }` → list of artifact ids. Pure / unit-testable. */
-    internal fun parseArtifactIds(json: String): List<String> = mapper.readTree(json).path("artifacts").mapNotNull {
+    internal fun parseArtifactIds(json: String): List<String> = mapper.readTree(json).path("artifacts").values().mapNotNull {
         it.path("id").asText(null)?.takeIf { id -> id.isNotEmpty() }
     }
 
     /** `{ "versions": [ { "version": "1" }, ... ] }` → numeric versions (non-numeric ignored). Pure. */
     internal fun parseVersionNumbers(json: String): List<Int> =
-        mapper.readTree(json).path("versions").mapNotNull { it.path("version").asText(null)?.trim()?.toIntOrNull() }
+        mapper.readTree(json).path("versions").values().mapNotNull { it.path("version").asText(null)?.trim()?.toIntOrNull() }
 
     /** GETs an Apicurio path; throws on non-2xx. `open` so tests stub it without a server. */
     protected open fun httpGet(path: String): String {

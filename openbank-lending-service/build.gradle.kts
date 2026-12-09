@@ -24,8 +24,7 @@ dependencies {
     implementation(libs.quarkus.cache)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-lending"))
     implementation(project(":openbank-libs-market"))
@@ -48,6 +47,8 @@ dependencies {
     testImplementation(project(":openbank-libs-testing"))
     // Consumer-driven contract test against ledger-service postJournal (ADR-0063 P2 Batch B).
     testImplementation(libs.pact.consumer)
+    // Restored Pact consumers use the external Jackson 2 API.
+    testImplementation(libs.jackson2.module.kotlin)
     // Provider replay of risk-engine's loan-book pact (ADR-0314 D4) from the git-pact folder.
     testImplementation(libs.pact.provider)
 }

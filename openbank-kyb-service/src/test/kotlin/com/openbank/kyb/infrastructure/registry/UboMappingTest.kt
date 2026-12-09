@@ -201,7 +201,7 @@ class UboMappingTest {
         assertThat(response.at("/owners/1/registrationNumber").asText()).isEqualTo("12345678")
         assertThat(response.at("/owners/1/countryRegistered").asText()).isEqualTo("United Kingdom")
         assertThat(response.at("/owners/2/sourceRecordRef").isNull).isTrue()
-        assertThat(field.path("type").map { it.asText() }).containsExactly("string", "null")
+        assertThat(field.path("type").values().map { it.asText() }).containsExactly("string", "null")
     }
 
     @Test
