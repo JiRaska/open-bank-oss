@@ -41,7 +41,10 @@ class WireDefaultsJacksonTest {
             ),
         )
         assertThat(WireDefaults.dateTime).containsExactlyInAnyOrderEntriesOf(
-            mapOf(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS to true),
+            mapOf(
+                DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS to true,
+                DateTimeFeature.ONE_BASED_MONTHS to false,
+            ),
         )
         assertThat(WireDefaults.enums).containsExactlyInAnyOrderEntriesOf(
             mapOf(EnumFeature.READ_ENUMS_USING_TO_STRING to false, EnumFeature.WRITE_ENUMS_USING_TO_STRING to false),
@@ -117,6 +120,7 @@ class WireDefaultsJacksonTest {
             assertThat(mapper.isEnabled(SerializationFeature.FAIL_ON_EMPTY_BEANS)).isEqualTo(failOnEmptyBeans)
             assertThat(mapper.deserializationConfig().isEnabled(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS))
                 .isEqualTo(durationsAsTimestamps)
+            assertThat(mapper.deserializationConfig().isEnabled(DateTimeFeature.ONE_BASED_MONTHS)).isFalse()
             assertThat(mapper.deserializationConfig().isEnabled(EnumFeature.WRITE_ENUMS_USING_TO_STRING)).isFalse()
             assertThat(WireDefaultsObjectMapperCustomizer().priority())
                 .isEqualTo(JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY)

@@ -94,6 +94,8 @@ com.openbank.notification/
 
 **Dependency rule:** `domain` ← `application` ← `infrastructure`. Domain code never sees Kafka, REST DTOs or Hibernate.
 
+The Quarkus 4 canary uses Jackson 3 for container-managed mappers and Vert.x 5 SQL clients. Existing event payloads remain unchanged. Development OIDC trust is configured through the named TLS registry, and truncated multipart bodies are verified through the real REST stack to return 400 rather than 500.
+
 ## Inbound consume flow
 
 ```mermaid

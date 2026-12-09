@@ -34,7 +34,7 @@ graph LR
 
 ```mermaid
 graph TB
-  subgraph "openbank-aml-service (Quarkus 3.x, reactive)"
+  subgraph "openbank-aml-service (Quarkus 4.0.1, reactive)"
     direction TB
     rest[REST<br/>AmlCaseResource<br/>ExceptionMappers]
     consumer[Kafka in<br/>PartyEventConsumer]
@@ -84,6 +84,8 @@ com.openbank.aml/
 ```
 
 **Dependency rule:** `domain` ← `application` ← `infrastructure`. Domain code never sees JPA, Kafka, or REST DTOs. The case state machine (`AmlCase.transitionTo` / `canTransitionTo`) lives entirely in the domain layer.
+
+Quarkus 4 injects Jackson 3 into the idempotent case-creation boundary and the count-shadow epoch store. Vert.x 5 exposes the PostgreSQL client as the generic mutiny `Pool`; SQL statements, idempotency fingerprints and stored JSON envelopes are unchanged.
 
 ## Case state machine
 

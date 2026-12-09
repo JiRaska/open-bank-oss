@@ -64,6 +64,7 @@ object WireDefaults {
     val dateTime: Map<DateTimeFeature, Boolean> =
         mapOf(
             DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS to true,
+            DateTimeFeature.ONE_BASED_MONTHS to false,
         )
 
     /** Jackson 3 moved `READ_/WRITE_ENUMS_USING_TO_STRING` out of the mapper feature enums. */
@@ -122,6 +123,6 @@ class WireDefaultsObjectMapperCustomizer : JsonMapperBuilderCustomizer {
     override fun customize(builder: JsonMapper.Builder) = applyFeatures(
         builder,
         WireDefaults.serialization - setOf(SerializationFeature.FAIL_ON_EMPTY_BEANS),
-        emptyMap(),
+        WireDefaults.dateTime - setOf(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS),
     )
 }

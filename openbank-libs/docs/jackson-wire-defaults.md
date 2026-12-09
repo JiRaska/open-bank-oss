@@ -1,20 +1,20 @@
 # WireDefaults: the Jackson features that flip in Jackson 3, pinned to today's wire format
 
-`com.openbank.libs.json.WireDefaults` (libs-runtime) restates, for every service's `ObjectMapper`,
-the value each Jackson feature has **today** (Jackson 2) where Jackson 3 changes the default
-(issue #17914). `WireDefaultsObjectMapperCustomizer` applies the shared settings before
-ordinary service-local customizers. At the same priority, Quarkus's configuration customizer
-owns the two settings exposed as `quarkus.jackson.*` keys below.
+`com.openbank.libs.json.WireDefaults` (libs-runtime) restates the Jackson 2 value of every feature
+whose Jackson 3 default would change the wire format (issue #17914). Under Quarkus 4,
+`WireDefaultsObjectMapperCustomizer` applies the shared settings to the immutable Jackson 3
+`JsonMapper.Builder` before ordinary service-local customizers. Quarkus configuration owns the two
+settings exposed as `quarkus.jackson.*` keys below; standalone mapper builders receive both pins.
 
-On Jackson 2 every entry is a no-op. The point is the Quarkus 4 / Jackson 3 upgrade: without the
-pin, a framework bump would silently change what the fleet accepts and emits.
+The pins keep the Quarkus 4 / Jackson 3 upgrade from silently changing what services accept and emit.
 
 | Feature | Pinned | What Jackson 3's default would change |
 |---|---|---|
 | `DeserializationFeature.FAIL_ON_TRAILING_TOKENS` | `false` | a body with trailing tokens starts answering 400 |
 | `DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES` | `false` | `null` for a primitive stops decoding to `0`/`false` |
 | `SerializationFeature.FAIL_ON_EMPTY_BEANS` | `true` | an empty bean serialises instead of failing |
-| `SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS` | `true` | a `Duration` serialises as an ISO-8601 string, not a number |
+| `DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS` | `true` | a `Duration` serialises as an ISO-8601 string, not a number |
+| `DateTimeFeature.ONE_BASED_MONTHS` | `false` | an integer `1` reads as February instead of January |
 | `MapperFeature.DEFAULT_VIEW_INCLUSION` | `true` | when a Jackson view is active, properties without an explicit view assignment are excluded by default |
 | `MapperFeature.USE_GETTERS_AS_SETTERS` | `true` | collection getters stop acting as setters |
 | `MapperFeature.SORT_PROPERTIES_ALPHABETICALLY` | `false` | response properties reorder alphabetically |
@@ -42,11 +42,9 @@ places. Only `COMBINE_UNICODE_SURROGATES_IN_UTF8` is pinned (above). `USE_FAST_D
 `INTERN_FIELD_NAMES`, renamed `INTERN_PROPERTY_NAMES` (`true` → `false`), only affects memory. None
 of the three changes what goes over the wire, so they are left at Jackson 3's defaults.
 
-**Not pinned, and the Jackson 3 migration must handle it:** `ONE_BASED_MONTHS` is `false` in
-Jackson 2 (jsr310 `JavaTimeFeature`) and `true` in Jackson 3 (`DateTimeFeature`). It changes how an
-integer reads as a `java.time.Month`. Jackson 2 sets it only where `JavaTimeModule` is constructed,
-which Quarkus owns, so this customizer cannot pin it. Set it to `false` explicitly when moving to
-Jackson 3.
+`ONE_BASED_MONTHS` moved from jsr310's `JavaTimeFeature` to Jackson 3's `DateTimeFeature`. The
+builder customizer pins it to Jackson 2's `false`, so integer-valued `java.time.Month` decoding does
+not shift by one month.
 
 `fail-on-empty-beans` and `write-durations-as-timestamps` are also set as `quarkus.jackson.*` keys
 in libs-runtime's `META-INF/microprofile-config.properties` (ordinal 100, so a service's own config
@@ -56,8 +54,6 @@ Standalone callers using `WireDefaults.apply` still get both pins.
 Changing any of these values is a versioned API decision. Do not let it arrive with a framework
 upgrade.
 
-`WireDefaultsJacksonTest` asserts that each pinned value equals the Jackson 2 default, and that the
-standalone applicator sets every pin on a mapper where each value was first flipped. A separate
-case checks that the CDI customizer preserves the two Quarkus-managed values. The test uses
-the resolved Jackson 2 dependencies, including the repository's core and databind pins. It cannot check the Jackson 3 defaults
-themselves; this module does not have Jackson 3 on its classpath.
+`WireDefaultsJacksonTest` asserts each pinned value against Jackson 3's changed default, verifies
+that the standalone applicator sets every pin, and checks that the CDI customizer preserves the two
+Quarkus-managed values while still applying `ONE_BASED_MONTHS=false`.

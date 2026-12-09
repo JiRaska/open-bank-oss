@@ -34,7 +34,7 @@ graph LR
 
 ```mermaid
 graph TB
-  subgraph "openbank-aml-service (Quarkus 3.x, reaktivní)"
+  subgraph "openbank-aml-service (Quarkus 4.0.1, reaktivní)"
     direction TB
     rest[REST<br/>AmlCaseResource<br/>ExceptionMappers]
     consumer[Kafka in<br/>PartyEventConsumer]
@@ -84,6 +84,8 @@ com.openbank.aml/
 ```
 
 **Pravidlo závislostí:** `domain` ← `application` ← `infrastructure`. Doménový kód nikdy nevidí JPA, Kafku ani REST DTO. Stavový automat případu (`AmlCase.transitionTo` / `canTransitionTo`) žije celý v doménové vrstvě.
+
+Quarkus 4 vstřikuje Jackson 3 do idempotentního vytváření případů a count-shadow epoch úložiště. Vert.x 5 zpřístupňuje PostgreSQL klienta jako generický mutiny `Pool`; SQL příkazy, idempotency fingerprinty a uložené JSON obálky se nemění.
 
 ## Stavový automat případu
 

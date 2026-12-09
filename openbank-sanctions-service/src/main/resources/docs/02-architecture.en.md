@@ -82,6 +82,8 @@ com.openbank.sanctions/
 
 **Dependency rule:** `domain` ← `application` ← `infrastructure`. Domain code never sees JPA, Kafka, or REST DTOs.
 
+The Quarkus 4 REST mapper applies the screening-profile mix-ins through Jackson 3's builder API. Hand-built Jackson 2 mappers used by isolated compatibility paths keep the same omission behavior, so absent optional screening fields remain absent rather than becoming explicit nulls.
+
 ## Screening algorithm
 
 When `POST /api/v1/sanctions/screen` is called, `SanctionsService` runs the following pipeline:

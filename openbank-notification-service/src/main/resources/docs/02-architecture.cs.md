@@ -94,6 +94,8 @@ com.openbank.notification/
 
 **Pravidlo závislostí:** `domain` ← `application` ← `infrastructure`. Doménový kód nikdy nevidí Kafku, REST DTO ani Hibernate.
 
+Canary na Quarkus 4 používá Jackson 3 pro container-managed mappery a Vert.x 5 SQL klienty. Formáty existujících event payloadů se nemění. Vývojová OIDC důvěra používá pojmenovaný TLS registr a skutečný REST stack ověřuje, že useknuté multipart tělo vrátí 400, nikoli 500.
+
 ## Tok vstupní konzumace
 
 ```mermaid

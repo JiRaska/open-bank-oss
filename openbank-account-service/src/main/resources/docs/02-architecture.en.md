@@ -39,7 +39,7 @@ graph LR
 
 ```mermaid
 graph TB
-  subgraph "openbank-account-service (Quarkus 3.33.2)"
+  subgraph "openbank-account-service (Quarkus 4.0.1)"
     direction TB
     rest[REST<br/>AccountResource<br/>AuthorizationResource]
     uc[Application<br/>AccountService<br/>AuthorizationService]
@@ -86,6 +86,8 @@ com.openbank.account/
 ```
 
 **Dependency rule:** `domain` ← `application` ← `infrastructure`. Domain code never sees JPA, Kafka, or REST DTOs.
+
+The Quarkus 4 container injects Jackson 3 (`tools.jackson.databind.ObjectMapper`) into REST and delegation-event adapters. Their JSON wire contracts are unchanged; isolated test fixtures that still exercise Jackson 2 clients retain Jackson 2 explicitly.
 
 ## Outbox flow
 
