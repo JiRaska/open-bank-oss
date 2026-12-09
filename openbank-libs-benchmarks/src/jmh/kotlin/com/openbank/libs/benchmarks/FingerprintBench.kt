@@ -4,8 +4,6 @@
 
 package com.openbank.libs.benchmarks
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.libs.idempotency.RequestFingerprint
 import com.openbank.libs.idempotency.RequestFingerprints
 import org.openjdk.jmh.annotations.Benchmark
@@ -14,6 +12,8 @@ import org.openjdk.jmh.annotations.Mode
 import org.openjdk.jmh.annotations.OutputTimeUnit
 import org.openjdk.jmh.annotations.Scope
 import org.openjdk.jmh.annotations.State
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.util.concurrent.TimeUnit
 
@@ -31,7 +31,7 @@ class FingerprintBench {
         val remittance: String,
     )
 
-    private val mapper: ObjectMapper = ObjectMapper().registerKotlinModule()
+    private val mapper: ObjectMapper = jacksonObjectMapper()
     private val body300 = jsonBody(BODY_SMALL)
     private val body4k = jsonBody(BODY_LARGE)
     private val dto = PaymentRequest(

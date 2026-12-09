@@ -4,7 +4,6 @@
 
 package com.openbank.libs.benchmarks
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.audit.AuditChain
 import com.openbank.libs.audit.AuditChainLink
 import com.openbank.libs.audit.AuditChainVerification
@@ -16,6 +15,7 @@ import org.openjdk.jmh.annotations.Mode
 import org.openjdk.jmh.annotations.OutputTimeUnit
 import org.openjdk.jmh.annotations.Scope
 import org.openjdk.jmh.annotations.State
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.TimeUnit
