@@ -4,7 +4,7 @@
 
 package com.openbank.balance.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.out.ReconciliationRecordRepository
 import com.openbank.balance.domain.reconciliation.CurrencyReconciliation
 import com.openbank.balance.domain.reconciliation.ReconciliationReport

@@ -4,7 +4,7 @@
 
 package com.openbank.treasury.infrastructure.client
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.treasury.application.port.out.AccountingDayClosedException
 import com.openbank.treasury.domain.LedgerMapGolden
 import com.openbank.treasury.domain.model.JournalSpec

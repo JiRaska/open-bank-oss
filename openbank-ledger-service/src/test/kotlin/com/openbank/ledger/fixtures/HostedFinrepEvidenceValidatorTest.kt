@@ -3,8 +3,8 @@
 
 package com.openbank.ledger.fixtures
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
@@ -79,7 +79,7 @@ class HostedFinrepEvidenceValidatorTest {
             "wrong original artifact" to { it.outcomes.put("originalArtifactSha256", "d".repeat(64)) },
             "duplicate index" to { (it.outcomes.path("interactions")[1] as ObjectNode).put("index", 0) },
             "missing outcome" to
-                { (it.outcomes.path("interactions") as com.fasterxml.jackson.databind.node.ArrayNode).remove(1) },
+                { (it.outcomes.path("interactions") as tools.jackson.databind.node.ArrayNode).remove(1) },
             "failed outcome" to { (it.outcomes.path("interactions")[1] as ObjectNode).put("passed", false) },
             "wrong XML index" to
                 {

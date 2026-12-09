@@ -4,7 +4,7 @@
 
 package com.openbank.document.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.AnnualFeeLine
 import com.openbank.document.application.port.`in`.AnnualFeeSummaryReadyCommand
 import com.openbank.document.application.port.`in`.AnnualStatementDeliveryUseCase

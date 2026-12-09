@@ -11,7 +11,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.sepainstant.infrastructure.client.AmlServiceClient
 import com.openbank.sepainstant.infrastructure.client.CreateAmlCaseRequest
 import io.restassured.RestAssured.given

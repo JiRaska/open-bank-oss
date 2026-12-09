@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.NetWorthComposer
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import io.mockk.every
@@ -72,10 +72,10 @@ class NetWorthComposerTest {
             ok("""[{"partyId":"$entityId","legalName":"Příklad s.r.o."}]""")
     }
 
-    private fun branch(root: com.fasterxml.jackson.databind.JsonNode, name: String) =
+    private fun branch(root: tools.jackson.databind.JsonNode, name: String) =
         root.path("branches").first { it.path("branch").asText() == name }
 
-    private fun czk(root: com.fasterxml.jackson.databind.JsonNode) =
+    private fun czk(root: tools.jackson.databind.JsonNode) =
         root.path("totals").path("byCurrency").first { it.path("currency").asText() == "CZK" }
             .path("amount").decimalValue()
 

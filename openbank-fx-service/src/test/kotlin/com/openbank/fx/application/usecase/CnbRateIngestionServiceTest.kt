@@ -4,7 +4,7 @@
 
 package com.openbank.fx.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.fx.application.port.`in`.IngestCnbFixingCommand
 import com.openbank.fx.application.port.out.CnbRateProvider
@@ -44,7 +44,7 @@ class CnbRateIngestionServiceTest {
     private val clock: Clock = Clock.fixed(Instant.parse("2026-05-30T12:00:00Z"), ZoneOffset.UTC)
 
     private val mapper = ObjectMapper().registerModule(JavaTimeModule())
-        .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .disable(tools.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
     private fun service(repo: FxRateRepository, provider: CnbRateProvider) =
         CnbRateIngestionService(provider, repo, "EUR,USD,GBP", clock, mapper)

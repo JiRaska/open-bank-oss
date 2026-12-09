@@ -4,7 +4,7 @@
 
 package com.openbank.balance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.application.usecase.LowBalanceAlertService
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming

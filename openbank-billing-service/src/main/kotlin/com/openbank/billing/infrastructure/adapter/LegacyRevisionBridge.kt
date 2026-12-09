@@ -5,8 +5,8 @@
 package com.openbank.billing.infrastructure.adapter
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.HexFormat

@@ -3,7 +3,7 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.infrastructure.tool
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.copilot.application.HybridHelpRetrieval
 import com.openbank.copilot.application.port.out.CopilotTool
 import com.openbank.copilot.application.port.out.ToolResult

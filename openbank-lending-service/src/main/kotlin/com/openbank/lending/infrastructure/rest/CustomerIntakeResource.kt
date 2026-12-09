@@ -4,7 +4,7 @@
 
 package com.openbank.lending.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.`in`.ApplyForLoanUseCase
 import com.openbank.lending.domain.model.FirstDueDate
 import com.openbank.lending.domain.model.LoanApplicationRequest

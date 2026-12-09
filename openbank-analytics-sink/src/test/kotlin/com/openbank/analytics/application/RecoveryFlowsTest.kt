@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.AnalyticsSink
 import com.openbank.analytics.application.port.out.BackfillSource
 import com.openbank.analytics.application.port.out.DeadLetterRecord

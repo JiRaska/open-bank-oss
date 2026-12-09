@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.synthetic.SyntheticTaint
 import io.quarkus.test.common.QuarkusTestResource

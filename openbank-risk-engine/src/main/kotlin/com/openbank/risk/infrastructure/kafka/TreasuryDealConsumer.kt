@@ -4,9 +4,9 @@
 
 package com.openbank.risk.infrastructure.kafka
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.finance.schedule.ScheduleGenerator
 import com.openbank.libs.finance.schedule.StubType
 import com.openbank.libs.messaging.EventRetry

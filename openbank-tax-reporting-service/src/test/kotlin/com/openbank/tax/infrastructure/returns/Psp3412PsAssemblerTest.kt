@@ -4,7 +4,7 @@
 
 package com.openbank.tax.infrastructure.returns
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.tax.application.port.out.CompanyPortfolio
 import com.openbank.tax.application.port.out.CompanyPortfolioPosition
 import com.openbank.tax.application.port.out.PortfolioQuantityBasis
@@ -149,7 +149,7 @@ class Psp3412PsAssemblerTest {
 
     @Test
     fun `the actual producer contract fixture decodes and assembles without class translation`() {
-        val mapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().findAndRegisterModules()
+        val mapper = tools.jackson.module.kotlin.jacksonObjectMapper().findAndRegisterModules()
         val body = requireNotNull(javaClass.getResource("/portfolio-reporting.json")) {
             "shared reporting fixture missing"
         }.readText()

@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.contract
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.productrevision.HmacIrSigner

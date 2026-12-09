@@ -4,10 +4,10 @@
 
 package com.openbank.fx.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.fx.application.port.out.CnbPolicyRateDocument
 import com.openbank.fx.application.port.out.CnbPolicyRateFeed
 import com.openbank.fx.application.port.out.CnbPolicyRateProvenance

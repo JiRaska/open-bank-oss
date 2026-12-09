@@ -4,7 +4,7 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.mcp
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.libs.audit.AuditResult
 import com.openbank.mcp.application.McpCallAuditor
 import com.openbank.mcp.application.McpInputBounds

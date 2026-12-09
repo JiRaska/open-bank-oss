@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.openid4vci
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.CredentialStatusPort
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -75,7 +75,7 @@ class StatusListService(
             put("iat", now.epochSecond)
             put("exp", now.epochSecond + ttlSeconds)
             put("ttl", ttlSeconds)
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set<tools.jackson.databind.JsonNode>(
                 "status_list",
                 objectMapper.createObjectNode().apply {
                     put("bits", 1)

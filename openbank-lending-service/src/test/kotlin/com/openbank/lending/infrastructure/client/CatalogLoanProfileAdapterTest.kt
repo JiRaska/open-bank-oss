@@ -3,7 +3,7 @@
 
 package com.openbank.lending.infrastructure.client
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.market.MarketCountry
 import org.assertj.core.api.Assertions.assertThat

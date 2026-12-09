@@ -2,7 +2,7 @@
 
 package com.openbank.devops.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.DeliveryHistoryRepository
 import com.openbank.devops.domain.model.DeliveryObservation
 import com.openbank.devops.domain.model.DeliveryOverview

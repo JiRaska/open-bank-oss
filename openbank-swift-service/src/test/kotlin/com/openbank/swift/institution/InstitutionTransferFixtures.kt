@@ -4,7 +4,7 @@
 
 package com.openbank.swift.institution
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.swift.domain.institution.InstitutionTransfer
 import com.openbank.swift.domain.institution.ReleaseValidation
 import com.openbank.swift.domain.institution.ReleasedPayment

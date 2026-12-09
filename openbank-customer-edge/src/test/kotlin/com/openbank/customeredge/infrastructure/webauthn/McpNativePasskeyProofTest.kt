@@ -4,8 +4,8 @@
 
 package com.openbank.customeredge.infrastructure.webauthn
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.webauthn4j.util.Base64UrlUtil
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every

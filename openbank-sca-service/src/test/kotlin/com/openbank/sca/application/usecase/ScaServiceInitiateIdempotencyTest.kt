@@ -4,7 +4,7 @@
 
 package com.openbank.sca.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sca.application.port.`in`.InitiateScaCommand
 import com.openbank.sca.application.port.out.DeviceAssertionVerifier

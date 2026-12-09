@@ -4,7 +4,7 @@
 
 package com.openbank.document.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.out.CeremonyRepositoryPort
 import com.openbank.document.application.port.out.DuplicateCeremonyException
 import com.openbank.document.domain.model.SignatureCeremony

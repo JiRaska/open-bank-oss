@@ -4,8 +4,8 @@
 
 package com.openbank.risk.integration
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.lendingLoan

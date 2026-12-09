@@ -4,7 +4,7 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
+import tools.jackson.dataformat.yaml.YAMLMapper
 import com.openbank.kyb.application.port.out.RegistryUnavailableException
 import com.openbank.kyb.domain.model.IdentifierScheme
 import com.openbank.kyb.domain.model.LegalEntityIdentifier

@@ -4,8 +4,8 @@
 
 package com.openbank.pension.infrastructure.notification
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import com.openbank.pension.application.port.out.NotificationDispatch
 import com.openbank.pension.application.port.out.ParticipantNotification
 import com.openbank.pension.application.port.out.ParticipantNotificationKind

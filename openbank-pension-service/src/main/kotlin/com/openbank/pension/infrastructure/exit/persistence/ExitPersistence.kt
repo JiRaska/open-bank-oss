@@ -6,12 +6,12 @@ package com.openbank.pension.infrastructure.exit.persistence
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect
 import com.fasterxml.jackson.annotation.PropertyAccessor
-import com.fasterxml.jackson.core.JsonGenerator
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
+import tools.jackson.core.JsonGenerator
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.pension.application.exit.DeathClaimRepository
 import com.openbank.pension.application.exit.ExitConcurrentUpdateException
 import com.openbank.pension.application.exit.InstructionStatus
@@ -221,7 +221,7 @@ private const val MAX_CAUSE_DEPTH = 8
 
 /** The stored body, with the row's current version stamped in so the next save can be checked. */
 internal fun <T> ExitDocumentEntity.toDomain(type: Class<T>): T {
-    val tree = ExitJson.mapper.readTree(body) as com.fasterxml.jackson.databind.node.ObjectNode
+    val tree = ExitJson.mapper.readTree(body) as tools.jackson.databind.node.ObjectNode
     tree.put("version", rowVersion)
     return ExitJson.mapper.treeToValue(tree, type)
 }

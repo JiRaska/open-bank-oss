@@ -3,7 +3,7 @@
 
 package com.openbank.engagement.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.CampaignBannerPlacementRepository
 import com.openbank.engagement.domain.model.CampaignBannerPlacement
 import com.openbank.engagement.domain.model.SurfaceSlot
@@ -64,10 +64,10 @@ class CampaignBannerPlacementConsumer(
             null
         }
 
-    private fun com.fasterxml.jackson.databind.JsonNode.requiredText(name: String): String =
+    private fun tools.jackson.databind.JsonNode.requiredText(name: String): String =
         required(name).asText().takeIf { it.isNotBlank() } ?: error("$name is required")
 
     companion object {
-        private val MAP_TYPE = object : com.fasterxml.jackson.core.type.TypeReference<Map<String, String>>() {}
+        private val MAP_TYPE = object : tools.jackson.core.type.TypeReference<Map<String, String>>() {}
     }
 }

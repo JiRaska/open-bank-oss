@@ -4,8 +4,8 @@
 
 package com.openbank.kyc.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.CustomerScreeningService
 import com.openbank.kyc.application.KycService
 import com.openbank.kyc.application.port.out.KycCaseRepository

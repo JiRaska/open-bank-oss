@@ -5,7 +5,7 @@
 
 package com.openbank.agent.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.SanctionsReviewPort
 import io.mockk.every
 import io.mockk.mockk

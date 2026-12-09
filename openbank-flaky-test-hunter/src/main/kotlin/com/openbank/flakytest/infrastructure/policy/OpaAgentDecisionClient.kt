@@ -5,7 +5,7 @@
 
 package com.openbank.flakytest.infrastructure.policy
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.flakytest.infrastructure.config.FlakyTestHunterConfig
 import com.openbank.libs.security.BoundedBodyHandlers
 import jakarta.enterprise.context.ApplicationScoped

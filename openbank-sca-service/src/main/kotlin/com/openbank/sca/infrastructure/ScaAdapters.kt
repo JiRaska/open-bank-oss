@@ -4,7 +4,7 @@
 
 package com.openbank.sca.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.sanitizeForLog
 import com.openbank.sca.application.port.out.NotificationSender
 import com.openbank.sca.application.port.out.OtpGenerator

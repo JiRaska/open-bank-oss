@@ -2,7 +2,7 @@
 
 package com.openbank.devops.application.workflow
 
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.devops.domain.model.CiGateObservation
 import com.openbank.devops.domain.model.CiGateProfileEvidence
 import com.openbank.devops.domain.model.CiGateProfileProvenance

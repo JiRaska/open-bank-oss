@@ -4,7 +4,7 @@
 
 package com.openbank.sepa.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException

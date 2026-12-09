@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.infrastructure.clickhouse.ClickHouseClient
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity

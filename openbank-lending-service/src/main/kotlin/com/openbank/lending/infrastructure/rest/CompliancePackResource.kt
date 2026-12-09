@@ -34,7 +34,7 @@ import java.util.UUID
 class CompliancePackResource(
     private val activations: CompliancePackActivationService,
     private val identity: SecurityIdentity,
-    private val mapper: com.fasterxml.jackson.databind.ObjectMapper,
+    private val mapper: tools.jackson.databind.ObjectMapper,
 ) {
     private fun actor(): String = identity.principal?.name.orEmpty()
 

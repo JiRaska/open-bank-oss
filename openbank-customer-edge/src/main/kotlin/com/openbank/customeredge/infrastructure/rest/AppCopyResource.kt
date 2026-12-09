@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import io.smallrye.common.annotation.Blocking
 import jakarta.annotation.security.PermitAll
 import jakarta.ws.rs.GET

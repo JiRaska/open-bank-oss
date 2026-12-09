@@ -4,7 +4,7 @@
 
 package com.openbank.kyc.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.KycService
 import com.openbank.kyc.it.KycKafkaTestResource
 import com.sun.net.httpserver.HttpServer

@@ -4,8 +4,8 @@
 
 package com.openbank.pid.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.case.CaseId
 import com.openbank.libs.domain.case.CaseReasonCode
 import com.openbank.libs.domain.case.CaseStatus

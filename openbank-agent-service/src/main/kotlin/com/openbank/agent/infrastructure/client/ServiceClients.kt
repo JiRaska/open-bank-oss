@@ -5,7 +5,7 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.libs.web.SyntheticTaintExternalBoundary
 import io.quarkus.oidc.client.filter.OidcClientFilter

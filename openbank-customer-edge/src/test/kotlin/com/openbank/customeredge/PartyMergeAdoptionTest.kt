@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.PartyMergeResolver
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient

@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
 import com.openbank.productcatalog.domain.catalog.CatalogSchema

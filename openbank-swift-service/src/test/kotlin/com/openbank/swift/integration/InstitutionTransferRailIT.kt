@@ -4,7 +4,7 @@
 
 package com.openbank.swift.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.iso20022.Iso20022ValidationResult
 import com.openbank.libs.iso20022.Iso20022Validator
 import com.openbank.libs.iso20022.Pacs009Builder

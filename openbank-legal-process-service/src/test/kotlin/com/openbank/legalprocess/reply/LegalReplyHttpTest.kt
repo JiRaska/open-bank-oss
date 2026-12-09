@@ -4,8 +4,8 @@
 
 package com.openbank.legalprocess.reply
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.legalprocess.LegalDeliveryOutcome
 import com.openbank.legalprocess.LegalInboxDatabase
 import com.openbank.legalprocess.PostgresLegalDeliveryInbox

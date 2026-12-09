@@ -2,7 +2,7 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.domain.model.DeliveryEvidenceState
 import com.openbank.devops.infrastructure.config.DevOpsConfig
 import io.mockk.coEvery

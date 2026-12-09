@@ -4,7 +4,7 @@
 
 package com.openbank.dispute.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.dispute.domain.model.Complaint
 import com.openbank.dispute.domain.model.ComplaintCategory
 import com.openbank.dispute.domain.model.ComplaintChannel
@@ -30,7 +30,7 @@ class ComplaintRevisionContractTest {
         )
 
         val response = ObjectMapper().findAndRegisterModules()
-            .valueToTree<com.fasterxml.jackson.databind.JsonNode>(complaint)
+            .valueToTree<tools.jackson.databind.JsonNode>(complaint)
         assertThat(response.path("aggregateRevision").asLong())
             .isEqualTo(7L)
         val contract = checkNotNull(javaClass.getResource("/openapi.yaml")).readText()

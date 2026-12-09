@@ -4,7 +4,7 @@
 
 package com.openbank.kyc.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.CustomerScreeningService
 import com.openbank.kyc.application.KycCaseResult
 import com.openbank.kyc.application.KycService

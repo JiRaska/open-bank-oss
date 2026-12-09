@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.application.port.out.BusinessSigningPort
 import com.openbank.customeredge.application.port.out.SigningReply
 import jakarta.enterprise.context.ApplicationScoped

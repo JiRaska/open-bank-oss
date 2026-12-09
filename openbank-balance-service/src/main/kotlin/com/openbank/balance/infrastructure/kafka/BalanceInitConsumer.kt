@@ -4,8 +4,8 @@
 
 package com.openbank.balance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.`in`.BalanceUseCase
 import com.openbank.balance.application.port.`in`.InitializeBalanceCommand
 import com.openbank.libs.domain.money.CurrencyCode
@@ -39,7 +39,7 @@ class BalanceInitConsumer(private val balanceUseCase: BalanceUseCase, private va
         abortOn = [
             IllegalStateException::class,
             IllegalArgumentException::class, NullPointerException::class,
-            com.fasterxml.jackson.core.JsonProcessingException::class, java.time.DateTimeException::class,
+            tools.jackson.core.JsonProcessingException::class, java.time.DateTimeException::class,
             com.openbank.libs.domain.money.InvalidMoneyException::class,
         ],
     )

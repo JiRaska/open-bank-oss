@@ -5,7 +5,7 @@
 
 package com.openbank.agent.domain.model
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 
 /**
  * Provider-agnostic chat/completion contract (ADR-0031 D6, "model-agnostic via a gateway").

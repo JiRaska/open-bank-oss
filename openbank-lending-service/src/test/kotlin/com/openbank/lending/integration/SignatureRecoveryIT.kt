@@ -4,7 +4,7 @@
 
 package com.openbank.lending.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.CatalogLoanProfile
 import com.openbank.lending.application.port.out.FosAction
 import com.openbank.lending.application.port.out.FosCommitmentRefused

@@ -4,7 +4,7 @@
 
 package com.openbank.audit.infrastructure.rest
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.authz.Authorize
 import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed

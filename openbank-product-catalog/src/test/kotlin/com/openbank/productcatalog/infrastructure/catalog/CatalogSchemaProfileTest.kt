@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 

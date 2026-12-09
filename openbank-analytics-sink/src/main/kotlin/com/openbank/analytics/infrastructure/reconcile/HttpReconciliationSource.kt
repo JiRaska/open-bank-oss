@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.reconcile
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.ReconciliationSource
 import com.openbank.libs.analytics.AggregateKey
 import com.openbank.libs.analytics.ServiceReconciliationSummary

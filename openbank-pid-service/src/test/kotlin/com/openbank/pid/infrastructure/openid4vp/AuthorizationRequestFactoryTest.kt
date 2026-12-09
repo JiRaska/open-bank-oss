@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.openid4vp
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.EudiIssuerKey
 import org.assertj.core.api.Assertions.assertThat
 import org.jose4j.jwk.EcJwkGenerator

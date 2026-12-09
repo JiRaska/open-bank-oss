@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.context.domain.AuthorityEvidence
 import com.openbank.context.domain.AuthorityHistory
 import com.openbank.context.domain.RecordedAuthorityEvidence

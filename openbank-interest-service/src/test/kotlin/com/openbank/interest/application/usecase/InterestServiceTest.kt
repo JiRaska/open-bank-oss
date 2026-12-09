@@ -4,7 +4,7 @@
 
 package com.openbank.interest.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.interest.application.port.out.AccountDirectoryPort
 import com.openbank.interest.application.port.out.AccountPage
 import com.openbank.interest.application.port.out.AccountSnapshot

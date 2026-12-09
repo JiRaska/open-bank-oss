@@ -4,7 +4,7 @@
 
 package com.openbank.balance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.out.BalanceEventPublisher
 import com.openbank.balance.application.port.out.BalanceOutboxRepository
 import com.openbank.balance.domain.model.BalanceEvent

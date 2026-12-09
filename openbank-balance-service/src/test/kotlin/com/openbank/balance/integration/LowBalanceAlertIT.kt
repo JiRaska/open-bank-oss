@@ -4,7 +4,7 @@
 
 package com.openbank.balance.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.infrastructure.client.AccountServiceClient
 import io.mockk.coEvery
 import io.mockk.mockk

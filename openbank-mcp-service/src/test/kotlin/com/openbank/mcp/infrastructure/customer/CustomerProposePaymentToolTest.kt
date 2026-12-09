@@ -4,8 +4,8 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.customer
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.AuthzDecision
 import com.openbank.libs.authz.AuthzQuery
 import com.openbank.libs.authz.PolicyDecisionPoint
@@ -232,7 +232,7 @@ class CustomerProposePaymentToolTest {
 
     @Test
     fun `invalid arguments are refused before the grant, the PDP and the store`() {
-        val bad = (args() as com.fasterxml.jackson.databind.node.ObjectNode).put("amount", "1e3")
+        val bad = (args() as tools.jackson.databind.node.ObjectNode).put("amount", "1e3")
         val out = call(listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT)), bad) as CustomerReadTools.Outcome.Refused
         assertThat(out.message).startsWith("Invalid arguments:")
         assertThat(queries).isEmpty()

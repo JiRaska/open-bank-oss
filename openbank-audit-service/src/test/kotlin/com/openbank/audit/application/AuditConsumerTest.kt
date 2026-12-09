@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0\n// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.\n// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.\n
 package com.openbank.audit.application
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.audit.domain.model.AttributionSource
 import com.openbank.audit.domain.model.OccurredAtSource
 import com.openbank.audit.infrastructure.persistence.AuditRepository
@@ -358,7 +358,7 @@ class AuditConsumerTest {
     fun `body-only replay propagates malformed payloads without persisting`() {
         assertThatThrownBy {
             runBlocking { consumer.consume("{bad-json") }
-        }.isInstanceOf(com.fasterxml.jackson.core.JsonProcessingException::class.java)
+        }.isInstanceOf(tools.jackson.core.JsonProcessingException::class.java)
 
         coVerify(exactly = 0) { repo.save(any()) }
     }

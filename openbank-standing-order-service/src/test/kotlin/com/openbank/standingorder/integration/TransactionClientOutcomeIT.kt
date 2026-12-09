@@ -4,7 +4,7 @@
 
 package com.openbank.standingorder.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.clients.transaction.TransactionHttpException
 import com.openbank.standingorder.application.port.`in`.StandingOrderUseCase

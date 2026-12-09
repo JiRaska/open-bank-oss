@@ -4,8 +4,8 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerPartyResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerPensionChangeResource
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient

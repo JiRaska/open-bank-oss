@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.PaymentSessionStore
@@ -603,7 +603,7 @@ class CustomerEdgeResourceTest {
 
     // ── payment-initiation ownership: debtor account parsing (IDOR bypass guard) ──
 
-    private val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+    private val mapper = tools.jackson.databind.ObjectMapper()
 
     @Test
     fun `parses the debtorAccountId from a payment-initiation body`() {
@@ -1894,7 +1894,7 @@ class CustomerEdgeResourceTest {
         "versionHistory":[{"version":"0.9.0"}], "eligibilitySegments":$segments$extra
     }"""
 
-    private fun offersFrom(upstream: UpstreamClient, party: UUID): com.fasterxml.jackson.databind.JsonNode {
+    private fun offersFrom(upstream: UpstreamClient, party: UUID): tools.jackson.databind.JsonNode {
         val response = resourceFor(upstream, party).listProductOffers(null)
         assertThat(response.status).isEqualTo(200)
         return ObjectMapper().readTree(ObjectMapper().writeValueAsString(response.entity)).path("items")
@@ -2055,7 +2055,7 @@ class CustomerEdgeResourceTest {
         upstream: UpstreamClient,
         human: UUID,
         company: UUID,
-    ): com.fasterxml.jackson.databind.JsonNode {
+    ): tools.jackson.databind.JsonNode {
         val response = businessResourceFor(upstream, human, company).listProductOffers(null)
         assertThat(response.status).isEqualTo(200)
         return ObjectMapper().readTree(ObjectMapper().writeValueAsString(response.entity)).path("items")

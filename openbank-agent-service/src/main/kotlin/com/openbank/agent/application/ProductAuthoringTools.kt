@@ -5,7 +5,7 @@
 
 package com.openbank.agent.application
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.libs.audit.CanonicalJson
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductIrParser

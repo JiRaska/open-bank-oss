@@ -4,7 +4,7 @@
 
 package com.openbank.clearing.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.clearing.application.port.out.ClearingLedgerPostingPort
 import com.openbank.clearing.application.port.out.NetSettlementPosting
 import io.mockk.every

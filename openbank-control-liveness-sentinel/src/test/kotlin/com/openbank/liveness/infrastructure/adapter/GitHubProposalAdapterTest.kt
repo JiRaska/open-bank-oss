@@ -5,7 +5,7 @@
 
 package com.openbank.liveness.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.liveness.domain.model.ControlMechanism
 import com.openbank.liveness.domain.model.FindingSeverity
 import com.openbank.liveness.domain.model.LivenessFinding

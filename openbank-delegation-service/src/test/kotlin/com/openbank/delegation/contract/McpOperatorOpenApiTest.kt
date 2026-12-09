@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.delegation.contract
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.delegation.domain.model.McpOperatorReasonCode
 import com.openbank.delegation.infrastructure.rest.McpOperatorResource
 import jakarta.ws.rs.GET

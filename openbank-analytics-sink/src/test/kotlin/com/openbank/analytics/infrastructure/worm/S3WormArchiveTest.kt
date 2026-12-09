@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.worm
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.IntegrityAnchor
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat

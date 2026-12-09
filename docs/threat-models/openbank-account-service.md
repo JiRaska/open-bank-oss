@@ -1301,3 +1301,12 @@ data class or endpoint. Residual risk: none new. Rollback: revert.
   list/search for own, other and missing header, and
   the write routes (close, pockets, savings goal, rename) refusing other-party and missing-header
   calls with no mutating use-case call.
+
+
+## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
+
+The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA
+grants, data flows and stored data. Jackson annotations and reactive SQL client types change without
+widening request acceptance or authorization. Existing negative authorization and persistence tests
+remain the controls. Residual risk: incompatible serialized payloads or SQL behavior at runtime;
+module tests and contract replay cover the ported paths. Rollback: revert the platform port.

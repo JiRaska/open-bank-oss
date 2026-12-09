@@ -4,7 +4,7 @@
 
 package com.openbank.pension.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.domain.questionnaire.StrategyInstrumentMapping

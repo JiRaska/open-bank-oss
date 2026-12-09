@@ -4,7 +4,7 @@
 
 package com.openbank.sanctions.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.sanctions.application.port.out.SanctionsChangePublisher

@@ -5,7 +5,7 @@
 
 package com.openbank.liveness.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.EgressPolicy
 import com.openbank.libs.security.EgressRequest
 import com.openbank.libs.security.EgressResolver

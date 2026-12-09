@@ -4,7 +4,7 @@
 
 package com.openbank.party.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.party.application.port.out.PartyMandateRepository
 import com.openbank.party.application.port.out.PartyOutboxRepository

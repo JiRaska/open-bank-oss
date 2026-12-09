@@ -4,8 +4,8 @@
 
 package com.openbank.libs.fincrime.pack
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
 import com.openbank.libs.fincrime.vocabulary.FincrimeVocabulary

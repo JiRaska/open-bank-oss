@@ -5,7 +5,7 @@
 
 package com.openbank.flakytest.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.flakytest.domain.model.FindingSeverity
 import com.openbank.flakytest.domain.model.FlakyTestCheckType
 import com.openbank.flakytest.domain.model.FlakyTestFinding

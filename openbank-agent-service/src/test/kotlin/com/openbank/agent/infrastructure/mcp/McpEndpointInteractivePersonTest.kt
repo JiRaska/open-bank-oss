@@ -5,7 +5,7 @@
 
 package com.openbank.agent.infrastructure.mcp
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.application.AgentIdentityBinding
 import com.openbank.agent.application.AgentPolicyGate
 import com.openbank.agent.application.AgentSvidVerifier

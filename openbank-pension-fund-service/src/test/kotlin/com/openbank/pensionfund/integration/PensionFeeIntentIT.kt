@@ -3,7 +3,7 @@
 
 package com.openbank.pensionfund.integration
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.pensionfund.FixedFundTerms
 import com.openbank.pensionfund.infrastructure.accounting.PensionAccountingOutbox

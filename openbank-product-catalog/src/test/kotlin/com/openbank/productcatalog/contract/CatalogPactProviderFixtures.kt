@@ -4,8 +4,8 @@
 
 package com.openbank.productcatalog.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import jakarta.enterprise.context.ApplicationScoped
 import java.sql.Connection

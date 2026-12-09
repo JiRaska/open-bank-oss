@@ -4,7 +4,7 @@
 
 package com.openbank.sdd.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.clients.transaction.TransactionCallOutcome
 import com.openbank.clients.transaction.TransactionClient
 import com.openbank.clients.transaction.TransactionCompletionUncertainException
@@ -123,7 +123,7 @@ class SddCollectionDebitConsumer(
      * (a bad UUID, an unparseable amount), which [consume] treats as the poison pill and acks.
      */
     private fun debitRequestFrom(
-        node: com.fasterxml.jackson.databind.JsonNode,
+        node: tools.jackson.databind.JsonNode,
         mandateId: String,
         umr: String,
     ): InitiateTransactionRequest {

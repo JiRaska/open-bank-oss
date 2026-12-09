@@ -5,7 +5,7 @@
 
 package com.openbank.casecoordinator.infrastructure.policy
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyDecision
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyPort
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyQuery

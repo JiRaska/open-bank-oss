@@ -6,7 +6,7 @@
 package com.openbank.agent.domain
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class McpRequest(val jsonrpc: String = "2.0", val id: JsonNode?, val method: String, val params: JsonNode?)

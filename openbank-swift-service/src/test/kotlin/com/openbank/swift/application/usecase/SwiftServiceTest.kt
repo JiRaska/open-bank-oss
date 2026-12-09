@@ -4,7 +4,7 @@
 
 package com.openbank.swift.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.fincrime.AmlCaseSeverity
 import com.openbank.libs.fincrime.ScreeningMatchStatus

@@ -4,8 +4,8 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import io.quarkus.logging.Log
 import jakarta.ws.rs.BadRequestException
 import jakarta.ws.rs.core.MediaType
@@ -72,7 +72,7 @@ internal class UnifiedNotificationInbox(
             val served = candidates.take(limit)
             val ordered = served.map { it.node }
             val out = mapper.createObjectNode()
-            out.set<com.fasterxml.jackson.databind.JsonNode>("items", mapper.valueToTree(ordered))
+            out.set<tools.jackson.databind.JsonNode>("items", mapper.valueToTree(ordered))
             out.put("total", pages.sumOf { it.total })
             out.put("unreadCount", pages.sumOf { it.unread })
             out.put("size", limit)
@@ -189,7 +189,7 @@ internal class UnifiedNotificationInbox(
         return PartyPage(items, page.path("total").asLong(), page.path("unreadCount").asLong())
     }
 
-    private fun item(row: com.fasterxml.jackson.databind.JsonNode, party: UUID, after: Cursor?): Item {
+    private fun item(row: tools.jackson.databind.JsonNode, party: UUID, after: Cursor?): Item {
         if (row !is ObjectNode || row.path("partyId").asText() != party.toString()) {
             error("Notification party mismatch")
         }

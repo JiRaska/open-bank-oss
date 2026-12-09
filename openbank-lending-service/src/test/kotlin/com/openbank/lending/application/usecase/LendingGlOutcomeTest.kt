@@ -90,7 +90,7 @@ class LendingGlOutcomeTest {
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
             if (message.eventType == "lending.allowance.posting") {
-                val tree = com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload)
+                val tree = tools.jackson.databind.ObjectMapper().readTree(message.payload)
                 ledger.post(
                     LedgerPosting(
                         tree["reference"].asText(),
@@ -285,7 +285,7 @@ class LendingGlOutcomeTest {
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
             if (message.eventType == "lending.allowance.posting") {
-                val tree = com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload)
+                val tree = tools.jackson.databind.ObjectMapper().readTree(message.payload)
                 ledger.post(
                     LedgerPosting(
                         tree["reference"].asText(),
@@ -330,7 +330,7 @@ class LendingGlOutcomeTest {
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
             if (message.eventType == "lending.allowance.posting") {
-                val tree = com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload)
+                val tree = tools.jackson.databind.ObjectMapper().readTree(message.payload)
                 ledger.post(
                     LedgerPosting(
                         tree["reference"].asText(),
@@ -396,7 +396,7 @@ class LendingGlOutcomeTest {
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
             if (message.eventType == "lending.allowance.posting") {
-                val tree = com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload)
+                val tree = tools.jackson.databind.ObjectMapper().readTree(message.payload)
                 ledger.post(
                     LedgerPosting(
                         tree["reference"].asText(),
@@ -445,7 +445,7 @@ class LendingGlOutcomeTest {
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
             if (message.eventType == "lending.allowance.posting") {
-                val tree = com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload)
+                val tree = tools.jackson.databind.ObjectMapper().readTree(message.payload)
                 ledger.post(
                     LedgerPosting(
                         tree["reference"].asText(),
@@ -505,7 +505,7 @@ class LendingGlOutcomeTest {
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
             if (message.eventType == "lending.allowance.posting") {
-                val tree = com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload)
+                val tree = tools.jackson.databind.ObjectMapper().readTree(message.payload)
                 ledger.post(
                     LedgerPosting(
                         tree["reference"].asText(),
@@ -553,7 +553,7 @@ class LendingGlOutcomeTest {
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
             if (message.eventType == "lending.allowance.posting") {
-                val tree = com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload)
+                val tree = tools.jackson.databind.ObjectMapper().readTree(message.payload)
                 ledger.post(
                     LedgerPosting(
                         tree["reference"].asText(),
@@ -631,7 +631,7 @@ class LendingGlOutcomeTest {
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
             if (message.eventType == "lending.allowance.posting") {
-                val tree = com.fasterxml.jackson.databind.ObjectMapper().readTree(message.payload)
+                val tree = tools.jackson.databind.ObjectMapper().readTree(message.payload)
                 ledger.post(
                     LedgerPosting(
                         tree["reference"].asText(),

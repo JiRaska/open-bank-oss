@@ -4,8 +4,8 @@
 
 package com.openbank.tax.infrastructure.returns
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import com.openbank.tax.application.port.out.ReturnDataUnavailableException
 import com.openbank.tax.infrastructure.returns.pension.CompanyBooksCalculator
 import com.openbank.tax.infrastructure.returns.pension.FrozenTrialBalanceDto

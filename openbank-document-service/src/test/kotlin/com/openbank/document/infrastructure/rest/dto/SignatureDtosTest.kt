@@ -4,8 +4,8 @@
 
 package com.openbank.document.infrastructure.rest.dto
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.document.domain.model.CeremonyStatus
 import com.openbank.document.domain.model.SignatureCeremony
 import com.openbank.document.domain.model.SignatureLevel

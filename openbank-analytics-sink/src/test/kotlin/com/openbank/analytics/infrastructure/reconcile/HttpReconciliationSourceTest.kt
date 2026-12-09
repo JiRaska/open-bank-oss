@@ -4,9 +4,9 @@
 
 package com.openbank.analytics.infrastructure.reconcile
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.libs.analytics.AggregateKey
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat

@@ -4,7 +4,7 @@
 
 package com.openbank.lending.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.domain.model.Loan

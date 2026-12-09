@@ -4,7 +4,7 @@
 
 package com.openbank.wealth.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.wealth.application.port.out.DeclaredHoldingRepository
 import com.openbank.wealth.application.port.out.RecordedValuation

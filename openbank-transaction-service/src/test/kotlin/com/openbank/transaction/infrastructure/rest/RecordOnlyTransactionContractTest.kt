@@ -4,7 +4,7 @@
 
 package com.openbank.transaction.infrastructure.rest
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.api.error.DomainExceptionMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.transaction.application.port.`in`.RecordOnlyResult

@@ -56,7 +56,7 @@ class RestLedgerPostingAdapterTest {
 
     @Test
     fun `persisted accrual replays exact body and requires the provider POSTED dated receipt`() {
-        adapter.objectMapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
+        adapter.objectMapper = tools.jackson.module.kotlin.jacksonObjectMapper()
         every { config.systemActorId() } returns actor
         val proposal = posting(
             PostingKind.INTEREST_ACCRUAL,

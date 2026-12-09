@@ -3,7 +3,7 @@
 
 package com.openbank.casecoordinator.infrastructure.messaging
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.casecoordinator.application.CaseKillSwitchCancellationService
 import com.openbank.casecoordinator.infrastructure.observability.CaseCoordinatorMetricsService
 import io.mockk.mockk

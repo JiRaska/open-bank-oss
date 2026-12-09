@@ -970,3 +970,12 @@ additive event contains no proposal, party, amount, IBAN or reference inside its
 Neither observation changes approval, execution, grants or the ordinary verdict. Rollback: revert
 the caller and additive mapping; retain or archive the V65 approval evidence rather than rewriting
 an approved proposal's history.
+
+
+## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
+
+The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA
+grants, data flows and stored data. Jackson annotations and reactive SQL client types change without
+widening request acceptance or authorization. Existing negative authorization and persistence tests
+remain the controls. Residual risk: incompatible serialized payloads or SQL behavior at runtime;
+module tests and contract replay cover the ported paths. Rollback: revert the platform port.

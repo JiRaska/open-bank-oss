@@ -4,9 +4,9 @@
 
 package com.openbank.sepainstant.infrastructure.rest.dto
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.libs.domain.money.InvalidMoneyException
 import com.openbank.libs.domain.money.Money
 import com.openbank.sepainstant.domain.event.SctInstPaymentSubmitted

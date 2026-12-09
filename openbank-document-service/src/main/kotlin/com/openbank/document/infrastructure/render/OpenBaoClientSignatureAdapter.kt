@@ -4,7 +4,7 @@
 
 package com.openbank.document.infrastructure.render
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.out.ClientSignatureIssuerPort
 import com.openbank.document.application.port.out.PartyLookupPort
 import com.openbank.document.application.port.out.SignedDocumentRef

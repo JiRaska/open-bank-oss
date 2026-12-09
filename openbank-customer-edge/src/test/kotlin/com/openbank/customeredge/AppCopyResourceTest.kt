@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.AppCopyResource
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import io.mockk.every
@@ -23,7 +23,7 @@ class AppCopyResourceTest {
         ).build()
         val response = resource.copy()
         assertThat(response.status).isEqualTo(200)
-        val json = ObjectMapper().valueToTree<com.fasterxml.jackson.databind.JsonNode>(response.entity)
+        val json = ObjectMapper().valueToTree<tools.jackson.databind.JsonNode>(response.entity)
         assertThat(json.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("version", "messages")
         assertThat(json.path("messages").path("cs.status.loading").asText()).isEqualTo("Hledám.")
         verify { upstream.get("https://communication.test/api/v1/personas/customer-copilot/published", null) }

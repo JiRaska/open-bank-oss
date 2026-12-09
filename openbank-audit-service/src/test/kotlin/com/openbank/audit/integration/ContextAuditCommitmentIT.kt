@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.audit.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.audit.application.ContextAuditCommitmentConsumer
 import com.openbank.audit.infrastructure.persistence.AuditRepository
 import com.openbank.libs.testing.containers.PostgresTestResource

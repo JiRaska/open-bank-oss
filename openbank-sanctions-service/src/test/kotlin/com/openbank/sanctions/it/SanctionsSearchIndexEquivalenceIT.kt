@@ -14,7 +14,7 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +48,7 @@ class SanctionsSearchIndexEquivalenceIT {
     lateinit var repository: SanctionsEntryRepositoryImpl
 
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     private fun <T> onEventLoop(block: suspend () -> T): T =
         VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }

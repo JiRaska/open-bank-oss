@@ -5,7 +5,7 @@
 
 package com.openbank.regwatcher
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import java.net.InetSocketAddress

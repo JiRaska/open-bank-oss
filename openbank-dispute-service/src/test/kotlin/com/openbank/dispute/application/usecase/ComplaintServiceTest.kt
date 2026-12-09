@@ -4,7 +4,7 @@
 
 package com.openbank.dispute.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.dispute.application.port.out.ComplaintRepository
 import com.openbank.dispute.domain.model.CloseComplaintRequest
 import com.openbank.dispute.domain.model.Complaint

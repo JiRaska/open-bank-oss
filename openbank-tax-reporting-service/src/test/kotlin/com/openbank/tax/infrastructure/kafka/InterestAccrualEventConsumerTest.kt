@@ -4,7 +4,7 @@
 
 package com.openbank.tax.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.tax.application.usecase.IncomeCreditService

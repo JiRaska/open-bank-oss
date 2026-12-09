@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.anacredit.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.anacredit.infrastructure.persistence.LoanExposureFact
 import com.openbank.anacredit.infrastructure.persistence.LoanExposureFactStore
 import com.openbank.libs.messaging.EventRetry

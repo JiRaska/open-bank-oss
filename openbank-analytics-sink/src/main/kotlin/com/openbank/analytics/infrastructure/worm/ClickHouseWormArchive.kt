@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.worm
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.IntegrityAnchor
 import com.openbank.analytics.application.port.out.WormArchive
 import com.openbank.analytics.infrastructure.clickhouse.ClickHouseClient

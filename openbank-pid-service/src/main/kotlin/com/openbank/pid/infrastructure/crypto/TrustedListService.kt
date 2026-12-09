@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.crypto
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.security.EgressPolicy

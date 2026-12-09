@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.openid4vci
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.CredentialOfferStore.Offer
 import com.openbank.pid.infrastructure.openid4vci.CredentialOfferStore.Status
 import com.openbank.pid.infrastructure.persistence.entity.CredentialOfferEntity

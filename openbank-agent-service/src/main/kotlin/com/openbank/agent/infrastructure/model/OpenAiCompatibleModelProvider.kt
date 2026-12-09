@@ -5,10 +5,10 @@
 
 package com.openbank.agent.infrastructure.model
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import com.openbank.agent.application.port.out.ModelProvider
 import com.openbank.agent.domain.model.ChatRole
 import com.openbank.agent.domain.model.ModelDescriptor

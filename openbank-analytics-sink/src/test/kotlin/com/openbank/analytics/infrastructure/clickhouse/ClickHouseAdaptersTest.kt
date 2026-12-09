@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.clickhouse
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.DeadLetterRecord
 import com.openbank.analytics.application.port.out.IntegrityAnchor
 import com.openbank.analytics.application.port.out.ProposalDecisionPhase

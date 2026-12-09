@@ -2282,7 +2282,7 @@ class LendingService @Inject constructor(
         val DOMESTIC_MARKET = MarketCountry("CZ")
         const val REFUSED_EVENT_TYPE = "credit.application.transition.refused"
         const val FOUR_EYES_ESCALATION_EVENT_TYPE = "credit.application.four_eyes_sla_escalation"
-        val REFUSAL_JSON: com.fasterxml.jackson.databind.ObjectMapper = com.fasterxml.jackson.databind.ObjectMapper()
+        val REFUSAL_JSON: tools.jackson.databind.ObjectMapper = tools.jackson.databind.ObjectMapper()
         const val MAX_LIST_LIMIT = 100
         const val MONTHS_PER_YEAR = 12
     }

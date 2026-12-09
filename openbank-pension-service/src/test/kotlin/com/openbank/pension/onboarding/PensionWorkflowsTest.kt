@@ -4,7 +4,7 @@
 
 package com.openbank.pension.onboarding
 
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.pension.application.onboarding.DispatchResult
 import com.openbank.pension.application.onboarding.OnboardingTimers
 import com.openbank.pension.application.onboarding.TransferInTimers

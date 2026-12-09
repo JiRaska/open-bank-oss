@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.openid4vp
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.EudiIssuerKey
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -92,7 +92,7 @@ class AuthorizationRequestFactory(
             put("state", transactionId)
             put("iat", now)
             put("exp", now + requestObjectTtlSeconds)
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set<tools.jackson.databind.JsonNode>(
                 "presentation_definition",
                 presentationDefinition(transactionId),
             )
@@ -102,22 +102,22 @@ class AuthorizationRequestFactory(
 
     private fun presentationDefinition(id: String) = objectMapper.createObjectNode().apply {
         put("id", "pid-$id")
-        set<com.fasterxml.jackson.databind.JsonNode>(
+        set<tools.jackson.databind.JsonNode>(
             "input_descriptors",
             objectMapper.createArrayNode().add(
                 objectMapper.createObjectNode().apply {
                     put("id", "eu.europa.ec.eudi.pid.1")
-                    set<com.fasterxml.jackson.databind.JsonNode>(
+                    set<tools.jackson.databind.JsonNode>(
                         "format",
                         objectMapper.createObjectNode().set(
                             "vc+sd-jwt",
-                            objectMapper.createObjectNode().set<com.fasterxml.jackson.databind.JsonNode>(
+                            objectMapper.createObjectNode().set<tools.jackson.databind.JsonNode>(
                                 "sd-jwt_alg_values",
                                 objectMapper.createArrayNode().add("ES256").add("EdDSA"),
                             ),
                         ),
                     )
-                    set<com.fasterxml.jackson.databind.JsonNode>(
+                    set<tools.jackson.databind.JsonNode>(
                         "constraints",
                         objectMapper.createObjectNode().set(
                             "fields",
@@ -132,7 +132,7 @@ class AuthorizationRequestFactory(
     }
 
     private fun field(claim: String) = objectMapper.createObjectNode().apply {
-        set<com.fasterxml.jackson.databind.JsonNode>(
+        set<tools.jackson.databind.JsonNode>(
             "path",
             objectMapper.createArrayNode().add("$.$claim"),
         )

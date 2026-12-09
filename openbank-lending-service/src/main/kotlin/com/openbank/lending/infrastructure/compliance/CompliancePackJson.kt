@@ -4,9 +4,9 @@
 
 package com.openbank.lending.infrastructure.compliance
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.lending.application.port.out.CompliancePackCodec
 import com.openbank.libs.lending.compliance.CompliancePack
 import com.openbank.libs.lending.compliance.CompliancePackParser

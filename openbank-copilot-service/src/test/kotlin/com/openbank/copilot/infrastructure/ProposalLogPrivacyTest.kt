@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.copilot.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.copilot.application.port.out.ProposalTokenStore
 import com.openbank.copilot.application.port.out.ToolPolicyDecision
 import com.openbank.copilot.application.port.out.ToolPolicyPort

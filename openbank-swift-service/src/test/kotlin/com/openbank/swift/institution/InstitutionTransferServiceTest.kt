@@ -4,7 +4,7 @@
 
 package com.openbank.swift.institution
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.swift.application.port.out.InstitutionTransferMetrics
 import com.openbank.swift.application.port.out.InstitutionTransferRejection
 import com.openbank.swift.application.port.out.InstitutionTransferRepository

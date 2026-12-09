@@ -5,7 +5,7 @@
 
 package com.openbank.regwatcher
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.EgressResponse
 import com.openbank.regwatcher.application.port.IssueResult
 import com.openbank.regwatcher.domain.FindingKind

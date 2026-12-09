@@ -4,7 +4,7 @@
 
 package com.openbank.billing.infrastructure.client
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.close.CloseOutcome
 import com.openbank.libs.close.CloseParticipationReport
 import io.mockk.every

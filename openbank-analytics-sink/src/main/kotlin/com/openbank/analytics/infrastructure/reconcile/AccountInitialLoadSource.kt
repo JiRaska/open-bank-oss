@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.reconcile
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.BackfillSource
 import com.openbank.analytics.application.port.out.DurableBackfillUnavailableException
 import com.openbank.libs.analytics.BackfillRequest

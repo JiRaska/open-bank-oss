@@ -5,7 +5,7 @@
 
 package com.openbank.regwatcher.infrastructure.broker
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.regwatcher.application.port.WebFetchPort
 import com.openbank.regwatcher.domain.SourceFetch
 import com.openbank.regwatcher.domain.SourceOutcome

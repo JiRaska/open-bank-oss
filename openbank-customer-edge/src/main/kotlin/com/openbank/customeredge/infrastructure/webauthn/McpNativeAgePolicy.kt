@@ -3,7 +3,7 @@
 
 package com.openbank.customeredge.infrastructure.webauthn
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.core.Response.Status

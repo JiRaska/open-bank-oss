@@ -96,8 +96,8 @@ class SwiftDtosTest {
     @Test
     fun `the view keeps the published SwiftMessage members and order`() {
         val view = message(UUID.randomUUID(), 1000, Instant.EPOCH, "JPY").toView()
-        val mapper = com.fasterxml.jackson.databind.ObjectMapper()
-            .registerModule(com.fasterxml.jackson.module.kotlin.KotlinModule.Builder().build())
+        val mapper = tools.jackson.databind.ObjectMapper()
+            .registerModule(tools.jackson.module.kotlin.KotlinModule.Builder().build())
             .registerModule(com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
         val names = mapper.readTree(mapper.writeValueAsString(view)).fieldNames().asSequence().toList()
 

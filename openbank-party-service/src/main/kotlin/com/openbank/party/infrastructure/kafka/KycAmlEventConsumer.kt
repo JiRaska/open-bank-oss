@@ -4,8 +4,8 @@
 
 package com.openbank.party.infrastructure.kafka
 
-import com.fasterxml.jackson.core.JacksonException
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.party.application.port.`in`.PartyUseCase
 import com.openbank.party.domain.model.AmlStatus
@@ -76,6 +76,6 @@ class KycAmlEventConsumer(private val partyUseCase: PartyUseCase, private val ob
         }
     }
 
-    private fun com.fasterxml.jackson.databind.JsonNode.asUuidOrNull(): UUID? =
+    private fun tools.jackson.databind.JsonNode.asUuidOrNull(): UUID? =
         runCatching { UUID.fromString(asText()) }.getOrNull()
 }

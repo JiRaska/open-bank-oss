@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.sink
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.analytics.AnalyticsEnvelope
 import com.openbank.libs.analytics.AnalyticsIntegrity
 import com.openbank.libs.analytics.IngestSource

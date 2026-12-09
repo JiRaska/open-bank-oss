@@ -4,9 +4,9 @@
 
 package com.openbank.clients.account
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.model.AccountResponse
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every
@@ -96,7 +96,7 @@ class AccountClientOutcomeTest {
         val strict = jacksonObjectMapper().registerModule(JavaTimeModule())
         assertThatThrownBy {
             strict.readValue("""{"status":"SOME_FUTURE_STATUS"}""", AccountResponse::class.java)
-        }.isInstanceOf(com.fasterxml.jackson.databind.exc.InvalidFormatException::class.java)
+        }.isInstanceOf(tools.jackson.databind.exc.InvalidFormatException::class.java)
     }
 
     @Test

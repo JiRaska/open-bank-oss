@@ -3,7 +3,7 @@
 
 package com.openbank.flakytest.infrastructure.audit
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.observability.DomainMetrics

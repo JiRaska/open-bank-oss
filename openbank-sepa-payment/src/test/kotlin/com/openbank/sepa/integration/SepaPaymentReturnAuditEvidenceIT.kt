@@ -4,7 +4,7 @@
 
 package com.openbank.sepa.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.iso20022.Pacs004Builder

@@ -4,7 +4,7 @@
 
 package com.openbank.swift.institution
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.swift.application.usecase.InstitutionTransferRefusedException
 import com.openbank.swift.application.usecase.InstitutionTransferService
 import com.openbank.swift.infrastructure.kafka.TreasuryPaymentReleasedConsumer

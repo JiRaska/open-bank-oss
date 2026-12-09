@@ -4,8 +4,8 @@
 
 package com.openbank.pid.infrastructure.openid4vp
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import com.openbank.pid.application.port.`in`.CandidateSummary
 import com.openbank.pid.application.port.`in`.EudiResolutionResult
 import com.openbank.pid.application.port.`in`.ResolutionResult
@@ -137,7 +137,7 @@ class PostgresPresentationExchangeStore(
         return EudiResolutionResult(claims, decodeResolution(node.get("resolution")))
     }
 
-    private fun decodeResolution(node: com.fasterxml.jackson.databind.JsonNode): ResolutionResult =
+    private fun decodeResolution(node: tools.jackson.databind.JsonNode): ResolutionResult =
         when (node.get("type").asText()) {
             MATCH_EXISTING -> ResolutionResult.MatchExisting(UUID.fromString(node.get("partyId").asText()))
             NO_MATCH -> ResolutionResult.NoMatch
@@ -155,7 +155,7 @@ class PostgresPresentationExchangeStore(
             else -> error("unknown resolution type")
         }
 
-    private fun com.fasterxml.jackson.databind.JsonNode?.orEmpty(): List<com.fasterxml.jackson.databind.JsonNode> =
+    private fun tools.jackson.databind.JsonNode?.orEmpty(): List<tools.jackson.databind.JsonNode> =
         this?.toList() ?: emptyList()
 
     private companion object {

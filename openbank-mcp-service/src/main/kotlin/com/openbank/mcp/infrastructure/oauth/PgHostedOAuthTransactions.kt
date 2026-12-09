@@ -7,7 +7,7 @@ package com.openbank.mcp.infrastructure.oauth
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.buffer.Buffer
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 
 private const val CALLBACK_EXPIRY_SECONDS = 600
@@ -18,7 +18,7 @@ private const val CODE_EXPIRY_SECONDS = 60
  * authenticated encryption with the record kind, digests and vendor as associated data.
  * The bank callback binds to the initiating browser; vendor code redemption binds to S256.
  */
-internal class PgHostedOAuthTransactions(private val pool: PgPool) {
+internal class PgHostedOAuthTransactions(private val pool: Pool) {
     enum class Kind(val lifetimeSeconds: Int) {
         BANK_CALLBACK(CALLBACK_EXPIRY_SECONDS),
         VENDOR_CODE(CODE_EXPIRY_SECONDS),

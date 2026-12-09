@@ -4,8 +4,8 @@
 
 package com.openbank.treasury.domain
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import com.openbank.treasury.domain.model.DealHeader
 import com.openbank.treasury.domain.model.DepositLoanTerms
 import com.openbank.treasury.domain.model.EarlyWithdrawalTerms

@@ -6,7 +6,7 @@
 package com.openbank.agent.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.agent.application.port.`in`.MergeRecordCommand
 import com.openbank.agent.application.port.`in`.MergeRecordQueries
 import com.openbank.agent.application.port.`in`.RecordMergeUseCase

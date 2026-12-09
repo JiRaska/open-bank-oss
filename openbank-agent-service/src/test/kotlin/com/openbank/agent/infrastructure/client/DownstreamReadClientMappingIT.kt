@@ -5,7 +5,7 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.infrastructure.model.OpenAiCompatibleModelProviderBootTest
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.rest.client.reactive.QuarkusRestClientBuilder

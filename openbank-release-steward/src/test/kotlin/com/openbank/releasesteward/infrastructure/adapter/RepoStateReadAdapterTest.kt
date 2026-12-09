@@ -5,7 +5,7 @@
 
 package com.openbank.releasesteward.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.releasesteward.infrastructure.config.ReleaseStewardConfig
 import io.mockk.every
 import io.mockk.mockk

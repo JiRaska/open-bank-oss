@@ -306,7 +306,7 @@ class TreasuryNostroLedgerReadPactConsumerTest {
                 baseAmount = java.math.BigDecimal("250000.00"),
                 baseCurrencyCode = "CZK",
             )
-        return com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
+        return tools.jackson.databind.ObjectMapper().writeValueAsString(
             com.openbank.treasury.infrastructure.client.PostJournalRequest(
                 idempotencyKey = key,
                 transactionId = java.util.UUID.fromString("0191c0de-0000-7000-8000-000000000001"),

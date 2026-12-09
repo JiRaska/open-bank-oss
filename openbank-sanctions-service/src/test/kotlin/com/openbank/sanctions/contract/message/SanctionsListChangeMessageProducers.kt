@@ -18,7 +18,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +133,7 @@ class SanctionsListChangeMessageProducers {
         onEventLoop { pool().query(sql).execute().awaitSuspending() }
     }
 
-    private fun pool(): PgPool = bean()
+    private fun pool(): Pool = bean()
 
     private inline fun <reified T : Any> bean(): T = Arc.container().instance(T::class.java).get()
 

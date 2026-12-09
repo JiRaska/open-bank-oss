@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.application
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import com.openbank.libs.product.ir.ProductIrCanonical

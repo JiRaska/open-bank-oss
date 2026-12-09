@@ -4,7 +4,7 @@
 
 package com.openbank.fx.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.fx.application.port.`in`.CnbPolicyRateUseCase
 import com.openbank.fx.application.port.out.CnbPolicyRateFeed
 import com.openbank.fx.application.port.out.CnbPolicyRateProvenance

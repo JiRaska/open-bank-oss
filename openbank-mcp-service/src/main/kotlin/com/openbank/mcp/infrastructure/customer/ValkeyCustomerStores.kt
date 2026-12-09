@@ -10,7 +10,7 @@ import com.openbank.libs.security.ReplayClaim
 import io.quarkus.redis.datasource.ReactiveRedisDataSource
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.redis.client.Response
+import io.vertx.redis.client.Response
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Clock

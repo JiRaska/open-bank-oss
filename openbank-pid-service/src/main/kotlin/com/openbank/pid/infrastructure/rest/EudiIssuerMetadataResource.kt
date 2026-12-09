@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.CredentialIssuerService
 import jakarta.annotation.security.PermitAll
 import jakarta.ws.rs.GET
@@ -33,19 +33,19 @@ class EudiIssuerMetadataResource(private val issuer: CredentialIssuerService, pr
             put("credential_issuer", issuer.issuerId)
             put("credential_endpoint", issuer.issuerId + "/api/v1/parties/eudi/credential")
             put("token_endpoint", issuer.issuerId + "/api/v1/parties/eudi/token")
-            set<com.fasterxml.jackson.databind.JsonNode>("jwks", objectMapper.readTree(issuer.publicJwksJson()))
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set<tools.jackson.databind.JsonNode>("jwks", objectMapper.readTree(issuer.publicJwksJson()))
+            set<tools.jackson.databind.JsonNode>(
                 "credential_configurations_supported",
                 objectMapper.createObjectNode().set(
                     PID_CONFIG_ID,
                     objectMapper.createObjectNode().apply {
                         put("format", "vc+sd-jwt")
                         put("vct", PID_CONFIG_ID)
-                        set<com.fasterxml.jackson.databind.JsonNode>(
+                        set<tools.jackson.databind.JsonNode>(
                             "cryptographic_binding_methods_supported",
                             objectMapper.createArrayNode().add("jwk"),
                         )
-                        set<com.fasterxml.jackson.databind.JsonNode>(
+                        set<tools.jackson.databind.JsonNode>(
                             "proof_types_supported",
                             objectMapper.createObjectNode().set(
                                 "jwt",

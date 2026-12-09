@@ -3,7 +3,7 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.infrastructure.tool
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.copilot.infrastructure.client.CustomerEdgeRestClient
 import com.openbank.copilot.infrastructure.client.StandingOrderDto
 import io.mockk.every

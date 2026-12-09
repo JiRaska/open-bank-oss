@@ -4,9 +4,9 @@
 
 package com.openbank.lending.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.lending.application.port.out.CompliancePackActivationRepository
 import com.openbank.lending.application.port.out.CompliancePackCodec
 import com.openbank.lending.infrastructure.persistence.entity.CompliancePackActivationEntity

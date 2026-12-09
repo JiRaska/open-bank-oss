@@ -5,7 +5,7 @@
 
 package com.openbank.mcp.infrastructure.customer
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.ws.rs.WebApplicationException

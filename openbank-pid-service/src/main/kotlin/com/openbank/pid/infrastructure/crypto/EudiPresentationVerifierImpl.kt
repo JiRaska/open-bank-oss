@@ -4,8 +4,8 @@
 
 package com.openbank.pid.infrastructure.crypto
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.PidPresentationVerifierPort
 import com.openbank.pid.application.port.out.PidVerificationException
 import com.openbank.pid.domain.model.PidClaims

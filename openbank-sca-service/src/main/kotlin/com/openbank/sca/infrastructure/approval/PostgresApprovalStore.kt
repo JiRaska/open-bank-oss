@@ -4,7 +4,7 @@
 
 package com.openbank.sca.infrastructure.approval
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.approval.ApprovalLimitExceededException
 import com.openbank.libs.approval.ApprovalRequestBinding
 import com.openbank.libs.approval.ApprovalStatus

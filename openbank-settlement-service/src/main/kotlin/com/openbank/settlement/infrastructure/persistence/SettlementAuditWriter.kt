@@ -4,7 +4,7 @@
 
 package com.openbank.settlement.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.settlement.application.port.out.SettlementOutboxRepository

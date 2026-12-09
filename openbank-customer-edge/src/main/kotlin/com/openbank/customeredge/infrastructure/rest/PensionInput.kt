@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.decimalString
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.int
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
@@ -360,7 +360,7 @@ internal object PensionProjection {
  */
 internal object PensionScaLinking {
     private val canonical = EdgeJson.mapper.copy()
-        .configure(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+        .configure(tools.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
 
     fun of(operation: String, contractId: UUID, payload: Any): Map<String, String> {
         val document = mapOf("operation" to operation, "contractId" to contractId.toString(), "payload" to payload)

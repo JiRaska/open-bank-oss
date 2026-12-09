@@ -4,7 +4,7 @@
 
 package com.openbank.sca.infrastructure.rest
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.openapi.OpenApiWireValidator
 import com.openbank.sca.application.port.`in`.GetScaUseCase
 import com.openbank.sca.application.usecase.ScaChallengeNotFoundException

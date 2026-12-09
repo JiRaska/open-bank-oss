@@ -5,7 +5,7 @@
 
 package com.openbank.agent.application
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.agent.application.port.`in`.KillSwitchQueries
 import com.openbank.agent.domain.model.ChatMessage
 import com.openbank.agent.domain.model.ChatRole

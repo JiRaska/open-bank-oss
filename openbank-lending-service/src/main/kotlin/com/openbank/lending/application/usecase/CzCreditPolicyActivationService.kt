@@ -3,7 +3,7 @@
 
 package com.openbank.lending.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.CzCreditPolicyCommand
 import com.openbank.lending.application.port.out.CzCreditPolicyRevision
 import com.openbank.lending.application.port.out.CzCreditPolicyStore

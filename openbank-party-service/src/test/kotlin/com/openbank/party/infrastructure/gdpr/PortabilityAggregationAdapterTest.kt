@@ -4,9 +4,9 @@
 
 package com.openbank.party.infrastructure.gdpr
 
-import com.fasterxml.jackson.databind.DeserializationFeature
+import tools.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.model.TransactionPage
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.openbank.party.application.port.out.GdprAggregationAuthException

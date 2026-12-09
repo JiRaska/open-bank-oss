@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.onboarding
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import io.quarkus.logging.Log
 import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.redis.datasource.value.SetArgs

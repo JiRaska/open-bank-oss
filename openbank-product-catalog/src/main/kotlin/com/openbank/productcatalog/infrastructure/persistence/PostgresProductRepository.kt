@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.application.DuplicateProductCodeException
 import com.openbank.productcatalog.application.ProductUpdateConflictException
 import com.openbank.productcatalog.application.port.out.ProductRepository

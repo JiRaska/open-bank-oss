@@ -4,7 +4,7 @@
 
 package com.openbank.tax.domain.returns
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.tax.domain.model.TaxValidationException
 import com.openbank.tax.infrastructure.returns.CatalogueParser
 import org.assertj.core.api.Assertions.assertThat

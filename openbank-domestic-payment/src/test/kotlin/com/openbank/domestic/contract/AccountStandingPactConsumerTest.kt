@@ -12,8 +12,8 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.domestic.infrastructure.client.AccountDto
 import com.openbank.domestic.infrastructure.client.AccountServiceRestClient

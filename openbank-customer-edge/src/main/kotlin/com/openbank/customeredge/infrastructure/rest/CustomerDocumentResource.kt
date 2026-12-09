@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import io.smallrye.common.annotation.Blocking
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
@@ -246,7 +246,7 @@ private const val HTTP_OK = 200
  */
 private fun sharedDocuments(
     upstream: UpstreamClient,
-    json: com.fasterxml.jackson.databind.ObjectMapper,
+    json: tools.jackson.databind.ObjectMapper,
     documentServiceUrl: String,
     grants: DelegationGrants,
     partyId: String,

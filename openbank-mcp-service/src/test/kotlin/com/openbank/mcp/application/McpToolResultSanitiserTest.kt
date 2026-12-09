@@ -4,8 +4,8 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.application
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.mcp.application.McpToolResultSanitiser.FREE_TEXT_CAP
 import com.openbank.mcp.application.McpToolResultSanitiser.MARKER_PLACEHOLDER
 import com.openbank.mcp.application.McpToolResultSanitiser.sanitiseText

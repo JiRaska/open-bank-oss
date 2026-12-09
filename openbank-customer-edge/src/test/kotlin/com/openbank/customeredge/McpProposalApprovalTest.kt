@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpProposal
@@ -291,7 +291,7 @@ class McpProposalApprovalTest {
     fun `an own-account draft consumes destination-linked SCA before submitting a transfer`() {
         val target = UUID.randomUUID()
         val mapper = ObjectMapper()
-        val json = mapper.readTree(proposalJson()) as com.fasterxml.jackson.databind.node.ObjectNode
+        val json = mapper.readTree(proposalJson()) as tools.jackson.databind.node.ObjectNode
         json.put("operationType", CustomerMcpProposal.OWN_ACCOUNT_TRANSFER)
         json.put("destinationAccountId", target.toString())
         json.put("creditorName", "")

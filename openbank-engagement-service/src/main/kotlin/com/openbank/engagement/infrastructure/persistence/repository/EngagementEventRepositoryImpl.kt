@@ -20,7 +20,7 @@ import java.util.UUID
 @ApplicationScoped
 class EngagementEventRepositoryImpl(
     private val outbox: EngagementOutboxRepositoryImpl,
-    private val mapper: com.fasterxml.jackson.databind.ObjectMapper,
+    private val mapper: tools.jackson.databind.ObjectMapper,
 ) : EngagementEventRepository,
     PanacheRepository<EngagementEventEntity> {
 

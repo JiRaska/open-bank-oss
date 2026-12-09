@@ -3,7 +3,7 @@
 
 package com.openbank.lending.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import com.openbank.libs.util.Hex

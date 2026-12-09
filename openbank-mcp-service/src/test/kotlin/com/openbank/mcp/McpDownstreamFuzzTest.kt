@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.mcp.FuzzPayloads.Payload
 import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.infrastructure.read.AccountServiceClient

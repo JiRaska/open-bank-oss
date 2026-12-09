@@ -4,7 +4,7 @@
 
 package com.openbank.pension.infrastructure.notification
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pension.application.exit.ParticipantNotificationPort
 import com.openbank.pension.application.port.out.NotificationDispatch
 import com.openbank.pension.application.port.out.ParticipantNotification

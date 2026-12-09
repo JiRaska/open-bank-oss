@@ -4,7 +4,7 @@
 
 package com.openbank.cardprocessing.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.cardprocessing.application.port.`in`.AuthorizationCommand
 import com.openbank.cardprocessing.application.port.`in`.CardProcessingUseCase
 import com.openbank.cardprocessing.application.port.`in`.PresentmentCommand

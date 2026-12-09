@@ -4,7 +4,7 @@
 
 package com.openbank.kyc.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.port.out.KycCaseRepository
 import com.openbank.kyc.application.port.out.KycOutboxRepository
 import com.openbank.kyc.application.port.out.ScreeningRetryCandidate
@@ -459,7 +459,7 @@ class KycRepository(private val outboxRepository: KycOutboxRepository) :
                 objectMapper.typeFactory.constructCollectionType(List::class.java, KycCheck::class.java),
             )
             objectMapper.writeValueAsString(checks.map { it.copy(result = null) })
-        } catch (e: com.fasterxml.jackson.core.JacksonException) {
+        } catch (e: tools.jackson.core.JacksonException) {
             log.warnf(
                 "Corrupted checksJson during GDPR erasure for a KYC case — replacing with empty array: %s",
                 e.message,

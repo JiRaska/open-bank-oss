@@ -4,7 +4,7 @@
 
 package com.openbank.ledger.integration
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.ledger.fixtures.journalTransaction
 import com.openbank.ledger.infrastructure.partition.JournalPartitionMaintainer
 import com.openbank.ledger.infrastructure.persistence.repository.JournalHistorySnapshotSql

@@ -6,13 +6,13 @@ import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Scope
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
-internal class PgHostedVendorGrants(private val pool: PgPool) {
+internal class PgHostedVendorGrants(private val pool: Pool) {
     class Identity(
         val vendor: Vendor,
         val connectionId: UUID,

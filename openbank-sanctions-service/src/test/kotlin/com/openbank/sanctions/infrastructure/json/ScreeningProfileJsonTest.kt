@@ -4,7 +4,7 @@
 
 package com.openbank.sanctions.infrastructure.json
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.sanctions.domain.model.EntityType
 import com.openbank.sanctions.domain.model.MatchKind
 import com.openbank.sanctions.domain.model.MatchType

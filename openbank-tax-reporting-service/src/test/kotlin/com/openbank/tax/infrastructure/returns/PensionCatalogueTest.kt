@@ -4,7 +4,7 @@
 
 package com.openbank.tax.infrastructure.returns
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.tax.domain.returns.Periodicity
 import com.openbank.tax.domain.returns.ReturnScope
 import org.assertj.core.api.Assertions.assertThat

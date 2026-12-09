@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.schema
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.infrastructure.support.KGenericContainer
 import com.openbank.libs.analytics.SchemaKey
 import org.assertj.core.api.Assertions.assertThat

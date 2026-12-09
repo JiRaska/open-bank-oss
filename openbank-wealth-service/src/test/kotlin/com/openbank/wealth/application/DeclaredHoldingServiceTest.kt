@@ -4,9 +4,9 @@
 
 package com.openbank.wealth.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.wealth.application.port.`in`.DeclareHoldingCommand
 import com.openbank.wealth.application.port.`in`.RevalueHoldingCommand
 import com.openbank.wealth.application.port.out.DeclaredHoldingRepository

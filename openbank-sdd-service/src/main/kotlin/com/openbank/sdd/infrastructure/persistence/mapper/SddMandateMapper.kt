@@ -3,8 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.sdd.infrastructure.persistence.mapper
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import com.openbank.sdd.domain.model.MandateAmendment
 import com.openbank.sdd.domain.model.SddMandate
 import com.openbank.sdd.infrastructure.persistence.entity.SddMandateEntity

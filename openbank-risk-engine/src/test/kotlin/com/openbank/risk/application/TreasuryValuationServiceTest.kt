@@ -4,10 +4,10 @@
 
 package com.openbank.risk.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.libs.domain.calendar.DayCount
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.finance.calendar.Calendars

@@ -5,7 +5,7 @@
 
 package com.openbank.agent.application
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.application.port.`in`.CreateProposalUseCase
 import com.openbank.agent.application.port.out.CatalogRevisionReadPort
 import com.openbank.agent.application.port.out.CatalogRevisionSnapshot

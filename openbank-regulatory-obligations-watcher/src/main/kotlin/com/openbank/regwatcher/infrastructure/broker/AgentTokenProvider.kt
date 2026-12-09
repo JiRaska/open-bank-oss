@@ -5,7 +5,7 @@
 
 package com.openbank.regwatcher.infrastructure.broker
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.regwatcher.infrastructure.config.WatcherConfig
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers

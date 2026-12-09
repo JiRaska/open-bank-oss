@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.onboarding
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.KeycloakAdminClient
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient

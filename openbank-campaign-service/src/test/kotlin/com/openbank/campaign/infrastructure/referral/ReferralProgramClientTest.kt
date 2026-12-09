@@ -3,7 +3,7 @@
 
 package com.openbank.campaign.infrastructure.referral
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni

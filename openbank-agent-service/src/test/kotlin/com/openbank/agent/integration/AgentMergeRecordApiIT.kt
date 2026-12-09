@@ -5,7 +5,7 @@
 
 package com.openbank.agent.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.`in`.MergeRecordCommand
 import com.openbank.agent.application.port.`in`.RecordMergeUseCase
 import com.openbank.agent.domain.mergerecord.MergeActorType

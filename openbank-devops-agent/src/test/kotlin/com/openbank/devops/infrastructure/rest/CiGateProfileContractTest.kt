@@ -2,12 +2,12 @@
 
 package com.openbank.devops.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.networknt.schema.InputFormat
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
@@ -39,7 +39,7 @@ class CiGateProfileContractTest {
     fun `trigger contract exposes optional typed profile without changing its route`() {
         val stream = checkNotNull(javaClass.getResourceAsStream("/openapi.yaml"))
         val document = stream.use { Yaml().load<Map<String, Any>>(it) }
-        val tree = mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(document)
+        val tree = mapper.valueToTree<tools.jackson.databind.JsonNode>(document)
         assertThat(tree.at("/info/version").asText()).isEqualTo("1.3.0")
         val report = tree.at("/components/schemas/DevOpsRunReport/properties/ciGateProfile")
         assertThat(report.at("/\$ref").asText())

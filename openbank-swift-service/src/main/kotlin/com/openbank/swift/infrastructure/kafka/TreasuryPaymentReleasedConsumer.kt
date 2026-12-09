@@ -4,8 +4,8 @@
 
 package com.openbank.swift.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.swift.application.usecase.InstitutionTransferRefusedException
 import com.openbank.swift.application.usecase.InstitutionTransferService
@@ -63,7 +63,7 @@ class TreasuryPaymentReleasedConsumer(
     suspend fun handle(payload: String) {
         val node = try {
             objectMapper.readTree(payload)?.takeIf { it.isObject }
-        } catch (_: com.fasterxml.jackson.core.JacksonException) {
+        } catch (_: tools.jackson.core.JacksonException) {
             null
         } ?: run {
             log.error("Unparseable treasury.payment.released.v1; dead-lettering")

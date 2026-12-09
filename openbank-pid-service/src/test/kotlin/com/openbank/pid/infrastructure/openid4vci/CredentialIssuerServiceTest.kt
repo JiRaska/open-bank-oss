@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.openid4vci
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.PidVerificationException
 import com.openbank.pid.infrastructure.crypto.EudiPresentationVerifierImpl
 import kotlinx.coroutines.runBlocking

@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.analytics.DataCategory
 import com.openbank.libs.analytics.RetentionPolicies
 import org.assertj.core.api.Assertions.assertThat

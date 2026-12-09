@@ -4,7 +4,7 @@
 
 package com.openbank.onboarding.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.onboarding.application.usecase.BusinessOnboardingProjectionService
 import com.openbank.onboarding.domain.model.BusinessCaseStage
 import com.openbank.onboarding.domain.model.BusinessOnboardingEvent

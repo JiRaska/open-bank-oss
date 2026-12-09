@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.mcp
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.mcp.application.McpInputBounds
 import com.openbank.mcp.application.port.out.McpMetricsPort
 import jakarta.ws.rs.core.Response

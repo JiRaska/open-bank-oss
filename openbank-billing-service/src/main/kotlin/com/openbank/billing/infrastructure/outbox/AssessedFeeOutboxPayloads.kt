@@ -4,7 +4,7 @@
 
 package com.openbank.billing.infrastructure.outbox
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.infrastructure.persistence.entity.AssessedFeeEntity
 
 /**

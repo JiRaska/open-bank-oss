@@ -4,8 +4,8 @@
 
 package com.openbank.productcatalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CompatibilityBackfill
 import io.quarkus.security.runtime.QuarkusSecurityIdentity

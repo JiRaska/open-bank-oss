@@ -2,10 +2,10 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.core.JsonProcessingException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.authz.AuthzDecision
@@ -456,7 +456,7 @@ class McpToolCallFuzzTest {
         val args = mapper.createObjectNode().put(key, 1)
         h.endpoint.handle(
             mapper.createObjectNode().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
-                .set<com.fasterxml.jackson.databind.node.ObjectNode>(
+                .set<tools.jackson.databind.node.ObjectNode>(
                     "params",
                     mapper.createObjectNode().put("name", "list_accounts").set("arguments", args),
                 ),

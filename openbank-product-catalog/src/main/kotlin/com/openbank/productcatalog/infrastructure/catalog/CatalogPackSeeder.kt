@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.productcatalog.domain.catalog.RevisionApprovalPolicy
 import io.quarkus.runtime.StartupEvent

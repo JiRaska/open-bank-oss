@@ -5,8 +5,8 @@
 package com.openbank.clients.transaction
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.model.TransactionPagePagination
 import com.openbank.libs.api.pagination.PageInfo
 import org.assertj.core.api.Assertions.assertThat

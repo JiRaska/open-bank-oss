@@ -89,16 +89,16 @@ internal object CatalogInterestProfileParser {
         return utc.toLocalDate()
     }
 
-    private fun com.fasterxml.jackson.databind.JsonNode.requiredObject(name: String) = get(name).also {
+    private fun tools.jackson.databind.JsonNode.requiredObject(name: String) = get(name).also {
         require(it != null && it.isObject) { "$name must be an object" }
     }!!
 
-    private fun com.fasterxml.jackson.databind.JsonNode.requiredText(name: String, path: String): String =
+    private fun tools.jackson.databind.JsonNode.requiredText(name: String, path: String): String =
         get(name)?.asText()
             ?.takeIf { it.isNotBlank() }
             ?: throw CatalogInterestProfileRejected("$path is required")
 
-    private fun com.fasterxml.jackson.databind.JsonNode.requiredDecimal(name: String, path: String): BigDecimal {
+    private fun tools.jackson.databind.JsonNode.requiredDecimal(name: String, path: String): BigDecimal {
         val text = requiredText(name, path)
         require(text.matches(Regex("(0|[1-9][0-9]*)(\\.[0-9]+)?"))) { "$path must be a canonical decimal" }
         return text.toBigDecimal()

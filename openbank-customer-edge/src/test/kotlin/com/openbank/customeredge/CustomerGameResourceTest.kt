@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerGameResource
 import com.openbank.customeredge.infrastructure.rest.CustomerPartyResolver
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
@@ -33,7 +33,7 @@ class CustomerGameResourceTest {
                 """{"revision":2,"actor":"internal","levels":[{"level":{"id":"embankment","theme":"embankment","order":0,"titleCs":"N","titleEn":"E","state":"LIVE","requirement":{"kind":"NONE"},"private":"secret"},"unlocked":true,"completed":false}]}""",
             ).build()
         val response = resource.levels(true, null)
-        val json = ObjectMapper().valueToTree<com.fasterxml.jackson.databind.JsonNode>(response.entity)
+        val json = ObjectMapper().valueToTree<tools.jackson.databind.JsonNode>(response.entity)
         assertThat(response.status).isEqualTo(200)
         assertThat(json["levels"][0]["id"].asText()).isEqualTo("embankment")
         assertThat(json.toString()).doesNotContain("secret", "internal", party.toString())
@@ -86,7 +86,7 @@ class CustomerGameResourceTest {
             """{"revision":3,"levels":[{"level":{"id":"new_course","theme":"embankment","order":3,"titleCs":"N","titleEn":"E","state":"BETA","content":{"schema":1,"levelEnd":6000}},"unlocked":true,"completed":false}]}""",
         ).build()
         val response = resource.levels(true, null, 1)
-        val json = ObjectMapper().valueToTree<com.fasterxml.jackson.databind.JsonNode>(response.entity)
+        val json = ObjectMapper().valueToTree<tools.jackson.databind.JsonNode>(response.entity)
         assertThat(json["levels"][0]["content"]["levelEnd"].asInt()).isEqualTo(6000)
         verify {
             upstream.getToService(

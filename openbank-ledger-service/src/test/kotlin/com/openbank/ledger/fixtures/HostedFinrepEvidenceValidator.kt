@@ -3,7 +3,7 @@
 
 package com.openbank.ledger.fixtures
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import org.w3c.dom.Element
 import java.net.URI
 

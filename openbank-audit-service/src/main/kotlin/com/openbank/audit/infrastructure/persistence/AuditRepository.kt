@@ -523,8 +523,8 @@ class AuditRepository : PanacheRepository<AuditEntryEntity> {
          */
         internal const val HASH_VERSION_MICROS: Short = 2
 
-        private val actChainJson = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
-        private val stringListType = object : com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}
+        private val actChainJson = tools.jackson.module.kotlin.jacksonObjectMapper()
+        private val stringListType = object : tools.jackson.core.type.TypeReference<List<String>>() {}
 
         /**
          * SHA-256 over the previous link + every evidential field. The payload is hashed

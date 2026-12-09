@@ -4,8 +4,8 @@
 
 package com.openbank.sanctions.it
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.sanctions.application.port.out.ListImportResult
@@ -29,7 +29,7 @@ import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,13 +53,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
-/** Exercise the migration-installed trigger through the same independent PgPool used by imports. */
+/** Exercise the migration-installed trigger through the same independent Pool used by imports. */
 @Suppress("LargeClass") // one PostgreSQL fixture verifies journal, publication, and lost-owner fencing together
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
 class SanctionsChangeJournalIT {
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     @Inject
     lateinit var publisher: SanctionsChangePublisher

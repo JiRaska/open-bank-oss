@@ -80,7 +80,7 @@ class AccountingClassGlMapIT {
         val body: String = Given { this } When { get("/api/v1/accounting-classes") } Then {
             statusCode(200)
         } Extract { asString() }
-        val rows = com.fasterxml.jackson.databind.ObjectMapper().readTree(body)
+        val rows = tools.jackson.databind.ObjectMapper().readTree(body)
         val actual = rows.associate {
             Triple(it["accountingClass"].asText(), it["role"].asText(), it["currencyCode"].asText()) to
                 it["glCode"].asText()

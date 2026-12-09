@@ -5,7 +5,7 @@
 
 package com.openbank.casecoordinator.infrastructure.policy
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyQuery
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat

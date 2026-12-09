@@ -4,7 +4,7 @@
 
 package com.openbank.document.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.BusinessAgreement
 import com.openbank.document.application.port.`in`.BusinessAgreementConflictException
 import com.openbank.document.application.port.`in`.BusinessAgreementSigner

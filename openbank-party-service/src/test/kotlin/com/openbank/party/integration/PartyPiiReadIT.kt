@@ -4,7 +4,7 @@
 
 package com.openbank.party.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.PiiMask
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import io.quarkus.test.common.QuarkusTestResource

@@ -4,7 +4,7 @@
 
 package com.openbank.party.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.party.application.port.`in`.MarketingConsentProjectionUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify

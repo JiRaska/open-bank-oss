@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import io.quarkus.hibernate.orm.JsonFormat
 import io.quarkus.hibernate.orm.PersistenceUnitExtension
 import io.vertx.core.json.JsonObject

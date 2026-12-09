@@ -4,10 +4,10 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import com.openbank.productcatalog.domain.catalog.CatalogValue
 import com.openbank.productcatalog.domain.catalog.EligibilityOperator
 import com.openbank.productcatalog.domain.catalog.EligibilityRule
@@ -167,7 +167,7 @@ class CatalogJson(private val mapper: ObjectMapper) {
     private companion object {
         val MAP_TYPE = mapperType()
 
-        fun mapperType(): com.fasterxml.jackson.databind.JavaType =
+        fun mapperType(): tools.jackson.databind.JavaType =
             ObjectMapper().typeFactory.constructMapType(Map::class.java, String::class.java, String::class.java)
     }
 }

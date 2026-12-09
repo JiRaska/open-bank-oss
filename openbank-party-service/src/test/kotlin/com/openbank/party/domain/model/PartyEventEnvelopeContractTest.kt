@@ -4,7 +4,7 @@
 
 package com.openbank.party.domain.model
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.audit.AuditEventTime
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -42,7 +42,7 @@ class PartyEventEnvelopeContractTest {
     // `PartyChangeMaterialityContractTest` in this same package already had the correct mapper and
     // says why; this is the copy that drifted.
     private val mapper = ObjectMapper().findAndRegisterModules()
-        .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .disable(tools.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
     private val at = Instant.parse("2026-06-11T08:00:00Z")
 

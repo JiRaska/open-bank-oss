@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.settlement.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.settlement.domain.model.SettlementStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test

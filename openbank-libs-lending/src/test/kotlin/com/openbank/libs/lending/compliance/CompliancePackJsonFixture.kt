@@ -4,9 +4,9 @@
 
 package com.openbank.libs.lending.compliance
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.registerKotlinModule
 
 /**
  * TEST-ONLY JSON front-end, so the decoder suites can keep expressing their fixtures as JSON

@@ -5,7 +5,7 @@
 
 package com.openbank.casecoordinator.infrastructure.workflow
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.casecoordinator.application.port.out.CaseCoordinatorLlmPort
 import com.openbank.casecoordinator.application.workflow.CasePersistenceActivity
 import com.openbank.casecoordinator.application.workflow.CaseProposalActivity

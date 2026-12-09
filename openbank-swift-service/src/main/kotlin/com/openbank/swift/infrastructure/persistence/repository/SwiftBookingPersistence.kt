@@ -2,7 +2,7 @@
 
 package com.openbank.swift.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.swift.application.port.out.SwiftOutboxMessage
 import com.openbank.swift.domain.model.SwiftMessage

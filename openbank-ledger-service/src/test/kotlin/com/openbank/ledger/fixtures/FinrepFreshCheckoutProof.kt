@@ -3,8 +3,8 @@
 
 package com.openbank.ledger.fixtures
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.IOException
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
@@ -46,12 +46,12 @@ internal object FinrepFreshCheckoutProof {
             require(process.exitValue() == 0 && bytes.size <= 1_048_576) { "Fresh checkout proof failed" }
             return try {
                 val mapper = ObjectMapper().enable(
-                    com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION,
+                    tools.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION,
                 )
                 requireNotNull(mapper.readTree(bytes)).also {
                     require(it.isObject) { "Fresh checkout proof is invalid" }
                 }
-            } catch (_: com.fasterxml.jackson.core.JsonProcessingException) {
+            } catch (_: tools.jackson.core.JsonProcessingException) {
                 throw IllegalArgumentException("Fresh checkout proof is invalid")
             }
         } catch (_: IOException) {

@@ -2,7 +2,7 @@
 
 package com.openbank.devops.application.workflow
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.FindingRepository
 import com.openbank.devops.domain.model.CiGateProfileEvidence
 import com.openbank.devops.domain.model.CpuOptimizationAdvisoryPolicy

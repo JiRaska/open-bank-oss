@@ -235,6 +235,6 @@ class SchemeGatewayAdapter(@RestClient private val client: ClearingSimulatorClie
         const val MAX_35 = 35
         const val HTTP_NOT_FOUND = 404
         const val UNKNOWN_UETR = "UNKNOWN_UETR"
-        val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+        val mapper = tools.jackson.databind.ObjectMapper()
     }
 }

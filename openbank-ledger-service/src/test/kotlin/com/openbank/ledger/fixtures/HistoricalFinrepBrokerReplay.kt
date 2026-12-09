@@ -10,11 +10,11 @@ import au.com.dius.pact.core.support.UnwrapException
 import au.com.dius.pact.core.support.json.JsonException
 import au.com.dius.pact.core.support.json.JsonParser
 import au.com.dius.pact.core.support.json.JsonValue
-import com.fasterxml.jackson.core.JsonParser.Feature
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.core.JsonParser.Feature
+import tools.jackson.core.JsonProcessingException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.net.URI
 
 /** Broker response lineage, independently compared with the pinned consumer artifact before replay. */

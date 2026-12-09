@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.pid.infrastructure.openid4vci.CredentialIssuerService
 import com.openbank.pid.infrastructure.openid4vci.CredentialOfferStore
@@ -89,11 +89,11 @@ class EudiCredentialIssuerResource(
         offerStore.create(preAuthCode, claims, Instant.now(clock))
         val offer = objectMapper.createObjectNode().apply {
             put("credential_issuer", issuer.issuerId)
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set<tools.jackson.databind.JsonNode>(
                 "credential_configuration_ids",
                 objectMapper.createArrayNode().add(PID_CONFIG_ID),
             )
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set<tools.jackson.databind.JsonNode>(
                 "grants",
                 objectMapper.createObjectNode().set(
                     "urn:ietf:params:oauth:grant-type:pre-authorized_code",
@@ -104,7 +104,7 @@ class EudiCredentialIssuerResource(
         val offerUri = "openid-credential-offer://?credential_offer=" +
             URLEncoder.encode(objectMapper.writeValueAsString(offer), StandardCharsets.UTF_8)
         val resp = objectMapper.createObjectNode().apply {
-            set<com.fasterxml.jackson.databind.JsonNode>("credentialOffer", offer)
+            set<tools.jackson.databind.JsonNode>("credentialOffer", offer)
             put("credentialOfferUri", offerUri)
         }
         return Response.ok(objectMapper.writeValueAsString(resp)).build()

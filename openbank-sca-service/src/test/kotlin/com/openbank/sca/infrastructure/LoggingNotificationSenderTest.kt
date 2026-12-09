@@ -4,7 +4,7 @@
 
 package com.openbank.sca.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify

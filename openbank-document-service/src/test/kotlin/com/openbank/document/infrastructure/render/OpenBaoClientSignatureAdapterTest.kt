@@ -4,7 +4,7 @@
 
 package com.openbank.document.infrastructure.render
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.apache.pdfbox.Loader

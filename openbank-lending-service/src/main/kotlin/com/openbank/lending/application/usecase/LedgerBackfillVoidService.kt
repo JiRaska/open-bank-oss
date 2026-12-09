@@ -4,7 +4,7 @@
 
 package com.openbank.lending.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.LedgerBackfillRequestRepository
 import com.openbank.lending.application.port.out.LedgerBackfillVoidRequestRepository
 import com.openbank.lending.application.port.out.LedgerPostResult

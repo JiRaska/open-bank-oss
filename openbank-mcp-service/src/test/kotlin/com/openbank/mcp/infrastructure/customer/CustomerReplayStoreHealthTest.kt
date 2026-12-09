@@ -11,7 +11,7 @@ import io.mockk.verify
 import io.quarkus.redis.datasource.ReactiveRedisDataSource
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.operators.multi.processors.BroadcastProcessor
-import io.vertx.mutiny.redis.client.Response
+import io.vertx.redis.client.Response
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout

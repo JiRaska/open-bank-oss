@@ -3,7 +3,7 @@
 
 package com.openbank.interest.infrastructure.catalog
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.interest.domain.model.DayCount
 import com.openbank.interest.infrastructure.client.CatalogOfferingClientResponse
 import com.openbank.interest.infrastructure.client.CatalogRevisionClientResponse

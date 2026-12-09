@@ -5,8 +5,8 @@
 
 package com.openbank.copilot.evals
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.registerKotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assumptions.abort
 import org.junit.jupiter.api.DynamicTest

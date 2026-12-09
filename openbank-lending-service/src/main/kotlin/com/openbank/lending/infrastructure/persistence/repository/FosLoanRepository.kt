@@ -4,7 +4,7 @@
 
 package com.openbank.lending.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.FosAction
 import com.openbank.lending.application.port.out.FosCommand
 import com.openbank.lending.application.port.out.FosLoanOperations

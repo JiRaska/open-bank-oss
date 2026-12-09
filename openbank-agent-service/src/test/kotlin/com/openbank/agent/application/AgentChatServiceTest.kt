@@ -5,7 +5,7 @@
 
 package com.openbank.agent.application
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.domain.ToolCallResult
 import com.openbank.agent.domain.ToolContent
 import com.openbank.agent.domain.ToolDefinition

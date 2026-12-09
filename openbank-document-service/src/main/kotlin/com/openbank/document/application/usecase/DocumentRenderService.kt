@@ -4,7 +4,7 @@
 
 package com.openbank.document.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.DocumentRenderUseCase
 import com.openbank.document.application.port.`in`.RenderDocumentCommand
 import com.openbank.document.application.port.out.DocumentRepositoryPort

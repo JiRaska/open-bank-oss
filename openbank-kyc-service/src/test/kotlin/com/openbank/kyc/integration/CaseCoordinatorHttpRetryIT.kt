@@ -4,7 +4,7 @@
 
 package com.openbank.kyc.integration
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.kyc.application.port.out.CaseOpenOutcome
 import com.openbank.kyc.domain.model.ScreeningTriggerFailure
 import com.openbank.kyc.infrastructure.client.CaseCoordinatorAdapter

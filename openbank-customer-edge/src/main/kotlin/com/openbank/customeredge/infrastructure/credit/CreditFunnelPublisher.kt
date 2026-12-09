@@ -4,8 +4,8 @@
 
 package com.openbank.customeredge.infrastructure.credit
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.logging.Log
 import io.smallrye.reactive.messaging.kafka.Record

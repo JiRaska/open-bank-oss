@@ -5,7 +5,7 @@
 
 package com.openbank.agent.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.KillSwitchEvent
 import com.openbank.agent.application.port.out.KillSwitchEventPublisher
 import io.smallrye.reactive.messaging.kafka.Record

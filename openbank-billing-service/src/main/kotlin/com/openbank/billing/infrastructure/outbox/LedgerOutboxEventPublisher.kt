@@ -4,7 +4,7 @@
 
 package com.openbank.billing.infrastructure.outbox
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
 import com.openbank.billing.application.port.out.FeeRebillPort
 import com.openbank.billing.application.port.out.LedgerPostingPort

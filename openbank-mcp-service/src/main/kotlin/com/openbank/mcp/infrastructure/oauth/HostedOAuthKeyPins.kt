@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.mcp.infrastructure.oauth.HostedBankTransitProof.Key
 import com.openbank.mcp.infrastructure.oauth.HostedBankTransitProof.VendorKeys
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor

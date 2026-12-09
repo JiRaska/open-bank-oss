@@ -4,7 +4,7 @@
 
 package com.openbank.billing.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.billing.domain.ShadowRevisionIdentity
 import com.openbank.libs.productrevision.RevisionIdentity
 import java.util.UUID

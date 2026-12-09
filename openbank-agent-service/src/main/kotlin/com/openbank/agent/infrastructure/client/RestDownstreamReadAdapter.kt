@@ -5,7 +5,7 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import com.openbank.agent.application.port.out.DownstreamReadPort
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject

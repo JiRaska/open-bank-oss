@@ -2,7 +2,7 @@
 
 package com.openbank.devops.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.DeliveryHistoryRepository
 import com.openbank.devops.application.port.out.GitHubReadBudget
 import com.openbank.devops.domain.model.DeliveryEvidenceState

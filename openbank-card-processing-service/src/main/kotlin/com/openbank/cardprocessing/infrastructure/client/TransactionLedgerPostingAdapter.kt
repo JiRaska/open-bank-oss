@@ -4,8 +4,8 @@
 
 package com.openbank.cardprocessing.infrastructure.client
 
-import com.fasterxml.jackson.core.JsonParseException
-import com.fasterxml.jackson.databind.exc.MismatchedInputException
+import tools.jackson.core.JsonParseException
+import tools.jackson.databind.exc.MismatchedInputException
 import com.openbank.cardprocessing.application.port.out.LedgerPostingPort
 import com.openbank.cardprocessing.application.port.out.PostingOutcome
 import com.openbank.cardprocessing.application.port.out.PostingResult

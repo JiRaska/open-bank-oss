@@ -4,7 +4,7 @@
 
 package com.openbank.analytics.infrastructure.schema
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.SchemaCatalogSource
 import com.openbank.libs.analytics.SchemaCatalog
 import com.openbank.libs.analytics.SchemaKey

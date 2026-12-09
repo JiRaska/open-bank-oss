@@ -4,7 +4,7 @@
 
 package com.openbank.kyc.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.ScreeningTriggerService
 import com.openbank.kyc.infrastructure.kafka.SanctionsListChangeWire.EVENT_CHANGED
 import com.openbank.kyc.infrastructure.kafka.SanctionsListChangeWire.EVENT_STORM

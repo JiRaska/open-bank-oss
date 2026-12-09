@@ -2,7 +2,7 @@
 
 package com.openbank.transaction.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.infrastructure.kafka.AccountBookingContext
 import com.openbank.transaction.infrastructure.kafka.parseAccountBookingContext

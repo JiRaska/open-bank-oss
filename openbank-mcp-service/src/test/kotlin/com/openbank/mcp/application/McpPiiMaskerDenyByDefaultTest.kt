@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -19,7 +19,7 @@ class McpPiiMaskerDenyByDefaultTest {
     private fun mask(json: String) = masker.mask(mapper.readTree(json))
 
     /** Unknown keys are renamed `redacted-N`; this reads the values that survived under them. */
-    private fun redactedValues(node: com.fasterxml.jackson.databind.JsonNode): List<String> =
+    private fun redactedValues(node: tools.jackson.databind.JsonNode): List<String> =
         node.properties().filter { it.key.startsWith("redacted-") }.map { it.value.asText() }
 
     @Test

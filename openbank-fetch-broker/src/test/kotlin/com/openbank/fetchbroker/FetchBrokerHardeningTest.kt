@@ -5,7 +5,7 @@
 
 package com.openbank.fetchbroker
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.fetchbroker.application.port.out.RenderRequest
 import com.openbank.fetchbroker.domain.FetchMode
 import com.openbank.fetchbroker.domain.HostGrant

@@ -3,7 +3,7 @@
 
 package com.openbank.flakytest.infrastructure.audit
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.persistence.outbox.OutboxStatus
 import io.mockk.Runs

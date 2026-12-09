@@ -5,7 +5,7 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.domain.model.DetectorId
 import com.openbank.devops.domain.model.DevOpsFinding
 import com.openbank.devops.domain.model.DoraMetric

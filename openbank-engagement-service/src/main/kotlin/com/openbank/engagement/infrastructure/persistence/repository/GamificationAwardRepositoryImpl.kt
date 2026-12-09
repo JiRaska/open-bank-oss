@@ -4,7 +4,7 @@
 
 package com.openbank.engagement.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.GamificationAwardRepository
 import com.openbank.engagement.domain.model.gamification.GamificationAward
 import com.openbank.engagement.infrastructure.persistence.entity.GamificationAwardEntity

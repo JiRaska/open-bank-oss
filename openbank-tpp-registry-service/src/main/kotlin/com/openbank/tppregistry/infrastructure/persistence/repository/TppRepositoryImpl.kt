@@ -4,7 +4,7 @@
 
 package com.openbank.tppregistry.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.tpp.application.port.out.TppOutboxRepository
 import com.openbank.tppregistry.application.port.out.TppRepository

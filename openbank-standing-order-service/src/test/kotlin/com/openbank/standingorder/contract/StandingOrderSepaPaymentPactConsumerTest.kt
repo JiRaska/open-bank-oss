@@ -12,8 +12,8 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.databind.SerializationFeature
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.standingorder.infrastructure.client.CreateSepaPaymentRequest
 import com.openbank.standingorder.infrastructure.client.SepaPaymentClient
 import io.restassured.RestAssured.given

@@ -3,8 +3,8 @@
 
 package com.openbank.referral.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.referral.application.ReferralQualificationService

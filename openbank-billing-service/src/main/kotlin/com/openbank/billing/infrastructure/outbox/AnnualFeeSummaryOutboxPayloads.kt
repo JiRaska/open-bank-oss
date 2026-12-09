@@ -5,7 +5,7 @@
 package com.openbank.billing.infrastructure.outbox
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.domain.AnnualFeeSummary
 import java.time.Instant
 import java.time.format.DateTimeFormatter

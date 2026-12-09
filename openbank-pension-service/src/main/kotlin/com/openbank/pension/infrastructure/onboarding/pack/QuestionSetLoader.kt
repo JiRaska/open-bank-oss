@@ -4,10 +4,10 @@
 
 package com.openbank.pension.infrastructure.onboarding.pack
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.domain.onboarding.OnboardingRules
 import com.openbank.pension.domain.pack.PackNotFoundException

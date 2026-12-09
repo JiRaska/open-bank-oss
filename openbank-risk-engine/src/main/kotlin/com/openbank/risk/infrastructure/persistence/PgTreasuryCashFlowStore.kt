@@ -4,8 +4,8 @@
 
 package com.openbank.risk.infrastructure.persistence
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import com.openbank.risk.application.port.out.TreasuryCashFlowStore
 import com.openbank.risk.domain.valuation.StoredFlowSet
 import com.openbank.risk.infrastructure.finance.CashFlowDto

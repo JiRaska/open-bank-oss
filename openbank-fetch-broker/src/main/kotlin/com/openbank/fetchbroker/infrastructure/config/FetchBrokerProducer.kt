@@ -5,7 +5,7 @@
 
 package com.openbank.fetchbroker.infrastructure.config
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.fetchbroker.application.FetchCollaborators
 import com.openbank.fetchbroker.application.HostRateLimiter
 import com.openbank.fetchbroker.application.WebFetchService

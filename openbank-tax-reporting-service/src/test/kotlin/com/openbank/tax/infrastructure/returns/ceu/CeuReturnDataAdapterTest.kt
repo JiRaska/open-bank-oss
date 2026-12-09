@@ -4,7 +4,7 @@
 
 package com.openbank.tax.infrastructure.returns.ceu
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.tax.application.port.out.CeuRegisterRepository
 import com.openbank.tax.application.port.out.StatutoryReturnRepository
 import com.openbank.tax.domain.ceu.CeuRole

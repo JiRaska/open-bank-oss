@@ -9,7 +9,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.AppCopyResource
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.sun.net.httpserver.HttpServer
@@ -83,7 +83,7 @@ class CustomerEdgeCommunicationPactConsumerTest {
     fun `published version and localized messages reach the public projection`(server: MockServer) {
         val response = resource(server).copy()
         assertThat(response.status).isEqualTo(200)
-        val body = ObjectMapper().valueToTree<com.fasterxml.jackson.databind.JsonNode>(response.entity)
+        val body = ObjectMapper().valueToTree<tools.jackson.databind.JsonNode>(response.entity)
         assertThat(body.path("version").asInt()).isEqualTo(1)
         assertThat(body.path("messages").path("cs.status.loading").asText()).isEqualTo("Hledam.")
         assertThat(body.path("messages").path("en.status.loading").asText()).isEqualTo("Checking.")
@@ -95,7 +95,7 @@ class CustomerEdgeCommunicationPactConsumerTest {
     fun `no published version clears cached overrides`(server: MockServer) {
         val response = resource(server).copy()
         assertThat(response.status).isEqualTo(200)
-        val body = ObjectMapper().valueToTree<com.fasterxml.jackson.databind.JsonNode>(response.entity)
+        val body = ObjectMapper().valueToTree<tools.jackson.databind.JsonNode>(response.entity)
         assertThat(body.path("version").asInt()).isZero()
         assertThat(body.path("messages").isEmpty).isTrue()
     }

@@ -6,8 +6,8 @@
 package com.openbank.casecoordinator.contract
 
 import au.com.dius.pact.provider.junitsupport.loader.PactFilter
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.io.File

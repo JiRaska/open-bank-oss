@@ -4,7 +4,7 @@
 
 package com.openbank.kyc.infrastructure.client
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.port.out.CaseOpenOutcome
 import com.openbank.kyc.domain.model.ScreeningTriggerFailure
 import io.mockk.every

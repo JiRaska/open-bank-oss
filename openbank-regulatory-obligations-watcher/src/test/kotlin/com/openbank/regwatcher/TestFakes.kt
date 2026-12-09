@@ -5,7 +5,7 @@
 
 package com.openbank.regwatcher
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.llm.LlmGatewayPort
 import com.openbank.regwatcher.application.port.DraftTicketPolicyPort
 import com.openbank.regwatcher.application.port.GovernanceIssuePort

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.incentive.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.incentive.application.IncentiveStore
 import com.openbank.incentive.application.ReserveIncentive
 import com.openbank.incentive.domain.CodeDigest

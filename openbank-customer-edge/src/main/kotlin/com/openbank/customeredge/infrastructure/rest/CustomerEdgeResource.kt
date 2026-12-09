@@ -4,10 +4,10 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import com.openbank.customeredge.domain.model.CustomerIdentity
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.cnb.CnbBanksClient
@@ -341,14 +341,14 @@ class CustomerEdgeResource(
         return mergeSharedAccounts(own, shared)
     }
 
-    private fun mergeSharedAccounts(own: Response, shared: List<com.fasterxml.jackson.databind.JsonNode>): Response {
+    private fun mergeSharedAccounts(own: Response, shared: List<tools.jackson.databind.JsonNode>): Response {
         val body = runCatching { objectMapper.readTree(own.entity?.toString() ?: "") }.getOrNull()
             ?: return own
         // account-service answers a page object {data, pagination}; a bare array is the legacy
         // shape and is still merged. Anything else is passed through untouched.
         val rows = when {
-            body.isArray -> body as com.fasterxml.jackson.databind.node.ArrayNode
-            body.path("data").isArray -> body.path("data") as com.fasterxml.jackson.databind.node.ArrayNode
+            body.isArray -> body as tools.jackson.databind.node.ArrayNode
+            body.path("data").isArray -> body.path("data") as tools.jackson.databind.node.ArrayNode
             else -> return own
         }
         val seen = rows.mapNotNull { it.path("id").asText(null) }.toMutableSet()
@@ -365,7 +365,7 @@ class CustomerEdgeResource(
         // (no cursor), cursors are left as account-service issued them, and only totalCount (when the
         // upstream supplied one) is raised so the count still describes what the caller can see.
         val pagination = body.path("pagination")
-        if (pagination is com.fasterxml.jackson.databind.node.ObjectNode && pagination.path("totalCount").isNumber) {
+        if (pagination is tools.jackson.databind.node.ObjectNode && pagination.path("totalCount").isNumber) {
             pagination.put("totalCount", pagination.path("totalCount").asLong() + appended)
         }
         return Response.ok(objectMapper.writeValueAsString(body)).type(MediaType.APPLICATION_JSON).build()
@@ -893,20 +893,20 @@ class CustomerEdgeResource(
         }
         if (case == null) {
             out.put("status", "NONE")
-            out.set<com.fasterxml.jackson.databind.JsonNode>("checks", objectMapper.createArrayNode())
+            out.set<tools.jackson.databind.JsonNode>("checks", objectMapper.createArrayNode())
             return Response.ok(out).type(MediaType.APPLICATION_JSON).build()
         }
         out.put("status", case.get("status")?.asText() ?: "NONE")
         case.get("reviewedAt")?.takeIf { it.isTextual }?.let { out.put("verifiedAt", it.asText()) }
         val checks = objectMapper.createArrayNode()
-        (case.get("checks") as? com.fasterxml.jackson.databind.node.ArrayNode)?.forEach { c ->
+        (case.get("checks") as? tools.jackson.databind.node.ArrayNode)?.forEach { c ->
             val row = objectMapper.createObjectNode()
             row.put("type", c.get("checkType")?.asText() ?: "")
             row.put("status", c.get("status")?.asText() ?: "")
             c.get("performedAt")?.takeIf { it.isTextual }?.let { row.put("performedAt", it.asText()) }
             checks.add(row)
         }
-        out.set<com.fasterxml.jackson.databind.JsonNode>("checks", checks)
+        out.set<tools.jackson.databind.JsonNode>("checks", checks)
         return Response.ok(out).type(MediaType.APPLICATION_JSON).build()
     }
 
@@ -1337,7 +1337,7 @@ class CustomerEdgeResource(
         return upstream.post("$sddServiceUrl/api/v1/sdd/mandates/$id/$action", customer.partyId.toString(), "")
     }
 
-    private fun projectMandate(m: com.fasterxml.jackson.databind.JsonNode): ObjectNode {
+    private fun projectMandate(m: tools.jackson.databind.JsonNode): ObjectNode {
         val o = objectMapper.createObjectNode()
         o.put("id", m.get("id")?.asText())
         o.put("creditorName", m.get("creditorName")?.asText() ?: "")
@@ -1583,7 +1583,7 @@ class CustomerEdgeResource(
         )
     }
 
-    private fun projectConsent(c: com.fasterxml.jackson.databind.JsonNode): ObjectNode {
+    private fun projectConsent(c: tools.jackson.databind.JsonNode): ObjectNode {
         val o = objectMapper.createObjectNode()
         o.put("id", c.get("id")?.asText())
         o.put("granteeName", c.get("granteeName")?.asText() ?: "")
@@ -1591,17 +1591,17 @@ class CustomerEdgeResource(
         o.put("status", c.get("status")?.asText() ?: "")
         val scopes = objectMapper.createArrayNode()
         c.get("scopes")?.forEach { scopes.add(it.asText()) }
-        o.set<com.fasterxml.jackson.databind.JsonNode>("scopes", scopes)
+        o.set<tools.jackson.databind.JsonNode>("scopes", scopes)
         val ibans = objectMapper.createArrayNode()
         c.get("accountIbans")?.takeIf { !it.isNull }?.forEach { ibans.add(it.asText()) }
-        o.set<com.fasterxml.jackson.databind.JsonNode>("accountIbans", ibans)
+        o.set<tools.jackson.databind.JsonNode>("accountIbans", ibans)
         c.get("validFrom")?.asText()?.let { o.put("validFrom", it) }
         c.get("validTo")?.asText()?.let { o.put("validTo", it) }
         c.get("createdAt")?.asText()?.let { o.put("createdAt", it) }
         return o
     }
 
-    private fun projectLoan(l: com.fasterxml.jackson.databind.JsonNode): ObjectNode {
+    private fun projectLoan(l: tools.jackson.databind.JsonNode): ObjectNode {
         val o = objectMapper.createObjectNode()
         o.put("id", l.get("id")?.let { if (it.isObject) it.get("value")?.asText() else it.asText() })
         val principal = l.get("principal")
@@ -1618,7 +1618,7 @@ class CustomerEdgeResource(
         return o
     }
 
-    private fun projectInstallment(i: com.fasterxml.jackson.databind.JsonNode): ObjectNode {
+    private fun projectInstallment(i: tools.jackson.databind.JsonNode): ObjectNode {
         val o = objectMapper.createObjectNode()
         o.put("number", i.get("number")?.asInt() ?: 0)
         i.get("dueDate")?.asText()?.let { o.put("dueDate", it) }
@@ -2327,7 +2327,7 @@ class CustomerEdgeResource(
             ?: return badRequest("phoneHashes (array of hex sha-256) is required")
         if (hashes.isEmpty()) return Response.ok(mapOf("matches" to emptyList<Any>())).build()
         val out = objectMapper.createObjectNode()
-        out.set<com.fasterxml.jackson.databind.JsonNode>(
+        out.set<tools.jackson.databind.JsonNode>(
             "phoneHashes",
             objectMapper.valueToTree(hashes.take(MAX_DIRECTORY_HASHES)),
         )
@@ -2505,8 +2505,8 @@ class CustomerEdgeResource(
      * still no third party) and makes it resolvable, which is why the edge does not simply forward
      * this one field byte-for-byte as it does the rest of the object.
      */
-    private fun rewriteMerchantLogoUrl(item: com.fasterxml.jackson.databind.JsonNode) {
-        val merchant = item.path("merchant") as? com.fasterxml.jackson.databind.node.ObjectNode ?: return
+    private fun rewriteMerchantLogoUrl(item: tools.jackson.databind.JsonNode) {
+        val merchant = item.path("merchant") as? tools.jackson.databind.node.ObjectNode ?: return
         val logoUrl = merchant.path("logoUrl").asText(null) ?: return
         if (!logoUrl.startsWith(UPSTREAM_MERCHANT_PREFIX)) return
         merchant.put("logoUrl", EDGE_MERCHANT_PREFIX + logoUrl.removePrefix(UPSTREAM_MERCHANT_PREFIX))
@@ -2572,7 +2572,7 @@ class CustomerEdgeResource(
             val items = root.path("data").takeIf { it.isArray } ?: return resp
             val ibanByAccount = mutableMapOf<String, String?>()
             items.forEach { item ->
-                val obj = item as? com.fasterxml.jackson.databind.node.ObjectNode ?: return@forEach
+                val obj = item as? tools.jackson.databind.node.ObjectNode ?: return@forEach
                 val source = obj.path("sourceAccountId").asText(null)
                 val target = obj.path("targetAccountId").asText(null)
                 // The side that is NOT the account being read. A transfer between two of the
@@ -2656,7 +2656,7 @@ class CustomerEdgeResource(
      * list. A grant that carries no read capability (nothing does today, but the vocabulary allows
      * it) is not a reason to show the account.
      */
-    private fun sharedAccountsFor(partyId: UUID): List<com.fasterxml.jackson.databind.JsonNode> {
+    private fun sharedAccountsFor(partyId: UUID): List<tools.jackson.databind.JsonNode> {
         val resp = runCatching {
             upstream.get("$delegationServiceUrl/api/v1/delegations/grantee/$partyId", partyId.toString())
         }.getOrNull() ?: return emptyList()
@@ -2686,7 +2686,7 @@ class CustomerEdgeResource(
                 // Mark it, so the app can say "shared with you" rather than presenting someone
                 // else's account as the customer's own. Silently blending the two would let a
                 // delegate believe they own what they were merely lent.
-                (node as com.fasterxml.jackson.databind.node.ObjectNode).put("sharedWithMe", true)
+                (node as tools.jackson.databind.node.ObjectNode).put("sharedWithMe", true)
             }
             .toList()
         if (mismatched > 0) {
@@ -5599,7 +5599,7 @@ class CustomerEdgeResource(
      * vocabulary can express today; if it ever is, the limit screen still needs the card in the list,
      * so this deliberately asks for the read capability only.
      */
-    private fun sharedCardsFor(partyId: UUID): List<com.fasterxml.jackson.databind.JsonNode> {
+    private fun sharedCardsFor(partyId: UUID): List<tools.jackson.databind.JsonNode> {
         val resp = runCatching {
             upstream.get("$delegationServiceUrl/api/v1/delegations/grantee/$partyId", partyId.toString())
         }.getOrNull() ?: return emptyList()
@@ -5615,7 +5615,7 @@ class CustomerEdgeResource(
             .mapNotNull { id -> runCatching { UUID.fromString(id) }.getOrNull() }
             .mapNotNull { id -> fetchCard(id, partyId) }
             .mapNotNull { body -> runCatching { objectMapper.readTree(body) }.getOrNull() }
-            .filterIsInstance<com.fasterxml.jackson.databind.node.ObjectNode>()
+            .filterIsInstance<tools.jackson.databind.node.ObjectNode>()
             .map { node -> node.put("sharedWithMe", true) }
             .toList()
     }
@@ -5898,7 +5898,7 @@ class CustomerEdgeResource(
         )
     }
 
-    private fun com.fasterxml.jackson.databind.JsonNode.uuidField(field: String): UUID? =
+    private fun tools.jackson.databind.JsonNode.uuidField(field: String): UUID? =
         get(field)?.takeIf { it.isTextual }?.asText()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
 
     /** The card-issuance issue payload for a delegated card. `partyId` is the GRANTEE, by design. */
@@ -7225,7 +7225,7 @@ class CustomerEdgeResource(
          * body. Package-visible for unit tests.
          */
         internal fun mapFxRateList(mapper: ObjectMapper, upstreamJson: String): String? = runCatching {
-            val arr = mapper.readTree(upstreamJson) as? com.fasterxml.jackson.databind.node.ArrayNode ?: return null
+            val arr = mapper.readTree(upstreamJson) as? tools.jackson.databind.node.ArrayNode ?: return null
 
             // Pass 1 — collect CNB reference mids keyed by "BASE/QUOTE"
             val cnbRef = mutableMapOf<String, java.math.BigDecimal>()
@@ -7256,7 +7256,7 @@ class CustomerEdgeResource(
         /** History keeps ČNB rows (unlike the commercial rate-sheet projection) and removes
          * duplicate snapshots for the same business timestamp before returning newest-first. */
         internal fun mapFxHistoryList(mapper: ObjectMapper, upstreamJson: String): String? = runCatching {
-            val arr = mapper.readTree(upstreamJson) as? com.fasterxml.jackson.databind.node.ArrayNode ?: return null
+            val arr = mapper.readTree(upstreamJson) as? tools.jackson.databind.node.ArrayNode ?: return null
             val rows = arr.mapNotNull { it as? ObjectNode }
                 .mapNotNull { mapFxRateRow(mapper, it) }
                 .distinctBy { it.get("timestamp")?.asText() ?: return@distinctBy it.toString() }

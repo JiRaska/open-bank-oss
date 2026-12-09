@@ -4,7 +4,7 @@
 
 package com.openbank.pension.infrastructure.annuity
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.pension.application.annuity.AnnuityApplication
 import com.openbank.pension.application.annuity.AnnuityQuoteRequest
 import com.openbank.pension.application.annuity.PartnerCancellationReason

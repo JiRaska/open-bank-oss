@@ -2,8 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import com.openbank.mcp.application.McpToolCallFact

@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.insurance
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

@@ -4,7 +4,7 @@
 
 package com.openbank.swift.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.out.ConcurrentTransitionException
 import com.openbank.swift.application.port.out.InstitutionTransferMetrics

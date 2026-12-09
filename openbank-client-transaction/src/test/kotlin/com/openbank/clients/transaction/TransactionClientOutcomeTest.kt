@@ -4,9 +4,9 @@
 
 package com.openbank.clients.transaction
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every

@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.CachingOpenBaoTokenSource
 import com.openbank.libs.security.OpenBaoKubernetesLogin
 import com.openbank.libs.security.OpenBaoTransitFieldProtector

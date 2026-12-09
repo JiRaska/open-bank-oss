@@ -5,7 +5,7 @@
 
 package com.openbank.communication.infrastructure.persistence
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.communication.application.port.out.CommunicationAuditRepository
 import com.openbank.communication.application.port.out.PersonaRepository
 import com.openbank.communication.application.port.out.StyleEditorState

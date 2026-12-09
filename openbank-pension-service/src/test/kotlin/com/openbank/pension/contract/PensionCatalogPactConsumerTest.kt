@@ -14,7 +14,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.infrastructure.catalog.StrategyCatalogRead
 import com.openbank.pension.infrastructure.catalog.StrategyCatalogRestClient

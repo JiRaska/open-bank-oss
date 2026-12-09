@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.`in`.ErasePartyUseCase
 import com.openbank.pid.application.port.`in`.ErasureOutcome
 import io.mockk.coEvery

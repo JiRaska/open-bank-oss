@@ -5,8 +5,8 @@
 
 package com.openbank.flakytest.infrastructure.policy
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.flakytest.infrastructure.config.FlakyTestHunterConfig
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer

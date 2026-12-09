@@ -4,7 +4,7 @@
 
 package com.openbank.libs.temporal
 
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.uber.m3.tally.RootScopeBuilder
 import com.uber.m3.util.Duration
 import io.micrometer.core.instrument.MeterRegistry

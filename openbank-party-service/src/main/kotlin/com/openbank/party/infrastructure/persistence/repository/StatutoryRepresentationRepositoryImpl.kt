@@ -4,7 +4,7 @@
 
 package com.openbank.party.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.party.application.port.out.StatutoryRepresentationRepository
 import com.openbank.party.domain.model.StatutoryRepresentationRule
 import io.quarkus.hibernate.reactive.panache.Panache

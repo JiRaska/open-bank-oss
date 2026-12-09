@@ -5,7 +5,7 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.RemediationProposalPort
 import com.openbank.devops.domain.model.DevOpsFinding
 import com.openbank.devops.infrastructure.config.DevOpsConfig

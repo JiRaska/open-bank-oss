@@ -3,7 +3,7 @@
 
 package com.openbank.agent.infrastructure.audit
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import io.mockk.every
 import io.mockk.mockk

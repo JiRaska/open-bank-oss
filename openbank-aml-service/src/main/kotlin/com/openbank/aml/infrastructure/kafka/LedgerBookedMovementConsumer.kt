@@ -58,7 +58,7 @@ class LedgerBookedMovementConsumer(
         } catch (e: IllegalArgumentException) {
             meters.counter(METRIC, "outcome", "rejected").increment()
             throw e
-        } catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+        } catch (e: tools.jackson.core.JsonProcessingException) {
             meters.counter(METRIC, "outcome", "rejected").increment()
             throw IllegalArgumentException("ledger event is not JSON", e)
         }

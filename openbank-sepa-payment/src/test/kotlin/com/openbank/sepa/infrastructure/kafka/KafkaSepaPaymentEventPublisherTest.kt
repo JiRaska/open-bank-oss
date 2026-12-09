@@ -4,7 +4,7 @@
 
 package com.openbank.sepa.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.persistence.outbox.OutboxEntry

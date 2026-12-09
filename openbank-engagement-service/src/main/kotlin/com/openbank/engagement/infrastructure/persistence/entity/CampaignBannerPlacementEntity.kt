@@ -3,8 +3,8 @@
 
 package com.openbank.engagement.infrastructure.persistence.entity
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import com.openbank.engagement.domain.model.CampaignBannerPlacement
 import com.openbank.engagement.domain.model.SurfaceSlot
 import io.quarkus.hibernate.reactive.panache.PanacheEntityBase

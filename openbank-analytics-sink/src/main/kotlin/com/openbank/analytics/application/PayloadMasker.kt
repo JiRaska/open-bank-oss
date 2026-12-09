@@ -4,9 +4,9 @@
 
 package com.openbank.analytics.application
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import com.openbank.libs.security.MaskStrategy
 import com.openbank.libs.security.PiiMask
 

@@ -4,7 +4,7 @@
 
 package com.openbank.transaction.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.domain.event.TransactionCompletedEvent
 import com.openbank.transaction.domain.event.TransactionFailedEvent

@@ -3,7 +3,7 @@
 
 package com.openbank.casecoordinator.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.casecoordinator.application.CaseKillSwitchCancellationService
 import com.openbank.casecoordinator.application.port.out.KillSwitchCommand
 import com.openbank.casecoordinator.infrastructure.observability.CaseCoordinatorMetricsService

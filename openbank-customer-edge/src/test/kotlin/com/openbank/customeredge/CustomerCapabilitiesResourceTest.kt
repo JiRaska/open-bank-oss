@@ -4,7 +4,7 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CapabilityCatalog
 import com.openbank.customeredge.infrastructure.rest.CustomerCapabilitiesResource
 import org.assertj.core.api.Assertions.assertThat

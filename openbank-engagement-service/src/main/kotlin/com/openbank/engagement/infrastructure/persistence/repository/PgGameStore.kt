@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.engagement.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.GameStore
 import com.openbank.engagement.domain.model.game.CustomerGameCatalog
 import com.openbank.engagement.domain.model.game.GameAccess
@@ -9,7 +9,7 @@ import com.openbank.engagement.domain.model.game.GameCatalog
 import com.openbank.engagement.domain.model.game.GameCatalogConflict
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
@@ -18,7 +18,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 @ApplicationScoped
-class PgGameStore(private val pool: PgPool, private val mapper: ObjectMapper) : GameStore {
+class PgGameStore(private val pool: Pool, private val mapper: ObjectMapper) : GameStore {
     override suspend fun catalog(): GameCatalog = pool.query(READ).execute().map {
         decode(it.first().getString("document"))
     }.awaitSuspending()

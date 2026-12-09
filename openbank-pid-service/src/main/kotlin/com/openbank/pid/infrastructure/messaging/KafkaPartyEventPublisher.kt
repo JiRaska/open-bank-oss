@@ -4,7 +4,7 @@
 
 package com.openbank.pid.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.pid.application.port.out.PartyEventPublisher
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata

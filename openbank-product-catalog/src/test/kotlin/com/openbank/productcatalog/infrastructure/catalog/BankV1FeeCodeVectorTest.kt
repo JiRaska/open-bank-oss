@@ -4,8 +4,8 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.registerKotlinModule
 import com.openbank.productcatalog.domain.Fee
 import com.openbank.productcatalog.domain.ProductSeed
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMapping

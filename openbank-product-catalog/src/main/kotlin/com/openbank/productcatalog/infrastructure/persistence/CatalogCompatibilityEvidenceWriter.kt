@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.productcatalog.domain.catalog.CatalogChangeEvent
 import io.smallrye.mutiny.Uni

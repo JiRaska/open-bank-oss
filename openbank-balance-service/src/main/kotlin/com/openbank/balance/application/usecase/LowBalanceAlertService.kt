@@ -4,7 +4,7 @@
 
 package com.openbank.balance.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.out.BalanceOutboxRepository
 import com.openbank.balance.domain.model.LowBalanceAlertRule
 import com.openbank.balance.domain.model.LowBalanceAlertState

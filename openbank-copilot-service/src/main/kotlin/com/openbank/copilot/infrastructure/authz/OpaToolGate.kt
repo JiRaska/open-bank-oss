@@ -4,7 +4,7 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.copilot.infrastructure.authz
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import com.openbank.copilot.application.port.out.ToolPolicyDecision
 import com.openbank.copilot.application.port.out.ToolPolicyPort
 import jakarta.enterprise.context.ApplicationScoped
