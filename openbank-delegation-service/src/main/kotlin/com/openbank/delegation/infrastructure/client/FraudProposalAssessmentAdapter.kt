@@ -37,8 +37,8 @@ import kotlin.coroutines.cancellation.CancellationException
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 @OidcClientFilter("m2m")
-@RegisterProvider(SyntheticTaintClientFilter::class)
 @RegisterRestClient(configKey = "fraud-service")
+@RegisterProvider(SyntheticTaintClientFilter::class)
 interface FraudServiceRestClient {
     @POST
     @Path("/score")
