@@ -359,9 +359,10 @@ mp:
       tenant-enabled: false
     oidc-client:
       enabled: false
+  # Dispatcher integration tests opt in through their QuarkusTestProfile. Keep
+  # openbank.outbox.dispatch-enabled out of profile-specific config so the GitOps cutover pause
+  # has no ambiguous override source.
   openbank:
-    outbox:
-      dispatch-enabled: false
     mcp:
       account-ref:
         secret: test-only-account-ref-key-not-a-secret-001
