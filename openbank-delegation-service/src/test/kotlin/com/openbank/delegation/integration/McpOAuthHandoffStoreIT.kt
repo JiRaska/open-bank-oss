@@ -208,8 +208,9 @@ class McpOAuthHandoffStoreIT {
         )
         val receipt = checkNotNull(requests.activate(stage, family, initial))
         val lifetime = checkNotNull(receipt.grantLifetime())
-        assertThat(lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond).isEqualTo(7_776_000L)
-        assertThat(lifetime.idleTimeoutSeconds).isEqualTo(2_592_000L)
+        assertThat(
+            lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond to lifetime.idleTimeoutSeconds,
+        ).isEqualTo(7_776_000L to 2_592_000L)
         // Build the pre-V65 null state only after valid activation: the new activation path must never create it.
         pool.preparedQuery(
             """UPDATE mcp_connect_requests SET hosted_grant_lifecycle = NULL,
