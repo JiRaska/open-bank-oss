@@ -4,11 +4,11 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import io.quarkus.jackson.ObjectMapperCustomizer
+import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.json.JsonMapper
 
 /**
  * Preserve arbitrary-precision JSON numbers before they enter the framework-free catalog algebra, and
@@ -16,10 +16,10 @@ import jakarta.inject.Singleton
  * (`obp lint`) rejects the document, so a last-wins body could lint and save an IR the CLI refuses.
  */
 @Singleton
-class CatalogObjectMapperCustomizer : ObjectMapperCustomizer {
-    override fun customize(mapper: ObjectMapper) {
-        mapper.enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-        mapper.enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
-        mapper.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+class CatalogObjectMapperCustomizer : JsonMapperBuilderCustomizer {
+    override fun customize(builder: JsonMapper.Builder) {
+        builder.enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        builder.enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
+        builder.enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
     }
 }

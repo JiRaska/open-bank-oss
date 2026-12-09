@@ -11,8 +11,9 @@ import com.openbank.sanctions.domain.model.SanctionsCheck
 import com.openbank.sanctions.domain.model.SanctionsCheckStatus
 import com.openbank.sanctions.domain.model.SanctionsMatch
 import com.openbank.sanctions.domain.model.ScreeningProfile
-import io.quarkus.jackson.ObjectMapperCustomizer
+import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
+import tools.jackson.databind.json.JsonMapper
 
 /*
  * The screening-profile fields (#15723) are absent, not null, on a check screened without them.
@@ -49,8 +50,9 @@ fun ObjectMapper.omitAbsentScreeningProfileFields(): ObjectMapper = this
 
 /** Apply the same mix-ins to the container-managed mapper that renders REST responses. */
 @Singleton
-class ScreeningProfileJsonCustomizer : ObjectMapperCustomizer {
-    override fun customize(objectMapper: ObjectMapper) {
-        objectMapper.omitAbsentScreeningProfileFields()
+class ScreeningProfileJsonCustomizer : JsonMapperBuilderCustomizer {
+    override fun customize(builder: JsonMapper.Builder) {
+        builder.addMixIn(SanctionsCheck::class.java, SanctionsCheckAbsentFields::class.java)
+        builder.addMixIn(SanctionsMatch::class.java, SanctionsMatchAbsentFields::class.java)
     }
 }
