@@ -3,11 +3,11 @@
 
 package com.openbank.pensionfund.domain
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pensionfund.infrastructure.catalog.FundRevisionTerms
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -22,7 +22,7 @@ class FundPinnedFeeTest {
         version: Int = 2,
         fee: String? = "0.80",
         revisionId: UUID = id,
-    ): com.fasterxml.jackson.databind.JsonNode {
+    ): tools.jackson.databind.JsonNode {
         val feeJson =
             fee?.let { """"feeSchedule":{"managementFeeAnnualPercent":"$it","performanceFeePercent":"0"}""" }
                 ?: """"x":1"""

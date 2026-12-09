@@ -3,11 +3,11 @@
 
 package com.openbank.pensionfund.infrastructure.accounting
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.pensionfund.domain.model.ManagementFeeAccrual
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.net.URI
 import java.time.LocalDate
