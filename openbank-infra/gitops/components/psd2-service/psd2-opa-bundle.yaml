@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: psd2-service
     app.kubernetes.io/part-of: psd2
   annotations:
-    openbank.tech/policy-checksum: "46d6470d533ddd5d"
+    openbank.tech/policy-checksum: "25c4eb20ad8f1097"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1618,13 +1618,26 @@ data:
           resources:
           - '*'
     - id: regulatory-obligations-watcher
-      enabled: false
-      data_scope: {}
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - eur-lex.europa.eu
+          - uoou.gov.cz
+          - www.cnb.cz
+          - www.eba.europa.eu
+          - www.fau.gov.cz
+          - www.financnisprava.gov.cz
+          - www.gsft.cz
+          - www.zakonyprolidi.cz
       tools:
         allow:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
         - tier: write_proposal
           resources:
           - draft.ticket

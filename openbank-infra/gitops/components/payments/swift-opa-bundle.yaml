@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: swift-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "7577c69880119599"
+    openbank.tech/policy-checksum: "099cab968fad93c5"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1539,13 +1539,26 @@ data:
           resources:
           - '*'
     - id: regulatory-obligations-watcher
-      enabled: false
-      data_scope: {}
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - eur-lex.europa.eu
+          - uoou.gov.cz
+          - www.cnb.cz
+          - www.eba.europa.eu
+          - www.fau.gov.cz
+          - www.financnisprava.gov.cz
+          - www.gsft.cz
+          - www.zakonyprolidi.cz
       tools:
         allow:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
         - tier: write_proposal
           resources:
           - draft.ticket

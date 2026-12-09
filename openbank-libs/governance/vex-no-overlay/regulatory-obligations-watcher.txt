@@ -1,0 +1,1 @@
+#16754 - openbank-regulatory-obligations-watcher is a newly introduced released component (ADR-0387 consumer). No VEX overlay is written yet: dispositions must come from this module's own resolved runtime classpath, not be copied from another service. Delete this entry in the PR that writes the overlay.

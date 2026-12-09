@@ -92,7 +92,9 @@ def cnpg_resources(gitops_dir: pathlib.Path):
                 yield doc, path
 
 
-def check(gitops_dir: pathlib.Path) -> tuple[int, int]:
+def check(
+    gitops_dir: pathlib.Path, *, exemption_rules_root: pathlib.Path | None = None
+) -> tuple[int, int]:
     findings = 0
     subjects = 0
     cluster_messages = []
@@ -149,13 +151,14 @@ def check(gitops_dir: pathlib.Path) -> tuple[int, int]:
                 f"at creation, so it cannot be added later to a cluster that already exists."
             )
     if annotated_exempt:
-        records = exempt_records(gitops_dir)
+        rules_root = exemption_rules_root if exemption_rules_root is not None else gitops_dir
+        records = exempt_records(rules_root)
         for ns, name, path in annotated_exempt:
             if records is None:
                 findings += 1
                 cluster_messages.append(
                     f"::error file={path}::{ns}/{name} is exempt by annotation but "
-                    f"{gitops_dir / EXEMPT_RULES_FILE} could not be read, so the {EXEMPT_RECORD} "
+                    f"{rules_root / EXEMPT_RULES_FILE} could not be read, so the {EXEMPT_RECORD} "
                     f"record that silences PostgresNoRecoveryPoint cannot be confirmed."
                 )
             elif (ns, name) not in records:
