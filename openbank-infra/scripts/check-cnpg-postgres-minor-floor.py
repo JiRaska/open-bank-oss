@@ -21,7 +21,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 GITOPS = "openbank-infra/gitops/"
 FLOORS = {16: 15, 18: 6}
-IMAGE = re.compile(r"(?:^|/)cloudnative-pg/postgresql:(\d+)\.(\d+)$")
+IMAGE = re.compile(r"(?:^|/)cloudnative-pg/postgresql:(\d+)\.(\d+)(?:@sha256:[0-9a-f]{64})?$")
 
 
 def changed_files(base: str) -> list[str]:
@@ -99,6 +99,7 @@ def self_test() -> int:
     cases = [
         ("old-18", "spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:18.1\n", True),
         ("current-18", "spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:18.6\n", False),
+        ("current-18-digest", "spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:18.6@sha256:899d3ed526b659d77935dde0e6bf2d69dbbf17d3d8c6486ca8cfd04bd3c18533\n", False),
         ("old-16", "spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:16.14\n", True),
         ("current-16", "spec:\n  imageName: mirror/ghcr/cloudnative-pg/postgresql:16.15\n", False),
         ("nested-chart", "values:\n  postgres:\n    imageName: ghcr.io/cloudnative-pg/postgresql:18.1\n", True),

@@ -861,6 +861,10 @@ change_requirements:
       That is what produced this issue's own 'finds nothing, can graduate free' premise."
     ci_producer: ".github/scripts/check-governance-lineage.py"
     allowlist:
+      - edge: "openbank-fetch-broker->openbank-regulatory-obligations-watcher:api"
+        reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0387 S4)."
+      - edge: "openbank-regulatory-obligations-watcher->github:api"
+        reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
         reason: "Reached only through CustomerEdgeRestClient (configKey=customer-edge), a shared BFF client with no per-target configKey — GET /customer/v1/balances/{accountId}."
       - edge: "openbank-copilot-service->openbank-fx-service:api"
@@ -1948,6 +1952,8 @@ step_up:
   acr: passkey-stepup
   actions:
     - catalog.publish-ir               # ADR-0352 §7 / ADR-0399 D1. Market activation joins when it exists.
+    - balance.legal.release.request    # ADR-0397 maker; shadow only until staff re-authentication is ready.
+    - balance.legal.release.approve    # ADR-0397 checker; shadow only until staff re-authentication is ready.
 
 # ---------------------------------------------------------------------------------------
 # Feature-flag flip governance (ADR-0067 follow-up, issue #419). The OPA PEP (rest.rego)
@@ -2222,6 +2228,7 @@ dependencies:
         - openbank-mcp-service/
         - openbank-communication-service/
         - openbank-fetch-broker/
+        - openbank-regulatory-obligations-watcher/
       reason: "open-core: AGPL-3.0-only + commercial dual-licensing of the AI agent services"
       adr: ADR-0136
   license_boundary_exceptions:
@@ -2251,7 +2258,8 @@ dependencies:
                                              # itself, but the ADR's own binding decision places it
                                              # "under ADR-0197 like the rest of that plane"
         - openbank-fetch-broker             # ADR-0387 D9 -- agent-plane public-web fetch broker
-      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker') as a dependency"
+        - openbank-regulatory-obligations-watcher  # ADR-0367 D6 / ADR-0387 S4 -- register-source watcher agent
+      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker'|':openbank-regulatory-obligations-watcher') as a dependency"
       license: "AGPL-3.0-only"
       adr: ADR-0136
   block_on_cve_severity: [CRITICAL, HIGH]
@@ -2339,7 +2347,8 @@ architecture:
   # baseline-ratcheted — grandfathered violations burn down as touched, any NEW
   # framework reference fails CI. Scope is every per-service */domain/* package PLUS
   # the whole openbank-libs-domain module and its ADR-0317 context modules
-  # (openbank-libs-lending, openbank-libs-iso20022, openbank-libs-finance, openbank-libs-fincrime); openbank-libs-runtime is module-exempt
+  # (openbank-libs-lending, openbank-libs-iso20022, openbank-libs-finance, openbank-libs-fincrime,
+  # openbank-libs-legal); openbank-libs-runtime is module-exempt
   # (shares the domain package string for its JPA converters but IS the framework
   # side of the ADR-0122 split). Both an `import` and a fully-qualified reference
   # count — #3670 hid `jakarta.interceptor.InterceptorBinding` in the second form,
@@ -4137,6 +4146,16 @@ authz:
     ROLE_SUPERVISOR:
       grant:
         - balance.overdraftLimit
+    # ADR-0397: maker/checker release of a permitted legal debit that never booked. These are the
+    # only legal grants: integration apply/authorize and Ledger inspection/permit/revocation stay
+    # ungranted until their verified callers are provisioned. Base rest.rego excludes machines
+    # from matrix grants and balance_rest_ext.rego adds an explicit machine veto.
+    ROLE_LEGAL_SUPERVISOR:
+      grant:
+        - balance.legal.release.request
+    ROLE_LEGAL_APPROVER:
+      grant:
+        - balance.legal.release.approve
     ROLE_LENDING_OFFICER:
       grant:
         - lending.create
@@ -5134,6 +5153,7 @@ security_sensitive_paths:
   openbank-balance-service:
     auth_crypto_payment:
       - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerBranchBooksClient.kt"
+      - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerRestrictionPermitClient.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"

@@ -311,3 +311,11 @@ spec:
             namespace: mcp-synthetic-sandbox
             cluster: mcp-synthetic-keycloak-db
             reason: disposable-synthetic-sandbox-keycloak
+        # Temporary until the watcher backup is provisioned. Filed findings live in GitHub;
+        # the next run rebuilds baselines from sources.
+        - record: openbank:cnpg_backup_exempt
+          expr: vector(1)
+          labels:
+            namespace: regulatory-obligations-watcher
+            cluster: regwatcher-db
+            reason: rebuildable-watcher-state-pending-backup

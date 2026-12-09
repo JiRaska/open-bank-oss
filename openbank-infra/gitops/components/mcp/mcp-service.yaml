@@ -47,7 +47,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-mcp-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "ee53f8b4aa1f6532"
+        openbank.tech/policy-checksum: "5fa5adb8be0350ac"
     spec:
       serviceAccountName: mcp-service
       automountServiceAccountToken: false
@@ -75,7 +75,7 @@ spec:
               app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-cb69bc77@sha256:638fe97b6a15f298f8c3a11d358eb6849db48a80767c90f931b1c7be1bd4275d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-cf830c4c@sha256:4db59bd627ecccd66f3bef428944d7fd320c001962b880e8fa8581d9851dbb8b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -289,9 +289,12 @@ spec:
               value: https://product-catalog.accounts.svc:8443
             - name: MCP_CATALOG_TLS_CONFIGURATION
               value: product-catalog-authority
-            # Customer-channel grant lookup (ADR-0383 D3): POST /api/v1/delegations/mcp-client/resolve.
+            # Customer-channel grant lookup and proposals (ADR-0383 D3), authenticated by the
+            # dedicated client certificate below; Delegation remains in report mode during observation.
             - name: QUARKUS_REST_CLIENT_DELEGATION_SERVICE_URL
-              value: http://delegation-service.delegation.svc:8126
+              value: https://delegation-service.delegation.svc:8443
+            - name: MCP_DELEGATION_TLS_CONFIGURATION
+              value: delegation-mtls
             # The bound read stays off until an activation overlay supplies the private HTTPS
             # listeners, client identity, and its network policy. These non-secret URLs are
             # optional for the dormant deployment and must be supplied together at activation.
@@ -398,6 +401,9 @@ spec:
               mountPath: /tmp
             - name: internal-tls
               mountPath: /mnt/internal-tls
+              readOnly: true
+            - name: delegation-client-tls
+              mountPath: /mnt/delegation-client-tls
               readOnly: true
           resources:
             requests:
@@ -519,11 +525,22 @@ spec:
         # WORKDIR /app and runs `java -jar /app/quarkus-run.jar`, so the directory is /app/config. The optional private-discovery overlays
         # retain their original mount for the same TLS settings.
         - name: mcp-default-config
-          configMap:
-            name: mcp-bound-read-tls
-            items:
-              - key: runtime.properties
-                path: application.properties
+          projected:
+            sources:
+              - configMap:
+                  name: mcp-bound-read-tls
+                  items:
+                    - key: runtime.properties
+                      path: application.properties
+              - configMap:
+                  name: mcp-delegation-tls
+                  items:
+                    - key: application.yaml
+                      path: application.yaml
+        - name: delegation-client-tls
+          secret:
+            secretName: mcp-delegation-client-tls
+            optional: false
         - name: tmp
           emptyDir: {}
         - name: internal-tls

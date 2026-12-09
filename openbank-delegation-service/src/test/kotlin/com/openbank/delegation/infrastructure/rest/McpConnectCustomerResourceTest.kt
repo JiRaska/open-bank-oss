@@ -89,6 +89,26 @@ class McpConnectCustomerResourceTest {
     }
 
     @Test
+    fun `combined hosted consent validates the selected account permissions before the signature`() {
+        val scopes = setOf("openid", "mcp:payment:propose", "mcp:hosted:read-propose:90d")
+        pendingReview(scopes = scopes, clientId = "mcp-bank-hosted-claude")
+        fun selection(capabilities: Set<String>) = McpConnectCustomerResource.Selection(
+            listOf(McpConnectRequestStore.AccountSelection(account, capabilities)),
+        )
+        for (incomplete in listOf(setOf("ACCOUNT_READ_BALANCES"), setOf("ACCOUNT_PROPOSE_PAYMENT"))) {
+            assertThatThrownBy { runBlocking { resource().selectWithHosted(party, reference, selection(incomplete)) } }
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+        coVerify(exactly = 0) { store.select(any(), any(), any(), any()) }
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
+            OwnershipVerdict.OWNED
+        coEvery { store.select(party, reference, any(), true) } returns true
+        val input = selection(setOf("ACCOUNT_READ_BALANCES", "ACCOUNT_VIEW_DETAILS", "ACCOUNT_PROPOSE_PAYMENT"))
+        runBlocking { resource().selectWithHosted(party, reference, input) }
+        coVerify(exactly = 1) { store.select(party, reference, input.accounts.filterNotNull(), true) }
+    }
+
+    @Test
     fun `null registration scope is rejected before creating the storage model`() {
         val registration = McpConnectIssuerResource.Registration(
             reference,

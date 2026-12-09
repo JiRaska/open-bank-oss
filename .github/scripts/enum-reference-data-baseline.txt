@@ -5,6 +5,7 @@
 duplicate openbank-agent-service ChatRole  # #13441
 duplicate openbank-agent-service ProposalState  # #13441
 duplicate openbank-agent-service StopReason  # #13441
+duplicate openbank-balance-service LedgerPermitRevocation  # #16324
 duplicate openbank-authz-policy-auditor FindingStatus  # #13441
 duplicate openbank-campaign-service CampaignEngagementEventType  # #13441
 duplicate openbank-campaign-service CampaignProductKind  # #13441
@@ -25,6 +26,7 @@ duplicate openbank-docs-truth-agent FindingStatus  # #13441
 duplicate openbank-document-service CeremonyStatus  # #13441
 duplicate openbank-engagement-service EngagementEventType  # #13441
 duplicate openbank-engagement-service SurfaceSlot  # #13441
+duplicate openbank-fetch-broker FetchOutcome  # #16754
 duplicate openbank-finops-agent RunTrigger  # #13441
 duplicate openbank-flaky-test-hunter FindingStatus  # #13441
 duplicate openbank-governance-auditor FindingStatus  # #13441
@@ -34,6 +36,7 @@ duplicate openbank-kyb-service CaseStatus  # #13441
 duplicate openbank-kyb-service CeremonyStatus  # #13441
 duplicate openbank-kyc-service KycCaseStatus  # #13441
 duplicate openbank-ledger-service AccountingRole  # #13441
+duplicate openbank-ledger-service PermitRevocation  # #16324
 duplicate openbank-lending-service LoanRateIndex  # #13434
 duplicate openbank-libs-domain ApprovalStatus  # #16590
 duplicate openbank-libs-domain ProposalState  # #13441
@@ -48,6 +51,7 @@ duplicate openbank-onboarding-service PartyStage  # #13441
 duplicate openbank-party-service PartyStatus  # #13441
 duplicate openbank-party-service PartyType  # #13441
 duplicate openbank-product-catalog CardNetwork  # #13438
+duplicate openbank-regulatory-obligations-watcher SourceOutcome  # #16754
 duplicate openbank-release-steward FindingStatus  # #13441
 duplicate openbank-risk-engine CurveIndex  # #13434
 duplicate openbank-treasury-service LedgerRole  # #13441
