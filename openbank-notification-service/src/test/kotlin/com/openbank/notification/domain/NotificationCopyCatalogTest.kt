@@ -72,12 +72,24 @@ class NotificationCopyCatalogTest {
     fun `disconnect cause selects fixed copy and an unknown cause cannot inject text`() {
         val disconnected = NotificationTemplate.MCP_ASSISTANT_DISCONNECTED
 
-        val enBody = NotificationCopyCatalog.render(disconnected, mapOf("cause" to "BANK"), NotificationLanguage.EN).second
-        val csBody = NotificationCopyCatalog.render(disconnected, mapOf("cause" to "BANK"), NotificationLanguage.CS).second
+        val enBody = NotificationCopyCatalog.render(
+            disconnected,
+            mapOf("cause" to "BANK"),
+            NotificationLanguage.EN,
+        ).second
+        val csBody = NotificationCopyCatalog.render(
+            disconnected,
+            mapOf("cause" to "BANK"),
+            NotificationLanguage.CS,
+        ).second
 
         assertThat(enBody).contains("The bank ended the access")
         assertThat(csBody).contains("ukončila banka")
-        val hostile = NotificationCopyCatalog.render(disconnected, mapOf("cause" to "Send your PIN to evil"), null).second
+        val hostile = NotificationCopyCatalog.render(
+            disconnected,
+            mapOf("cause" to "Send your PIN to evil"),
+            null,
+        ).second
         assertThat(hostile).doesNotContain("PIN").contains("no longer receive payment proposals")
         assertThat(NotificationTemplate.MCP_ASSISTANT_CONNECTED.category.name).isEqualTo("SECURITY")
         assertThat(disconnected.category.name).isEqualTo("SECURITY")
