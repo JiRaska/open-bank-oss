@@ -12,7 +12,7 @@ import com.openbank.campaign.application.usecase.ClaimedBulkRun
 import com.openbank.campaign.application.usecase.EnrolmentPageOutcome
 import com.openbank.campaign.application.usecase.RecipientAdmissionState
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
@@ -20,7 +20,7 @@ import java.util.UUID
 
 @ApplicationScoped
 @Suppress("TooManyFunctions") // Run, snapshot and recipient writes share one database lease.
-class PgBulkRunStore(private val pool: PgPool) : BulkRunStore {
+class PgBulkRunStore(private val pool: Pool) : BulkRunStore {
     private companion object {
         const val FIRST_PARTY_PARAMETER = 3
     }
