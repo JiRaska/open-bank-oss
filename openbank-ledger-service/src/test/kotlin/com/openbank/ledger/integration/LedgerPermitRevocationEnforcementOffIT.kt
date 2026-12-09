@@ -11,16 +11,16 @@ import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.PreparedStatement
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
@@ -67,24 +67,149 @@ class LedgerPermitRevocationEnforcementOffIT {
     }
 
     @Test
-    fun `a revocation waits for an in-flight debit of the account before reading the journal`() {
+    fun `a revocation waits for a real in-flight posting and then answers BOOKED`() {
+        val booked = posting("5.00", shop)
+        withBarrier("pause_v55_in_flight_posting", "journal_entries", POSTING_BARRIER_LOCK) { barrier ->
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                val postingResult = pool.submit<Int> { postJournal(booked).extract().statusCode() }
+                val postingPid = awaitBlockedBy(backendPid(barrier))
+                val revocation = pool.submit<String> { revoke(booked) }
+                awaitBlockedBy(postingPid)
+
+                barrier.commit()
+                assertThat(postingResult.get(30, TimeUnit.SECONDS)).isEqualTo(201)
+                assertThat(revocation.get(30, TimeUnit.SECONDS)).isEqualTo("BOOKED")
+            } finally {
+                barrier.rollback()
+                pool.shutdownNow()
+            }
+        }
+    }
+
+    @Test
+    fun `a committed revocation release refuses the waiting real posting`() {
         val released = posting("5.00", shop)
-        connection().use { debit ->
-            debit.autoCommit = false
-            // What the fence holds for the whole life of a posting transaction on this account.
-            debit.prepareStatement(
-                "SELECT pg_advisory_xact_lock_shared(hashtextextended('ledger-revocation:' || ?, 381))",
-            ).use {
-                it.setString(1, pocket.toString())
-                it.execute()
+        withBarrier("pause_v55_in_flight_release", "ledger_restriction_revocation", RELEASE_BARRIER_LOCK) { barrier ->
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                val revocation = pool.submit<String> { revoke(released) }
+                val revocationPid = awaitBlockedBy(backendPid(barrier))
+                val postingResult = pool.submit<Int> { postJournal(released).extract().statusCode() }
+                awaitBlockedBy(revocationPid)
+
+                barrier.commit()
+                assertThat(revocation.get(30, TimeUnit.SECONDS)).isEqualTo("NONE")
+                assertThat(postingResult.get(30, TimeUnit.SECONDS)).isEqualTo(409)
+            } finally {
+                barrier.rollback()
+                pool.shutdownNow()
             }
-            Executors.newSingleThreadExecutor().use { ex ->
-                val pending = ex.submit<String> { revoke(released) }
-                // Blocked behind the in-flight debit: it must not read the journal before that commits.
-                assertThatThrownBy { pending.get(3, TimeUnit.SECONDS) }.isInstanceOf(TimeoutException::class.java)
-                debit.commit()
-                assertThat(pending.get(30, TimeUnit.SECONDS)).isEqualTo("NONE")
+        }
+    }
+
+    @Test
+    fun `a permit issuance already waiting on a committed release cannot recreate authority`() {
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val released = posting("5.00", shop)
+        withBarrier("pause_v55_issuance_release", "ledger_restriction_revocation", ISSUANCE_BARRIER_LOCK) { barrier ->
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                val revocation = pool.submit<String> { revoke(released) }
+                val revocationPid = awaitBlockedBy(backendPid(barrier))
+                val issuance = pool.submit<Int> { permit(released, "5.00", revision).extract().statusCode() }
+                awaitBlockedBy(revocationPid)
+
+                barrier.commit()
+                assertThat(revocation.get(30, TimeUnit.SECONDS)).isEqualTo("NONE")
+                assertThat(issuance.get(30, TimeUnit.SECONDS)).isEqualTo(409)
+            } finally {
+                barrier.rollback()
+                pool.shutdownNow()
             }
+        }
+        assertThat(revoke(released)).isEqualTo("NONE")
+        postJournal(released).statusCode(409)
+    }
+
+    @Test
+    fun `V55 NONE and REVOKED tombstones stay safe with enforcement off and exempt reversals`() {
+        val none = posting("5.00", shop)
+        assertThat(revoke(none)).isEqualTo("NONE")
+        postJournal(none).statusCode(409)
+
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val revoked = posting("5.00", shop)
+        permit(revoked, "5.00", revision).statusCode(200)
+        expire(revoked)
+        assertThat(revoke(revoked)).isEqualTo("REVOKED")
+        postJournal(revoked).statusCode(409)
+
+        listOf("NONE", "REVOKED").forEach { outcome ->
+            val original = posting("5.00", shop)
+            val journal = postJournal(original).statusCode(201).extract().jsonPath().getString("id")
+            sql(
+                "INSERT INTO ledger_restriction_revocation (account_id, currency, transaction_id, outcome) " +
+                    "VALUES ('$shop', 'CZK', '${original["transactionId"]}', '$outcome')",
+            )
+            given().contentType(ContentType.JSON)
+                .body(mapOf("reason" to "V55 rollback compatibility", "reversedBy" to UUID.randomUUID()))
+                .post("/api/v1/journals/$journal/reverse").then().statusCode(200)
+        }
+    }
+
+    private fun withBarrier(name: String, table: String, lock: Long, block: (Connection) -> Unit) {
+        sql(
+            "CREATE FUNCTION $name() RETURNS trigger LANGUAGE plpgsql AS \$\$ " +
+                "BEGIN PERFORM pg_advisory_xact_lock($lock); RETURN NEW; END; \$\$",
+            "CREATE TRIGGER $name BEFORE INSERT ON $table FOR EACH ROW EXECUTE FUNCTION $name()",
+        )
+        try {
+            connection().use { barrier ->
+                barrier.autoCommit = false
+                lockBarrier(barrier, lock)
+                block(barrier)
+            }
+        } finally {
+            sql("DROP TRIGGER IF EXISTS $name ON $table", "DROP FUNCTION IF EXISTS $name()")
+        }
+    }
+
+    private fun lockBarrier(barrier: Connection, lock: Long) {
+        barrier.createStatement().use { it.execute("SELECT pg_advisory_xact_lock($lock)") }
+    }
+
+    private fun awaitBlockedBy(blocker: Int): Int = connection().use { observer ->
+        observer.prepareStatement(
+            "SELECT pid FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)) ORDER BY pid LIMIT 1",
+        ).use { statement ->
+            statement.setInt(1, blocker)
+            awaitBlockedPid(statement, blocker)
+        }
+    }
+
+    private fun awaitBlockedPid(statement: PreparedStatement, blocker: Int): Int {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < deadline) {
+            val blocked = findBlockedBy(statement)
+            if (blocked != null) return blocked
+            Thread.sleep(20)
+        }
+        throw AssertionError("No PostgreSQL backend blocked by $blocker")
+    }
+
+    private fun findBlockedBy(statement: PreparedStatement): Int? = statement.executeQuery().use { rows ->
+        if (rows.next()) rows.getInt(1) else null
+    }
+
+    private fun backendPid(db: Connection): Int = db.createStatement().use { statement ->
+        statement.executeQuery("SELECT pg_backend_pid()").use {
+            check(it.next())
+            it.getInt(1)
         }
     }
 
@@ -216,5 +341,8 @@ class LedgerPermitRevocationEnforcementOffIT {
 
     private companion object {
         const val GL = "a0000000-0000-0000-0000-000000000002"
+        const val POSTING_BARRIER_LOCK = 837162837162837161L
+        const val RELEASE_BARRIER_LOCK = 837162837162837162L
+        const val ISSUANCE_BARRIER_LOCK = 837162837162837163L
     }
 }

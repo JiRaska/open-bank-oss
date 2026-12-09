@@ -5,9 +5,12 @@
 -- legal debit that never booked). A revoked permit can never be claimed by the posting fence, and
 -- a claimed one can never be revoked: the two transitions are mutually exclusive and one-way.
 --
--- Rollback: stop calling the revocation endpoint and keep the column and tombstone table as
--- evidence. Dropping either would let a released debit book again, so neither may be dropped while
--- it holds rows.
+-- Rollback: stop calling the revocation endpoint, keep the revocation-aware posting fence, and
+-- retain the column and tombstone table as evidence. A pre-V55 application fence does not read
+-- the tombstones and is NOT a supported rollback target once any tombstone exists. Dropping either
+-- schema object would likewise let a released debit book again, so neither may be dropped while
+-- it holds rows. A full application rollback with tombstones requires a separately reviewed
+-- database-enforced compatibility control; merely reverting the application wiring is unsafe.
 
 CREATE FUNCTION guard_ledger_restriction_revocation() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN

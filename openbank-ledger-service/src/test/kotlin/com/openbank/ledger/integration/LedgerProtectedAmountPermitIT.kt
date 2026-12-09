@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test
 import java.sql.DriverManager
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -126,20 +128,104 @@ class LedgerProtectedAmountPermitIT {
         assertThat(revoke(p)).isEqualTo("OPEN")
     }
 
-    private fun enroll() {
+    @Test
+    fun `a NONE release forbids a later permit for the same forward posting`() {
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val released = posting("10.00", shop)
+        assertThat(revoke(released)).isEqualTo("NONE")
+
+        permit(released, "10.00", revision).statusCode(409).body("issued", equalTo(false))
+        postJournal(released).statusCode(409)
+    }
+
+    @Test
+    fun `a REVOKED release forbids issuance even at a newer account revision`() {
+        val id = UUID.randomUUID()
+        enroll(id, revision = 1)
+        val firstRevision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val released = posting("10.00", shop)
+        permit(released, "10.00", firstRevision).statusCode(200)
+        expire(released)
+        assertThat(revoke(released)).isEqualTo("REVOKED")
+        enroll(id, revision = 2, sha = "b")
+        val secondRevision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        assertThat(secondRevision).isGreaterThan(firstRevision)
+
+        permit(released, "10.00", secondRevision).statusCode(409).body("issued", equalTo(false))
+        postJournal(released).statusCode(409)
+    }
+
+    @Test
+    fun `idempotent replay compares the stored expiry at microsecond precision`() {
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val p = posting("10.00", shop)
+        val expiry = Instant.now().plusSeconds(300).truncatedTo(ChronoUnit.MICROS).plusNanos(999)
+        val original = permitBody(p, "10.00", revision, expiry)
+        permit(original).statusCode(200).body("issued", equalTo(true))
+
+        // A different sub-microsecond spelling stores the same PostgreSQL timestamp and replays.
+        permit(original + ("expiresAt" to expiry.truncatedTo(ChronoUnit.MICROS).toString()))
+            .statusCode(200).body("issued", equalTo(true))
+        permit(original + ("expiresAt" to expiry.plus(1, ChronoUnit.MICROS).toString()))
+            .statusCode(409).body("issued", equalTo(false))
+        assertThat(storedExpiry(p)).isEqualTo(expiry.truncatedTo(ChronoUnit.MICROS))
+    }
+
+    @Test
+    fun `an expired permit cannot be revived by replaying its key with a future expiry`() {
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val p = posting("10.00", shop)
+        val original = permitBody(p, "10.00", revision)
+        permit(original).statusCode(200)
+        expire(p)
+        val expired = storedExpiry(p)
+
+        permit(original + ("expiresAt" to Instant.now().plusSeconds(600).toString()))
+            .statusCode(409).body("issued", equalTo(false))
+        assertThat(storedExpiry(p)).isEqualTo(expired)
+        postJournal(p).statusCode(409)
+    }
+
+    private fun storedExpiry(posting: Map<String, Any?>): Instant = connection().use { db ->
+        db.prepareStatement("SELECT valid_until FROM ledger_restriction_permit WHERE transaction_id = ?").use {
+            it.setObject(1, UUID.fromString(posting["transactionId"].toString()))
+            it.executeQuery().use { rows ->
+                check(rows.next())
+                rows.getObject(1, OffsetDateTime::class.java).toInstant()
+            }
+        }
+    }
+
+    private fun connection() = ConfigProvider.getConfig().let { config ->
+        DriverManager.getConnection(
+            config.getValue("quarkus.datasource.jdbc.url", String::class.java),
+            config.getValue("quarkus.datasource.username", String::class.java),
+            config.getValue("quarkus.datasource.password", String::class.java),
+        )
+    }
+
+    private fun enroll(id: UUID = UUID.randomUUID(), revision: Long = 1, sha: String = "a") {
         given().contentType(ContentType.JSON).body(
             mapOf(
                 "schemaVersion" to 1,
-                "revision" to 1,
+                "revision" to revision,
                 "source" to "LEGAL",
                 "scope" to mapOf("type" to "POCKET", "id" to pocket, "currency" to "CZK"),
                 "legalKind" to "ENFORCEMENT",
                 "disposition" to "HOLD",
                 "amount" to mapOf("type" to "LIMITED", "value" to "10000.00", "currency" to "CZK"),
                 "tippingOff" to "NONE",
-                "contentSha256" to "a".repeat(64),
+                "contentSha256" to sha.repeat(64),
             ),
-        ).put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(200)
+        ).put("/api/v1/ledger/restrictions/$id").then().statusCode(200)
     }
 
     private fun posting(amount: String, to: UUID): Map<String, Any?> {
@@ -170,10 +256,18 @@ class LedgerProtectedAmountPermitIT {
         amount: String,
         revision: Long,
         key: String = posting["idempotencyKey"].toString(),
-    ) = given().contentType(ContentType.JSON).header("Idempotency-Key", key)
-        .body(permitBody(posting, amount, revision)).post("/api/v1/ledger/restrictions/permits").then()
+    ) = permit(permitBody(posting, amount, revision), key)
 
-    private fun permitBody(posting: Map<String, Any?>, amount: String, revision: Long) = mapOf(
+    private fun permit(body: Map<String, Any?>, key: String = body["transactionId"].toString()) =
+        given().contentType(ContentType.JSON).header("Idempotency-Key", key)
+            .body(body).post("/api/v1/ledger/restrictions/permits").then()
+
+    private fun permitBody(
+        posting: Map<String, Any?>,
+        amount: String,
+        revision: Long,
+        expiry: Instant = Instant.now().plusSeconds(300),
+    ) = mapOf(
         "accountId" to pocket,
         "currency" to "CZK",
         "amount" to amount,
@@ -182,7 +276,7 @@ class LedgerProtectedAmountPermitIT {
         "verificationRef" to UUID.randomUUID(),
         "actorPartyId" to UUID.randomUUID(),
         "reservationRef" to UUID.randomUUID(),
-        "expiresAt" to Instant.now().plusSeconds(300).toString(),
+        "expiresAt" to expiry.toString(),
         "posting" to posting,
     )
 

@@ -23,8 +23,10 @@ principal (`ledger_rest_ext.rego`).
 
 ```mermaid
 flowchart TD
-  D["Journal with a customer debit"] --> Q{"Account enrolled?"}
-  Q -- "no: one primary-key lookup, no lock" --> OK["Post"]
+  D["Journal with a customer debit"] --> V{"Released forward tombstone?"}
+  V -- "yes" --> X["Refuse (409)"]
+  V -- "no, or a reversal" --> Q{"Account enrolled?"}
+  Q -- "no: revocation lock + two lookups" --> OK["Post"]
   Q -- yes --> L["Take the account restriction lock, re-read"]
   L --> R{"Restrictions covering the pocket"}
   R -- "none or released" --> OK
@@ -51,12 +53,16 @@ carries Balance's reservation and verification references, actor, expiry, review
 revision, amount, and the exact journal posting. `Idempotency-Key` must equal
 `posting.idempotencyKey`, binding the permit request to that posting's stable request identity.
 The ledger checks that the revision is current,
-no restriction is PENDING, and the reservation amount equals the posting's sole positive net
-debit pocket. It binds the permit to the complete posting intent; a reversal permit instead binds
-to the original journal id. Each permit is claimed at most once per transaction and direction,
-and a database trigger forbids un-claiming or deleting a permit. Any restriction change advances
-the revision and invalidates every open permit. A refused issuance returns `409` with
-`issued=false`; it does not create posting authority.
+no restriction is PENDING, no forward revocation tombstone exists, and the reservation amount
+equals the posting's sole positive net debit pocket. A NONE or REVOKED release therefore cannot be
+re-permitted at a newer account revision; reversal permits skip the forward-release lookup. The
+permit binds to the complete posting intent, while a reversal permit instead binds to the original
+journal id. Idempotent replay also requires the stored `valid_until` to match at PostgreSQL
+microsecond precision, so a changed expiry is refused and an expired permit cannot be revived by a
+future-expiry replay. Each permit is claimed at most once per transaction and direction, and a
+database trigger forbids un-claiming or deleting a permit. Any restriction change advances the
+revision and invalidates every open permit. A refused issuance returns `409` with `issued=false`;
+it does not create posting authority.
 
 ## Revocation and release
 
@@ -86,4 +92,7 @@ maker/checker orchestration are separate activation prerequisites.
   disposition still reveals that a hold exists, so only internal reconciliation consumers may read
   it; no customer-facing service consumes it (tipping-off).
 - Rows in `ledger_restriction`, `ledger_restriction_account` and `ledger_restriction_permit` are
-  evidence: deletes are rejected by trigger. Roll back the application, never the rows.
+  evidence: deletes are rejected by trigger. Roll back only to an application version that retains
+  the revocation-aware posting fence, and never drop the rows. A pre-V55 fence does not read
+  revocation tombstones and is not a supported rollback target after any tombstone exists; a full
+  rollback then needs a separately reviewed database-enforced compatibility control.

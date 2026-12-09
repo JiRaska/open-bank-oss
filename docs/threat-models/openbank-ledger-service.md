@@ -1101,8 +1101,13 @@ remains `false`.
 
 - **Elevation.** Permit issuance accepts a reservation and verification reference but performs no
   protected-funds arithmetic; it checks the current account revision, no PENDING restriction, one
-  net debited pocket and the exact amount and posting intent. This is why an identity-scoped OPA
-  grant is a prerequisite to activation, not a substitute for the Balance follow-up.
+  net debited pocket and the exact amount and posting intent. Under the same restriction lock, a
+  forward permit also requires the absence of a revocation tombstone: neither a NONE nor a REVOKED
+  release can be reauthorized, even at a newer account revision. Reversal permits skip that
+  forward-release lookup. Idempotent replay compares the stored `valid_until` at PostgreSQL
+  microsecond precision; a changed expiry is refused and an expired permit cannot be revived by a
+  future-expiry replay. This is why an identity-scoped OPA grant is a prerequisite to activation,
+  not a substitute for the Balance follow-up.
 - **Tampering / repudiation (V55).** Revocation takes the account's EXCLUSIVE revocation advisory
   lock, then its restriction lock, and answers BOOKED from the journal before changing a permit.
   Otherwise it sets `revoked_at` only on expired, unconsumed forward permits. A CHECK and trigger
@@ -1118,6 +1123,9 @@ remains `false`.
 - **Information disclosure.** Account inspection returns only enrolment and revision, never
   restriction terms, source or reason. Permit and revocation responses carry the supplied ids,
   issuance flag or closed outcome vocabulary, not customer balances or legal reasons.
-- **Rollback.** Stop calling the new endpoints and revert the application wiring while retaining
-  V55's `revoked_at` column and tombstones as evidence. Dropping either while rows remain could
-  allow a released debit to book again. No existing permit or restriction row is deleted.
+- **Rollback.** Stop calling the new endpoints but retain the revocation-aware posting fence and
+  V55's `revoked_at` column and tombstones as evidence. A pre-V55 application fence does not read
+  the tombstones and is not a supported rollback target after any tombstone exists. Dropping either
+  schema object while rows remain could allow a released debit to book again. A full application
+  rollback with tombstones requires a separately reviewed database-enforced compatibility control;
+  reverting only the application wiring is unsafe. No existing permit or restriction row is deleted.

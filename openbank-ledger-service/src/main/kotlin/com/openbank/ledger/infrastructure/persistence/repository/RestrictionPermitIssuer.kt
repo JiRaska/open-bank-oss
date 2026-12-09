@@ -195,12 +195,34 @@ class RestrictionPermitIssuer {
                             if (active.any { it.disposition == RestrictionDisposition.PENDING }) {
                                 Uni.createFrom().item(false)
                             } else {
-                                insert(session, reservation, pocket.second, intent, expiry)
+                                isReleased(session, reservation, pocket.second, intent).flatMap { released ->
+                                    if (released) {
+                                        Uni.createFrom().item(false)
+                                    } else {
+                                        insert(session, reservation, pocket.second, intent, expiry)
+                                    }
+                                }
                             }
                         }
                     }
             }
         }.awaitSuspending()
+    }
+
+    private fun isReleased(
+        session: org.hibernate.reactive.mutiny.Mutiny.Session,
+        r: VerifiedDebitReservation,
+        currency: String,
+        intent: JsonObject,
+    ): Uni<Boolean> {
+        if (intent.getString("reversal_of") != null) return Uni.createFrom().item(false)
+        return session.createNativeQuery<Any>(
+            "SELECT count(*) FROM ledger_restriction_revocation " +
+                "WHERE account_id = :a AND currency = :c AND transaction_id = :payment",
+        ).setParameter("a", r.accountId)
+            .setParameter("c", currency)
+            .setParameter("payment", r.transactionId)
+            .singleResult.map { (it as Number).toLong() > 0L }
     }
 
     private fun insert(
@@ -241,7 +263,7 @@ class RestrictionPermitIssuer {
                 WHERE account_id = :a AND currency = :c AND transaction_id = :payment AND account_revision = :rev
                   AND intent = CAST(CAST(:intent AS text) AS jsonb) AND reservation_ref = :reservation
                   AND verification_ref = :verification AND verified_actor = :actor AND consumed_by IS NULL
-                  AND revoked_at IS NULL
+                  AND revoked_at IS NULL AND valid_until = :expiry
                 """.trimIndent(),
             ).setParameter("a", r.accountId)
                 .setParameter("c", currency)
@@ -251,6 +273,7 @@ class RestrictionPermitIssuer {
                 .setParameter("reservation", r.reservationRef)
                 .setParameter("verification", r.verificationRef)
                 .setParameter("actor", r.actorPartyId)
+                .setParameter("expiry", OffsetDateTime.ofInstant(expiry, ZoneOffset.UTC))
                 .singleResult.map { (it as Number).toLong() == 1L }
         }
 }
