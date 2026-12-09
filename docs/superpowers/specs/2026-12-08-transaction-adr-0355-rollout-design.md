@@ -13,7 +13,7 @@ The candidate and retained images are fixed to these reviewed artifacts:
 - SDK 1.25.1 retained worker: `265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-9e765663@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1`.
 - SDK 1.40.0 versioned worker and API: `265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-cb1141ed@sha256:b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae`.
 
-These `tag@digest` values identify the reviewed artifacts. The worker Deployments use their digest-only forms (`openbank-transaction-service@sha256:4098…4305d1` and `openbank-transaction-service@sha256:0a0d…92be`), while the API Rollout retains the candidate `tag@digest` reference. Workers therefore remain immutable without being classified as two different `sandbox-<sha>` rollout pins for the same image name.
+These `tag@digest` values identify the reviewed artifacts. The worker Deployments use their digest-only forms (`openbank-transaction-service@sha256:4098…4305d1` and `openbank-transaction-service@sha256:b776…c5ae`), while the API Rollout retains the candidate `tag@digest` reference in the later compatible-v1 change. Workers therefore remain immutable without being classified as two different `sandbox-<sha>` rollout pins for the same image name.
 
 ## Chosen topology
 
@@ -48,7 +48,7 @@ Rollback of new starts uses `set-ramping-version --percentage=0` during a ramp o
 
 ## Gates and known blocker
 
-Run renderer/writer unit tests, immutable replay suites, the real-server versioning test where Docker is available, manifest/YAML/network-policy checks and the ship checklist. The enforced `deploy-hold-image-pins` gate rejects the API and new worker pins while #13231 and #13888 remain active and `approved_image` still names the legacy artifact. Hold release requires separately reviewed owner changes with the release conditions and environment evidence recorded; changing `approved_image` alone does not remove a hold. This PR must not modify or bypass either control and must remain a draft while those prerequisites or any other check are unresolved.
+Run renderer/writer unit tests, immutable replay suites, the real-server versioning test where Docker is available, manifest/YAML/network-policy checks and the ship checklist. The enforced `deploy-hold-image-pins` gate rejects the candidate API pin while #13231 and #13888 remain active and `approved_image` still names the legacy artifact. Once the unchanged preparation rule from #18445 is already on the PR base, it permits exactly the two immutable worker images only in `transaction-temporal-workers.yaml`; the worker PR cannot introduce or alter that authorization. Hold release requires separately reviewed owner changes with the release conditions and environment evidence recorded; changing `approved_image` alone does not remove a hold. The preparation PR must not modify or bypass either control and must remain a draft while its own exact-head checks or review are unresolved.
 
 ## Acceptance evidence
 

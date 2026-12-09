@@ -732,10 +732,11 @@ workers independently of HTTP rollout completion. Payment executions are PINNED;
 routing rollback affects new starts and does not authorize moving incompatible
 histories or resetting completed financial effects.
 
-The sandbox GitOps source retains one immutable unversioned SDK 1.25.1 worker
+The sandbox GitOps preparation retains one immutable unversioned SDK 1.25.1 worker
 (`sandbox-9e765663`, digest `4098cd84…4305d1`) and adds one versioned SDK 1.40
-worker (`sandbox-cb1141ed`, build ID `b776da75…f9c5ae`) alongside an API-only
-Rollout paused before its first weight change. Both worker Deployments copy the
+worker (`sandbox-cb1141ed`, build ID `b776da75…f9c5ae`) while leaving the existing
+mixed API/worker Rollout unchanged. A later separately reviewed compatible-v1 change
+may introduce the API-only Rollout paused before its first weight change. Both worker Deployments copy the
 reviewed API pod environment, secret references, volumes and workload identity.
 They add no outbound call, credential, OIDC role, Kafka topic/ACL, event schema
 or business listener; existing identity, authorization, TLS/OPA and egress
