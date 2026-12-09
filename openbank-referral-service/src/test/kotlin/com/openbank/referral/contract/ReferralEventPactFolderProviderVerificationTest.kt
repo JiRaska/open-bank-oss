@@ -4,6 +4,7 @@
 
 package com.openbank.referral.contract
 
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import au.com.dius.pact.provider.PactVerifyProvider
 import au.com.dius.pact.provider.junit5.MessageTestTarget
 import au.com.dius.pact.provider.junit5.PactVerificationContext

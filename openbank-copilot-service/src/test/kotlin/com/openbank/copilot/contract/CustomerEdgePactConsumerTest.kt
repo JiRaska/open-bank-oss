@@ -3,6 +3,7 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.contract
 
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import au.com.dius.pact.consumer.MockServer
 import au.com.dius.pact.consumer.dsl.LambdaDsl
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody

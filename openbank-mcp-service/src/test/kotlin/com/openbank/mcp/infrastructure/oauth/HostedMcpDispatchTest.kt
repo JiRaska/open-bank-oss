@@ -86,7 +86,7 @@ class HostedMcpDispatchTest {
         assertThat(descriptors.map { it.path("name").asText() })
             .containsExactlyInAnyOrderElementsOf(readTools + proposalTools)
         val proposal = descriptors.single { it.path("name").asText() == "propose_payment" }
-        assertThat(proposal.at("/securitySchemes/0/scopes").map { it.asText() })
+        assertThat(proposal.at("/securitySchemes/0/scopes").values().map { it.asText() })
             .containsExactly("mcp:balance:read", "mcp:payment:propose")
     }
 

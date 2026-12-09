@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.contract
 
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import au.com.dius.pact.consumer.MockServer
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonArrayMinLike
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody

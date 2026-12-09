@@ -4,6 +4,7 @@
 
 package com.openbank.account.contract
 
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import au.com.dius.pact.provider.PactVerifyProvider
 import au.com.dius.pact.provider.junit5.HttpTestTarget
 import au.com.dius.pact.provider.junit5.MessageTestTarget

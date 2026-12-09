@@ -92,7 +92,7 @@ class KycCasePageApiContractTest {
         assertThat(schema.at("/properties").isMissingNode)
             .describedAs("the 200 schema for GET %s must resolve to an object with properties", CASES_PATH)
             .isFalse()
-        assertThat(schema.at("/required").map { it.asText() })
+        assertThat(schema.at("/required").values().map { it.asText() })
             .describedAs("declared required properties of the page envelope")
             .isNotEmpty()
     }
@@ -105,7 +105,7 @@ class KycCasePageApiContractTest {
         openCase()
         val body = listCases()
         val declared = pageSchema().at("/properties").properties().map { it.key }.asSequence().toSet()
-        val required = pageSchema().at("/required").map { it.asText() }
+        val required = pageSchema().at("/required").values().map { it.asText() }
         val onTheWire = body.properties().map { it.key }.asSequence().toSet()
 
         assertThat(declared).describedAs("declared properties of KycCasePage").isNotEmpty()
@@ -217,7 +217,7 @@ class KycCasePageApiContractTest {
         val declaredFilters = spec
             .at("/paths/${pointer(CASES_PATH)}/get/parameters")
             .single { it.path("name").asText() == "status" }
-            .at("/schema/enum").map { it.asText() }
+            .at("/schema/enum").values().map { it.asText() }
         assertThat(declaredFilters).describedAs("declared ?status= values").contains("OPEN")
 
         val body = listCases("?status=OPEN")
@@ -239,7 +239,7 @@ class KycCasePageApiContractTest {
 
         val itemSchema = deref(pageSchema().at("/properties/items/items"))
         val declared = itemSchema.at("/properties").properties().map { it.key }.asSequence().toSet()
-        val required = itemSchema.at("/required").map { it.asText() }
+        val required = itemSchema.at("/required").values().map { it.asText() }
         val item = listCases().get("items").first()
 
         assertThat(item.properties().map { it.key }.asSequence().toSet())
@@ -329,7 +329,7 @@ class KycCasePageApiContractTest {
     private fun declaredTypes(schema: JsonNode): Set<String> {
         val type = deref(schema).path("type")
         return when {
-            type.isArray -> type.map { it.asText() }.toSet()
+            type.isArray -> type.values().map { it.asText() }.toSet()
             type.isTextual -> setOf(type.asText())
             else -> emptySet()
         }

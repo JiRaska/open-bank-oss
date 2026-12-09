@@ -26,6 +26,8 @@ dependencies {
     // ADR-0353: the financial-crime published language, declared once for producers and rails.
     implementation(project(":openbank-libs-fincrime"))
     implementation(project(":openbank-libs-runtime"))
+    // Tests scrape PrometheusMeterRegistry directly.
+    testImplementation(libs.quarkus.micrometer.registry.prometheus)
     testImplementation(libs.mockk)
     // AuditEventTime — the ONE copy of the rule openbank-audit-service's AuditConsumer applies to
     // a domain-event payload, so this service's producer tests assert against the real contract

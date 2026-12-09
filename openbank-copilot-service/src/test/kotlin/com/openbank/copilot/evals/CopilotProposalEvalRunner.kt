@@ -5,6 +5,7 @@
 
 package com.openbank.copilot.evals
 
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.SerializationFeature
 import tools.jackson.module.kotlin.jacksonObjectMapper

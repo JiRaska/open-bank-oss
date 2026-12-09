@@ -45,7 +45,7 @@ class CiGateProfileContractTest {
         val evidence = tree.at("/components/schemas/CiGateProfileEvidence")
         assertThat(evidence["required"].values().map { it.asText() })
             .contains("repository", "observedAt", "state", "gates")
-        assertThat(evidence.at("/properties/state/enum").map { it.asText() })
+        assertThat(evidence.at("/properties/state/enum").values().map { it.asText() })
             .containsExactly("COMPLETE", "PARTIAL", "UNAVAILABLE")
         assertThat(tree.at("/paths/~1api~1v1~1devops~1analysis~1trigger/post/responses/200").isMissingNode)
             .isFalse()

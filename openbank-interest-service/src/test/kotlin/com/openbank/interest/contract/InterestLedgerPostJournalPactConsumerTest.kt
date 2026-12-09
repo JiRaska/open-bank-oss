@@ -4,6 +4,7 @@
 
 package com.openbank.interest.contract
 
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import au.com.dius.pact.consumer.MockServer
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider

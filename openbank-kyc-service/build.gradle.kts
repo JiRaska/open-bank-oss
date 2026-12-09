@@ -28,6 +28,8 @@ dependencies {
     implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
+    // Tests scrape PrometheusMeterRegistry directly.
+    testImplementation(libs.quarkus.micrometer.registry.prometheus)
     testImplementation(libs.mockk)
     // @TestSecurity for KycOutboxWriteIT (#4007): the outbox write can only be proved through a
     // real HTTP request (a reactive Panache repo called from a bare @QuarkusTest thread has no

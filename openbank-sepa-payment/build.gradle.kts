@@ -35,6 +35,8 @@ dependencies {
     implementation(project(":openbank-libs-runtime"))
     // ADR-0319: transaction-service client GENERATED from its openapi.yaml (#13224).
     implementation(project(":openbank-client-transaction"))
+    // Tests scrape PrometheusMeterRegistry directly.
+    testImplementation(libs.quarkus.micrometer.registry.prometheus)
     testImplementation("io.temporal:temporal-testing:1.25.1")
     testImplementation("io.grpc:grpc-inprocess:1.68.1")
     testImplementation(libs.quarkus.test.security)

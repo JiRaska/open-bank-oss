@@ -179,7 +179,7 @@ class PidApiContractTest {
     @TestSecurity(user = "contract-test", roles = ["ROLE_OPERATOR"])
     fun `the decision the endpoint returns is one the spec's enum declares`() {
         val declaredDecisions = responseSchema(RESOLVE_PATH, "post", "200")
-            .at("/properties/decision/enum").map { it.asText() }
+            .at("/properties/decision/enum").values().map { it.asText() }
         assertThat(declaredDecisions)
             .describedAs("declared resolve decisions")
             .isNotEmpty()
@@ -319,7 +319,7 @@ class PidApiContractTest {
         val schema = requestSchema(KYC_PATH, "put")
         assertThat(schema.path("required").values().map { it.asText() }).doesNotContain("amlRiskScore")
         assertThat(schema.at("/properties/amlRiskScore/deprecated").asBoolean()).isTrue()
-        assertThat(schema.at("/properties/kycLevel/enum").map { it.asText() }).contains("ENHANCED")
+        assertThat(schema.at("/properties/kycLevel/enum").values().map { it.asText() }).contains("ENHANCED")
 
         val partyId = createKycParty()
         assertStoredRisk(partyId, null)
@@ -340,7 +340,7 @@ class PidApiContractTest {
     fun `explicit legacy risk values still round trip and a later omission does not erase them`() {
         val schema = requestSchema(KYC_PATH, "put")
         assertThat(schema.at("/properties/amlRiskScore/type").asText()).isEqualTo("string")
-        assertThat(schema.at("/properties/amlRiskScore/enum").map { it.asText() })
+        assertThat(schema.at("/properties/amlRiskScore/enum").values().map { it.asText() })
             .containsExactly("LOW", "MEDIUM", "HIGH", "UNACCEPTABLE")
         val partyId = createKycParty()
         val path = KYC_PATH.replace("{id}", partyId)

@@ -32,6 +32,8 @@ dependencies {
     implementation(project(":openbank-client-transaction"))
     implementation(libs.quarkus.scheduler)
     // @TestSecurity for the ADR-0034 Phase 5 advisory-mode authz regression test.
+    // Tests scrape PrometheusMeterRegistry directly.
+    testImplementation(libs.quarkus.micrometer.registry.prometheus)
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.mockk)
     // Boot smoke-test (SwiftBootSmokeIT): per-job Testcontainers Postgres + Valkey and the

@@ -163,8 +163,8 @@ class Ap2ApiContractTest {
     @Test
     fun `every mandate kind and algorithm the spec declares is accepted on the wire`() {
         val mandateSchema = verifyPost.at("/requestBody/content/application~1json/schema/properties/mandate")
-        val kinds = mandateSchema.at("/properties/kind/enum").map { it.asText() }
-        val algorithms = mandateSchema.at("/properties/algorithm/enum").map { it.asText() }
+        val kinds = mandateSchema.at("/properties/kind/enum").values().map { it.asText() }
+        val algorithms = mandateSchema.at("/properties/algorithm/enum").values().map { it.asText() }
         assertThat(kinds).describedAs("declared mandate kinds").isNotEmpty()
         assertThat(algorithms).describedAs("declared signature algorithms").isNotEmpty()
 
@@ -187,7 +187,7 @@ class Ap2ApiContractTest {
 
     @Test
     fun `a request missing a spec-required top-level field is rejected, not silently defaulted`() {
-        val required = verifyPost.at("/requestBody/content/application~1json/schema/required").map { it.asText() }
+        val required = verifyPost.at("/requestBody/content/application~1json/schema/required").values().map { it.asText() }
         assertThat(required).contains("mandate", "payment")
 
         // Fail-closed is the whole point of an authorization-evidence surface: a 200 here would be a
