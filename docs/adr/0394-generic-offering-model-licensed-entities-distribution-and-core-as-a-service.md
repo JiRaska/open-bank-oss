@@ -1,7 +1,8 @@
 ---
 date: 2026-12-02
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — market authoring parity and signed manifest-reference gates remain missing"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "An offering is admitted on independent axes: licensed entity, host, op
 ---
 
 # ADR-0394 — Generic offering model: licensed entities, distribution arrangements and core-as-a-service
+
+**Delivery audit (2026-12-08).** The generic offering model has substantial production and governance implementation. Two explicitly required parity/signature gates remain undelivered.
 
 ## Context
 
@@ -283,7 +286,7 @@ layering and refusal on each missing input; (4) `market-pack-authoring-parity` a
 never recomputed), modelled on `product-ir-authoring-parity` and
 `product-ir-determinism`. Each lands advisory, then enforced.
 
-### Delivery check
+## Delivery check
 
 - `git grep -nE "host_country <> 'CZ'|mode IN \('FOS', 'BRANCH'\)" -- '*/db/migration/*'`
   prints only the historical `V17` line, superseded by a later migration.
@@ -291,7 +294,12 @@ never recomputed), modelled on `product-ir-authoring-parity` and
 - `.github/gates/gates.yaml` contains the two migration checkers above with `mode: enforced`.
 - `openbank-markets/version.txt` exists and the module is in `release-please-config.json`.
 - `gates.yaml` contains `market-pack-authoring-parity` and `market-manifest-signed-references`.
-- Today the first prints the live constraint and the others print nothing, hence `planned`.
+- At decision time only the first printed the live constraint; the executable checks below measure the current gates.
+
+```bash
+git grep -n 'pack-hash-stability' -- .github/gates/gates.yaml  # existing pack-hash stability control
+git grep -n -E 'id: (market-pack-authoring-parity|market-manifest-signed-references)' -- .github/gates/gates.yaml  # required authoring-parity and signed-reference gates
+```
 
 ## Compliance impact
 

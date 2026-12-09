@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.41.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.40.1...delegation-service-v0.41.0) (2026-12-09)
+
+
+### Features
+
+* **fraud:** shadow MCP proposal verdicts and approval evidence ([#18031](https://github.com/JiRaska/open-bank-oss/issues/18031)) ([f93a644](https://github.com/JiRaska/open-bank-oss/commit/f93a644cc72cdf2db7e7afa303e00bf0197b9759))
+
+## [0.40.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.40.0...delegation-service-v0.40.1) (2026-12-08)
+
+
+### Security
+
+* **delegation:** stage MCP transport guard in report mode ([#18398](https://github.com/JiRaska/open-bank-oss/issues/18398)) ([806afae](https://github.com/JiRaska/open-bank-oss/commit/806afae012e6e3e0f655863e7851789f5e937ba8))
+
 ## [0.40.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.39.0...delegation-service-v0.40.0) (2026-12-08)
 
 

@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Fraud Service API
-  version: 1.4.0
+  version: 1.5.0
   description: >-
     Real-time transaction fraud scoring (ADR-0084). Returns a verdict
     (ALLOW/CHALLENGE/REVIEW/DECLINE) for a payment intent. Phase 1 is a deterministic, versioned
@@ -38,6 +38,27 @@ paths:
           schema: { type: integer, default: 50 }
       responses:
         '200': { description: Pending REVIEW verdicts }
+        '403': { description: Forbidden }
+  /api/v1/fraud/mcp-proposals/shadow-summary:
+    get:
+      tags: [Fraud]
+      operationId: mcpProposalShadowSummary
+      summary: Aggregate MCP proposal shadow observations for operators
+      description: >-
+        Staff-only bounded counts. Synthetic traffic is excluded and no account, proposal,
+        amount or payee values are returned. The ordinary fraud verdict is not changed by
+        these observations.
+      parameters:
+        - name: windowHours
+          in: query
+          schema: { type: integer, default: 24, minimum: 1, maximum: 2160 }
+      responses:
+        '200':
+          description: Aggregate shadow observations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpShadowSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { description: Forbidden }
   /api/v1/fraud/score:
     post:
@@ -275,6 +296,22 @@ components:
           nullable: true
           enum: [MOBILE_APP, WEB, API, BRANCH, BACK_OFFICE, SCHEDULER]
           description: ADR-0377 D3 — the surface the instruction arrived through (optional evidence).
+        origin:
+          type: string
+          nullable: true
+          enum: [MCP_CLIENT_PROPOSAL]
+          description: Typed instruction origin; MCP requires originClientId and proposalAgeSeconds.
+        originClientId:
+          type: string
+          nullable: true
+          maxLength: 128
+          description: Bounded MCP client identity; not a Prometheus label in the aggregate summary.
+        proposalAgeSeconds:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 0
+          description: Seconds between proposal creation and this customer-present approval.
 
     ScoreFraudResponse:
       type: object
@@ -295,6 +332,39 @@ components:
           type: string
           description: Version of the rule set that produced the verdict
           example: "v0"
+        mcpShadow:
+          $ref: '#/components/schemas/McpShadowAssessment'
+
+    McpShadowAssessment:
+      type: object
+      nullable: true
+      required: [verdict, score, reasons, modelVersion]
+      description: Additive observation only; it never replaces or lowers the ordinary verdict.
+      properties:
+        verdict: { type: string, enum: [ALLOW, CHALLENGE, REVIEW, DECLINE] }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        reasons:
+          type: array
+          items:
+            type: string
+            enum: [NEW_PAYEE, AMOUNT_BAND_HIGH, HASTY_APPROVAL, PROPOSAL_BURST, NEW_PAYEE_BURST, PAYEE_UNKNOWN]
+        modelVersion: { type: string, example: mcp-channel-rules-v1 }
+
+    McpShadowSummary:
+      type: object
+      required: [since, total, byVerdict, byReason, byModelVersion]
+      properties:
+        since: { type: string, format: date-time }
+        total: { type: integer, format: int64, minimum: 0 }
+        byVerdict:
+          type: object
+          additionalProperties: { type: integer, format: int64, minimum: 0 }
+        byReason:
+          type: object
+          additionalProperties: { type: integer, format: int64, minimum: 0 }
+        byModelVersion:
+          type: object
+          additionalProperties: { type: integer, format: int64, minimum: 0 }
 
     ThresholdsByRule:
       type: object

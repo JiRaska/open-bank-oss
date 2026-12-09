@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-delegation-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "e6c682b7252a9062"
+        openbank.tech/policy-checksum: "314d74d43a81c99c"
       labels:
         app.kubernetes.io/name: delegation-service
         app.kubernetes.io/part-of: delegation
@@ -67,7 +67,7 @@ spec:
             # be DISPATCHED explicitly (`-f services=openbank-delegation-service`): the push
             # path only matches <svc>/src/main or build.gradle.kts, and this change touches
             # neither. The auto-deploy gitops PR then rewrites the pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-40e48fb4@sha256:1eead5c6706c87456abeedbbce98e8068ed3b9fcce85129fe7d1835f2b7cfc96
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-2501cad4@sha256:4ab1fa5c12e56d52a8968e718064f690fc29edb9f1c95f5d00f835bc54fe390a
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8126 and management 8090 — both read off the service's own
@@ -163,6 +163,8 @@ spec:
             # grantee's own DELEGATION_ACCEPT one are both minted and spent here.
             - name: SCA_SERVICE_URL
               value: http://sca-service.sca.svc:8110
+            - name: FRAUD_SERVICE_URL
+              value: https://fraud-service.fraud.svc:8443
             # Connect receipt uses SCA's private mTLS listener and the mounted Delegation certificate.
             # ADR-0384: expose only registered short IDs as metric labels. URL and retired
             # clients share one unlisted bucket. Changes are checked against the admission list.

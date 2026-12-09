@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: aml-service
     app.kubernetes.io/part-of: aml
   annotations:
-    openbank.tech/policy-checksum: "736b9773399fc64c"
+    openbank.tech/policy-checksum: "c30197df2b467348"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1623,13 +1623,26 @@ data:
           resources:
           - '*'
     - id: regulatory-obligations-watcher
-      enabled: false
-      data_scope: {}
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - eur-lex.europa.eu
+          - uoou.gov.cz
+          - www.cnb.cz
+          - www.eba.europa.eu
+          - www.fau.gov.cz
+          - www.financnisprava.gov.cz
+          - www.gsft.cz
+          - www.zakonyprolidi.cz
       tools:
         allow:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
         - tier: write_proposal
           resources:
           - draft.ticket

@@ -1,7 +1,8 @@
 ---
 date: 2026-12-02
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — remaining payment rails and event/origin propagation must adopt the mandate scope"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Each propose-capable MCP grant carries a customer spending mandate (pe
 ---
 
 # ADR-0400 — Customer spending mandates, per-account time-boxed scopes and agent-origin marking for customer MCP connections
+
+**Delivery audit (2026-12-08).** The customer mandate and enforcement path is live in code and enabled in production configuration. Origin marking has not reached every mandated rail, so the accepted scope remains partial.
 
 Amends: ADR-0383 (D3 grant shape, D6 proposal store). Relates: ADR-0249 (D3 spend reservations),
 ADR-0312 (trusted payees), ADR-0402 (trusted payment contacts), ADR-0086 (single-use SCA challenge), ADR-0374 (admission chain),
@@ -166,7 +169,7 @@ only (no party, client or grant labels).
   writer of `delegation_payment_proposals`, already guarded by `mcp-customer-channel-propose-only`),
   and each clause has a unit or integration test that fails when the check is removed.
 
-### Delivery check
+## Delivery check
 
 - `git grep -n "McpSpendingMandate" origin/main -- openbank-delegation-service/src/main` lists the
   aggregate, its repository and the evaluation called from `PaymentProposalRepositoryImpl`.
@@ -196,6 +199,11 @@ only (no party, client or grant labels).
   is non-empty once D7 ships; until then this ADR stays `partial`.
 - `application.yaml` of delegation-service sets `openbank.delegation.mcp-mandate.required: true`
   before the ADR-0384 route-open gate passes.
+
+```bash
+git grep -n 'class McpSpendingMandate' -- openbank-delegation-service/src/main  # customer spending-mandate aggregate
+git grep -n 'initiationOrigin' -- openbank-fx-service/src/main openbank-sepa-instant-service/src/main  # required remaining-rail agent-origin marking
+```
 
 ## Compliance impact
 

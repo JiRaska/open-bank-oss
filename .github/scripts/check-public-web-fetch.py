@@ -229,6 +229,30 @@ REQUIRED_EXCEPT = {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0
 KUSTOMIZATION_FILES = {"kustomization.yaml", "kustomization.yml", "Kustomization"}
 BASELINE = REPO / ".github" / "gates" / "agent-egress-netpol-baseline.txt"
 BROKER_EGRESS = f"{BROKER}-egress"
+# ADR-0387 D7, declared exceptions to "no agent-plane pod reaches the internet". Each entry names
+# ONE NetworkPolicy by (directory, namespace, name) and the CIDRs it may reach; every internet rule
+# of that policy must be exactly TCP 443 and every reachable network must sit inside the declared
+# set. Anything wider -- another range, another port, a rule with no `to` -- is still a finding.
+# regulatory-obligations-watcher files its findings as GitHub issues (draft.ticket), so it needs
+# the GitHub REST API and nothing else outside the cluster. The ranges are the IPv4 `api` entries
+# of https://api.github.com/meta (read 2026-12-01). GitHub can move them; a stale list fails
+# closed (issue filing errors, the fetch path is unaffected) and is fixed by re-reading /meta.
+GITHUB_API_CIDRS = (
+    "192.30.252.0/22", "185.199.108.0/22", "140.82.112.0/20", "143.55.64.0/20",
+    "20.205.243.168/32", "20.87.245.6/32", "4.237.22.34/32", "4.228.31.149/32", "20.207.73.85/32",
+    "20.27.177.116/32", "20.200.245.245/32", "20.175.192.149/32", "20.233.83.146/32", "20.29.134.17/32",
+    "20.199.39.228/32", "20.217.135.0/32", "4.225.11.201/32", "20.250.119.72/32", "4.208.26.200/32",
+    "20.26.156.210/32", "172.182.252.137/32", "4.249.131.166/32", "48.202.248.39/32", "48.204.201.2/32",
+)
+# Key: (directory, exact; namespace; policy name). Value: (workload name, image module, CIDRs).
+# The exemption is bound to the WORKLOAD, not only the policy's name: the policy must select by
+# matchLabels app.kubernetes.io/name == that workload (no matchExpressions), and every agent-plane
+# workload it selects must be exactly that one. Otherwise the policy is judged like any other.
+DECLARED_EXTERNAL_EGRESS = {
+    ("openbank-infra/gitops/components/regulatory-obligations-watcher",
+     "regulatory-obligations-watcher", "regulatory-obligations-watcher-egress-github"):
+        ("regulatory-obligations-watcher", "openbank-regulatory-obligations-watcher", GITHUB_API_CIDRS),
+}
 RULES_YAML = REPO / "openbank-libs" / "governance" / "rules.yaml"
 
 
@@ -540,6 +564,32 @@ def evaluate_network(docs_by_path: dict[str, list[dict] | None], modules: set[st
             continue
         if leaked:
             findings.append(f"{path}: {ns}/{name} selects the broker and lets it reach forbidden range(s) {leaked}")
+        declared = None
+        decl_entry = DECLARED_EXTERNAL_EGRESS.get((posixpath.dirname(path), ns, name))
+        if decl_entry is not None and not is_broker and not hits_broker:
+            d_wl, d_mod, d_cidrs = decl_entry
+            selected = [k for _p, _n, wns, wlabels, k in agent_workloads if wns == ns and _selects(sel, wlabels)]
+            if ((sel or {}).get("matchExpressions")
+                    or ((sel or {}).get("matchLabels") or {}).get("app.kubernetes.io/name") != d_wl):
+                findings.append(f"{path}: {ns}/{name} is a declared external-egress policy and must select by "
+                                f"matchLabels app.kubernetes.io/name: {d_wl} only, not {sel!r}")
+            elif selected != [f"{ns}/{d_wl} {d_mod}"]:
+                findings.append(f"{path}: {ns}/{name} is declared for {ns}/{d_wl} ({d_mod}) but selects "
+                                f"{selected} — the exemption covers that one workload only")
+            else:
+                declared = tuple(ipaddress.ip_network(c) for c in d_cidrs)
+        if declared is not None:
+            for nets, ports, open_to in rules:
+                if open_to:
+                    findings.append(f"{path}: {ns}/{name} has an egress rule with no `to` — every destination")
+                    continue
+                if _port_set(ports) != {("TCP", 443)}:
+                    findings.append(f"{path}: {ns}/{name} declared external egress must be exactly TCP 443, got {ports or 'all ports'}")
+                wide = [str(n) for n in nets if not any(n.version == d.version and n.subnet_of(d) for d in declared)]
+                if wide:
+                    findings.append(f"{path}: {ns}/{name} reaches {wide}, outside its declared external egress "
+                                    f"(DECLARED_EXTERNAL_EGRESS, ADR-0387 D7)")
+            continue
         if not is_broker:
             if rules:
                 findings.append(
@@ -661,7 +711,7 @@ def self_test() -> int:
         failed += not ok
         print(f"  {'ok ' if ok else 'BAD'} gitops/{name}: findings={got}")
 
-    mods = {"openbank-docs-truth-agent", BROKER}
+    mods = {"openbank-docs-truth-agent", "openbank-regulatory-obligations-watcher", BROKER}
 
     def wl(name, ns, module):
         return {"kind": "Deployment", "metadata": {"name": name, "namespace": ns},
@@ -678,6 +728,18 @@ def self_test() -> int:
                          "egress": [{"to": [{"ipBlock": ip}], "ports": [{"protocol": "TCP", "port": port}]}]}}
 
     full = sorted(REQUIRED_EXCEPT)
+    (decl_dir, decl_ns, decl_name), = DECLARED_EXTERNAL_EGRESS
+    decl_dir += "/"
+
+    def decl(cidrs, port=443, d=decl_dir, ns=decl_ns, sel=None, extra=()):
+        w = wl("regulatory-obligations-watcher", ns, "openbank-regulatory-obligations-watcher")
+        sel = sel or {"matchLabels": {"app.kubernetes.io/name": "regulatory-obligations-watcher"}}
+        p = {"kind": "NetworkPolicy", "metadata": {"name": decl_name, "namespace": ns},
+             "spec": {"podSelector": sel,
+                      "policyTypes": ["Egress"],
+                      "egress": [{"to": [{"ipBlock": {"cidr": c}} for c in cidrs], "ports": [{"protocol": "TCP", "port": port}]}]}}
+        return {d + "w.yaml": [w, *extra], d + "np.yaml": [p]}
+
     broker_wl = wl(BROKER, "fetch-broker", BROKER)
     good_broker = np(BROKER_EGRESS, "fetch-broker", BROKER, except_=full)
     agent_wl = wl("docs-truth-agent", "docs-truth-agent", "openbank-docs-truth-agent")
@@ -704,6 +766,22 @@ def self_test() -> int:
                                                     "x/np.yaml": [np(BROKER_EGRESS, "docs-truth-agent")]}, 1),
         ("non-agent workload internet egress ignored", {"x/w.yaml": [wl("litellm", "ai-platform", "litellm")],
                                                         "x/np.yaml": [np("litellm-egress", "ai-platform", "litellm")]}, 0),
+        ("declared external egress inside its CIDRs", decl(GITHUB_API_CIDRS[:2]), 0),
+        ("declared external egress, one wider range", decl(["140.82.0.0/16"]), 1),
+        ("declared external egress on port 80", decl(GITHUB_API_CIDRS[:1], port=80), 1),
+        ("declared external egress, 0.0.0.0/0", decl(["0.0.0.0/0"]), 1),
+        ("declared name in an undeclared directory", decl(GITHUB_API_CIDRS[:1], d="openbank-infra/gitops/components/other/"), 1),
+        ("declared name in another namespace", decl(GITHUB_API_CIDRS[:1], ns="docs-truth-agent"), 1),
+        ("declared policy selecting another agent", decl(GITHUB_API_CIDRS[:1],
+            sel={"matchLabels": {"app.kubernetes.io/name": "docs-truth-agent"}},
+            extra=[wl("docs-truth-agent", decl_ns, "openbank-docs-truth-agent"),
+                   np("cover", decl_ns, "regulatory-obligations-watcher", cidr="10.0.0.0/8")]), 1),
+        ("declared policy also selecting a co-located agent", decl(GITHUB_API_CIDRS[:1],
+            sel={"matchLabels": {}}, extra=[wl("docs-truth-agent", decl_ns, "openbank-docs-truth-agent")]), 1),
+        ("declared policy by matchExpressions", decl(GITHUB_API_CIDRS[:1],
+            sel={"matchExpressions": [{"key": "app.kubernetes.io/name", "operator": "Exists"}]}), 1),
+        ("declared name in a sub-directory of the declared dir", decl(GITHUB_API_CIDRS[:1], d=decl_dir + "sub/"), 1),
+        ("declared name in a prefix-sibling dir", decl(GITHUB_API_CIDRS[:1], d=decl_dir.rstrip("/") + "-x/"), 1),
         ("agent pod with a private-only ipBlock", {"x/w.yaml": [agent_wl],
                                                    "x/np.yaml": [np("a", "docs-truth-agent", cidr="10.0.0.0/8")]}, 0),
     ]

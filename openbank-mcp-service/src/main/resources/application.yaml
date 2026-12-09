@@ -44,6 +44,12 @@ quarkus:
     # deny, not a framework-level 401. A PRESENT-but-invalid/expired token IS rejected by Quarkus
     # OIDC itself before reaching the endpoint (fail-closed either way).
     tenant-enabled: true
+    # #16617: a failed forced JWKS fetch can throttle later attempts. The 30 s interval
+    # reduces rotation recovery delay compared with the 10-minute default. It throttles
+    # each resolver without imposing a hard cap on concurrent requests or replicas.
+    # Cached keys still use normal signature verification.
+    token:
+      forced-jwk-refresh-interval: 30S
     # ADR-0383 D1: the customers realm is a SEPARATE tenant selected by the token's `iss`. Both the
     # tenant and issuer-based resolution stay OFF unless the customer channel is enabled, so the staff
     # tenant's behaviour is unchanged by default. Not yet verified against a live Keycloak (ADR-0383 P3).
@@ -58,6 +64,8 @@ quarkus:
         issuer: ${mcp.customer.issuer}
         # RFC 9449: customer tokens arrive as `Authorization: DPoP <token>`.
         authorization-scheme: DPoP
+        # Same bound and rationale as the default tenant's (#16617 chaos layer).
+        forced-jwk-refresh-interval: 30S
         # #17700: the same switch as the default tenant (gitops sets ES256 once the customers
         # realm signs with it).
         signature-algorithm: ${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}
@@ -66,6 +74,8 @@ quarkus:
       auth-server-url: ${MCP_CUSTOMER_OIDC_URL:http://keycloak.iam.svc:8080/realms/openbank-customers}
       token:
         issuer: ${mcp.customer.issuer}
+        # Same bound and rationale as the default tenant's (#16617 chaos layer).
+        forced-jwk-refresh-interval: 30S
         # #17700: pinned like `customers`. This tenant shares their issuer and has no path
         # restriction, so leaving it unpinned would keep an RS256 route open. Bank-hosted clients
         # still receive RS256 until they move to EC custody pins, so enabling hosted OAuth
@@ -274,6 +284,9 @@ openbank:
     opa-pdp-producer:
       enabled: true
   mcp:
+    # ADR-0384 D2: code default true; GitOps pins false until #18438 and its GDPR controls deploy.
+    tool-call-facts:
+      enabled: ${MCP_TOOL_CALL_FACTS_ENABLED:true}
     rate-limit:
       enabled: ${MCP_RATE_LIMIT_ENABLED:true}
       calls-per-minute: ${MCP_RATE_LIMIT_PER_MINUTE:60}
@@ -321,6 +334,17 @@ mp:
         acks: all
         enable:
           idempotence: true
+      # ADR-0384 D2 tool-call facts (telemetry, not audit), relayed from mcp_tool_call_outbox.
+      mcp-tool-call-out:
+        connector: smallrye-kafka
+        topic: openbank.mcp.customer.tool-calls
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        acks: all
+        enable:
+          idempotence: true
 
 "%dev":
   quarkus:
@@ -338,6 +362,8 @@ mp:
       outgoing:
         mcp-audit-out:
           enabled: false
+        mcp-tool-call-out:
+          enabled: false
   quarkus:
     scheduler:
       enabled: false
@@ -349,9 +375,10 @@ mp:
       tenant-enabled: false
     oidc-client:
       enabled: false
+  # Dispatcher integration tests opt in through their QuarkusTestProfile. Keep
+  # openbank.outbox.dispatch-enabled out of profile-specific config so the GitOps cutover pause
+  # has no ambiguous override source.
   openbank:
-    outbox:
-      dispatch-enabled: false
     mcp:
       account-ref:
         secret: test-only-account-ref-key-not-a-secret-001

@@ -506,6 +506,31 @@ components:
         expiresAt: { type: string, format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
         occurredAt: { type: string, format: date-time }
+    paymentProposalApprovedEvent:
+      allOf:
+        - $ref: '#/components/schemas/paymentProposalEvent'
+        - type: object
+          properties:
+            fraudEvidence:
+              type: object
+              required: [status]
+              description: >-
+                Optional ADR-0384 approval evidence. The ordinary verdict and independent shadow
+                observation stay separate; no account, proposal, amount, payee or reference values
+                are included. Legacy APPROVED events omit this property.
+              properties:
+                status: { type: string, enum: [ASSESSED, VERDICT_UNAVAILABLE] }
+                verdict: { type: string, enum: [ALLOW, CHALLENGE, REVIEW, DECLINE] }
+                ruleVersion: { type: string }
+                shadowVerdict: { type: string, enum: [ALLOW, CHALLENGE, REVIEW, DECLINE] }
+                shadowScore: { type: integer, minimum: 0, maximum: 100 }
+                shadowReasons:
+                  type: array
+                  items:
+                    type: string
+                    enum: [NEW_PAYEE, AMOUNT_BAND_HIGH, HASTY_APPROVAL, PROPOSAL_BURST, NEW_PAYEE_BURST, PAYEE_UNKNOWN]
+                shadowModelVersion: { type: string }
+                unavailableCause: { type: string, enum: [TIMEOUT, ERROR, MALFORMED_RESPONSE] }
     # ADR-0400 D8. Keyed by the grant id (aggregateId). Data-minimised: no amounts, no IBANs.
     mcpSpendingMandateChanged:
       type: object
@@ -1113,7 +1138,7 @@ components:
       traits:
         - $ref: '#/components/messageTraits/outboxHeaders'
       payload:
-        $ref: '#/components/schemas/paymentProposalEvent'
+        $ref: '#/components/schemas/paymentProposalApprovedEvent'
 
     PaymentProposalRejected:
       name: PaymentProposalRejected

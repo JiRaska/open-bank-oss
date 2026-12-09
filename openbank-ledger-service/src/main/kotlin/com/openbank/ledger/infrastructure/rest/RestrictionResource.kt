@@ -6,9 +6,14 @@ package com.openbank.ledger.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonIgnore
+import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.application.port.`in`.RestrictionProjectionUseCase
+import com.openbank.ledger.application.usecase.AccountingClassService
+import com.openbank.ledger.infrastructure.persistence.repository.RestrictionPermitIssuer
+import com.openbank.ledger.infrastructure.persistence.repository.VerifiedDebitReservation
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.domain.money.Money
 import com.openbank.libs.restriction.LegalKind
 import com.openbank.libs.restriction.Restriction
 import com.openbank.libs.restriction.RestrictionAmount
@@ -20,15 +25,21 @@ import com.openbank.libs.restriction.TippingOffClass
 import com.openbank.libs.security.Roles
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
+import jakarta.ws.rs.POST
 import jakarta.ws.rs.PUT
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /** Wire form of one restriction snapshot, schema version 1. Every field nullable: absence is a 400. */
@@ -73,7 +84,11 @@ data class RestrictionProjectionResponse(val restrictionId: UUID, val outcome: S
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 @Tag(name = "Restriction", description = "Projection of shared account restrictions into the posting fence")
-class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
+class RestrictionResource(
+    private val useCase: RestrictionProjectionUseCase,
+    private val issuer: RestrictionPermitIssuer,
+    private val accountingClasses: AccountingClassService,
+) {
 
     @PUT
     @Path("/{restrictionId}")
@@ -92,6 +107,83 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
         return Response.ok(
             RestrictionProjectionResponse(id, projection.outcome.name, projection.accountRevision),
         ).build()
+    }
+
+    // Balance-funded permit contract (ADR-0397 D2): Balance will decide HOW MUCH may leave an
+    // attached pocket (protected amount, creditor share) and ask here for a single-use permit bound
+    // to that exact posting; the ledger only checks revision, pocket and amount. Own actions, never
+    // ledger.create. No production caller or OPA grant is included: the future grant must name a
+    // dedicated Balance machine identity, never the shared service client.
+
+    @GET
+    @Path("/accounts/{accountId}")
+    @RolesAllowed(Roles.API)
+    @Authorize(action = "ledger.restriction.inspect", resource = "#accountId")
+    @Operation(summary = "Whether an account is enrolled in the fence, and its restriction revision")
+    suspend fun account(@PathParam("accountId") accountId: UUID): Response {
+        // 200 either way: a 404 would be indistinguishable from a wrong route or a missing service.
+        val revision = issuer.accountRevision(accountId)
+        return Response.ok(RestrictionAccountResponse(accountId, revision != null, revision)).build()
+    }
+
+    @POST
+    @Path("/permits/{transactionId}/revocation")
+    @RolesAllowed(Roles.API)
+    @Authorize(action = "ledger.restriction.revoke", resource = "#transactionId")
+    @Operation(summary = "Revoke a transaction's expired, unconsumed permit unless the journal shows it booked")
+    suspend fun revokePermit(
+        @PathParam("transactionId") transactionId: UUID,
+        @QueryParam("accountId") accountId: UUID?,
+        @QueryParam("currency") currency: String?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val key = requireNotNull(idempotencyKey) { "Idempotency-Key header is required" }
+        require(key == transactionId.toString()) { "Idempotency-Key must equal transactionId" }
+        val account = requireNotNull(accountId) { "query parameter 'accountId' is required" }
+        val pocket = CurrencyCode.of(requireNotNull(currency) { "query parameter 'currency' is required" }).code
+        val outcome = PermitRevocation.valueOf(issuer.revoke(account, pocket, transactionId))
+        return Response.ok(RestrictionPermitRevocationResponse(transactionId, outcome)).build()
+    }
+
+    @POST
+    @Path("/permits")
+    @RolesAllowed(Roles.API)
+    @Authorize(action = "ledger.restriction.permit", resource = "")
+    @Operation(summary = "Issue one single-use posting permit funded by a Balance reservation")
+    suspend fun issue(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        body: RestrictionPermitRequest?,
+    ): Response {
+        val key = requireNotNull(idempotencyKey) { "Idempotency-Key header is required" }
+        val b = requireNotNull(body) { "request body is required" }
+        val posting = requireNotNull(b.posting) { "posting is required" }
+        require(key == posting.idempotencyKey) { "Idempotency-Key must equal posting.idempotencyKey" }
+        val currency = requireNotNull(b.currency) { "currency is required" }
+        val expiresAt = runCatching { Instant.parse(requireNotNull(b.expiresAt) { "expiresAt is required" }) }
+            .getOrElse { throw IllegalArgumentException("expiresAt must be an ISO-8601 instant") }
+        val command = PostJournalCommand(
+            idempotencyKey = posting.idempotencyKey,
+            transactionId = posting.transactionId,
+            entryDate = LocalDate.parse(posting.entryDate),
+            valueDate = LocalDate.parse(posting.valueDate),
+            description = posting.description,
+            lines = posting.requireLines().map { it.toCommand(accountingClasses) },
+            postedBy = posting.createdBy,
+        )
+        val reservation = VerifiedDebitReservation(
+            accountId = requireNotNull(b.accountId) { "accountId is required" },
+            transactionId = requireNotNull(b.transactionId) { "transactionId is required" },
+            amount = Money.parseInbound(requireNotNull(b.amount) { "amount is required" }, currency, "amount"),
+            accountRevision = requireNotNull(b.accountRevision) { "accountRevision is required" },
+            verificationRef = requireNotNull(b.verificationRef) { "verificationRef is required" },
+            actorPartyId = requireNotNull(b.actorPartyId) { "actorPartyId is required" },
+            reservationRef = requireNotNull(b.reservationRef) { "reservationRef is required" },
+            verificationExpiresAt = expiresAt,
+            reservationExpiresAt = expiresAt,
+        )
+        val issued = issuer.issue(command, reservation)
+        val status = if (issued) Response.Status.OK else Response.Status.CONFLICT
+        return Response.status(status).entity(RestrictionPermitResponse(issued)).build()
     }
 
     private fun toDomain(id: UUID, b: RestrictionSnapshotRequest): Restriction {

@@ -97,3 +97,16 @@ Soubor `application.yaml` této služby nedeklaruje bezpečnostní hlavičky HTT
 ## Sdílené závislosti sestavení
 
 Soubor `build.gradle.kts` této služby neuvádí závislosti, které sdílí každá Quarkus služba: Quarkus BOM, quarkus-kotlin, RESTEasy Reactive s Jacksonem, SmallRye Health a OpenAPI, OIDC, registr Micrometer Prometheus a config-yaml a testovací knihovny quarkus-junit5, AssertJ a REST Assured. Deklaruje je konvenční plugin `openbank.quarkus-service` v `build-logic`. Výsledná classpath je beze změny. `build.gradle.kts` uvádí jen to, co služba přidává navíc.
+
+## Odchozí identita služby
+
+| Hrana | Klient v Keycloaku | Realm role |
+|---|---|---|
+| screening sanctions v1/v3 a čtení registru party | `openbank-kyc` (pojmenovaný oidc-client `m2m`) | pouze `ROLE_API` |
+| otevření případu v case-coordinatoru | sdílený `openbank-services` (výchozí oidc-client) | beze změny |
+
+Tajemství dedikovaného klienta přichází jako `OIDC_M2M_CLIENT_SECRET` z
+`kyc-service-m2m-oidc` a je povinné. Před rolloutem podu musí existovat živý klient, jeho role
+`ROLE_API` a KV `openbank/keycloak/kyc-service`; ExternalSecret musí hlásit `SecretSynced`.
+Jinak selžou čtení party i screening sanctions. Screening selže uzavřeně, nikoli jako čistý
+výsledek. Úplný postup pro vlastníka je v runbooku 0009.

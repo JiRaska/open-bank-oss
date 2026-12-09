@@ -1168,6 +1168,19 @@
       "exception": null
     },
     {
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fregulatory-obligations-watcher%2Fregulatory-obligations-watcher.yaml:Deployment%2Fregulatory-obligations-watcher%20%2F%20regulatory-obligations-watcher:default",
+      "kind": "verifier-pin",
+      "realm": null,
+      "signer": "bank",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/regulatory-obligations-watcher/regulatory-obligations-watcher.yaml",
+      "subject": "Deployment/regulatory-obligations-watcher / regulatory-obligations-watcher (env)",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null
+    },
+    {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Frelease-steward%2Frelease-steward.yaml:Deployment%2Frelease-steward%20%2F%20release-steward:default",
       "kind": "verifier-pin",
       "realm": null,

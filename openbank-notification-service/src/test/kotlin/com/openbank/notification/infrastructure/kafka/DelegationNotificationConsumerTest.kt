@@ -212,6 +212,15 @@ class DelegationNotificationConsumerTest {
     }
 
     @Test
+    fun `MCP client grantees are dropped by the party-grant consumer`() {
+        consumer.consume(
+            eventPayload("DelegationActivated").dropLast(1) + ",\"granteeType\":\"MCP_CLIENT\"}",
+        ).subscribe().with({}, {})
+
+        verify(exactly = 0) { notificationConsumer.consume(any()) }
+    }
+
+    @Test
     fun `malformed JSON is a poison pill, swallowed without throwing`() {
         consumer.consume("not json").subscribe().with({}, {})
 
