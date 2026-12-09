@@ -74,6 +74,11 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 ### Flyway checksum mismatch on startup
 - Never rewrite an applied migration. If a checksum mismatch blocks startup, set `QUARKUS_FLYWAY_REPAIR_AT_START=true` in the gitops env, let the DB settle, then remove it.
 
+### V22 global-idempotency maintenance (#13231)
+- A registered `BEFORE_EACH_MIGRATE` Flyway callback targets only V22 and sets a transaction-local 5 s `lock_timeout`; the committed V22 bytes remain unchanged. This bounds lock acquisition, not the subsequent historical scan/backfill.
+- Run V22 only under `docs/runbooks/transaction-v22-global-idempotency-maintenance.md`: exact approved subject/window, writer and retry barriers with drain, duplicate reconciliation, registry/trigger post-checks and branch-specific rollback are mandatory. Existing V22 history is a stop condition, not a reason for repair.
+- Repository tests do not satisfy the environment evidence record. The transaction deploy holds, ADR-0355 worker rollout and card backlog re-drive remain independent owner decisions.
+
 ### `transactions` partition horizon (#17101)
 - `transactions` is RANGE-partitioned by `booking_date` per year. V25 pre-creates 2027/2028; `TransactionPartitionMaintainer` (`suspend` `@Scheduled`, `every: 24h`, cluster-locked) keeps current year + `openbank.transaction.partition.future-years` (default 2) created. Retention is audited only, never executed.
 - Every action is recorded in append-only `partition_lifecycle_audit`. A `DEFAULT_NONEMPTY` row means bookings landed in `transactions_default`: the matching year partition can then no longer be created until those rows are moved out in a maintenance window. V25 fails the migration with an explicit message in that state instead of moving data.

@@ -13,6 +13,7 @@ import com.openbank.delegation.application.port.out.PaymentProposalFunnel
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.application.port.out.ProposalCreateOutcome
+import com.openbank.delegation.application.port.out.ProposalFraudAssessmentPort
 import com.openbank.delegation.application.port.out.ProposalLimits
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationCapability
@@ -114,6 +115,10 @@ class PaymentProposalService(
     @Inject
     lateinit var suspensions: McpClientSuspensionQuery
 
+    /** Approval-time observation. Field injection preserves the existing hand-built test constructor. */
+    @Inject
+    lateinit var fraudAssessments: ProposalFraudAssessmentPort
+
     /**
      * ADR-0400 D6 rollout switch. Field-injected so the constructor stays under detekt's
      * LongParameterList threshold (the fleet's documented pattern for one extra dependency).
@@ -202,10 +207,13 @@ class PaymentProposalService(
             val stored = proposals.checkedMandate(id)
             return MandateCheckedApproval(retried, stored?.checkedMandateId, stored?.checkedMandateRevision)
         }
+        // Do not disclose a payee or spend a downstream call for an approval already known invalid.
+        current.requireApprovable(payloadSha256, now)
+        val evidence = fraudAssessments.assess(current, now)
         // The repository checks suspension under the client lock, then the mandate under the grant lock.
         return (
             proposals.approveWithinMandate(id, ProposalActor.Customer(partyId), mandateRequired) {
-                it.approve(payloadSha256, now)
+                it.approve(payloadSha256, now).copy(fraudEvidence = evidence)
             } ?: throw PaymentProposalNotFoundException()
             ).also { funnel.record(Stage.APPROVED, it.proposal) }
     }

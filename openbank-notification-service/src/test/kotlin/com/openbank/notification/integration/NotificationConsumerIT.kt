@@ -974,6 +974,156 @@ class NotificationConsumerIT {
             .containsKey("notificationId")
     }
 
+    // ── Customer MCP channel notices (ADR-0383 D6): idempotency and coalescing ──
+
+    private fun mcpRequest(
+        partyId: UUID,
+        template: NotificationTemplate,
+        dedup: UUID,
+        link: String?,
+        vars: Map<String, String> = emptyMap(),
+        correlationId: UUID = dedup,
+    ) = NotificationRequest(
+        partyId = partyId,
+        channel = NotificationChannel.PUSH,
+        template = template,
+        recipient = partyId.toString(),
+        variables = vars,
+        correlationId = correlationId,
+        deduplicationKey = dedup,
+        deepLink = link,
+    )
+
+    private fun proposalLink() = "openbank://mcp/proposals/${UUID.randomUUID()}"
+
+    @Test
+    fun `a redelivered proposal event notifies once - one row and one push`() {
+        val partyId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        val request = mcpRequest(partyId, NotificationTemplate.MCP_PAYMENT_DRAFT, UUID.randomUUID(), proposalLink())
+
+        consumeAndAwait(request)
+        consumeAndAwait(request)
+
+        assertThat(countFor(partyId)).isEqualTo(1L)
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(1)
+    }
+
+    @Test
+    fun `a second proposal keeps its inbox row but its push is a distinct SUPPRESSED outcome`() {
+        val partyId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        val first = mcpRequest(partyId, NotificationTemplate.MCP_PAYMENT_DRAFT, UUID.randomUUID(), proposalLink())
+        val second = mcpRequest(partyId, NotificationTemplate.MCP_PAYMENT_DRAFT, UUID.randomUUID(), proposalLink())
+
+        consumeAndAwait(first)
+        consumeAndAwait(second)
+
+        val rows = notificationsFor(partyId).associateBy { it.deduplicationKey }
+        assertThat(rows).hasSize(2)
+        assertThat(rows.getValue(first.deduplicationKey).status).isEqualTo("SENT")
+        assertThat(rows.getValue(second.deduplicationKey).status).isEqualTo("SUPPRESSED")
+        assertThat(rows.getValue(second.deduplicationKey).failureReason)
+            .isEqualTo(NotificationOutcomeEvent.REASON_PUSH_COALESCED)
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(1)
+    }
+
+    @Test
+    fun `an expired-proposal push shares the proposal window`() {
+        val partyId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        consumeAndAwait(mcpRequest(partyId, NotificationTemplate.MCP_PAYMENT_DRAFT, UUID.randomUUID(), proposalLink()))
+        val expired = mcpRequest(partyId, NotificationTemplate.MCP_PROPOSAL_EXPIRED, UUID.randomUUID(), proposalLink())
+
+        consumeAndAwait(expired)
+
+        assertThat(notificationsFor(partyId).single { it.deduplicationKey == expired.deduplicationKey }.status)
+            .isEqualTo("SUPPRESSED")
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(1)
+    }
+
+    @Test
+    fun `proposal amount and client stay in authenticated inbox copy, never on the lock screen`() {
+        val partyId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        val request = mcpRequest(
+            partyId,
+            NotificationTemplate.MCP_PAYMENT_DRAFT,
+            UUID.randomUUID(),
+            proposalLink(),
+            mapOf("amount" to "50.00", "currency" to "CZK", "client" to "assistant-a"),
+        )
+
+        consumeAndAwait(request)
+
+        val push = OffContextPushSender.SENT.single { it.token == token }
+        assertThat(push.title + push.body).doesNotContain("50.00", "CZK", "assistant-a")
+        assertThat(bodyFor(partyId)).contains("50.00 CZK", "assistant-a")
+    }
+
+    @Test
+    fun `security pushes coalesce per connection and template, not per account grant`() {
+        val partyId = UUID.randomUUID()
+        val connectionId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        val first = mcpRequest(
+            partyId,
+            NotificationTemplate.MCP_ASSISTANT_CONNECTED,
+            UUID.randomUUID(),
+            "openbank://mcp/connections",
+            mapOf("client" to "assistant-a"),
+            connectionId,
+        )
+        val anotherAccountGrant = first.copy(deduplicationKey = UUID.randomUUID())
+
+        consumeAndAwait(first)
+        consumeAndAwait(anotherAccountGrant)
+
+        val rows = notificationsFor(partyId).associateBy { it.deduplicationKey }
+        assertThat(rows.getValue(first.deduplicationKey).status).isEqualTo("SENT")
+        assertThat(rows.getValue(anotherAccountGrant.deduplicationKey).status).isEqualTo("SUPPRESSED")
+        assertThat(rows.getValue(anotherAccountGrant.deduplicationKey).failureReason)
+            .isEqualTo(NotificationOutcomeEvent.REASON_PUSH_COALESCED)
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(1)
+    }
+
+    @Test
+    fun `another connection or a disconnected transition is not hidden by coalescing`() {
+        val partyId = UUID.randomUUID()
+        val connectionId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        val connected = mcpRequest(
+            partyId,
+            NotificationTemplate.MCP_ASSISTANT_CONNECTED,
+            UUID.randomUUID(),
+            "openbank://mcp/connections",
+            mapOf("client" to "assistant-a"),
+            connectionId,
+        )
+        val anotherConnection = connected.copy(
+            deduplicationKey = UUID.randomUUID(),
+            correlationId = UUID.randomUUID(),
+        )
+        val disconnected = connected.copy(
+            template = NotificationTemplate.MCP_ASSISTANT_DISCONNECTED,
+            deduplicationKey = UUID.randomUUID(),
+            variables = mapOf("client" to "assistant-a", "cause" to "CUSTOMER"),
+        )
+
+        consumeAndAwait(connected)
+        consumeAndAwait(anotherConnection)
+        consumeAndAwait(disconnected)
+
+        assertThat(notificationsFor(partyId).map { it.status }).containsOnly("SENT")
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(3)
+    }
+
     @Test
     fun `a push to a party with no device records WHY it failed, not just that it did`() {
         // No seedActiveDevice: this party has never registered one, which is the overwhelmingly
@@ -1023,10 +1173,10 @@ class OffContextPushSender : PushSender {
                 ),
             )
         }
-        val result = when (message.token) {
-            GOOD_TOKEN -> PushResult.ok("apns-id-it")
+        val result = when {
+            message.token == GOOD_TOKEN || message.token.startsWith(GOOD_TOKEN_PREFIX) -> PushResult.ok("apns-id-it")
             // ADR-0252 phase 0: what a DISABLED adapter returns — a successful no-op.
-            DISABLED_TOKEN -> PushResult.skipped("adapter disabled")
+            message.token == DISABLED_TOKEN -> PushResult.skipped("adapter disabled")
             else -> PushResult.failed("BadDeviceToken", "invalid token", invalidToken = true)
         }
         return Uni.createFrom().completionStage(CompletableFuture.supplyAsync({ result }, EXECUTOR))
@@ -1035,6 +1185,9 @@ class OffContextPushSender : PushSender {
     companion object {
         const val GOOD_TOKEN = "apns-good-token-it"
         const val BAD_TOKEN = "apns-bad-token-it"
+
+        /** Any token with this prefix is accepted, so an MCP test can own a unique device. */
+        const val GOOD_TOKEN_PREFIX = "apns-good-mcp-"
 
         /** Token whose send comes back *skipped*, i.e. the adapter is switched off. */
         const val DISABLED_TOKEN = "apns-disabled-adapter-token-it"
