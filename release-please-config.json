@@ -505,6 +505,12 @@
       "exclude-paths": [
         "openbank-markets/src/test"
       ]
+    },
+    "openbank-regulatory-obligations-watcher": {
+      "component": "regulatory-obligations-watcher",
+      "exclude-paths": [
+        "openbank-regulatory-obligations-watcher/src/test"
+      ]
     }
   }
 }
