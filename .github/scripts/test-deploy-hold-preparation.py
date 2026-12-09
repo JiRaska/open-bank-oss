@@ -6,11 +6,15 @@ import copy
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gatelib  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / ".github/scripts/check-deploy-holds.py"
@@ -33,9 +37,10 @@ class DeployHoldPreparationTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp.name)
-        subprocess.run(["git", "init", "-q", self.repo], check=True)
-        subprocess.run(["git", "-C", self.repo, "config", "user.email", "test@example.invalid"], check=True)
-        subprocess.run(["git", "-C", self.repo, "config", "user.name", "Test"], check=True)
+        self.git_env = gatelib.hermetic_git_env()
+        subprocess.run(["git", "init", "-q", self.repo], check=True, env=self.git_env)
+        subprocess.run(["git", "-C", self.repo, "config", "user.email", "test@example.invalid"], check=True, env=self.git_env)
+        subprocess.run(["git", "-C", self.repo, "config", "user.name", "Test"], check=True, env=self.git_env)
         self.write_rules()
         self.write(f"{SERVICE}/version.txt", "1.0.0\n")
         self.write(API_PATH, textwrap.dedent(f"""\
@@ -79,8 +84,8 @@ class DeployHoldPreparationTest(unittest.TestCase):
             """))
 
     def commit(self, message):
-        subprocess.run(["git", "-C", self.repo, "add", "."], check=True)
-        subprocess.run(["git", "-C", self.repo, "commit", "-qm", message], check=True)
+        subprocess.run(["git", "-C", self.repo, "add", "."], check=True, env=self.git_env)
+        subprocess.run(["git", "-C", self.repo, "commit", "-qm", message], check=True, env=self.git_env)
 
     def check(self):
         return subprocess.run(
