@@ -5,6 +5,8 @@ import importlib.util
 from pathlib import Path
 import unittest
 
+import yaml
+
 spec = importlib.util.spec_from_file_location("renderer", Path(__file__).with_name("render-retained-worker.py"))
 renderer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
@@ -44,6 +46,10 @@ class RetainedWorkerTest(unittest.TestCase):
         for key in ["QUARKUS_SCHEDULER_ENABLED", "OPENBANK_OUTBOX_DISPATCH_ENABLED", "OPENBANK_OUTBOX_RETENTION_ENABLED"]:
             self.assertEqual(env[key]["value"], "false")
         self.assertGreaterEqual(pod["terminationGracePeriodSeconds"], 60)
+        self.assertEqual(deployment["spec"]["strategy"], {
+            "type": "RollingUpdate",
+            "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+        })
         self.assertEqual(policy["spec"]["ingress"][0]["ports"], [{"protocol": "TCP", "port": 8085}])
 
     def test_legacy_worker_keeps_unversioned_polling(self):
@@ -58,9 +64,168 @@ class RetainedWorkerTest(unittest.TestCase):
         self.assertNotEqual(a["metadata"]["name"], b["metadata"]["name"])
         self.assertNotEqual(a["spec"]["selector"], b["spec"]["selector"])
 
+    def test_worker_opa_sidecar_uses_the_reviewed_digest_pin(self):
+        self.source["spec"]["template"]["spec"]["containers"].append({
+            "name": "opa", "image": "docker.io/openpolicyagent/opa:1.21.1", "args": ["run"],
+        })
+        deployment, _ = renderer.render(self.source, self.image)
+        opa = next(c for c in deployment["spec"]["template"]["spec"]["containers"]
+                   if c["name"] == "opa")
+        self.assertEqual(
+            opa,
+            {
+                "name": "opa",
+                "image": "docker.io/openpolicyagent/opa:1.21.1@sha256:"
+                         "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053",
+                "args": ["run"],
+            },
+        )
+
     def test_mutable_image_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "complete sha256"):
             renderer.render(self.source, "example.invalid/service:latest")
+
+
+class EnvironmentWorkerManifestTest(unittest.TestCase):
+    repo = Path(__file__).resolve().parents[2]
+    legacy_digest = "4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1"
+    candidate_digest = "b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae"
+    registry = "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service"
+
+    def setUp(self):
+        payments = self.repo / "openbank-infra/gitops/components/payments"
+        with (payments / "payments-services.yaml").open(encoding="utf-8") as stream:
+            self.api_documents = [doc for doc in yaml.safe_load_all(stream) if doc]
+        with (payments / "transaction-temporal-workers.yaml").open(encoding="utf-8") as stream:
+            self.worker_documents = [doc for doc in yaml.safe_load_all(stream) if doc]
+        self.rollout = self.one(self.api_documents, "Rollout", "transaction-service")
+        self.api_services = [
+            doc for doc in self.api_documents
+            if doc["kind"] == "Service" and doc["metadata"]["name"].startswith("transaction-service")
+        ]
+        self.workers = {
+            name: self.one(self.worker_documents, "Deployment", name)
+            for name in (
+                f"transaction-worker-legacy-{self.legacy_digest[:12]}",
+                f"transaction-worker-{self.candidate_digest[:12]}",
+            )
+        }
+
+    @staticmethod
+    def one(documents, kind, name):
+        matches = [
+            doc for doc in documents
+            if doc["kind"] == kind and doc["metadata"]["name"] == name
+        ]
+        if len(matches) != 1:
+            raise AssertionError(f"expected one {kind}/{name}, found {len(matches)}")
+        return matches[0]
+
+    @staticmethod
+    def container(workload):
+        return next(c for c in workload["spec"]["template"]["spec"]["containers"]
+                    if c["name"] == "transaction-service")
+
+    @staticmethod
+    def env(workload):
+        return {entry["name"]: entry.get("value") for entry in
+                EnvironmentWorkerManifestTest.container(workload)["env"]}
+
+    def test_environment_retains_two_immutable_workers_and_api_only_rollout(self):
+        expected = {
+            f"transaction-worker-legacy-{self.legacy_digest[:12]}": (
+                f"{self.registry}@sha256:{self.legacy_digest}", self.legacy_digest, True,
+            ),
+            f"transaction-worker-{self.candidate_digest[:12]}": (
+                f"{self.registry}@sha256:{self.candidate_digest}", self.candidate_digest, False,
+            ),
+        }
+        self.assertEqual(set(self.workers), set(expected))
+        api_pod = self.rollout["spec"]["template"]["spec"]
+        for name, (image, digest, legacy) in expected.items():
+            with self.subTest(worker=name):
+                worker = self.workers[name]
+                selector = worker["spec"]["selector"]["matchLabels"]
+                pod = worker["spec"]["template"]["spec"]
+                labels = worker["spec"]["template"]["metadata"]["labels"]
+                annotations = worker["spec"]["template"]["metadata"]["annotations"]
+                self.assertEqual(self.container(worker)["image"], image)
+                self.assertEqual(annotations["openbank.tech/worker-image-digest"], digest)
+                self.assertEqual(selector, {renderer.APP_LABEL: name})
+                self.assertEqual(labels[renderer.APP_LABEL], name)
+                self.assertEqual(labels["app.kubernetes.io/component"], "temporal-worker")
+                self.assertEqual(worker["spec"]["replicas"], 1)
+                self.assertEqual(worker["spec"]["strategy"], {
+                    "type": "RollingUpdate",
+                    "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+                })
+                self.assertGreaterEqual(pod["terminationGracePeriodSeconds"], 60)
+                self.assertEqual(pod["volumes"], api_pod["volumes"])
+                worker_opa = next(c for c in pod["containers"] if c["name"] == "opa")
+                api_opa = copy.deepcopy(next(c for c in api_pod["containers"] if c["name"] == "opa"))
+                api_opa["image"] = (
+                    "docker.io/openpolicyagent/opa:1.21.1@sha256:"
+                    "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
+                )
+                self.assertEqual(worker_opa, api_opa)
+                self.assertIn({"name": "management", "containerPort": 8085},
+                              self.container(worker)["ports"])
+                values = self.env(worker)
+                self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_ENABLED"], "true")
+                self.assertEqual(values["OPENBANK_TEMPORAL_TASK_QUEUE"], "openbank-payment-execution")
+                for key in ("QUARKUS_SCHEDULER_ENABLED", "OPENBANK_OUTBOX_DISPATCH_ENABLED",
+                            "OPENBANK_OUTBOX_RETENTION_ENABLED"):
+                    self.assertEqual(values[key], "false")
+                self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED"],
+                                 "false" if legacy else "true")
+                if legacy:
+                    self.assertNotIn("OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID", values)
+                else:
+                    self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME"],
+                                     "payment-execution")
+                    self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)
+
+        # Preparation never advances or reconfigures the mixed API/worker Rollout.
+        self.assertEqual(self.container(self.rollout)["image"], f"{self.registry}:sandbox-9e765663")
+        api_env = self.env(self.rollout)
+        self.assertNotIn("OPENBANK_TRANSACTION_WORKER_ENABLED", api_env)
+        self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")
+        self.assertNotIn("OPENBANK_OUTBOX_DISPATCH_ENABLED", api_env)
+
+    def test_worker_yaml_has_no_aliases_for_security_inventory(self):
+        text = (self.repo / "openbank-infra/gitops/components/payments" /
+                "transaction-temporal-workers.yaml").read_text(encoding="utf-8")
+        aliases = [token for token in yaml.scan(text)
+                   if isinstance(token, (yaml.AliasToken, yaml.AnchorToken))]
+        self.assertEqual(aliases, [])
+
+    def test_workers_are_not_api_endpoints_and_rollout_waits_for_owner(self):
+        self.assertEqual(len(self.api_services), 2)
+        for name, worker in self.workers.items():
+            with self.subTest(worker=name):
+                selector = worker["spec"]["selector"]["matchLabels"]
+                for service in self.api_services:
+                    self.assertNotEqual(service["spec"]["selector"][renderer.APP_LABEL],
+                                        selector[renderer.APP_LABEL])
+                policy = self.one(self.worker_documents, "NetworkPolicy", name)
+                self.assertEqual(policy["spec"]["podSelector"], {"matchLabels": selector})
+                self.assertEqual(policy["spec"]["policyTypes"], ["Ingress"])
+                self.assertEqual(policy["spec"]["ingress"], [{
+                    "from": [{"namespaceSelector": {"matchLabels": {
+                        "kubernetes.io/metadata.name": "observability",
+                    }}}],
+                    "ports": [{"protocol": "TCP", "port": 8085}],
+                }])
+        canary = self.rollout["spec"]["strategy"]["canary"]
+        self.assertEqual(canary["steps"][0], {"setWeight": 10})
+        self.assertEqual(canary["analysis"]["startingStep"], 1)
+
+        monitor_path = (self.repo / "openbank-infra/gitops/components/observability" /
+                        "podmonitor-openbank-services.yaml")
+        monitor = yaml.safe_load(monitor_path.read_text(encoding="utf-8"))
+        self.assertIn("payments", monitor["spec"]["namespaceSelector"]["matchNames"])
+        self.assertTrue(any(endpoint.get("port") == "management"
+                            for endpoint in monitor["spec"]["podMetricsEndpoints"]))
 
 
 if __name__ == "__main__":

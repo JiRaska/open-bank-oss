@@ -732,13 +732,22 @@ workers independently of HTTP rollout completion. Payment executions are PINNED;
 routing rollback affects new starts and does not authorize moving incompatible
 histories or resetting completed financial effects.
 
-Retained workers inherit the reviewed environment pod template and existing secret
-references. They use distinct selectors, receive no API Service traffic, and admit
-only management traffic from observability. Schedulers and outbox dispatch/retention
-are disabled; API replicas remain responsible for dispatching committed outbox rows.
-The renderer writes no credentials and applies no resources. Environment-specific
-output stays private. Verify egress permissions, workload identity, policy mounts,
-management scraping and pollers before activating routing.
+The sandbox GitOps source retains one immutable unversioned SDK 1.25.1 worker
+(`sandbox-9e765663`, digest `4098cd84…4305d1`) and adds one versioned SDK 1.40
+worker (`sandbox-cb1141ed`, build ID `b776da75…f9c5ae`) alongside an API-only
+Rollout paused before its first weight change. Both worker Deployments copy the
+reviewed API pod environment, secret references, volumes and workload identity.
+They add no outbound call, credential, OIDC role, Kafka topic/ACL, event schema
+or business listener; existing identity, authorization, TLS/OPA and egress
+NetworkPolicies remain the controls for those copied dependencies.
+
+Distinct selectors keep both workers out of API Service endpoints. Their only
+worker-specific ingress admits observability to management port 8085. Schedulers
+and outbox dispatch/retention are disabled; API replicas remain responsible for
+dispatching committed outbox rows. The renderer writes no credentials and applies
+no resources. Live routing activation, API promotion, connectivity checks,
+management scraping, poller verification and drainage acceptance remain
+owner-only; this environment preparation executes none of them.
 
 Residual risk: manually deleting a retained image/Deployment can strand pinned
 executions. Require server-side drainage evidence before retirement, retain artifacts

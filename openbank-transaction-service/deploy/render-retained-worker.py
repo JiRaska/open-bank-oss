@@ -3,8 +3,9 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 """Render an independently retained worker from an environment's reviewed API pod template.
 
-Never applies resources. Environment-specific output belongs in the private deployment
-configuration, not in this public repository. Requires PyYAML.
+Never applies resources or performs garbage collection. Commit generated output to the
+reviewed environment GitOps source; for sandbox this is
+`openbank-infra/gitops/components/payments`. Requires PyYAML.
 """
 import argparse
 import copy
@@ -15,6 +16,15 @@ import yaml
 
 
 APP_LABEL = "app.kubernetes.io/name"
+OPA_IMAGE = (
+    "docker.io/openpolicyagent/opa:1.21.1@sha256:"
+    "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
+)
+
+
+class NoAliasSafeDumper(yaml.SafeDumper):
+    def ignore_aliases(self, data):
+        return True
 
 
 def render(source, image, legacy=False):
@@ -34,6 +44,9 @@ def render(source, image, legacy=False):
     for key in ("rollouts-pod-template-hash", "pod-template-hash"):
         labels.pop(key, None)
     containers = template["spec"]["containers"]
+    for sidecar in containers:
+        if sidecar["name"] == "opa":
+            sidecar["image"] = OPA_IMAGE
     main = [c for c in containers if c["name"] == "transaction-service"]
     if len(main) != 1:
         raise ValueError("source must contain exactly one transaction-service container")
@@ -66,7 +79,10 @@ def render(source, image, legacy=False):
         "metadata": {"name": name, "namespace": namespace, "labels": selector},
         "spec": {
             "replicas": 1, "selector": {"matchLabels": selector},
-            "strategy": {"type": "Recreate"}, "template": template,
+            "strategy": {
+                "type": "RollingUpdate",
+                "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+            }, "template": template,
         },
     }
     # Workers poll outbound. Admit only observability on management; never expose the API listener.
@@ -101,7 +117,7 @@ def main():
         resources = render(matches[0], args.image, args.legacy)
     except (KeyError, ValueError) as error:
         parser.error(str(error))
-    yaml.safe_dump_all(resources, sys.stdout, sort_keys=False)
+    yaml.dump_all(resources, sys.stdout, Dumper=NoAliasSafeDumper, sort_keys=False)
 
 
 if __name__ == "__main__":
