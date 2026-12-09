@@ -785,6 +785,20 @@ is ready on V9, check the chain head, outbox, claim indexes and Kafka credential
 through GitOps and confirm that a new audited request reaches central audit with the same event ID
 and chain hash. A pause stops delivery while the writer continues to commit records.
 
+The V10 rollout follows `docs/runbooks/mcp-service-outbox-v2-cutover.md`. First verify the
+compatibility artifact and the literal `OPENBANK_OUTBOX_DISPATCH_ENABLED=false` on every serving
+pod, then wait out the two-minute claim lease and confirm that no active dispatch claim remains.
+Keep `MCP_TOOL_CALL_FACTS_ENABLED=false` while V10 creates `mcp_tool_call_outbox`: the migration
+must neither persist raw party identifiers nor emit the raw party Kafka key. Enabling shared
+dispatch and the customer fact stream is a separate reviewed change after the #17766 release
+conditions and the #18007 consumer, pseudonymisation, erasure and warehouse-retention controls
+are ready.
+
+The test scheduler remains disabled. Dispatcher integration tests opt in to dispatch through their
+own `QuarkusTestProfile`; there is no profile-wide `openbank.outbox.dispatch-enabled` override.
+This keeps the application default and the GitOps pause unambiguous without running a dispatcher
+in unrelated tests.
+
 The envelope identifies the tool, decision and outcome. Actor, delegation and session references
 use a keyed digest in an audit-specific domain. Discovery can include counts. Tool arguments,
 results, device or network identifiers and free-text refusal reasons are excluded. Configure the
