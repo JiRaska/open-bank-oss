@@ -182,3 +182,7 @@ Note the asymmetry with the card correction: **this one is not free.** The `Úč
 presets grant `ACCOUNT_READ_BALANCES` without `ACCOUNT_VIEW_DETAILS` — which is exactly why they
 could drill into the record. The preset catalog is corrected forward by a migration; grants already
 minted keep what they were given and lose the drill-down until the grantor re-shares.
+
+## Quarkus 4 test boundaries
+
+OpenAPI fixtures retain the Jackson 2 YAML dataformat as an explicit test dependency. Redis rate-limit tests use the Vert.x 5 core `Response` type returned by `RedisDataSource`; neither change alters the runtime contract.

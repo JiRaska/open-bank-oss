@@ -65,6 +65,7 @@ dependencies {
     // only that the edge agrees with itself (#2269). Replayed by
     // account-service's AccountPactFolderProviderVerificationTest on every PR.
     testImplementation(libs.pact.consumer)
+    testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml")
     // Synthesizes the customer JWT (party_id claim) @TestSecurity alone cannot set for a
     // quarkus-oidc-backed resource server — same mechanism openbank-mcp-service already uses.
     testImplementation(libs.quarkus.test.security.oidc)
