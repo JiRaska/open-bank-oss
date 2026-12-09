@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/JiRaska/open-bank-oss/compare/fraud-service-v0.20.1...fraud-service-v0.21.0) (2026-12-09)
+
+
+### Features
+
+* **fraud:** shadow MCP proposal verdicts and approval evidence ([#18031](https://github.com/JiRaska/open-bank-oss/issues/18031)) ([f93a644](https://github.com/JiRaska/open-bank-oss/commit/f93a644cc72cdf2db7e7afa303e00bf0197b9759))
+
 ## [0.20.1](https://github.com/JiRaska/open-bank-oss/compare/fraud-service-v0.20.0...fraud-service-v0.20.1) (2026-12-03)
 
 

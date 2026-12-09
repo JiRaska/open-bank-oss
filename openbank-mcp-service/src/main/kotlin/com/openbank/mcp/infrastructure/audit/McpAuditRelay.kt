@@ -64,8 +64,10 @@ class McpAuditRelayRepository :
 
 @Startup
 @ApplicationScoped
-class McpAuditOutboxAge(override val repository: OutboxRepositoryV2, metrics: DomainMetrics) :
+class McpAuditOutboxAge(private val repo: McpAuditRelayRepository, metrics: DomainMetrics) :
     AbstractOutboxOldestAgeGauge(metrics) {
+    // Concrete type: the tool-call outbox is a second OutboxRepositoryV2 bean, so the interface is ambiguous.
+    override val repository: OutboxRepositoryV2 get() = repo
     override val service: String get() = "mcp"
 
     @PostConstruct

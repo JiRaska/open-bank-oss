@@ -315,6 +315,11 @@ openbao:
     - temporal/db
   unprovisioned:
     - kind: openbao
+      names: [keycloak/kyc-service]
+      reason: "dedicated openbank-kyc client secret is owner-provisioned before rollout; the required pod secret ref fails closed until the live client, exact ROLE_API grant and KV entry exist"
+      issue: 15723
+      review_by: 2027-01-08
+    - kind: openbao
       names: [keycloak/mcp-family-revocation]
       reason: "owner-provisioned HMAC subject key for the customers-realm family-revocation listener; until provisioned and rolled into Keycloak the listener emits only subject_ref=unkeyed and keyed replay/report verification remains blocked"
       issue: 16608

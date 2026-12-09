@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fraud-service
     app.kubernetes.io/part-of: fraud
   annotations:
-    openbank.tech/policy-checksum: "c7ce49b12a0cfa21"
+    openbank.tech/policy-checksum: "b066323ba20f61cd"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1002,6 +1002,15 @@ data:
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-services")
     	input.action == "fraud.score"
+    }
+
+    # Proposal approval evidence calls the SAME scoring route under delegation-service's dedicated
+    # client. The observation is persisted and returned as mcpShadow; this grant opens no new action
+    # and no customer-edge or summary access.
+    allowed_reasons contains "service-delegation-fraud-scoring" if {
+        input.principal.type == "HUMAN"
+        machine_named("service-account-openbank-delegation")
+        input.action == "fraud.score"
     }
 
     # Fail-closed veto for the customer-edge M2M identity on fraud.score (#3734). The
