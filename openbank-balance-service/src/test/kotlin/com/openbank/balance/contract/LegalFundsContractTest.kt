@@ -43,6 +43,23 @@ class LegalFundsContractTest {
     }
 
     @Test
+    fun `every legal route rejects missing credentials and denied identity`() {
+        val routes = listOf(
+            "/api/v1/balances/legal/proceedings/{proceedingsId}:",
+            "/api/v1/balances/legal/debits:",
+            "/api/v1/balances/legal/disbursements/{transactionId}/void-requests:",
+            "/api/v1/balances/legal/disbursements/{transactionId}/void-approvals:",
+        )
+        routes.forEach { route ->
+            val responses = openapi.substringAfter("  $route", "")
+                .substringBefore("\n  /api/", "")
+                .substringAfter("      responses:")
+            assertThat(responses).describedAs("%s rejects missing credentials", route).contains("        '401':")
+            assertThat(responses).describedAs("%s rejects denied identity", route).contains("        '403':")
+        }
+    }
+
+    @Test
     fun `money path legal posts require an idempotency key`() {
         val routes = listOf(
             "/api/v1/balances/legal/debits:",
