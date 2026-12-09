@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.openbank.legalprocess.isds.PostgresIsdsPoll
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.BadRequestException
@@ -138,6 +139,7 @@ internal class LegalInboxResource(
     @Consumes(MediaType.APPLICATION_JSON)
     @Authorize(action = "legal.inbox.court-notice.attest", resource = "#id")
     fun attestCourtNotice(@PathParam("id") id: UUID, request: CourtNoticeAttestationRequest?): Response = handle {
+        if (!ServiceAccountIdentity.isHumanStaff(identity)) throw ForbiddenException()
         val debtor = request?.debtorPartyId ?: throw BadRequestException()
         val revision = request.expectedRevision?.takeIf { it >= 0 } ?: throw BadRequestException()
         review.attestCourtNotice(id, operator(setOf(LEGAL_INTAKE)), debtor, revision)

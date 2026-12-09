@@ -16,6 +16,7 @@ class ProtectedAccountRequestTest {
     private val cz = BusinessCalendar.certis()
     private val party = UUID.randomUUID()
     private val at = Instant.parse("2026-12-01T09:00:00Z")
+    private val evidenceVersion = "v1:${"0".repeat(64)}"
 
     private fun notice(
         received: String = "2026-12-01",
@@ -93,7 +94,7 @@ class ProtectedAccountRequestTest {
         assertThatThrownBy { open("2026-11-30", notice()).proposeOpening("intake-c") }
             .isInstanceOf(SameMakerCheckerException::class.java)
         listOf("officer-a", "intake-c").forEach { who ->
-            assertThatThrownBy { pending().approveOpening(who, requireVerifiedNotice = false) }
+            assertThatThrownBy { pending().approveOpening(who, requireVerifiedNotice = false, evidenceVersion = null) }
                 .isInstanceOf(SameMakerCheckerException::class.java)
             assertThatThrownBy { pending().reject(who, "no", at) }.isInstanceOf(SameMakerCheckerException::class.java)
         }
@@ -105,12 +106,27 @@ class ProtectedAccountRequestTest {
             "2026-11-30",
             notice(verification = NoticeVerification.UNVERIFIED),
         ).proposeOpening("officer-a")
-        assertThatThrownBy { unverified.approveOpening("approver-b", requireVerifiedNotice = true) }
+        assertThatThrownBy { unverified.approveOpening("approver-b", requireVerifiedNotice = true, evidenceVersion = evidenceVersion) }
             .isInstanceOf(CourtNoticeUnverifiedException::class.java)
-        assertThat(unverified.approveOpening("approver-b", requireVerifiedNotice = false).status)
+        assertThat(unverified.approveOpening("approver-b", requireVerifiedNotice = false, evidenceVersion = null).status)
             .isEqualTo(ProtectedAccountRequestStatus.OPENING)
-        assertThat(pending().approveOpening("approver-b", requireVerifiedNotice = true).status)
+        assertThat(pending().approveOpening("approver-b", requireVerifiedNotice = true, evidenceVersion = evidenceVersion).status)
             .isEqualTo(ProtectedAccountRequestStatus.OPENING)
+    }
+
+    @Test
+    fun `verified approval requires and stores the exact evidence version`() {
+        listOf(null, "", " ").forEach { version ->
+            assertThatThrownBy {
+                pending().approveOpening("approver-b", requireVerifiedNotice = true, evidenceVersion = version)
+            }.isInstanceOf(CourtNoticeUnverifiedException::class.java)
+        }
+        val approved = pending().approveOpening(
+            "approver-b",
+            requireVerifiedNotice = true,
+            evidenceVersion = evidenceVersion,
+        )
+        assertThat(approved.approvalEvidenceVersion).isEqualTo(evidenceVersion)
     }
 
     @Test
@@ -155,13 +171,13 @@ class ProtectedAccountRequestTest {
     @Test
     fun `a pending withdrawal freezes progress, still escalates, and can be declined`() {
         val w = pending().requestWithdrawal("intake-z", "r", "d", at)
-        assertThatThrownBy { w.approveOpening("approver-b", true) }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy { w.approveOpening("approver-b", true, evidenceVersion) }.isInstanceOf(IllegalStateException::class.java)
         assertThat(w.escalateIfOverdue(LocalDate.parse("2026-12-08"), at)?.escalation?.reason)
             .isEqualTo(EscalationReason.ESTABLISHMENT_OVERDUE)
         val declined = w.declineWithdrawal("approver-b")
         assertThat(declined.pendingWithdrawal).isNull()
-        assertThat(declined.approveOpening("approver-b", true).status).isEqualTo(ProtectedAccountRequestStatus.OPENING)
-        val opening = pending().approveOpening("approver-b", true)
+        assertThat(declined.approveOpening("approver-b", true, evidenceVersion).status).isEqualTo(ProtectedAccountRequestStatus.OPENING)
+        val opening = pending().approveOpening("approver-b", true, evidenceVersion)
         assertThatThrownBy {
             opening.requestWithdrawal("intake-z", "r", "d", at)
         }.isInstanceOf(IllegalStateException::class.java)
@@ -169,7 +185,7 @@ class ProtectedAccountRequestTest {
 
     @Test
     fun `completion uses only the stored opened account, which cannot be replaced`() {
-        val opening = pending().approveOpening("approver-b", true)
+        val opening = pending().approveOpening("approver-b", true, evidenceVersion)
         assertThatThrownBy { opening.completeOpening(LocalDate.parse("2026-12-02"), null, at) }
             .isInstanceOf(IllegalStateException::class.java)
         val first = UUID.randomUUID()
@@ -185,7 +201,7 @@ class ProtectedAccountRequestTest {
         val other = UUID.randomUUID()
         val account = UUID.randomUUID()
         val discovered = Instant.parse("2026-12-02T10:00:00Z")
-        val done = pending().approveOpening("approver-b", true).recordOpenedAccount(account)
+        val done = pending().approveOpening("approver-b", true, evidenceVersion).recordOpenedAccount(account)
             .completeOpening(LocalDate.parse("2026-12-02"), other, discovered)
         assertThat(done.status).isEqualTo(ProtectedAccountRequestStatus.ESTABLISHED)
         assertThat(done.accountId).isEqualTo(account)
@@ -197,7 +213,7 @@ class ProtectedAccountRequestTest {
 
     @Test
     fun `opening after the deadline is flagged late, and only an approved request can complete`() {
-        val done = pending().approveOpening("approver-b", true).recordOpenedAccount(UUID.randomUUID())
+        val done = pending().approveOpening("approver-b", true, evidenceVersion).recordOpenedAccount(UUID.randomUUID())
             .completeOpening(LocalDate.parse("2026-12-08"), null, at)
         assertThat(done.establishedLate).isTrue()
         assertThat(done.courtsNotifyBy).isNull()

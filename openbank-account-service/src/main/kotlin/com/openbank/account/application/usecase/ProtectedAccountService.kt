@@ -6,6 +6,7 @@ package com.openbank.account.application.usecase
 
 import com.openbank.account.application.port.out.AccountRepository
 import com.openbank.account.application.port.out.CourtNoticeVerificationPort
+import com.openbank.account.application.port.out.CourtNoticeVerificationResult
 import com.openbank.account.application.port.out.ProtectedAccountChange
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
 import com.openbank.account.application.port.out.StatutoryCalendarPort
@@ -17,7 +18,9 @@ import com.openbank.account.domain.event.ProtectedAccountProposalRejectedEvent
 import com.openbank.account.domain.event.ProtectedAccountRequestedEvent
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.CourtNotice
+import com.openbank.account.domain.model.protectedaccount.CourtNoticeUnverifiedException
 import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
+import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.libs.domain.calendar.AccountingClock
@@ -120,37 +123,82 @@ class ProtectedAccountService(
     }
 
     /**
-     * Checker: approve, then open the NEW account and complete. Approval re-validates four-eyes
-     * and notice verification under the row lock. The opening uses an idempotency key derived from
-     * the request, so if the process dies between opening and completion, the approver repeating
-     * the call (status OPENING) resumes with the same account rather than opening a second one.
+     * Checker: approve, then open the NEW account and complete. Every external evidence call is
+     * outside the database row lock. Approval stores the exact evidence version, and both opening
+     * and completion repeat the query and compare it. Optimistic request versions prevent a fresh
+     * answer from being applied to a request that changed while that answer was in flight.
      */
     suspend fun approveOpening(id: UUID, checker: String): ProtectedAccountRequest {
-        val current = get(id)
-        val approved = if (current.status == ProtectedAccountRequestStatus.OPENING) {
-            check(current.approvedBy == checker) { "only the approver can resume an interrupted opening" }
-            current
+        var approved = get(id)
+        if (approved.status == ProtectedAccountRequestStatus.OPENING) {
+            check(approved.approvedBy == checker) { "only the approver can resume an interrupted opening" }
+            recheckApprovedEvidence(approved)
         } else {
-            requests.transition(id, serializeDebtor = false) { locked, _ ->
-                ProtectedAccountChange(locked.approveOpening(checker, requireVerifiedNotice), emptyList())
+            val fresh = freshEvidence(approved)
+            val expectedVersion = approved.version
+            approved = requests.transition(id, serializeDebtor = false) { locked, _ ->
+                check(locked.version == expectedVersion) { "protected-account request changed during evidence verification" }
+                ProtectedAccountChange(
+                    locked.approveOpening(checker, requireVerifiedNotice, fresh.evidenceVersion),
+                    emptyList(),
+                )
             }
         }
-        val opened = approved.openedAccountId ?: recordOpened(approved, opener.openVerified(approved, checker))
+
+        // Recheck immediately before the external opening, never inside a request-row transaction.
+        recheckApprovedEvidence(approved)
+        approved = unchangedSinceVerification(approved)
+        if (approved.openedAccountId == null) {
+            val accountId = opener.openVerified(approved, checker)
+            approved = recordOpened(approved, accountId)
+        }
+
+        // A correction after opening leaves OPENING + openedAccountId for incident handling; it can
+        // never complete while the approved evidence version differs from the current legal one.
+        recheckApprovedEvidence(approved)
+        approved = unchangedSinceVerification(approved)
         val today = accountingClock.today()
         val now = clock.instant()
+        val expectedVersion = approved.version
+        val opened = checkNotNull(approved.openedAccountId)
         return requests.transition(id, serializeDebtor = true) { locked, other ->
             if (locked.status == ProtectedAccountRequestStatus.ESTABLISHED) return@transition null
+            check(locked.version == expectedVersion) { "protected-account request changed during final evidence verification" }
             check(locked.openedAccountId == opened) { "opened account changed under the completion" }
             val done = locked.completeOpening(today, other, now)
             ProtectedAccountChange(done, establishedEvents(done, now))
         }
     }
 
-    private suspend fun recordOpened(request: ProtectedAccountRequest, accountId: UUID): UUID {
-        requests.transition(request.id, serializeDebtor = false) { locked, _ ->
-            ProtectedAccountChange(locked.recordOpenedAccount(accountId), emptyList())
+    private suspend fun recordOpened(
+        request: ProtectedAccountRequest,
+        accountId: UUID,
+    ): ProtectedAccountRequest = requests.transition(request.id, serializeDebtor = false) { locked, _ ->
+        check(locked.version == request.version) { "protected-account request changed while the account was opening" }
+        ProtectedAccountChange(locked.recordOpenedAccount(accountId), emptyList())
+    }
+
+    private suspend fun unchangedSinceVerification(expected: ProtectedAccountRequest): ProtectedAccountRequest =
+        get(expected.id).also {
+            check(it.version == expected.version) { "protected-account request changed during evidence verification" }
         }
-        return accountId
+
+    private suspend fun freshEvidence(request: ProtectedAccountRequest): CourtNoticeVerificationResult {
+        if (!requireVerifiedNotice) return CourtNoticeVerificationResult(NoticeVerification.UNVERIFIED)
+        val notice = checkNotNull(request.courtNotice)
+        val fresh = verification.verify(notice.sourceMessageId, notice.reference, request.partyId)
+        if (fresh.verification != NoticeVerification.VERIFIED || fresh.evidenceVersion.isNullOrBlank()) {
+            throw CourtNoticeUnverifiedException(request.id)
+        }
+        return fresh
+    }
+
+    private suspend fun recheckApprovedEvidence(request: ProtectedAccountRequest) {
+        if (!requireVerifiedNotice) return
+        val approvedVersion = request.approvalEvidenceVersion
+        if (approvedVersion.isNullOrBlank() || freshEvidence(request).evidenceVersion != approvedVersion) {
+            throw CourtNoticeUnverifiedException(request.id)
+        }
     }
 
     suspend fun get(id: UUID): ProtectedAccountRequest =
@@ -199,7 +247,7 @@ class ProtectedAccountService(
             enforcedAccount = input.enforcedAccount,
             recordedBy = recorder,
             sourceMessageId = input.sourceMessageId,
-            verification = verification.verify(input.sourceMessageId, input.reference, debtor),
+            verification = verification.verify(input.sourceMessageId, input.reference, debtor).verification,
         )
     }
 

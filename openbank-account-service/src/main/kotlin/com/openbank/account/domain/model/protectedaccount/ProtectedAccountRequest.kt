@@ -54,6 +54,8 @@ data class ProtectedAccountRequest(
     val createdAt: Instant,
     val proposedBy: String? = null,
     val approvedBy: String? = null,
+    /** Exact legal-evidence snapshot approved for this opening; never part of the historical notice. */
+    val approvalEvidenceVersion: String? = null,
     val lastRejection: Rejection? = null,
     /** A withdrawal recorded by one identity and not yet confirmed by a second one. */
     val pendingWithdrawal: WithdrawalRequest? = null,
@@ -116,21 +118,31 @@ data class ProtectedAccountRequest(
     }
 
     /**
-     * Checker: approve the opening. Re-validates everything that can have changed since the
-     * proposal: four-eyes, and — when [requireVerifiedNotice] — that the court notice was matched
-     * to a genuine inbound data-box message. Moves to OPENING; the account is opened next.
+     * Checker: approve the opening against a fresh legal-evidence result. Re-validates everything
+     * that can have changed since the proposal: four-eyes, the court notice and — when verification
+     * is required — the nonblank opaque version of its exact reviewed evidence snapshot.
      */
-    fun approveOpening(by: String, requireVerifiedNotice: Boolean): ProtectedAccountRequest {
+    fun approveOpening(
+        by: String,
+        requireVerifiedNotice: Boolean,
+        evidenceVersion: String?,
+    ): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
             "protected-account request $id cannot be approved from $status"
         }
         check(pendingWithdrawal == null) { "protected-account request $id has a pending withdrawal" }
         fourEyesViolation(by)?.let { throw SameMakerCheckerException(id, it) }
         val notice = checkNotNull(courtNotice)
-        if (requireVerifiedNotice && notice.verification != NoticeVerification.VERIFIED) {
+        if (requireVerifiedNotice &&
+            (notice.verification != NoticeVerification.VERIFIED || evidenceVersion.isNullOrBlank())
+        ) {
             throw CourtNoticeUnverifiedException(id)
         }
-        return copy(status = ProtectedAccountRequestStatus.OPENING, approvedBy = by)
+        return copy(
+            status = ProtectedAccountRequestStatus.OPENING,
+            approvedBy = by,
+            approvalEvidenceVersion = evidenceVersion?.takeIf { it.isNotBlank() },
+        )
     }
 
     /** Persist the account the opening use case returned, before completing. */

@@ -4,6 +4,7 @@
 package com.openbank.legalprocess.review
 
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.BadRequestException
@@ -35,11 +36,22 @@ internal class CourtNoticeVerificationResource(
             throw BadRequestException()
         }
         val subject = identity.principal.name
-        if (subject.isBlank()) throw ForbiddenException()
-        val verification = review.courtNoticeVerification(sourceMessageId, courtReference, debtorPartyId, subject)
-        return Response.ok(mapOf("verification" to verification))
+        if (!ServiceAccountIdentity.isPrincipal(identity, ACCOUNT_SERVICE_PRINCIPAL) || subject.isBlank()) {
+            throw ForbiddenException()
+        }
+        val result = review.courtNoticeVerification(sourceMessageId, courtReference, debtorPartyId, subject)
+        return Response.ok(
+            mapOf(
+                "verification" to result.verification,
+                "evidenceVersion" to result.evidenceVersion,
+            ),
+        )
             .header("Cache-Control", "no-store")
             .header("X-Content-Type-Options", "nosniff")
             .build()
+    }
+
+    private companion object {
+        const val ACCOUNT_SERVICE_PRINCIPAL = "service-account-openbank-account"
     }
 }

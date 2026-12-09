@@ -16,14 +16,18 @@ import java.util.UUID
 
 class LegalProcessCourtNoticeAdapterTest {
     private val debtor = UUID.randomUUID()
+    private val evidenceVersion = "v1:${"0".repeat(64)}"
 
     @Test
-    fun `only an exact verified response verifies the requested notice`(): Unit = runBlocking {
-        val client = FakeLegalProcessRestClient(Uni.createFrom().item(CourtNoticeVerificationDto("VERIFIED")))
+    fun `only an exact verified response with an evidence version verifies the requested notice`(): Unit = runBlocking {
+        val client = FakeLegalProcessRestClient(
+            Uni.createFrom().item(CourtNoticeVerificationDto("VERIFIED", evidenceVersion)),
+        )
 
         val result = LegalProcessCourtNoticeAdapter(client).verify("message-1", "REF-1", debtor)
 
-        assertEquals(NoticeVerification.VERIFIED, result)
+        assertEquals(NoticeVerification.VERIFIED, result.verification)
+        assertEquals(evidenceVersion, result.evidenceVersion)
         assertEquals("message-1", client.sourceMessageId)
         assertEquals("REF-1", client.courtReference)
         assertEquals(debtor, client.debtorPartyId)
@@ -32,10 +36,23 @@ class LegalProcessCourtNoticeAdapterTest {
     @Test
     fun `unknown blank and unverified responses stay unverified`(): Unit = runBlocking {
         listOf("UNVERIFIED", "verified", "TRUE", "", null).forEach { status ->
-            val client = FakeLegalProcessRestClient(Uni.createFrom().item(CourtNoticeVerificationDto(status)))
+            val client = FakeLegalProcessRestClient(Uni.createFrom().item(CourtNoticeVerificationDto(status, evidenceVersion)))
             assertEquals(
                 NoticeVerification.UNVERIFIED,
-                LegalProcessCourtNoticeAdapter(client).verify("message-1", "REF-1", debtor),
+                LegalProcessCourtNoticeAdapter(client).verify("message-1", "REF-1", debtor).verification,
+            )
+        }
+    }
+
+    @Test
+    fun `verified without a well formed evidence version fails closed`(): Unit = runBlocking {
+        listOf(null, "", " ", "v1:short", "v2:${"0".repeat(64)}").forEach { version ->
+            val client = FakeLegalProcessRestClient(
+                Uni.createFrom().item(CourtNoticeVerificationDto("VERIFIED", version)),
+            )
+            assertEquals(
+                NoticeVerification.UNVERIFIED,
+                LegalProcessCourtNoticeAdapter(client).verify("message-1", "REF-1", debtor).verification,
             )
         }
     }
@@ -46,7 +63,7 @@ class LegalProcessCourtNoticeAdapterTest {
             val client = FakeLegalProcessRestClient(Uni.createFrom().failure(failure))
             assertEquals(
                 NoticeVerification.UNVERIFIED,
-                LegalProcessCourtNoticeAdapter(client).verify("message-1", "REF-1", debtor),
+                LegalProcessCourtNoticeAdapter(client).verify("message-1", "REF-1", debtor).verification,
             )
         }
     }

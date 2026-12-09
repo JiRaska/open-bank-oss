@@ -6,6 +6,7 @@ package com.openbank.account.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.account.application.port.out.CourtNoticeVerificationPort
+import com.openbank.account.application.port.out.CourtNoticeVerificationResult
 import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
@@ -40,7 +41,10 @@ interface LegalProcessRestClient {
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class CourtNoticeVerificationDto(val verification: String? = null)
+data class CourtNoticeVerificationDto(
+    val verification: String? = null,
+    val evidenceVersion: String? = null,
+)
 
 /** Every absence, ambiguity, unexpected response and client failure remains UNVERIFIED. */
 @ApplicationScoped
@@ -50,16 +54,19 @@ class LegalProcessCourtNoticeAdapter(@RestClient private val client: LegalProces
         sourceMessageId: String,
         courtReference: String,
         debtorPartyId: UUID,
-    ): NoticeVerification = try {
+    ): CourtNoticeVerificationResult = try {
         val response = client.verify(sourceMessageId, courtReference, debtorPartyId).awaitSuspending()
-        if (response.verification == NoticeVerification.VERIFIED.name) {
-            NoticeVerification.VERIFIED
+        val evidenceVersion = response.evidenceVersion?.takeIf { EVIDENCE_VERSION.matches(it) }
+        if (response.verification == NoticeVerification.VERIFIED.name && evidenceVersion != null) {
+            CourtNoticeVerificationResult(NoticeVerification.VERIFIED, evidenceVersion)
         } else {
-            NoticeVerification.UNVERIFIED
+            CourtNoticeVerificationResult(NoticeVerification.UNVERIFIED)
         }
     } catch (_: WebApplicationException) {
-        NoticeVerification.UNVERIFIED
+        CourtNoticeVerificationResult(NoticeVerification.UNVERIFIED)
     } catch (_: ProcessingException) {
-        NoticeVerification.UNVERIFIED
+        CourtNoticeVerificationResult(NoticeVerification.UNVERIFIED)
     }
 }
+
+private val EVIDENCE_VERSION = Regex("^v1:[0-9a-f]{64}$")

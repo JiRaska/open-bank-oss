@@ -84,6 +84,9 @@ class ProtectedAccountRequestEntity {
     @Column(name = "approved_by")
     var approvedBy: String? = null
 
+    @Column(name = "court_notice_approval_evidence_version")
+    var approvalEvidenceVersion: String? = null
+
     @Column(name = "rejected_by")
     var rejectedBy: String? = null
 
@@ -167,6 +170,7 @@ class ProtectedAccountRequestEntity {
         createdAt = createdAt,
         proposedBy = proposedBy,
         approvedBy = approvedBy,
+        approvalEvidenceVersion = approvalEvidenceVersion,
         lastRejection = rejectedBy?.let { Rejection(it, checkNotNull(rejectionReason), checkNotNull(rejectedAt)) },
         pendingWithdrawal = withdrawalRequestedBy?.takeIf { withdrawalConfirmedBy == null }?.let {
             WithdrawalRequest(
@@ -208,6 +212,7 @@ class ProtectedAccountRequestEntity {
         noticeVerification = d.courtNotice?.verification
         proposedBy = d.proposedBy
         approvedBy = d.approvedBy
+        approvalEvidenceVersion = d.approvalEvidenceVersion
         rejectedBy = d.lastRejection?.by
         rejectionReason = d.lastRejection?.reason
         rejectedAt = d.lastRejection?.at

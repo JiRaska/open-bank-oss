@@ -5,6 +5,7 @@
 package com.openbank.account.integration
 
 import com.openbank.account.application.port.out.CourtNoticeVerificationPort
+import com.openbank.account.application.port.out.CourtNoticeVerificationResult
 import com.openbank.account.application.port.out.DirectoryPage
 import com.openbank.account.application.port.out.DirectoryParty
 import com.openbank.account.application.port.out.PartyDirectoryPort
@@ -23,6 +24,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigInteger
 import java.sql.Timestamp
@@ -59,11 +61,20 @@ class StubPartyDirectory : PartyDirectoryPort {
     }
 }
 
+const val TEST_EVIDENCE_VERSION = "v1:0000000000000000000000000000000000000000000000000000000000000000"
+const val OTHER_EVIDENCE_VERSION = "v1:1111111111111111111111111111111111111111111111111111111111111111"
+
 @Alternative
 @ApplicationScoped
 class VerifiedCourtNotice : CourtNoticeVerificationPort {
+    @Volatile
+    var result: NoticeVerification = NoticeVerification.VERIFIED
+
+    @Volatile
+    var evidenceVersion: String? = TEST_EVIDENCE_VERSION
+
     override suspend fun verify(sourceMessageId: String, courtReference: String, debtorPartyId: UUID) =
-        NoticeVerification.VERIFIED
+        CourtNoticeVerificationResult(result, evidenceVersion)
 }
 
 /**
@@ -98,8 +109,17 @@ class ProtectedAccountApiIT {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var courtNotices: VerifiedCourtNotice
+
     private val db get() = ProtectedAccountDb(dataSource)
     private val today = LocalDate.now(ZoneId.of("Europe/Prague"))
+
+    @BeforeEach
+    fun resetCourtNoticeVerification() {
+        courtNotices.result = NoticeVerification.VERIFIED
+        courtNotices.evidenceVersion = TEST_EVIDENCE_VERSION
+    }
 
     @Test
     @TestSecurity(user = "legal-multi", roles = [INTAKE, OFFICER, APPROVER])
@@ -161,13 +181,161 @@ class ProtectedAccountApiIT {
     @TestSecurity(user = "legal-approver", roles = [APPROVER])
     @OidcSecurity(
         claims = [
-            Claim(
-                key = "azp",
-                value = UI,
-            ), Claim(
-                key = "preferred_username",
-                value = "legal-approver",
-            ), Claim(key = "sub", value = "legal-approver"),
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `approval rechecks evidence which changed from verified to unverified after intake`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        courtNotices.result = NoticeVerification.UNVERIFIED
+
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(409)
+
+        assertThat(db.status(id)).isEqualTo("PENDING_APPROVAL")
+        assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("0")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-recovery", roles = [INTAKE, OFFICER, APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-recovery"),
+            Claim(key = "sub", value = "legal-recovery"),
+        ],
+    )
+    fun `a transient verification outage is retryable after legal process recovers`() {
+        val party = UUID.randomUUID()
+        val id = json().body(requestBody(party)).post(PATH).then().statusCode(201)
+            .extract().jsonPath().getString("id")
+        courtNotices.result = NoticeVerification.UNVERIFIED
+        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(200)
+            .body("status", org.hamcrest.Matchers.equalTo("READY"))
+        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(422)
+
+        courtNotices.result = NoticeVerification.VERIFIED
+        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(200)
+            .body("courtNoticeVerification", org.hamcrest.Matchers.equalTo("VERIFIED"))
+        db.sql("UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-other' WHERE id = ?", UUID.fromString(id))
+        protectedRequest().post("$PATH/$id/proposal").then().statusCode(200)
+        db.sql("UPDATE protected_account_requests SET proposed_by = 'legal-other' WHERE id = ?", UUID.fromString(id))
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200)
+            .body("status", org.hamcrest.Matchers.equalTo("ESTABLISHED"))
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `an interrupted opening cannot resume after legal evidence becomes unverified`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        db.sql(
+            "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver' WHERE id = ?",
+            id,
+        )
+        courtNotices.result = NoticeVerification.UNVERIFIED
+
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(409)
+
+        assertThat(db.status(id)).isEqualTo("OPENING")
+        assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("0")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `resume refuses a corrected evidence version even when an account id is already stored`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        val opened = db.seedAccount(party)
+        db.sql(
+            "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver', " +
+                "opened_account_id = ? WHERE id = ?",
+            opened,
+            id,
+        )
+        courtNotices.evidenceVersion = OTHER_EVIDENCE_VERSION
+
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(409)
+
+        assertThat(db.status(id)).isEqualTo("OPENING")
+        assertThat(db.query("SELECT account_id FROM protected_account_requests WHERE id = ?", id)).isNull()
+        assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("1")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `resume refuses verified evidence without a version`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        db.sql(
+            "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver', " +
+                "court_notice_approval_evidence_version = NULL WHERE id = ?",
+            id,
+        )
+
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(409)
+
+        assertThat(db.status(id)).isEqualTo("OPENING")
+        assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("0")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `resume with the unchanged evidence version completes only the stored account`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        val opened = db.seedAccount(party)
+        db.sql(
+            "UPDATE protected_account_requests SET status = 'OPENING', approved_by = 'legal-approver', " +
+                "opened_account_id = ? WHERE id = ?",
+            opened,
+            id,
+        )
+
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200)
+
+        assertThat(db.status(id)).isEqualTo("ESTABLISHED")
+        assertThat(db.query("SELECT account_id FROM protected_account_requests WHERE id = ?", id))
+            .isEqualTo(opened.toString())
+        assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("1")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
         ],
     )
     fun `two concurrent openings for one debtor - both open, exactly one is reported to the courts`() {
@@ -517,13 +685,14 @@ class ProtectedAccountDb(private val dataSource: DataSource) {
             INSERT INTO protected_account_requests (id, party_id, debtor_legal_name, declared_no_other_protected_account,
                 requested_on, due_by, operational_due_by, status, court_notice_reference, court_notice_received_on,
                 court_notice_payer_account, court_notice_enforced_account, court_notice_recorded_by,
-                court_notice_source_message_id, court_notice_verification, proposed_by,
-                withdrawal_requested_by, withdrawal_reason, withdrawal_document_ref, withdrawal_requested_at, created_at)
+                court_notice_source_message_id, court_notice_verification, court_notice_approval_evidence_version,
+                proposed_by, withdrawal_requested_by, withdrawal_reason, withdrawal_document_ref, withdrawal_requested_at,
+                created_at)
             VALUES (?, ?, 'Jan Dlužník', true, ?, ?, ?, 'PENDING_APPROVAL', 'ref', ?, '123/0100', '456/0300',
-                'intake-x', ?, ?, 'legal-maker', ?, ?, ?, ?, now())
+                'intake-x', ?, ?, ?, 'legal-maker', ?, ?, ?, ?, now())
             """.trimIndent(),
             id, party, today, today.plusDays(9), today.plusDays(9), today, "dm-${UUID.randomUUID()}", verification,
-            withdrawalBy, withdrawalBy?.let { "debtor withdrew" }, withdrawalBy?.let { "doc-9" },
+            TEST_EVIDENCE_VERSION, withdrawalBy, withdrawalBy?.let { "debtor withdrew" }, withdrawalBy?.let { "doc-9" },
             withdrawalBy?.let { Timestamp(System.currentTimeMillis()) },
         )
     }

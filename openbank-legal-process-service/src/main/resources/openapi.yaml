@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.4.0
+  version: 1.5.0
 security:
   - operatorToken: []
 paths:
@@ -475,9 +475,16 @@ components:
     CourtNoticeVerification:
       type: object
       additionalProperties: false
-      required: [verification]
+      required: [verification, evidenceVersion]
       properties:
         verification: {type: string, enum: [VERIFIED, UNVERIFIED]}
+        evidenceVersion:
+          description: >-
+            Opaque digest of the exact reviewed evidence snapshot. VERIFIED always carries a
+            nonblank v1 digest; UNVERIFIED always carries null. Callers must compare the complete
+            value again before opening and before completing an account.
+          type: [string, "null"]
+          pattern: '^v1:[0-9a-f]{64}$'
     LegalBasis:
       type: string
       enum: [COURT_CIVIL_PROCEEDINGS, COURT_EXECUTOR, INSOLVENCY_ADMINISTRATOR, TAX_ADMINISTRATION,
