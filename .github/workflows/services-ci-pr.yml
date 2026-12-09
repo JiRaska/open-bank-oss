@@ -175,7 +175,7 @@ jobs:
           # `|| true` stops `set -e` from aborting — empty is valid (build nothing).
           CHANGED=$(echo "$CHANGED" | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' ' || true)
           # Emit both module-plan formats from the same validated changed-file set.
-          VERIFICATION=$(printf '%s\n' "${FILES:-}" | python3 .github/scripts/derive-verification-modules.py)
+          VERIFICATION=$(printf '%s\n' "${FILES:-}" | env -u FILES python3 .github/scripts/derive-verification-modules.py)
           printf '%s\n' "$VERIFICATION" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$VERIFICATION" | python3 .github/scripts/shard-verification-modules.py >> "$GITHUB_OUTPUT"
           echo "Modules to build: ${CHANGED:-<none>}"

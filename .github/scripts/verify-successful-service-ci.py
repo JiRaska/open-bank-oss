@@ -541,7 +541,7 @@ def _source_metadata_contract(
     detect = _detect_step(source)
     # Normalize only the reviewed sharding output addition to the original inline detector.
     legacy_detect = detect.replace(
-        'VERIFICATION=$(printf \'%s\\n\' "${FILES:-}" | python3 .github/scripts/derive-verification-modules.py)\nprintf \'%s\\n\' "$VERIFICATION" >> "$GITHUB_OUTPUT"\nprintf \'%s\\n\' "$VERIFICATION" | python3 .github/scripts/shard-verification-modules.py >> "$GITHUB_OUTPUT"',
+        'VERIFICATION=$(printf \'%s\\n\' "${FILES:-}" | env -u FILES python3 .github/scripts/derive-verification-modules.py)\nprintf \'%s\\n\' "$VERIFICATION" >> "$GITHUB_OUTPUT"\nprintf \'%s\\n\' "$VERIFICATION" | python3 .github/scripts/shard-verification-modules.py >> "$GITHUB_OUTPUT"',
         'printf \'%s\\n\' "${FILES:-}" | python3 .github/scripts/derive-verification-modules.py >> "$GITHUB_OUTPUT"',
     )
     if detect == _detect_step(current):
