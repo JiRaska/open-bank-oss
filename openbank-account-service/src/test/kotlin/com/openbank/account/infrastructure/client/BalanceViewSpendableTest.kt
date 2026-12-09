@@ -4,11 +4,10 @@
 
 package com.openbank.account.infrastructure.client
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 
 /**
@@ -24,7 +23,7 @@ import java.math.BigDecimal
  * against the old code, which also carried the field once balance-service started sending it.
  */
 class BalanceViewSpendableTest {
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     private fun dto(json: String): BalanceDto = mapper.readValue(json, BalanceDto::class.java)
 

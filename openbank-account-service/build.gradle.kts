@@ -26,6 +26,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
     implementation(libs.jackson.module.kotlin)
+    implementation(libs.jackson3.module.kotlin)
     implementation(libs.jackson.datatype.jsr310)
 
     implementation(libs.quarkus.smallrye.fault.tolerance)

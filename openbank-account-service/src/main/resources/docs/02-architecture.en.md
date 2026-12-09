@@ -251,3 +251,7 @@ receipts and outbox evidence. The shared type is framework-free; SQL immutabilit
 ## IBAN generation (#16748)
 
 Generated IBANs take their ISO 7064 check digits from the shared libs-domain `IbanCheckDigits.build`, which also re-validates the result through `Iban`. Output is unchanged; a spec fix in libs-domain now reaches every account opened.
+
+## Jackson mapper boundary
+
+CDI-injected mappers in the account repositories, passport adapter, Kafka publishers and party consumer use Jackson 3 (`tools.jackson.databind.ObjectMapper`), as required by Quarkus 4. Isolated Pact clients retain their explicit Jackson 2 mapper and Kotlin module; payload shapes and event contracts are unchanged.

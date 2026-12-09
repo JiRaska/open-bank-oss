@@ -4,12 +4,12 @@
 
 package com.openbank.account.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountEventPublisher
 import io.smallrye.reactive.messaging.kafka.Record
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
+import tools.jackson.databind.ObjectMapper
 
 @ApplicationScoped
 class KafkaAccountEventPublisher(

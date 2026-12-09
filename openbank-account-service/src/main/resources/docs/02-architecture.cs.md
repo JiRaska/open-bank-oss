@@ -149,3 +149,7 @@ Deklarovanými volajícími jsou pension-service a sdd-service; ani jeden nemá 
 ## Generování IBAN (#16748)
 
 Generované IBANy berou kontrolní číslice ISO 7064 ze sdíleného `IbanCheckDigits.build` v libs-domain, který výsledek znovu ověří přes `Iban`. Výstup se nemění; oprava specifikace v libs-domain se nyní projeví u každého nového účtu.
+
+## Hranice Jackson mapperů
+
+CDI-injektované mappery v account repozitářích, passport adaptéru, Kafka publisherech a party konzumentu používají Jackson 3 (`tools.jackson.databind.ObjectMapper`), jak vyžaduje Quarkus 4. Izolovaní Pact klienti ponechávají explicitní Jackson 2 mapper a Kotlin modul; tvary payloadů a event kontrakty se nemění.

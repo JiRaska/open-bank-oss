@@ -4,7 +4,6 @@
 
 package com.openbank.account.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.application.port.out.WithdrawalApprovalDecision
 import com.openbank.account.application.port.out.WithdrawalDecisionResult
@@ -23,6 +22,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.LockModeType
 import org.hibernate.reactive.mutiny.Mutiny.Session
+import tools.jackson.databind.ObjectMapper
 import java.time.OffsetDateTime
 import java.util.UUID
 

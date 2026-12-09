@@ -4,7 +4,6 @@
 
 package com.openbank.account.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.application.port.out.AccountRepository
 import com.openbank.account.application.port.out.GsftAccountRosterRepository
@@ -28,6 +27,7 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepositoryBase
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
