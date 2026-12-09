@@ -9,18 +9,23 @@ import com.openbank.fraud.application.port.out.CounterpartyKeyPort
 import com.openbank.fraud.application.port.out.FraudMetricsPort
 import com.openbank.fraud.application.port.out.FraudScoreRepository
 import com.openbank.fraud.application.port.out.FraudThresholdRepository
+import com.openbank.fraud.application.port.out.McpShadowSummary
 import com.openbank.fraud.application.port.out.MlModelPort
 import com.openbank.fraud.application.port.out.PayeeHistoryRepository
 import com.openbank.fraud.application.port.out.ScoredRecord
 import com.openbank.fraud.application.port.out.VelocityAggregateRepository
+import com.openbank.fraud.domain.mcp.McpProposalShadowRules
+import com.openbank.fraud.domain.mcp.McpProposalSignals
 import com.openbank.fraud.domain.model.FraudScore
 import com.openbank.fraud.domain.model.FraudVerdict
 import com.openbank.fraud.domain.model.ScoreRequest
 import com.openbank.fraud.domain.model.VelocityWindow
 import com.openbank.fraud.domain.rules.FraudRuleEngine
+import com.openbank.fraud.domain.rules.FraudThresholdSet
 import com.openbank.libs.domain.feature.FeatureValue
 import com.openbank.libs.domain.feature.OnlineFeatureStore
 import com.openbank.libs.domain.feature.PHASE1_FEATURES
+import com.openbank.libs.fincrime.InstructionOrigin
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -86,7 +91,8 @@ class FraudScoringService @Inject constructor(
     override suspend fun score(request: ScoreRequest): FraudScore {
         val enriched = enrichWithPayeeHistory(enrichWithVelocity(keyCounterparty(request)))
         val thresholds = thresholdRepo.findActive(Instant.now(clock)) // null -> engine fails closed (REVIEW)
-        val result = FraudRuleEngine.score(enriched, thresholds) // the ONLY thing that determines the verdict
+        val base = FraudRuleEngine.score(enriched, thresholds) // the ONLY ordinary-verdict input
+        val result = if (thresholds != null) scoreMcpProposal(enriched, base, thresholds) else base
         repository.save(enriched, result)
         recordAllowedPayee(enriched, result.verdict)
         metrics.recordVerdict(result.verdict, enriched.rail)
@@ -94,11 +100,47 @@ class FraudScoringService @Inject constructor(
         // ADR-0220 D3.5 (issue #2749): same fire-and-forget, side-effect-only slot as runShadow —
         // never affects the returned FraudScore.
         fraudHoldService.maybeRaise(enriched.accountId, result.verdict)
-        return result // byte-identical to rules-only
+        return result // ordinary verdict remains byte-identical to rules-only
     }
 
     override suspend fun reviewQueue(verdict: String, limit: Int): List<ScoredRecord> =
         repository.findRecentByVerdict(verdict, limit)
+
+    override suspend fun mcpShadowSummary(windowHours: Int): McpShadowSummary {
+        require(windowHours in 1..MAX_MCP_SUMMARY_HOURS) {
+            "windowHours must be between 1 and $MAX_MCP_SUMMARY_HOURS"
+        }
+        return repository.mcpShadowSummary(Instant.now(clock).minusSeconds(windowHours * SECONDS_PER_HOUR))
+    }
+
+    private suspend fun scoreMcpProposal(
+        request: ScoreRequest,
+        base: FraudScore,
+        thresholds: FraudThresholdSet,
+    ): FraudScore {
+        if (request.evidence.origin != InstructionOrigin.MCP_CLIENT_PROPOSAL) return base
+        val accountId = request.accountId ?: return base
+        val now = Instant.now(clock)
+        val previous = repository.countMcpProposals(accountId, now.minusSeconds(MCP_HISTORY_SECONDS))
+        val shadow = McpProposalShadowRules.assess(
+            McpProposalSignals(
+                amount = request.amount,
+                currency = request.currency,
+                newPayee = request.payeeKey?.let { request.isNewPayee },
+                proposalAgeSeconds = request.evidence.proposalAgeSeconds ?: return base,
+                previousProposals = previous.total,
+                previousNewPayees = previous.newPayees,
+            ),
+            thresholds,
+        )
+        return base.copy(mcpShadow = shadow)
+    }
+
+    private companion object {
+        const val SECONDS_PER_HOUR = 3600L
+        const val MCP_HISTORY_SECONDS = 24 * SECONDS_PER_HOUR
+        const val MAX_MCP_SUMMARY_HOURS = 90 * 24
+    }
 
     /**
      * ADR-0139 phase-1 shadow plane: compute the ML score from the online feature store and log it

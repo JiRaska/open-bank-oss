@@ -4,7 +4,9 @@
 
 package com.openbank.fraud.domain.model
 
+import com.openbank.fraud.domain.mcp.McpShadowAssessment
 import com.openbank.libs.fincrime.CounterpartyAccount
+import com.openbank.libs.fincrime.FraudRiskEvidence
 import com.openbank.libs.fincrime.InitiationChannel
 import com.openbank.libs.fincrime.InitiationMode
 import java.math.BigDecimal
@@ -61,6 +63,9 @@ data class ScoreRequest(
     val counterpartyRef: String? = null,
     val initiationMode: InitiationMode? = null,
     val channel: InitiationChannel? = null,
+    /** Typed origin evidence and server-derived synthetic taint for delegated customer proposals. */
+    val evidence: FraudRiskEvidence = FraudRiskEvidence(channel = channel),
+    val synthetic: Boolean = false,
 ) {
     /** The payee-history key: the typed [counterpartyRef] when sent, else the legacy [counterpartyId]. */
     val payeeKey: String? get() = counterpartyRef ?: counterpartyId?.toString()
@@ -79,4 +84,6 @@ data class FraudScore(
     val reasons: List<String>,
     val ruleVersion: String,
     val thresholdSetVersion: Int? = null,
+    /** Additive observation only; never participates in the ordinary verdict above. */
+    val mcpShadow: McpShadowAssessment? = null,
 )
