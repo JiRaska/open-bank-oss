@@ -245,9 +245,28 @@ confirm a context-linked SCA challenge in the bank app before a code is issued.
      advertises the adapter as its sole authorization server. The existing `/customer/mcp`
      resource continues to advertise the bank issuer and validate bank tokens. The adapter
      uses that existing resource for its internal DPoP-bound requests.
-   - The adapter's OAuth metadata (RFC 8414) advertises `mcp:balance:read` as the pilot
-     scope. On discovery and dispatch, the scope permits only `list_accounts` and
-     `get_balance` for accounts approved in the app. The internal Keycloak flow uses `openid`.
+   - **Hosted consent duration and permission profiles (proposed).** The external scopes are
+     `mcp:balance:read` and, when explicitly requested, `mcp:payment:propose`. The app shows
+     the requested permissions per account before the customer signs. With independent
+     consent enabled, the bank admits these exact DPoP-bound profiles for its named adapters:
+
+     | Bank-side scopes including `openid` | Signed lifecycle | Account selection |
+     | --- | --- | --- |
+     | `openid mcp:hosted:read:90d` | `hosted_read_90d` | Balance access on every selected account. |
+     | `openid mcp:hosted:read-propose:90d mcp:payment:propose` | `hosted_read_propose_90d` | Balance access on every selected account. Account details and payment proposals require explicit selection on each account. At least one account must allow proposals. |
+
+     Each new family has one absolute end, 90 days after activation following native SCA.
+     Signing out of the banking app does not end it. The bank issues access credentials for
+     at most five minutes and expires the refresh family after 30 days without a successful
+     rotation, or at the original 90-day end, whichever comes first. The signed
+     `openbank_mcp_grant_idle_seconds` claim identifies this policy on both credentials.
+     Revocation blocks renewal. The two-key client rotation in D1 leaves the signed profile and
+     account capabilities unchanged; both hosted E2E profiles exercise it after mobile logout.
+     Previously issued independent balance-only families without
+     the idle claim keep their original deadline and permissions. Adding proposal access
+     requires a new signed consent. Creating a proposal moves no money. Every payment still
+     requires its own transaction-bound SCA signature in the OpenBank app.
+     Rollout remains gated on issuer, authority, adapter and native disclosure verification.
 2. **A fresh passkey in the browser that started the flow.**
    - Every MCP client is bound per client to a dedicated authentication flow override with
      **no `auth-cookie` alternative**. That binding is the control.

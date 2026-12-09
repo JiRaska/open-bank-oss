@@ -9,7 +9,9 @@ import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.client.McpConnectScaReceiptClient
+import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_IDLE_SECONDS
 import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_MCP_GRANT_LIFECYCLE
+import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_PROPOSAL_LIFECYCLE
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
@@ -310,19 +312,31 @@ class McpConnectIssuerResource(
         link: StagedRequest,
         includeHosted: Boolean,
     ): McpConnectRequestStore.HostedRefreshBinding? {
-        require(link.lifecycle == null || includeHosted && link.lifecycle == HOSTED_MCP_GRANT_LIFECYCLE) {
+        require(
+            link.lifecycle == null ||
+                includeHosted &&
+                link.lifecycle in setOf(HOSTED_MCP_GRANT_LIFECYCLE, HOSTED_PROPOSAL_LIFECYCLE),
+        ) {
             "unsupported MCP grant lifecycle"
         }
         if (link.lifecycle == null) {
-            require(link.hostedRefresh == null) { "unexpected hosted refresh binding" }
+            require(link.hostedRefresh == null && link.idleTimeoutSeconds == null) {
+                "unexpected hosted refresh binding"
+            }
             return null
         }
         if (!hostedLifetimeEnabled) throw NotFoundException()
+        require(link.idleTimeoutSeconds == HOSTED_IDLE_SECONDS) { "invalid hosted inactivity policy" }
         val binding = requireNotNull(link.hostedRefresh) { "hosted refresh binding is required" }
         require(HOSTED_SUBJECT.matches(binding.subject) && REQUEST_REF.matches(binding.digest)) {
             "invalid hosted refresh binding"
         }
-        return McpConnectRequestStore.HostedRefreshBinding(binding.subject, binding.digest)
+        return McpConnectRequestStore.HostedRefreshBinding(
+            binding.subject,
+            binding.digest,
+            link.lifecycle,
+            link.idleTimeoutSeconds,
+        )
     }
 
     @POST
@@ -382,7 +396,11 @@ class McpConnectIssuerResource(
         rotation.validate()
         requireMcpConnectIdempotencyKey(idempotencyKey, rotation.refreshFamilyRef)
         val binding = McpConnectRequestStore.Binding(rotation.partyId, rotation.clientId, rotation.parJkt)
-        val current = McpConnectRequestStore.HostedRefreshBinding(rotation.subject, rotation.currentDigest)
+        val current = McpConnectRequestStore.HostedRefreshBinding(
+            rotation.subject,
+            rotation.currentDigest,
+            rotation.lifecycle,
+        )
         val receipt = store.rotateHostedRefresh(binding, rotation.refreshFamilyRef, current, rotation.nextDigest)
             ?: throw NotFoundException()
         return mapOf(
@@ -551,6 +569,7 @@ class McpConnectIssuerResource(
         val refreshFamilyRef: String? = null,
         val lifecycle: String? = null,
         val hostedRefresh: HostedRefresh? = null,
+        val idleTimeoutSeconds: Long? = null,
     ) {
         fun binding() = McpConnectRequestStore.Binding(partyId, clientId, parJkt)
     }
@@ -569,8 +588,12 @@ class McpConnectIssuerResource(
         val subject: String,
         val currentDigest: String,
         val nextDigest: String,
+        val lifecycle: String = HOSTED_MCP_GRANT_LIFECYCLE,
     ) {
         fun validate() {
+            require(lifecycle in setOf(HOSTED_MCP_GRANT_LIFECYCLE, HOSTED_PROPOSAL_LIFECYCLE)) {
+                "unsupported MCP grant lifecycle"
+            }
             require(clientId in HOSTED_BANK_ADAPTERS && JKT.matches(parJkt) && HOSTED_SUBJECT.matches(subject)) {
                 "invalid hosted refresh identity"
             }
