@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2](https://github.com/JiRaska/open-bank-oss/compare/kyc-service-v0.19.1...kyc-service-v0.19.2) (2026-12-09)
+
+
+### Security
+
+* **kyc:** authenticate sanctions and party calls as kyc-service's own client ([#18404](https://github.com/JiRaska/open-bank-oss/issues/18404)) ([9eb5538](https://github.com/JiRaska/open-bank-oss/commit/9eb5538f7b1a7f6945145a343b4e80d5b57a99af))
+
 ## [0.19.1](https://github.com/JiRaska/open-bank-oss/compare/kyc-service-v0.19.0...kyc-service-v0.19.1) (2026-11-13)
 
 

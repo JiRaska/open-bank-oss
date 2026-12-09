@@ -21,7 +21,7 @@ cases=[('governance-reader',['openbank-libs/governance/agents.yaml'],'charter'),
  ('root-readme',['README.md'],'readers:openbank-docs-truth-agent'),
  # authz-policy-auditor dropped: its only governance/ reference is a @TempDir fixture checkout
  # (PolicyScanAdapterTest mocks repoRoot() to the temp dir); its build copies prompts/ only.
- ('governance-rules',['openbank-libs/governance/rules.yaml'],'readers:openbank-docs-truth-agent,openbank-domestic-payment,openbank-fetch-broker,openbank-flaky-test-hunter,openbank-libs-runtime,openbank-sca-service,openbank-sdd-service'),
+ ('governance-rules',['openbank-libs/governance/rules.yaml'],'readers:openbank-docs-truth-agent,openbank-domestic-payment,openbank-fetch-broker,openbank-flaky-test-hunter,openbank-libs-runtime,openbank-regulatory-obligations-watcher,openbank-sca-service,openbank-sdd-service'),
  ('gitops-payments',['openbank-infra/gitops/components/payments/payments-services.yaml'],'readers:openbank-domestic-payment,openbank-mcp-service,openbank-sepa-instant,openbank-settlement-service'),
  # A real admin-ui reader survives the NIO root-probe narrowing via its string-template read.
  ('admin-ui-lion-quest',['openbank-admin-ui/public/lion-quest/embankment.json'],'readers:openbank-engagement-service,openbank-release-steward'),

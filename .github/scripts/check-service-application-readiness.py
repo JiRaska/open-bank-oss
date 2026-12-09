@@ -322,7 +322,9 @@ def check_component(root: Path, component: PurePosixPath, app: dict | None = Non
     with tempfile.TemporaryDirectory(prefix="service-readiness-cnpg-") as temp:
         rendered = Path(temp) / "resources.yaml"
         rendered.write_text(yaml.safe_dump_all([doc for _, doc in resources], sort_keys=False))
-        _, backup_findings = backup.check(Path(temp))
+        _, backup_findings = backup.check(
+            Path(temp), exemption_rules_root=root / COMPONENTS.parent
+        )
     errors += backup_findings
     return errors, bundle_generators
 

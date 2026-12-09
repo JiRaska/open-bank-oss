@@ -105,3 +105,16 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Outbound service identity
+
+| Edge | Keycloak client | Realm role |
+|---|---|---|
+| sanctions v1/v3 screening and party register read | `openbank-kyc` (named oidc-client `m2m`) | `ROLE_API` only |
+| case-coordinator case-open | shared `openbank-services` (default oidc-client) | unchanged |
+
+The dedicated secret arrives as `OIDC_M2M_CLIENT_SECRET` from `kyc-service-m2m-oidc` and is
+required. Before the pod rolls, the live client, its `ROLE_API` grant and KV
+`openbank/keycloak/kyc-service` must exist and the ExternalSecret must report `SecretSynced`;
+otherwise party reads and sanctions screening fail. Screening fails closed rather than producing
+a clear result. The complete owner-gated sequence is in runbook 0009.

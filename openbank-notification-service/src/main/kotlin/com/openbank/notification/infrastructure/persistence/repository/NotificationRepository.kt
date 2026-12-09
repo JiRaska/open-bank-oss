@@ -4,6 +4,8 @@
 
 package com.openbank.notification.infrastructure.persistence.repository
 
+import com.openbank.notification.domain.model.NotificationChannel
+import com.openbank.notification.domain.model.NotificationOutcome
 import com.openbank.notification.infrastructure.persistence.entity.NotificationEntity
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
@@ -19,6 +21,43 @@ class NotificationRepository : PanacheRepository<NotificationEntity> {
 
     fun findByDeduplicationKey(key: UUID): Uni<NotificationEntity?> = Panache.withSession {
         find("deduplicationKey", key).firstResult()
+    }
+
+    /**
+     * Recent accepted PUSH handoffs in one coalescing scope. A null [correlationScope] is the
+     * party-wide proposal window; lifecycle notices pass their connection (or party-client) id.
+     */
+    fun countRecentSentPushes(
+        partyId: UUID,
+        since: Instant,
+        excludeId: UUID,
+        templates: Set<String>,
+        correlationScope: UUID?,
+    ): Uni<Long> = Panache.withSession {
+        val query = "partyId = ?1 and status = ?2 and createdAt >= ?3 and notificationId <> ?4 " +
+            "and template in (?5) and channel = ?6"
+        if (correlationScope == null) {
+            count(
+                query,
+                partyId,
+                NotificationOutcome.SENT.name,
+                since,
+                excludeId,
+                templates,
+                NotificationChannel.PUSH.name,
+            )
+        } else {
+            count(
+                "$query and correlationId = ?7",
+                partyId,
+                NotificationOutcome.SENT.name,
+                since,
+                excludeId,
+                templates,
+                NotificationChannel.PUSH.name,
+                correlationScope,
+            )
+        }
     }
 
     /** Includes ambiguous provider handoffs; no terminal outcome has been committed for these rows. */

@@ -39,6 +39,8 @@ edge := {"service_account": true, "client_id": "openbank-edge", "type": "HUMAN",
 
 services_m2m := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR"]}
 
+delegation_m2m := {"service_account": true, "client_id": "openbank-delegation", "type": "HUMAN", "id": "service-account-openbank-delegation", "roles": ["ROLE_API"]}
+
 # --- the regressions this file exists to prevent ---
 
 test_edge_may_not_score_despite_matrix_grant if {
@@ -68,6 +70,14 @@ test_shared_m2m_no_longer_admitted_via_role_only_reason if {
 		with data.rules as rules_mock
 }
 
+test_delegation_m2m_may_score_via_its_own_identity if {
+	decision := rest.allow with input as {"principal": delegation_m2m, "action": "fraud.score"}
+		with data.rules as rules_mock
+	decision.allow == true
+	"service-delegation-fraud-scoring" in rest.allowed_reasons with input as {"principal": delegation_m2m, "action": "fraud.score"}
+		with data.rules as rules_mock
+}
+
 # --- what must keep working ---
 
 test_operator_may_score if {
@@ -93,6 +103,7 @@ test_machine_review_queue_denied if {
 	every principal in [
 		edge,
 		services_m2m,
+		delegation_m2m,
 		{"type": "HUMAN", "id": "unknown-marker", "roles": ["ROLE_OPERATOR"]},
 		{"type": "HUMAN", "id": "invalid-marker", "roles": ["ROLE_OPERATOR"], "service_account": "false"},
 		{"type": "HUMAN", "id": "renamed-machine", "roles": ["ROLE_OPERATOR"], "service_account": true},
