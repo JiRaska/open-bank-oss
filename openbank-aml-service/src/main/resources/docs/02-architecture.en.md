@@ -180,3 +180,7 @@ For `aml.case.created.v1` with `HIGH` or `CRITICAL` risk, the same durable outbo
 ## Account-service read (ADR-0319)
 
 The party-resolution sweep reads `GET /api/v1/accounts/{accountId}` through the client generated from account-service's own `openapi.yaml` (`openbank-client-account`), via its `AccountClient` facade. A 404 resolves to no owner silently; any other failure is logged and also resolves to no owner, so the row is retried on the next sweep.
+
+## Jackson mapper boundary
+
+All CDI-injected mappers in case services, monitoring loaders and scheduler, Kafka consumers and the outbox publisher use Jackson 3 (`tools.jackson.databind.ObjectMapper`), as required by Quarkus 4. The isolated account-ownership Pact client retains Jackson 2; payload shapes and event contracts are unchanged.

@@ -4,7 +4,6 @@
 
 package com.openbank.aml.infrastructure.scheduler
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.monitoring.MonitoringEvaluator
 import com.openbank.aml.application.monitoring.MonitoringPack
 import com.openbank.aml.application.port.`in`.AmlCaseUseCase
@@ -30,6 +29,7 @@ import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant

@@ -4,8 +4,6 @@
 
 package com.openbank.aml.infrastructure.monitoring
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.monitoring.MonitoringPack
 import com.openbank.aml.application.monitoring.PackRule
 import com.openbank.aml.domain.monitoring.CountFeatureDefinition
@@ -20,6 +18,8 @@ import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Compiles the monitoring pack from data files with the ADR-0354 kernel (ADR-0371 §3).
@@ -101,7 +101,7 @@ class MonitoringPackLoader(
                 FincrimeVocabularyJson.compile(severitiesJson),
             )
             // The rules are read back from the kernel's own canonical form, not from the source text.
-            val rules = objectMapper.readTree(compiled.canonicalJson)["rules"].map { rule ->
+            val rules = objectMapper.readTree(compiled.canonicalJson)["rules"].values().map { rule ->
                 val feature = rule["feature"]
                 PackRule(
                     id = rule["id"].textValue(),
@@ -130,7 +130,7 @@ class MonitoringPackLoader(
             val counterScheme = root["counterScheme"]
             exact(counterScheme, setOf("id", "revision"))
             require(root["features"].isArray) { "features must be an array" }
-            return root["features"].map { feature ->
+            return root["features"].values().map { feature ->
                 exact(feature, FEATURE_FIELDS)
                 require(feature["revision"].isInt && feature["windowSeconds"].isIntegralNumber) { "expected integers" }
                 CountFeatureDefinition(
@@ -149,7 +149,7 @@ class MonitoringPackLoader(
 
         private fun exact(node: JsonNode?, expected: Set<String>) {
             require(node != null && node.isObject) { "expected an object" }
-            require(node.fieldNames().asSequence().toSet() == expected) { "unknown or missing feature fields" }
+            require(node.propertyNames().asSequence().toSet() == expected) { "unknown or missing feature fields" }
         }
 
         private fun text(node: JsonNode): String {

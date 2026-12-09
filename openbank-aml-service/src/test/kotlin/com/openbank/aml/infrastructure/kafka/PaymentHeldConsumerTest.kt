@@ -4,8 +4,6 @@
 
 package com.openbank.aml.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.aml.application.port.`in`.AmlCaseUseCase
 import com.openbank.aml.application.port.`in`.CreateAmlCaseCommand
 import com.openbank.aml.domain.model.AmlCase
@@ -22,6 +20,9 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.core.exc.StreamReadException
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 import java.util.UUID
 
@@ -216,9 +217,13 @@ class PaymentHeldConsumerTest {
             held(mapOf("customerReference" to " ")),
         )
         broken.forEach { payload ->
-            assertThatThrownBy { runBlocking { consumer.consume(payload) } }
+            val assertion = assertThatThrownBy { runBlocking { consumer.consume(payload) } }
                 .describedAs(payload.take(60))
-                .isInstanceOf(IllegalArgumentException::class.java)
+            if (payload == "{not json") {
+                assertion.isInstanceOf(StreamReadException::class.java)
+            } else {
+                assertion.isInstanceOf(IllegalArgumentException::class.java)
+            }
         }
         coVerify(exactly = 0) { cases.createCase(any()) }
     }

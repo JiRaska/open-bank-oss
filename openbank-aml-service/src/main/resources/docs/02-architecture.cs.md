@@ -180,3 +180,7 @@ Událost `aml.case.created.v1` s rizikem `HIGH` nebo `CRITICAL` se ze stejného 
 ## Čtení z account-service (ADR-0319)
 
 Sweep rozlišení strany čte `GET /api/v1/accounts/{accountId}` přes klienta generovaného z vlastního `openapi.yaml` account-service (`openbank-client-account`) a jeho fasádu `AccountClient`. 404 tiše znamená neznámého vlastníka; každé jiné selhání se zaloguje a také znamená neznámého vlastníka, takže se řádek zkusí znovu při dalším sweepu.
+
+## Hranice Jackson mapperů
+
+Všechny CDI-injektované mappery v case službách, monitoring loaderech a scheduleru, Kafka konzumentech a outbox publisheru používají Jackson 3 (`tools.jackson.databind.ObjectMapper`), jak vyžaduje Quarkus 4. Izolovaný account-ownership Pact klient ponechává Jackson 2; tvary payloadů a event kontrakty se nemění.

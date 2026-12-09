@@ -4,7 +4,6 @@
 
 package com.openbank.aml.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.onboarding.OnboardingScreening
 import com.openbank.aml.application.port.`in`.AmlCaseUseCase
 import com.openbank.aml.application.port.out.AmlCaseRepository
@@ -13,6 +12,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -78,7 +78,7 @@ class PartyEventConsumer(
         }
     }
 
-    private suspend fun handleCreated(partyId: UUID?, node: com.fasterxml.jackson.databind.JsonNode, payload: String) {
+    private suspend fun handleCreated(partyId: UUID?, node: tools.jackson.databind.JsonNode, payload: String) {
         val partyType = node.path("partyType").asText("")
         if (partyType !in SCREENED_PARTY_TYPES) {
             log.debugf("[party-events-in] PARTY_CREATED for party type '%s' is not screened here, skipping", partyType)

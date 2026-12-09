@@ -4,11 +4,11 @@
 
 package com.openbank.aml.infrastructure.monitoring
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.domain.monitoring.CounterScheme
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 import java.math.BigDecimal
 import java.time.Instant

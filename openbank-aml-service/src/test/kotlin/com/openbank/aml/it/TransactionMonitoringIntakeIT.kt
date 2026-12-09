@@ -4,7 +4,6 @@
 
 package com.openbank.aml.it
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.port.out.AccountPartyPort
 import com.openbank.aml.application.port.out.MovementCountQuery
 import com.openbank.aml.application.port.out.MovementCounterReader
@@ -28,6 +27,7 @@ import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
