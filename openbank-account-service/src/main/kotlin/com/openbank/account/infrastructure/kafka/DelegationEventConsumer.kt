@@ -4,8 +4,8 @@
 
 package com.openbank.account.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.ApprovalGroupRevisionRepository
 import com.openbank.account.application.port.out.DelegationProjectionRepository
 import com.openbank.account.domain.model.ApprovalGroupRevision
@@ -73,8 +73,8 @@ class DelegationEventConsumer(
     private fun parseApprovalGroup(node: JsonNode): ApprovalGroupRevision? = runCatching {
         val members = node.path("members")
             .takeIf(JsonNode::isArray)
-            ?.map { UUID.fromString(it.asText()) }
-            ?.toSet()
+            ?.values()
+            ?.mapTo(mutableSetOf()) { UUID.fromString(it.asText()) }
             ?: return null
         ApprovalGroupRevision(
             groupId = UUID.fromString(node.path("aggregateId").asText()),
