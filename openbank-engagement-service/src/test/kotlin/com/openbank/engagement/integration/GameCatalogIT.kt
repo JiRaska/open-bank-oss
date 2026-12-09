@@ -147,7 +147,7 @@ class GameCatalogIT {
                 val document = mapper.valueToTree<tools.jackson.databind.node.ObjectNode>(before)
                 val level = document.path("levels").first { it.path("id").asText() == "embankment" }
                     as tools.jackson.databind.node.ObjectNode
-                level.set<tools.jackson.databind.JsonNode>("content", content)
+                level.set("content", content)
                 for (path in listOf("/api/v1/game/admin/catalog", "/api/v1/game/admin/drafts")) {
                     given().contentType("application/json").body(document.toString()).put(path).then().statusCode(400)
                 }
@@ -157,7 +157,7 @@ class GameCatalogIT {
             val document = mapper.valueToTree<tools.jackson.databind.node.ObjectNode>(before)
             val level = document.path("levels").first { it.path("id").asText() == "embankment" }
                 as tools.jackson.databind.node.ObjectNode
-            level.set<tools.jackson.databind.JsonNode>("content", content)
+            level.set("content", content)
             given().contentType("application/json").body(document.toString())
                 .put("/api/v1/game/admin/catalog").then().statusCode(400)
             assertThat(games.catalog()).isEqualTo(before)

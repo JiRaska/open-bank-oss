@@ -49,7 +49,7 @@ class C0200MapperTest {
     fun `every preview row uses a verified C 02_00_a TREA coordinate`() {
         val fixture = "/eba/reporting-framework-4.2-corep-coordinates.json"
         val expectedRows = requireNotNull(javaClass.getResourceAsStream(fixture)).use {
-            ObjectMapper().readTree(it)["tables"]["c_02.00.a"].fieldNames().asSequence().toList()
+            ObjectMapper().readTree(it)["tables"]["c_02.00.a"].properties().map { it.key }.asSequence().toList()
         }
         val preview = C0200Mapper.map(result(), asOf)
 

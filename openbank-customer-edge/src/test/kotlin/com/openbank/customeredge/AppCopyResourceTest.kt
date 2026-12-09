@@ -24,7 +24,7 @@ class AppCopyResourceTest {
         val response = resource.copy()
         assertThat(response.status).isEqualTo(200)
         val json = ObjectMapper().valueToTree<tools.jackson.databind.JsonNode>(response.entity)
-        assertThat(json.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("version", "messages")
+        assertThat(json.properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder("version", "messages")
         assertThat(json.path("messages").path("cs.status.loading").asText()).isEqualTo("Hledám.")
         verify { upstream.get("https://communication.test/api/v1/personas/customer-copilot/published", null) }
     }

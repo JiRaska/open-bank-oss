@@ -49,7 +49,7 @@ class CatalogJson(private val mapper: ObjectMapper) {
             value.values.forEach { array.add(toNode(it)) }
         }
         is CatalogValue.ObjectValue -> mapper.createObjectNode().also { objectNode ->
-            value.values.toSortedMap().forEach { (key, child) -> objectNode.set<JsonNode>(key, toNode(child)) }
+            value.values.toSortedMap().forEach { (key, child) -> objectNode.set(key, toNode(child)) }
         }
     }
 
@@ -153,8 +153,8 @@ class CatalogJson(private val mapper: ObjectMapper) {
 
     private fun canonical(node: JsonNode): JsonNode = when {
         node.isObject -> mapper.createObjectNode().also { result: ObjectNode ->
-            node.fieldNames().asSequence().toList().sorted().forEach { key ->
-                result.set<JsonNode>(key, canonical(node.get(key)))
+            node.properties().map { it.key }.asSequence().toList().sorted().forEach { key ->
+                result.set(key, canonical(node.get(key)))
             }
         }
         node.isArray -> mapper.createArrayNode().also { result: ArrayNode ->

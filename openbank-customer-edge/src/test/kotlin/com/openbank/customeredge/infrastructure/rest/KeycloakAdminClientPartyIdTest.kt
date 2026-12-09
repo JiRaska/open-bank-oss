@@ -49,7 +49,7 @@ class KeycloakAdminClientPartyIdTest {
             "enabled", "credentials", "requiredActions", "emailVerified", "totp", "federationLink",
             "access", "notBefore", "createdTimestamp", "disableableCredentialTypes", "id",
         ).forEach { assertThat(out.has(it)).`as`("$it must not be sent").isFalse() }
-        assertThat(out.fieldNames().asSequence().toList())
+        assertThat(out.properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrder("username", "email", "firstName", "lastName", "attributes")
     }
 

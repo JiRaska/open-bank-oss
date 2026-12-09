@@ -190,7 +190,7 @@ class OpenAiCompatibleModelProvider : ModelProvider {
                 val fn = tool.putObject("function")
                 fn.put("name", t.name)
                 fn.put("description", t.description)
-                fn.set<JsonNode>("parameters", objectMapper.valueToTree(t.inputSchema))
+                fn.set("parameters", objectMapper.valueToTree(t.inputSchema))
             }
             root.put("tool_choice", "auto")
         }

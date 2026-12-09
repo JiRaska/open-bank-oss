@@ -99,7 +99,7 @@ class McpMarketsToolTest {
         val result = registry.call("markets.simulate_admission", args, ctx)
         assertThat(result.isError).isFalse()
         val sent = calls.single().second as JsonNode
-        assertThat(sent.fieldNames().asSequence().toSet()).isEqualTo(
+        assertThat(sent.properties().map { it.key }.asSequence().toSet()).isEqualTo(
             setOf("bankId", "establishmentId", "hostCountry", "mode", "revisionId", "channel", "customerSegment"),
         )
         assertThat(result.content.single().text).contains("\"wouldAdmit\":true", "\"matchingGrantIds\":[\"$GRANT\"]")

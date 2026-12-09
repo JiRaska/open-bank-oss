@@ -60,7 +60,7 @@ class CustomerMcpMandateResourceTest {
 
         assertThat(status).isEqualTo(200)
         assertThat(party.captured).isEqualTo(caller.toString())
-        assertThat(ObjectMapper().readTree(body.captured).fieldNames().asSequence().toSet())
+        assertThat(ObjectMapper().readTree(body.captured).properties().map { it.key }.asSequence().toSet())
             .isSubsetOf(
                 "currency",
                 "maxPerPayment",

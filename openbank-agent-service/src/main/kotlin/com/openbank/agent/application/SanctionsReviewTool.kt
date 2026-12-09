@@ -51,7 +51,7 @@ class SanctionsReviewTool {
             .put("checkId", checkId)
             .put("newStatus", newStatus)
             .put("httpStatus", outcome.status)
-        outcome.body?.let { result.set<JsonNode>("upstream", it) }
+        outcome.body?.let { result.set("upstream", it) }
         return when {
             outcome.status == HTTP_ACCEPTED ->
                 result

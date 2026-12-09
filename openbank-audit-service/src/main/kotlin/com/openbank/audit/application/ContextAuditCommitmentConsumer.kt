@@ -32,7 +32,7 @@ class ContextAuditCommitmentConsumer(
     internal suspend fun persist(payload: String) {
         require(payload.toByteArray().size <= MAX_PAYLOAD_BYTES) { "Context audit commitment is oversized" }
         val node = mapper.readTree(payload)
-        require(node.isObject && node.fieldNames().asSequence().toSet() == FIELDS) {
+        require(node.isObject && node.properties().map { it.key }.asSequence().toSet() == FIELDS) {
             "Context audit commitment has unexpected fields"
         }
         require(node.required("schemaVersion").isIntegralNumber && node.path("schemaVersion").intValue() == 1)

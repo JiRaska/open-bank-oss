@@ -116,7 +116,7 @@ class McpCampaignToolTest {
             assertThat(json).`as`(forbidden).doesNotContain(forbidden)
         }
         val node = mapper.readTree(json)
-        assertThat(node["activeByScope"].fieldNames().asSequence().toList())
+        assertThat(node["activeByScope"].properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrder(
                 "MARKETING_COMMS_EMAIL",
                 "MARKETING_COMMS_PUSH",

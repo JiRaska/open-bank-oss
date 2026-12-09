@@ -157,10 +157,10 @@ class KeycloakAdminClient {
     internal fun withPartyId(userJson: String, partyId: String): String {
         val user = json.readTree(userJson) as ObjectNode
         val body = json.createObjectNode()
-        PROFILE_FIELDS.forEach { field -> user.get(field)?.let { body.set<ObjectNode>(field, it) } }
+        PROFILE_FIELDS.forEach { field -> user.get(field)?.let { body.set(field, it) } }
         val attributes = (user.get("attributes") as? ObjectNode)?.deepCopy() ?: json.createObjectNode()
         attributes.putArray("party_id").add(partyId)
-        body.set<ObjectNode>("attributes", attributes)
+        body.set("attributes", attributes)
         return json.writeValueAsString(body)
     }
 

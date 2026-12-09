@@ -190,7 +190,7 @@ class CatalogReviewService(
     }
 
     private fun requireOnly(node: JsonNode, allowed: Set<String>, name: String) {
-        val unknown = node.fieldNames().asSequence().filterNot { it in allowed }.toList()
+        val unknown = node.properties().map { it.key }.asSequence().filterNot { it in allowed }.toList()
         require(unknown.isEmpty()) { "$name contains unknown fields: ${unknown.joinToString()}" }
     }
 

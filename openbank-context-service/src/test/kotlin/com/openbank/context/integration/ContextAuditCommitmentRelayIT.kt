@@ -71,7 +71,7 @@ class ContextAuditCommitmentRelayIT {
         assertThat(messages).hasSize(1)
         val message = messages.single() as Message<String>
         val node = mapper.readTree(message.payload)
-        assertThat(node.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+        assertThat(node.properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder(
             "schemaVersion",
             "eventId",
             "eventType",

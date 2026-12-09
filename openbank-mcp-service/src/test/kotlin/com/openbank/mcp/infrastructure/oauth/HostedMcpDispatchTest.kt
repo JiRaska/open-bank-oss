@@ -242,7 +242,7 @@ class HostedMcpDispatchTest {
             val initialize = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
             val reply = (dispatch.dispatch("active", initialize) as Outcome.Forwarded).reply.body!!
             assertThat(
-                reply.path("result").path("capabilities").fieldNames().asSequence().toList(),
+                reply.path("result").path("capabilities").properties().map { it.key }.asSequence().toList(),
             ).containsExactly("tools")
             assertThat(bankInitialize.path("result").path("capabilities").has("resources")).isTrue()
             val notification = mapper.readTree("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")

@@ -221,7 +221,7 @@ class HistoricalFinrepBrokerReplayTest {
         invalidModel.withObject("/metadata/pactSpecification").put("version", version)
         val modelBytes = mapper.writeValueAsBytes(invalidModel)
         val modelBroker = invalidModel.deepCopy()
-        modelBroker.set<ObjectNode>("_links", document(origin).path("_links"))
+        modelBroker.set("_links", document(origin).path("_links"))
         serve(server, "/pacts/", modelBroker.toString())
         return assertThrows<IllegalArgumentException> {
             HistoricalFinrepBrokerReplay.fetch(

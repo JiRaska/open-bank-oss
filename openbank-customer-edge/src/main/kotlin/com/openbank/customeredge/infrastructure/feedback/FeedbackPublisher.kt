@@ -127,7 +127,7 @@ class FeedbackPublisher(
             node.put("sourceService", "customer-edge")
             node.put("schemaVersion", 1)
             node.put("occurredAt", Instant.now(clock).toString())
-            node.set<ObjectNode>("payload", payload)
+            node.set("payload", payload)
 
             emitter.send(Record.of(submission.reference, objectMapper.writeValueAsString(node)))
                 .whenComplete { _, err ->

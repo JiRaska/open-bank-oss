@@ -104,9 +104,9 @@ class KycCasePageApiContractTest {
     fun `the list envelope emits every property the spec requires, and declares every one it emits`() {
         openCase()
         val body = listCases()
-        val declared = pageSchema().at("/properties").fieldNames().asSequence().toSet()
+        val declared = pageSchema().at("/properties").properties().map { it.key }.asSequence().toSet()
         val required = pageSchema().at("/required").map { it.asText() }
-        val onTheWire = body.fieldNames().asSequence().toSet()
+        val onTheWire = body.properties().map { it.key }.asSequence().toSet()
 
         assertThat(declared).describedAs("declared properties of KycCasePage").isNotEmpty()
         // Both directions at once. An undeclared property is one no generated client will carry; a
@@ -238,14 +238,14 @@ class KycCasePageApiContractTest {
         openCase()
 
         val itemSchema = deref(pageSchema().at("/properties/items/items"))
-        val declared = itemSchema.at("/properties").fieldNames().asSequence().toSet()
+        val declared = itemSchema.at("/properties").properties().map { it.key }.asSequence().toSet()
         val required = itemSchema.at("/required").map { it.asText() }
         val item = listCases().get("items").first()
 
-        assertThat(item.fieldNames().asSequence().toSet())
+        assertThat(item.properties().map { it.key }.asSequence().toSet())
             .describedAs("undeclared properties on a KycCaseResponse item")
             .isSubsetOf(declared)
-        assertThat(item.fieldNames().asSequence().toSet())
+        assertThat(item.properties().map { it.key }.asSequence().toSet())
             .describedAs("spec-required item properties missing from the wire")
             .containsAll(required)
     }

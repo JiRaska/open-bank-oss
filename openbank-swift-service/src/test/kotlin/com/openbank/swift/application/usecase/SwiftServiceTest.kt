@@ -147,7 +147,7 @@ class SwiftServiceTest {
         // `SwiftMessageEventPayload` declares plus `sourceService`. `ackRef` is NOT one of them --
         // an earlier revision of the AsyncAPI document declared it and the producer never emitted
         // it, so #8718 adds an occurrence of an existing event, not a field.
-        assertThat(payload.fieldNames().asSequence().toList())
+        assertThat(payload.properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrderElementsOf(STATUS_CHANGED_PAYLOAD_KEYS)
     }
 
@@ -200,7 +200,7 @@ class SwiftServiceTest {
         assertThat(payload.path("swiftMessageId").asText()).isEqualTo(id.toString())
         // `rejectionReason` stays off the wire for the same reason `ackRef` does; it lives on the
         // aggregate, and the event carries the transition.
-        assertThat(payload.fieldNames().asSequence().toList())
+        assertThat(payload.properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrderElementsOf(STATUS_CHANGED_PAYLOAD_KEYS)
     }
 

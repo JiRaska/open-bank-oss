@@ -111,7 +111,7 @@ class AuthorizationRequestFactory(
                         "format",
                         objectMapper.createObjectNode().set(
                             "vc+sd-jwt",
-                            objectMapper.createObjectNode().set<tools.jackson.databind.JsonNode>(
+                            objectMapper.createObjectNode().set(
                                 "sd-jwt_alg_values",
                                 objectMapper.createArrayNode().add("ES256").add("EdDSA"),
                             ),

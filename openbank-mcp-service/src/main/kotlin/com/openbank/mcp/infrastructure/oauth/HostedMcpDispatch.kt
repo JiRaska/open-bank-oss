@@ -157,7 +157,7 @@ internal class HostedMcpDispatch(
         if (canRequestProposalConsent || canUseProposalTool) {
             allowed.add(proposalDescriptor())
         }
-        result.set<JsonNode>("tools", allowed)
+        result.set("tools", allowed)
         return Outcome.Forwarded(HostedBankMcpUpstream.Reply(reply.status, body))
     }
 
@@ -170,12 +170,12 @@ internal class HostedMcpDispatch(
                 "The tool cannot execute a payment. Reuse the same clientRequestId when retrying.",
         )
         descriptor.putObject("annotations").put("readOnlyHint", false).put("destructiveHint", false)
-        descriptor.set<JsonNode>("inputSchema", mapper.valueToTree(proposeSchema()))
+        descriptor.set("inputSchema", mapper.valueToTree(proposeSchema()))
         val schemes = descriptor.putArray("securitySchemes")
         val oauth = schemes.addObject().put("type", "oauth2")
         val scopes = oauth.putArray("scopes")
         Scope.BALANCE_AND_PROPOSAL.wire.split(" ").forEach(scopes::add)
-        descriptor.putObject("_meta").set<JsonNode>("securitySchemes", schemes.deepCopy())
+        descriptor.putObject("_meta").set("securitySchemes", schemes.deepCopy())
         return descriptor
     }
 }

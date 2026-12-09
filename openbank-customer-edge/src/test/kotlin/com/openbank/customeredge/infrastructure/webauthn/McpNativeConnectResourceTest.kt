@@ -40,7 +40,7 @@ class McpNativeConnectResourceTest {
         assertThat(json["requestRef"].asText()).isEqualTo(REQUEST)
         val expected = openApi().path("paths").path("/mcp/connect-requests-v2/native-handoff/claim").path("post")
             .path("responses").path("200").path("content").path("application/json").path("schema").path("required")
-        assertThat(expected.map { it.asText() }).containsExactlyElementsOf(json.fieldNames().asSequence().toList())
+        assertThat(expected.map { it.asText() }).containsExactlyElementsOf(json.properties().map { it.key }.asSequence().toList())
     }
 
     @Test

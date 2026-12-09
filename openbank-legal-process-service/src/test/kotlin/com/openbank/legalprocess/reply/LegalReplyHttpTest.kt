@@ -230,7 +230,7 @@ class LegalReplyHttpTest {
     }
 
     private fun assertReplySchema(reply: JsonNode) {
-        val names = reply.fieldNames().asSequence().toSet()
+        val names = reply.properties().map { it.key }.asSequence().toSet()
         assertEquals(REPLY_REQUIRED, names, "Reply body and openapi Reply schema disagree")
     }
 

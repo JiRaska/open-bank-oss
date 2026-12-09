@@ -72,7 +72,7 @@ internal class UnifiedNotificationInbox(
             val served = candidates.take(limit)
             val ordered = served.map { it.node }
             val out = mapper.createObjectNode()
-            out.set<tools.jackson.databind.JsonNode>("items", mapper.valueToTree(ordered))
+            out.set("items", mapper.valueToTree(ordered))
             out.put("total", pages.sumOf { it.total })
             out.put("unreadCount", pages.sumOf { it.unread })
             out.put("size", limit)

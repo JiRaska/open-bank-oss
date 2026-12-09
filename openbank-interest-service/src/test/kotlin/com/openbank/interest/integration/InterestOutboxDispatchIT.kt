@@ -162,12 +162,12 @@ class InterestOutboxDispatchIT {
             val mapper = ObjectMapper()
             val producedJson = mapper.readTree(produced.payload)
             val seededJson = mapper.readTree(payload)
-            seededJson.fieldNames().forEach { field ->
+            seededJson.properties().map { it.key }.forEach { field ->
                 assertThat(producedJson.get(field)).isEqualTo(seededJson.get(field))
             }
             assertThat(producedJson.get("sourceService").asText()).isEqualTo("interest-service")
-            val added = producedJson.fieldNames().asSequence().toSet() -
-                seededJson.fieldNames().asSequence().toSet()
+            val added = producedJson.properties().map { it.key }.asSequence().toSet() -
+                seededJson.properties().map { it.key }.asSequence().toSet()
             assertThat(added).isEqualTo(setOf("sourceService"))
         }
 

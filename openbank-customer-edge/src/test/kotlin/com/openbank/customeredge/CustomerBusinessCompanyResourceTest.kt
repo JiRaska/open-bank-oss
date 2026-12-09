@@ -130,14 +130,14 @@ class CustomerBusinessCompanyResourceTest {
             .path("components").path("schemas").path("BusinessCompany").path("properties")
         val b = body(resource(upstream()).company(company.toString()))
 
-        assertThat(b.keys).isEqualTo(schema.fieldNames().asSequence().toSet())
+        assertThat(b.keys).isEqualTo(schema.properties().map { it.key }.asSequence().toSet())
         @Suppress("UNCHECKED_CAST")
         val rep = (b["representatives"] as List<Map<String, Any?>>).first()
         val repSchema = schema.path("representatives").path("items").path("properties")
-        assertThat(rep.keys).isEqualTo(repSchema.fieldNames().asSequence().toSet())
+        assertThat(rep.keys).isEqualTo(repSchema.properties().map { it.key }.asSequence().toSet())
         @Suppress("UNCHECKED_CAST")
         val seat = b["seat"] as Map<String, Any?>
-        assertThat(seat.keys).isEqualTo(schema.path("seat").path("properties").fieldNames().asSequence().toSet())
+        assertThat(seat.keys).isEqualTo(schema.path("seat").path("properties").properties().map { it.key }.asSequence().toSet())
     }
 
     @Test

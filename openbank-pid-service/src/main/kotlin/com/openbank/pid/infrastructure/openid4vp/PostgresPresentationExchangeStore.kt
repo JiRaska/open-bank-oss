@@ -102,8 +102,8 @@ class PostgresPresentationExchangeStore(
         // rest (only the blind index is ever persisted). It was already consumed by the resolver during
         // verification and is never surfaced on the poll endpoint, so dropping it is lossless here.
         val persisted = result.claims.copy(nationalIdentifier = null)
-        node.set<ObjectNode>("claims", objectMapper.valueToTree(persisted))
-        node.set<ObjectNode>("resolution", encodeResolution(result.resolution))
+        node.set("claims", objectMapper.valueToTree(persisted))
+        node.set("resolution", encodeResolution(result.resolution))
         return objectMapper.writeValueAsString(node)
     }
 

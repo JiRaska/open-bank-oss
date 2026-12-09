@@ -267,7 +267,7 @@ class CustomerPaymentProposer @Inject constructor(
         @Suppress("CyclomaticComplexMethod") // one require per rule, kept flat so each reads as the rule
         fun parse(args: JsonNode): Instruction {
             require(args.isObject) { "arguments must be an object" }
-            val unknown = args.fieldNames().asSequence().filter { it !in ARGUMENTS }.toList()
+            val unknown = args.properties().map { it.key }.asSequence().filter { it !in ARGUMENTS }.toList()
             require(unknown.isEmpty()) { "unknown argument" }
             val debtor = text(args, DEBTOR)
             require(debtor != null && UUID_SHAPE.matches(debtor)) { "$DEBTOR must be an accountId from list_accounts" }

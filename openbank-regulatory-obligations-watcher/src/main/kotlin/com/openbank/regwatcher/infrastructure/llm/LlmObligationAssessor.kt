@@ -96,7 +96,7 @@ class LlmObligationAssessor(
             log.warnf("model verdict %s is outside the closed vocabulary — discarded", verdict.take(MAX_LOG))
             return null
         }
-        val extra = node.fieldNames().asSequence().filterNot { it in SCHEMA_KEYS }.toList()
+        val extra = node.properties().map { it.key }.asSequence().filterNot { it in SCHEMA_KEYS }.toList()
         if (extra.isNotEmpty()) {
             log.warnf(
                 "model answer carried unknown keys %s — ignored, never acted on",

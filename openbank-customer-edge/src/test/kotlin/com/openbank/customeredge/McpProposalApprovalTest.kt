@@ -172,7 +172,7 @@ class McpProposalApprovalTest {
         assertThat(origin.get("mandateId").asText()).isEqualTo(mandate.toString())
         assertThat(origin.get("mandateRevision").asLong()).isEqualTo(2)
         // Identifiers only: the origin repeats no payee, amount or reference.
-        assertThat(origin.fieldNames().asSequence().toSet())
+        assertThat(origin.properties().map { it.key }.asSequence().toSet())
             .containsExactlyInAnyOrder("channel", "proposalId", "mcpClientId", "mandateId", "mandateRevision")
     }
 

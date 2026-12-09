@@ -63,8 +63,8 @@ class CiGateProfileContractTest {
             "/paths/~1api~1v1~1devops~1analysis~1trigger/post/responses/200/content/application~1json/schema",
         )
         val root = mapper.createObjectNode()
-        root.set<JsonNode>("components", nullableTypes(spec["components"]))
-        root.set<JsonNode>("allOf", mapper.createArrayNode().add(response))
+        root.set("components", nullableTypes(spec["components"]))
+        root.set("allOf", mapper.createArrayNode().add(response))
         val schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
             .getSchema(mapper.writeValueAsString(root), InputFormat.JSON)
         for (body in listOf(
@@ -82,11 +82,11 @@ class CiGateProfileContractTest {
     private fun nullableTypes(node: JsonNode): JsonNode {
         when (node) {
             is ObjectNode -> {
-                node.fieldNames().asSequence().toList().forEach { key ->
-                    node.set<JsonNode>(key, nullableTypes(node[key]))
+                node.properties().map { it.key }.asSequence().toList().forEach { key ->
+                    node.set(key, nullableTypes(node[key]))
                 }
                 if (node.path("nullable").asBoolean() && node.path("type").isTextual) {
-                    node.set<JsonNode>("type", mapper.createArrayNode().add(node["type"].asText()).add("null"))
+                    node.set("type", mapper.createArrayNode().add(node["type"].asText()).add("null"))
                 }
             }
             is ArrayNode -> for (i in 0 until node.size()) node.set(i, nullableTypes(node[i]))

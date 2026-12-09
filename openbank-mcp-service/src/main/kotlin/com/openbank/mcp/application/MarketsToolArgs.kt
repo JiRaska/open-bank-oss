@@ -50,7 +50,7 @@ object MarketsToolArgs {
 
     private fun bounded(arguments: JsonNode, allowed: List<String>): Map<String, String> {
         if (arguments.isObject) {
-            val unknown = arguments.fieldNames().asSequence().filterNot { it in allowed }.toList()
+            val unknown = arguments.properties().map { it.key }.asSequence().filterNot { it in allowed }.toList()
             require(unknown.isEmpty()) { "unknown argument(s): ${unknown.joinToString { McpInputBounds.echo(it) }}" }
         }
         return allowed.mapNotNull { name ->

@@ -106,7 +106,7 @@ class CiGateProfileAdapterTest {
                 mapper.createObjectNode().put(
                     "total_count",
                     1,
-                ).set<JsonNode>("workflow_runs", mapper.createArrayNode().add(run)),
+                ).set("workflow_runs", mapper.createArrayNode().add(run)),
             )
         }
         coEvery { github.profileResponse(attempt) } answers { response(run) }
@@ -115,7 +115,7 @@ class CiGateProfileAdapterTest {
                 mapper.createObjectNode().put(
                     "total_count",
                     1,
-                ).set<JsonNode>("artifacts", mapper.createArrayNode().add(artifact)),
+                ).set("artifacts", mapper.createArrayNode().add(artifact)),
             )
         }
         coEvery { github.profileResponse(download) } returns

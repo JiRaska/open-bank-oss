@@ -219,7 +219,7 @@ class Ap2ApiContractTest {
         val base = spec.at("/servers/0/url").let { if (it.isMissingNode) "" else it.asText() }
             .trimEnd('/')
         return spec.at("/paths").properties().flatMap { (rawPath, pathItem) ->
-            pathItem.fieldNames().asSequence()
+            pathItem.properties().map { it.key }.asSequence()
                 .map { it.uppercase() }
                 .filter { it in HTTP_METHODS }
                 .map { method -> "$method ${normalise(base + rawPath)}" }

@@ -23,7 +23,7 @@ class DelegatedBoundCreateOpenApiTest {
     fun `request schema properties are exactly the DTO's`() {
         val dto = requireNotNull(CreateDelegatedDomesticPaymentRequest::class.primaryConstructor)
             .parameters.map { it.name }.toSet()
-        assertThat(schema.path("properties").fieldNames().asSequence().toSet()).isEqualTo(dto)
+        assertThat(schema.path("properties").properties().map { it.key }.asSequence().toSet()).isEqualTo(dto)
         val required = schema.path("required").map { it.asText() }.toSet()
         assertThat(required).contains("reservationId", "delegationId", "actingPartyId", "amount", "currency")
         assertThat(dto).containsAll(required)
@@ -35,7 +35,7 @@ class DelegatedBoundCreateOpenApiTest {
         assertThat(operation.path("security")[0].has("bearerAuth")).isTrue()
         val key = operation.path("parameters").single { it.path("name").asText() == "Idempotency-Key" }
         assertThat(key.path("required").asBoolean()).isTrue()
-        assertThat(operation.path("responses").fieldNames().asSequence().toList())
+        assertThat(operation.path("responses").properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrder("201", "400", "403", "409", "503")
         val codes = spec.path("components").path("schemas").path("DelegatedPaymentRefusal")
             .path("properties").path("code").path("enum").map { it.asText() }

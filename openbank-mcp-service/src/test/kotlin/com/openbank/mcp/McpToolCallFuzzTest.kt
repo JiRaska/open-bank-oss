@@ -456,7 +456,7 @@ class McpToolCallFuzzTest {
         val args = mapper.createObjectNode().put(key, 1)
         h.endpoint.handle(
             mapper.createObjectNode().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
-                .set<tools.jackson.databind.node.ObjectNode>(
+                .set(
                     "params",
                     mapper.createObjectNode().put("name", "list_accounts").set("arguments", args),
                 ),

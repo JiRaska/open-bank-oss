@@ -82,7 +82,7 @@ class OnboardingFunnelPublisher(
             node.put("sourceService", "customer-edge")
             node.put("schemaVersion", 1)
             node.put("occurredAt", Instant.now(clock).toString())
-            node.set<tools.jackson.databind.node.ObjectNode>("payload", payload)
+            node.set("payload", payload)
 
             emitter.send(Record.of(sessionId, objectMapper.writeValueAsString(node)))
                 .whenComplete { _, err ->

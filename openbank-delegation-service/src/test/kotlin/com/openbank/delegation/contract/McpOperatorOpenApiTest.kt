@@ -31,7 +31,7 @@ class McpOperatorOpenApiTest {
         }.toSet()
         val published = spec["paths"].fields().asSequence()
             .filter { it.key.startsWith(base) }
-            .flatMap { (path, item) -> item.fieldNames().asSequence().map { it to path } }
+            .flatMap { (path, item) -> item.properties().map { it.key }.asSequence().map { it to path } }
             .toSet()
 
         assertThat(served).hasSize(10)

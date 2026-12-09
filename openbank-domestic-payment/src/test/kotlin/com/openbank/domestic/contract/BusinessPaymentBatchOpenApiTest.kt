@@ -25,7 +25,7 @@ class BusinessPaymentBatchOpenApiTest {
         operations.forEach { (path, method) ->
             val security = spec.path("paths").path(path).path(method).path("security")
             assertThat(security.size()).isEqualTo(1)
-            assertThat(security[0].fieldNames().asSequence().toList()).containsExactly("bearerAuth")
+            assertThat(security[0].properties().map { it.key }.asSequence().toList()).containsExactly("bearerAuth")
             assertThat(security[0].path("bearerAuth").isArray).isTrue()
             assertThat(security[0].path("bearerAuth").size()).isZero()
         }
@@ -64,7 +64,7 @@ class BusinessPaymentBatchOpenApiTest {
     fun `draft schemas declare the returned fields and item pagination`() {
         val schemas = spec.path("components").path("schemas")
         val draft = schemas.path("BusinessPaymentBatchDraft")
-        assertThat(draft.path("properties").fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+        assertThat(draft.path("properties").properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder(
             "id", "state", "debtorAccountId", "itemCount", "totalAmountMinor", "currency",
             "revision", "createdAt", "updatedAt", "items",
         )
@@ -74,7 +74,7 @@ class BusinessPaymentBatchOpenApiTest {
         assertThat(draft.path("properties").path("items").path("items").path("\$ref").asText())
             .isEqualTo("#/components/schemas/BusinessPaymentBatchDraftItem")
         val page = schemas.path("BusinessPaymentBatchDraftPage")
-        assertThat(page.path("properties").fieldNames().asSequence().toSet())
+        assertThat(page.path("properties").properties().map { it.key }.asSequence().toSet())
             .containsExactlyInAnyOrder("data", "page", "size")
         assertThat(page.path("properties").path("data").path("items").path("\$ref").asText())
             .isEqualTo("#/components/schemas/BusinessPaymentBatchDraft")

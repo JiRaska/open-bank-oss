@@ -88,14 +88,14 @@ object McpToolResultSanitiser {
             if (name.lowercase() in URL_FIELDS) {
                 // Dropped, not placeholdered: a URL field holding a placeholder is still rendered
                 // as an image source by a markdown client.
-                if (value.isTextual && isAllowedCdnUrl(value.asText())) out.set<JsonNode>(name, value)
+                if (value.isTextual && isAllowedCdnUrl(value.asText())) out.set(name, value)
             } else {
                 // Keys are data too: a poisoned upstream document can carry instructions or
                 // identifiers in a key. A key the sanitiser had to change is dropped when its clean
                 // form names another entry, so it can neither shadow nor be shadowed by it.
                 val key = sanitiseText(name).ifEmpty { "_" }
                 val collides = key != name && (out.has(key) || node.has(key))
-                if (!collides) out.set<JsonNode>(key, sanitiseNode(value, name))
+                if (!collides) out.set(key, sanitiseNode(value, name))
             }
         }
     }

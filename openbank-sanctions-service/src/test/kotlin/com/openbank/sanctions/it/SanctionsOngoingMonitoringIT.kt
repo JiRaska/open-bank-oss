@@ -183,7 +183,7 @@ class SanctionsOngoingMonitoringIT {
         assertThat(event["listEntryVersion"].asText()).isNotBlank()
         assertThat(event["matchScore"].asDouble()).isGreaterThanOrEqualTo(0.85)
         assertThat(Instant.parse(event["occurredAt"].asText())).isBetween(before, after)
-        assertThat(event.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(*EVENT_FIELDS)
+        assertThat(event.properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder(*EVENT_FIELDS)
     }
 
     @Test

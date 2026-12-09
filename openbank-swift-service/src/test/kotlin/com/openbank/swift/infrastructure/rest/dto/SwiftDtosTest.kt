@@ -99,7 +99,7 @@ class SwiftDtosTest {
         val mapper = tools.jackson.databind.ObjectMapper()
             .registerModule(tools.jackson.module.kotlin.KotlinModule.Builder().build())
             .registerModule(com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
-        val names = mapper.readTree(mapper.writeValueAsString(view)).fieldNames().asSequence().toList()
+        val names = mapper.readTree(mapper.writeValueAsString(view)).properties().map { it.key }.asSequence().toList()
 
         assertThat(names).containsExactly(
             "id", "idempotencyKey", "messageType", "senderBic", "receiverBic", "transactionReference",

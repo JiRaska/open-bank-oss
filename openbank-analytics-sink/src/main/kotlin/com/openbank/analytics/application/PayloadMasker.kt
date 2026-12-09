@@ -61,7 +61,7 @@ object PayloadMasker {
 
     private fun convertObject(obj: ObjectNode): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>(obj.size())
-        obj.fieldNames().forEach { field ->
+        obj.properties().map { it.key }.forEach { field ->
             val strategy = PII_KEYS[field.lowercase()]
             val child = obj.get(field)
             out[field] = when {

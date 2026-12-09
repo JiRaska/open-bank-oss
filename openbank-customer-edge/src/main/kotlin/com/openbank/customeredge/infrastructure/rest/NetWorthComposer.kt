@@ -105,9 +105,9 @@ class NetWorthComposer {
         branches.add(loansBranch(partyId))
         branches.add(declaredBranch(partyId))
         branches.add(entityStakesBranch(partyId))
-        root.set<ArrayNode>("branches", branches)
+        root.set("branches", branches)
 
-        root.set<ObjectNode>("totals", totals(branches))
+        root.set("totals", totals(branches))
         return root
     }
 
@@ -155,7 +155,7 @@ class NetWorthComposer {
             if (anyBalanceFailed) "at least one balance read failed" else null,
         )
         b.put("truncated", truncated)
-        b.set<ArrayNode>("leaves", leaves)
+        b.set("leaves", leaves)
         return b
     }
 
@@ -179,7 +179,7 @@ class NetWorthComposer {
                 ),
             )
         }
-        return branch(LOANS, BranchStatus.AVAILABLE, null).also { it.set<ArrayNode>("leaves", leaves) }
+        return branch(LOANS, BranchStatus.AVAILABLE, null).also { it.set("leaves", leaves) }
     }
 
     /**
@@ -208,7 +208,7 @@ class NetWorthComposer {
             l.put("valuationAgeDays", h.path("valuationAgeDays").asLong(-1))
             leaves.add(l)
         }
-        return branch(DECLARED, BranchStatus.AVAILABLE, null).also { it.set<ArrayNode>("leaves", leaves) }
+        return branch(DECLARED, BranchStatus.AVAILABLE, null).also { it.set("leaves", leaves) }
     }
 
     /**
@@ -234,7 +234,7 @@ class NetWorthComposer {
             l.put("valued", false)
             leaves.add(l)
         }
-        return branch(ENTITIES, BranchStatus.AVAILABLE, null).also { it.set<ArrayNode>("leaves", leaves) }
+        return branch(ENTITIES, BranchStatus.AVAILABLE, null).also { it.set("leaves", leaves) }
     }
 
     // ── assembly ────────────────────────────────────────────────────────────
@@ -277,10 +277,10 @@ class NetWorthComposer {
             n.put("amount", amount)
             arr.add(n)
         }
-        out.set<ArrayNode>("byCurrency", arr)
+        out.set("byCurrency", arr)
         out.put("complete", complete)
-        out.set<ArrayNode>("contributingBranches", contributing)
-        out.set<ArrayNode>("missingBranches", missing)
+        out.set("contributingBranches", contributing)
+        out.set("missingBranches", missing)
         // Stated on the wire, not only in the docs: there is no converted grand total here, and a
         // client that wants one must convert through fx-service and show the rate (ADR-0024).
         out.put("converted", false)
@@ -293,7 +293,7 @@ class NetWorthComposer {
         b.put("status", status.name)
         if (reason != null) b.put("reason", reason)
         b.put("truncated", false)
-        b.set<ArrayNode>("leaves", objectMapper.createArrayNode())
+        b.set("leaves", objectMapper.createArrayNode())
         return b
     }
 

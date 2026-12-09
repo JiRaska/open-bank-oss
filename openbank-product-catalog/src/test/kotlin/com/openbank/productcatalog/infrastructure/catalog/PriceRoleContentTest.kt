@@ -45,7 +45,7 @@ class PriceRoleContentTest {
     @Test
     fun `a component without a role serialises exactly as before roles existed`() {
         val price = json.toContentNode(content(null)).withArray("prices")[0]
-        assertThat(price.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+        assertThat(price.properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder(
             "code", "kind", "value", "currency", "unit", "cadence", "taxTreatment", "effectiveFrom", "effectiveTo",
         )
     }

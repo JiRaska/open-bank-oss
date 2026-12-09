@@ -53,10 +53,10 @@ class InstitutionTransferSchemaContractTest {
 
     @Test
     fun `the 9_2 schema declares exactly the fields the payload class carries`() {
-        val declared = statusSchema.path("properties").fieldNames().asSequence().toSet()
+        val declared = statusSchema.path("properties").properties().map { it.key }.asSequence().toSet()
         val produced = mapper.valueToTree<JsonNode>(
             InstitutionTransferStatusChanged("p", null, "SENT", "pacs.009", null, null, null, "t", false),
-        ).fieldNames().asSequence().toSet()
+        ).properties().map { it.key }.asSequence().toSet()
         assertThat(declared).isEqualTo(produced)
     }
 

@@ -104,7 +104,7 @@ class ProductCatalogSeeder(
         val doc = mapper.readTree(e.doc) as? ObjectNode ?: return false
         val fees = doc.get("fees")
         if (fees != null && fees.isArray && fees.size() > 0) return false // already has fees — leave it
-        doc.set<JsonNode>("fees", mapper.valueToTree(seedP.fees))
+        doc.set("fees", mapper.valueToTree(seedP.fees))
         e.doc = mapper.writeValueAsString(doc)
         return true
     }

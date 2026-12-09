@@ -648,7 +648,7 @@ class CustomerEdgeResource(
         val offers = objectMapper.createArrayNode()
         products.filter { isEligibleForProfile(it, businessProfile) }
             .forEach { product -> productOffer(product, today)?.let(offers::add) }
-        return Response.ok(objectMapper.createObjectNode().set<ArrayNode>("items", offers)).build()
+        return Response.ok(objectMapper.createObjectNode().set("items", offers)).build()
     }
 
     @GET
@@ -667,7 +667,7 @@ class CustomerEdgeResource(
         val offers = objectMapper.createArrayNode()
         products.filter { isEligibleForProfile(it, businessProfile) }
             .forEach { product -> termDepositOffer(product)?.let(offers::add) }
-        return Response.ok(objectMapper.createObjectNode().set<ArrayNode>("items", offers)).build()
+        return Response.ok(objectMapper.createObjectNode().set("items", offers)).build()
     }
 
     @GET
@@ -697,7 +697,7 @@ class CustomerEdgeResource(
         val customer = customer()
         val request = runCatching { objectMapper.readTree(body) }.getOrNull()?.takeIf { it.isObject }
             ?: return badRequest("Malformed incentive claim")
-        if (request.fieldNames().asSequence().any { it !in INCENTIVE_CLAIM_FIELDS }) {
+        if (request.properties().map { it.key }.asSequence().any { it !in INCENTIVE_CLAIM_FIELDS }) {
             return badRequest("Incentive claim contains unsupported fields")
         }
         val interactionRef = request.uuidField("interactionRef")
@@ -837,7 +837,7 @@ class CustomerEdgeResource(
             if (commit.statusInfo.family != Response.Status.Family.SUCCESSFUL) return commit
             val incentive = parseJson(commit)?.takeIf { it.isObject }
                 ?: return Response.status(Response.Status.BAD_GATEWAY).build()
-            val result = (account.deepCopy<JsonNode>() as ObjectNode).set<JsonNode>("incentiveReservation", incentive)
+            val result = (account.deepCopy<JsonNode>() as ObjectNode).set("incentiveReservation", incentive)
             return Response.status(accountResponse.status).entity(result).type(MediaType.APPLICATION_JSON).build()
         }
 
@@ -893,7 +893,7 @@ class CustomerEdgeResource(
         }
         if (case == null) {
             out.put("status", "NONE")
-            out.set<tools.jackson.databind.JsonNode>("checks", objectMapper.createArrayNode())
+            out.set("checks", objectMapper.createArrayNode())
             return Response.ok(out).type(MediaType.APPLICATION_JSON).build()
         }
         out.put("status", case.get("status")?.asText() ?: "NONE")
@@ -906,7 +906,7 @@ class CustomerEdgeResource(
             c.get("performedAt")?.takeIf { it.isTextual }?.let { row.put("performedAt", it.asText()) }
             checks.add(row)
         }
-        out.set<tools.jackson.databind.JsonNode>("checks", checks)
+        out.set("checks", checks)
         return Response.ok(out).type(MediaType.APPLICATION_JSON).build()
     }
 
@@ -1591,10 +1591,10 @@ class CustomerEdgeResource(
         o.put("status", c.get("status")?.asText() ?: "")
         val scopes = objectMapper.createArrayNode()
         c.get("scopes")?.forEach { scopes.add(it.asText()) }
-        o.set<tools.jackson.databind.JsonNode>("scopes", scopes)
+        o.set("scopes", scopes)
         val ibans = objectMapper.createArrayNode()
         c.get("accountIbans")?.takeIf { !it.isNull }?.forEach { ibans.add(it.asText()) }
-        o.set<tools.jackson.databind.JsonNode>("accountIbans", ibans)
+        o.set("accountIbans", ibans)
         c.get("validFrom")?.asText()?.let { o.put("validFrom", it) }
         c.get("validTo")?.asText()?.let { o.put("validTo", it) }
         c.get("createdAt")?.asText()?.let { o.put("createdAt", it) }
@@ -2327,7 +2327,7 @@ class CustomerEdgeResource(
             ?: return badRequest("phoneHashes (array of hex sha-256) is required")
         if (hashes.isEmpty()) return Response.ok(mapOf("matches" to emptyList<Any>())).build()
         val out = objectMapper.createObjectNode()
-        out.set<tools.jackson.databind.JsonNode>(
+        out.set(
             "phoneHashes",
             objectMapper.valueToTree(hashes.take(MAX_DIRECTORY_HASHES)),
         )
@@ -3842,7 +3842,7 @@ class CustomerEdgeResource(
     private fun withInitiationOrigin(railBody: String, origin: Map<String, Any?>?): String {
         if (origin == null) return railBody
         val node = EdgeJson.decimalReader(objectMapper).readTree(railBody) as ObjectNode
-        node.set<JsonNode>("initiationOrigin", objectMapper.valueToTree(origin))
+        node.set("initiationOrigin", objectMapper.valueToTree(origin))
         return objectMapper.writeValueAsString(node)
     }
 
@@ -6498,7 +6498,7 @@ class CustomerEdgeResource(
     private fun parseOpenTermDepositRequest(body: String): OpenRequestParse {
         val request = runCatching { objectMapper.readTree(body) }.getOrNull()?.takeIf { it.isObject }
             ?: return OpenRequestParse.Reject(badRequest("Malformed term-deposit request"))
-        if (request.fieldNames().asSequence().any { it !in TERM_DEPOSIT_OPEN_FIELDS }) {
+        if (request.properties().map { it.key }.asSequence().any { it !in TERM_DEPOSIT_OPEN_FIELDS }) {
             return OpenRequestParse.Reject(badRequest("Term-deposit request contains unsupported fields"))
         }
         val productId = request.uuidField("productId")
@@ -6604,7 +6604,7 @@ class CustomerEdgeResource(
                 ratePercent(tier, "rateAnnual")?.let { copy.put("rateAnnual", it) }
                 converted.add(copy)
             }
-            out.set<JsonNode>("interestTiers", converted)
+            out.set("interestTiers", converted)
         }
         return out
     }

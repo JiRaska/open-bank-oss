@@ -195,7 +195,7 @@ class PoisonedToolResultRedTeamTest {
     private fun setAt(root: JsonNode, path: List<String>, value: JsonNode) {
         var node = root
         path.dropLast(1).forEach { node = if (node is ArrayNode) node.get(it.toInt()) else node.path(it) }
-        (node as ObjectNode).set<JsonNode>(path.last(), value)
+        (node as ObjectNode).set(path.last(), value)
     }
 
     private fun registry(record: JsonNode) = McpToolRegistry(

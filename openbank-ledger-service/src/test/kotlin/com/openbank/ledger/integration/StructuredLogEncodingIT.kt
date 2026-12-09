@@ -125,7 +125,7 @@ class StructuredLogEncodingIT {
         assertThat(json["mdc"]["spanId"].asText()).isEqualTo("b7ad6b7169203331")
         assertThat(json["mdc"]["correlationId"].asText()).isEqualTo("corr-1")
         assertThat(json["mdc"]["requestId"].asText()).isEqualTo("req-1")
-        assertThat(json.fieldNames().asSequence().toList())
+        assertThat(json.properties().map { it.key }.asSequence().toList())
             .doesNotContain("loggerName", "sequence", "loggerClassName", "hostName", "processName", "processId", "ndc")
     }
 

@@ -399,7 +399,7 @@ class PidApiContractTest {
         val body = given().get(WELL_KNOWN_PATH).then().statusCode(200)
             .extract().body().jsonPath().getMap<String, kotlin.Any>("")
         val issuer = body["credential_issuer"] as String
-        val declaredPaths = spec.at("/paths").fieldNames().asSequence().toSet()
+        val declaredPaths = spec.at("/paths").properties().map { it.key }.asSequence().toSet()
 
         // The discovery document hands a wallet absolute URLs built from the issuer id. Stripping the
         // issuer prefix must leave a path this spec declares — otherwise we publish, to third
@@ -438,7 +438,7 @@ class PidApiContractTest {
     /** `(METHOD, path)` pairs the spec declares, each resolved against the `servers:` base path. */
     private fun declaredOperations(): Set<String> = spec.at("/paths").properties()
         .flatMap { (rawPath, pathItem) ->
-            pathItem.fieldNames().asSequence()
+            pathItem.properties().map { it.key }.asSequence()
                 .map { it.uppercase() }
                 .filter { it in HTTP_METHODS }
                 .map { method -> "$method ${normalise(serverBasePath() + rawPath)}" }

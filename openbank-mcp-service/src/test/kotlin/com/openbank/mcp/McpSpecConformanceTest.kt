@@ -382,7 +382,7 @@ class McpSpecConformanceTest {
             assertThat(name).`as`("tool name charset/length").matches("[A-Za-z0-9_.-]{1,128}")
             val schema = tool.path("inputSchema")
             assertThat(schema.path("properties").isObject).`as`("%s: properties must be an object", name).isTrue()
-            val props = schema.path("properties").fieldNames().asSequence().toSet()
+            val props = schema.path("properties").properties().map { it.key }.asSequence().toSet()
             schema.path("properties").fields().forEach { (prop, def) ->
                 assertThat(validTypes).`as`("%s.%s type", name, prop).contains(def.path("type").asText())
             }
@@ -501,7 +501,7 @@ class McpSpecConformanceTest {
             assertThat(result.path("protocolVersion").asText()).isEqualTo(version)
             val capabilities = result.path("capabilities")
             assertThat(capabilities.isObject).isTrue()
-            val advertised = capabilities.fieldNames().asSequence().toSet()
+            val advertised = capabilities.properties().map { it.key }.asSequence().toSet()
             assertThat(CAPABILITY_PROBES.keys).containsAll(advertised)
 
             val served = CAPABILITY_PROBES.filterValues { method ->

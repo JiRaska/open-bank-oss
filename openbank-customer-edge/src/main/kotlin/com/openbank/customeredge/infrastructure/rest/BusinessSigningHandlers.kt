@@ -64,7 +64,7 @@ class BusinessSigningHandlers(
         val reply = signing.policy(entity)
         val node = objectOrNull(reply) ?: return passThrough(reply)
         val lang = SigningPolicySummary.lang(acceptLanguage)
-        node.set<JsonNode>(
+        node.set(
             "summary",
             objectMapper.valueToTree(SigningPolicySummary.policyLines(node, lang)),
         )
@@ -173,7 +173,7 @@ class BusinessSigningHandlers(
         if (after.path("status").asText() == "APPROVED" && after.path("kind").asText() in RELEASABLE_KINDS) {
             val domestic = after.path("payload").path("rail").asText() == PaymentRail.DOMESTIC.name
             approvals.release(entity, approvalId, domestic)?.let { release ->
-                out.set<JsonNode>("release", objectMapper.valueToTree(release))
+                out.set("release", objectMapper.valueToTree(release))
             }
         }
         return ok(out)
@@ -267,7 +267,7 @@ class BusinessSigningHandlers(
             PENDING -> !isInitiator && me in eligible && me !in signedBy
             else -> false
         }
-        out.set<JsonNode>("signers", objectMapper.valueToTree(signers))
+        out.set("signers", objectMapper.valueToTree(signers))
         out.put("canSign", canSign)
         out.put("collected", signedBy.size)
         out.put("summaryText", SigningPolicySummary.approvalSummary(node, lang))
