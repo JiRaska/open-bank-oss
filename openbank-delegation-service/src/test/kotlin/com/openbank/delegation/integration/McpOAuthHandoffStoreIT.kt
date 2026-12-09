@@ -220,11 +220,7 @@ class McpOAuthHandoffStoreIT {
         assertThat(requests.activeFamily(identity, family)?.grantLifetime()?.idleTimeoutSeconds).isNull()
 
         val replacements = List(2) { reference() }
-        val results = coroutineScope {
-            replacements.map { nonce ->
-                async { requests.rotateHostedRefresh(identity, family, initial, nonce) }
-            }.map { it.await() }
-        }
+        val results = rotateTwice(identity, family, initial, replacements)
         assertThat(results).containsExactlyInAnyOrder(receipt.copy(hasIdleTimeout = false), null)
         val rotated = checkNotNull(results.single { it != null })
         assertThat(rotated.grantLifetime()?.idleTimeoutSeconds).isNull()
@@ -381,6 +377,17 @@ class McpOAuthHandoffStoreIT {
         check(requests.bindChallenge(request.requestRef, owner, challenge))
         check(requests.stage(stage))
         return checkNotNull(requests.activate(stage, reference(), null)).connectionId
+    }
+
+    private suspend fun rotateTwice(
+        identity: McpConnectRequestStore.Binding,
+        family: String,
+        initial: McpConnectRequestStore.HostedRefreshBinding,
+        replacements: List<String>,
+    ) = coroutineScope {
+        replacements.map { nonce ->
+            async { requests.rotateHostedRefresh(identity, family, initial, nonce) }
+        }.map { it.await() }
     }
 
     private suspend fun agePendingHandoff(token: String, minutes: Int) {
