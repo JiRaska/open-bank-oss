@@ -75,7 +75,7 @@ interface WatcherStatePort {
 
     suspend fun saveBaseline(baseline: SourceBaseline)
 
-    suspend fun hasFinding(fingerprint: String): Boolean
+    suspend fun hasTerminalFinding(fingerprint: String): Boolean
 
     /** The issue an earlier run filed or reused for this fingerprint, if any. */
     suspend fun issueFor(fingerprint: String): String?

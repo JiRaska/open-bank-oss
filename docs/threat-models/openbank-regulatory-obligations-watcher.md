@@ -38,9 +38,10 @@ legal correctness of any finding (a human decides; charter `requires_human`).
   broker accepts it only for its own audience and only for the hosts in this charter.
 - **TB-3** — the model receives the citing register rows and the page text, re-wrapped in
   delimiters with a fresh nonce. Its answer is parsed as one closed JSON object.
-- **TB-4** — GitHub is reached directly. The pod has no egress NetworkPolicy, because the public
-  web gate forbids internet egress from agent-plane policies and GitHub has no in-cluster proxy;
-  the code reaches the public web only through the broker.
+- **TB-4** — GitHub is reached directly through the watcher's second egress NetworkPolicy, which
+  permits only GitHub's published `api` CIDRs on TCP 443. The first policy permits DNS, the
+  watcher's own Postgres, Keycloak, the fetch broker, LiteLLM and Tempo. Public-web reads still go
+  only through the broker, and the public-web gate constrains the GitHub exception.
 
 ## 3. Assets
 

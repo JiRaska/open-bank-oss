@@ -187,7 +187,7 @@ class WatchRunService(
             fetch.sha256 ?: "",
             listOf(obligation.id),
         )
-        if (state.hasFinding(probe)) return // this row was already assessed against this exact content
+        if (state.hasTerminalFinding(probe)) return // this exact content reached a terminal outcome
         val assessment = assess(tally) { assessor.assessCadence(obligation, fetch) } ?: return
         val finding = WatchFinding(
             kind = FindingKind.CADENCE_CONFIRMATION,

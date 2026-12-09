@@ -42,9 +42,14 @@ class PostgresWatcherState(private val sf: Mutiny.SessionFactory) : WatcherState
         sf.withTransaction { s -> s.merge(e) }.replaceWithVoid().coAwait()
     }
 
-    override suspend fun hasFinding(fingerprint: String): Boolean = sf.withSession { s ->
-        s.createQuery("SELECT count(f) FROM WatchFindingEntity f WHERE f.fingerprint = :fp", java.lang.Long::class.java)
-            .setParameter("fp", fingerprint).singleResult
+    override suspend fun hasTerminalFinding(fingerprint: String): Boolean = sf.withSession { s ->
+        s.createQuery(
+            "SELECT count(f) FROM WatchFindingEntity f " +
+                "WHERE f.fingerprint = :fp AND f.disposition IN :terminal",
+            java.lang.Long::class.java,
+        ).setParameter("fp", fingerprint)
+            .setParameter("terminal", FindingDisposition.TERMINAL_SUCCESSES.map { it.name })
+            .singleResult
     }.map { it.toLong() > 0 }.coAwait()
 
     override suspend fun issueFor(fingerprint: String): String? = sf.withSession { s ->

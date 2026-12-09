@@ -47,9 +47,14 @@ class FakeModel : LlmGatewayPort {
 class RecordingIssues : GovernanceIssuePort {
     val filed = CopyOnWriteArrayList<WatchFinding>()
     val calls = CopyOnWriteArrayList<WatchFinding>()
+    var nextResult: IssueResult? = null
 
     override suspend fun fileOrReuse(finding: WatchFinding): IssueResult {
         calls.add(finding)
+        nextResult?.let {
+            nextResult = null
+            return it
+        }
         if (filed.any {
                 it.fingerprint == finding.fingerprint
             }

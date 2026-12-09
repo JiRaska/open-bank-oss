@@ -61,12 +61,13 @@ a closed schema with the quote checked against the page. The runtime is
 
 ## Owner steps before it can run
 
-- Seed OpenBao: `keycloak/regulatory-obligations-watcher` (`client_secret`, also added to the
-  realm import artifact per runbook 0009), `litellm` property `KEY_REGULATORY_OBLIGATIONS_WATCHER`
-  (the agent's budgeted virtual key), and `regulatory-obligations-watcher` property `GITHUB_TOKEN`
-  (fine-grained, issues:write on this repository only).
+- Seed the read path in OpenBao: `keycloak/regulatory-obligations-watcher` (`client_secret`, also
+  added to the realm import artifact per runbook 0009) and `litellm` property
+  `KEY_REGULATORY_OBLIGATIONS_WATCHER` (the agent's budgeted virtual key).
 - Create the Keycloak client in the live realm (the template change applies only on cold start).
-- Record the first eval run (`run-evals.py --record regulatory-obligations-watcher`).
+- Smoke the token, broker and model paths. Only after they pass, seed
+  `regulatory-obligations-watcher` property `GITHUB_TOKEN` (fine-grained, issues:write on this
+  repository only) as the last activation step; see the service runbook's activation sequence.
 
 ## Known gaps
 
@@ -74,8 +75,9 @@ a closed schema with the quote checked against the page. The runtime is
   different content hash, which also fires on cosmetic page changes; the model's
   `NO_MATERIAL_CHANGE` absorbs those. PDF sources answer NOT_RENDERABLE while the broker's PDF
   extraction is off.
-- The pod has no egress NetworkPolicy, like the other control-plane agents that write GitHub
-  issues: GitHub is on the internet, and the public-web gate forbids internet egress from any
-  agent-plane NetworkPolicy. The code reaches the web only through the broker.
+- Two egress NetworkPolicies bound to the watcher pod allow DNS, its own Postgres, Keycloak, the
+  fetch broker, LiteLLM and Tempo; the second allows only GitHub's published `api` CIDRs on TCP
+  443. The public-web gate holds that external exception to its declared CIDR list. Public-web
+  reads still go exclusively through the broker.
 - It proposes corrections and does not track whether anyone acted on them. An open, ignored
   proposal is covered by the governance follow-up rule (ADR-0052), not by this agent.

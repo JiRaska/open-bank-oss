@@ -69,6 +69,12 @@ enum class FindingDisposition {
     NOT_FILED_WRITER_UNAVAILABLE,
     DEFERRED,
     NO_ACTION,
+    ;
+
+    companion object {
+        /** Completed outcomes; policy denials, writer failures and deferrals must remain retryable. */
+        val TERMINAL_SUCCESSES: Set<FindingDisposition> = setOf(FILED, DUPLICATE, NO_ACTION)
+    }
 }
 
 data class WatchFinding(
