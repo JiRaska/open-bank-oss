@@ -4,6 +4,7 @@
 
 package com.openbank.notification.domain.model
 
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -60,7 +61,12 @@ enum class NotificationTemplate(val variables: Set<String>) {
 
     /** Review an AI-assistant connection in the bank app. Carries no variable content. */
     MCP_CONNECT_APPROVAL(emptySet()),
-    MCP_PAYMENT_DRAFT(emptySet()),
+
+    /** Proposal variables are rendered only into the authenticated inbox body, never the lock screen. */
+    MCP_PAYMENT_DRAFT(setOf("client", "amount", "currency")),
+    MCP_PROPOSAL_EXPIRED(setOf("client", "amount", "currency")),
+    MCP_ASSISTANT_CONNECTED(setOf("client")),
+    MCP_ASSISTANT_DISCONNECTED(setOf("client", "cause")),
 
     /**
      * ADR-0200/0201 first-slice marketing template: a product/offer communication composed by
@@ -176,6 +182,9 @@ enum class NotificationTemplate(val variables: Set<String>) {
             // someone just exercised delegated authority over the grantor's money, and a missing
             // device must not silence that (the fallback carries no body, only the prompt).
             DELEGATION_FIRST_USE,
+            // A newly connected assistant is an account-access event; a missing device must not
+            // silence it. The fallback remains generic and carries no connection detail.
+            MCP_ASSISTANT_CONNECTED,
             // Same class as TRANSACTION_FAILED: an approved payment did NOT leave, and the people
             // who approved it believe it did. The fallback carries no body, only the prompt.
             PAYMENT_RELEASE_FAILED,
@@ -195,6 +204,8 @@ enum class NotificationTemplate(val variables: Set<String>) {
             SCA_APPROVAL,
             MCP_CONNECT_APPROVAL,
             MCP_PAYMENT_DRAFT,
+            MCP_PROPOSAL_EXPIRED,
+            MCP_ASSISTANT_DISCONNECTED,
             MARKETING_PRODUCT_OFFER,
             DELEGATION_OFFERED,
             DELEGATION_ACCEPTED,
@@ -225,6 +236,7 @@ enum class NotificationTemplate(val variables: Set<String>) {
     val category: NotificationCategory
         get() = when (this) {
             OTP_CODE, ACCOUNT_FROZEN, SCA_APPROVAL, MCP_CONNECT_APPROVAL,
+            MCP_ASSISTANT_CONNECTED, MCP_ASSISTANT_DISCONNECTED,
             KYC_APPROVED, KYC_REJECTED,
             CONSENT_GRANTED, CONSENT_REVOKED,
             DELEGATION_OFFERED, DELEGATION_ACCEPTED, DELEGATION_DECLINED,
@@ -237,7 +249,7 @@ enum class NotificationTemplate(val variables: Set<String>) {
             // Redirecting where pension money is paid is the takeover path; muting it would hide it.
             PENSION_PAYOUT_ACCOUNT_CHANGED,
             -> NotificationCategory.SECURITY
-            MCP_PAYMENT_DRAFT, TRANSACTION_COMPLETED, TRANSACTION_FAILED, LOW_BALANCE_ALERT,
+            MCP_PAYMENT_DRAFT, MCP_PROPOSAL_EXPIRED, TRANSACTION_COMPLETED, TRANSACTION_FAILED, LOW_BALANCE_ALERT,
             APPROVAL_COMPLETED, APPROVAL_REJECTED, APPROVAL_EXPIRED, PAYMENT_RELEASE_FAILED,
             PENSION_PAYOUT_EXECUTED, PENSION_INCENTIVE_RECEIVED, PENSION_INCENTIVE_RETURNED,
             -> NotificationCategory.PAYMENTS
@@ -306,6 +318,28 @@ data class NotificationRequest(
     val language: NotificationLanguage? = null,
 )
 
+/** Customer MCP push coalescing: one recent accepted push per party/connection scope per window. */
+data class McpPushCoalescingPolicy(val templates: Set<NotificationTemplate>, val connectionScoped: Boolean)
+
+object McpPushCoalescing {
+    private const val WINDOW_MINUTES = 15L
+    val WINDOW: Duration = Duration.ofMinutes(WINDOW_MINUTES)
+
+    fun forTemplate(template: NotificationTemplate): McpPushCoalescingPolicy? = when (template) {
+        NotificationTemplate.MCP_PAYMENT_DRAFT, NotificationTemplate.MCP_PROPOSAL_EXPIRED ->
+            McpPushCoalescingPolicy(
+                templates = setOf(
+                    NotificationTemplate.MCP_PAYMENT_DRAFT,
+                    NotificationTemplate.MCP_PROPOSAL_EXPIRED,
+                ),
+                connectionScoped = false,
+            )
+        NotificationTemplate.MCP_ASSISTANT_CONNECTED, NotificationTemplate.MCP_ASSISTANT_DISCONNECTED ->
+            McpPushCoalescingPolicy(setOf(template), connectionScoped = true)
+        else -> null
+    }
+}
+
 /** Closed allow-list for navigation metadata sent through FCM/APNs. */
 object MobileDeepLink {
     private const val DELEGATION_DETAIL_PREFIX = "openbank://delegations/"
@@ -320,6 +354,7 @@ object MobileDeepLink {
         "openbank://cards",
         "openbank://payments",
         "openbank://products",
+        "openbank://mcp/connections",
     )
 
     fun isAllowed(value: String?): Boolean = value == null ||

@@ -206,6 +206,8 @@ components:
             availability problem, and deliberately never merged with the previous one),
             `no_deliverable_recipient` (no resolvable address, #3581), `mailer_refused`,
             `no_active_device`, `push_rejected_by_provider`, `channel_muted_by_preference`,
+            `push_coalesced_rate_limited` (a recent accepted MCP push exists in the same proposal
+            or connection/template scope; the new inbox row remains durable as `SUPPRESSED`),
             `push_adapter_disabled` (ADR-0252 phase 0 — every device's push adapter was switched
             off, so nothing left the process; this case used to be reported as `SENT`, because a
             disabled adapter returns a *successful* skipped result and the fan-out counted
