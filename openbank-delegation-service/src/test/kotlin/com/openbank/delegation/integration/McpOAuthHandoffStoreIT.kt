@@ -207,10 +207,7 @@ class McpOAuthHandoffStoreIT {
             idleTimeoutSeconds = 2_592_000,
         )
         val receipt = checkNotNull(requests.activate(stage, family, initial))
-        val lifetime = checkNotNull(receipt.grantLifetime())
-        assertThat(
-            lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond to lifetime.idleTimeoutSeconds,
-        ).isEqualTo(7_776_000L to 2_592_000L)
+        assertInitialLifetime(receipt)
         // Build the pre-V65 null state only after valid activation: the new activation path must never create it.
         pool.preparedQuery(
             """UPDATE mcp_connect_requests SET hosted_grant_lifecycle = NULL,
@@ -242,7 +239,8 @@ class McpOAuthHandoffStoreIT {
         assertThat(persisted).containsExactly(selection.single().accountId to "ACCOUNT_READ_BALANCES")
         ageHostedFamily(request.requestRef)
         val legacy = checkNotNull(requests.activeFamily(identity, family)).grantLifetime()
-        assertThat(legacy?.lifecycle to legacy?.idleTimeoutSeconds).isEqualTo("hosted_read_90d" to null)
+        assertThat(legacy?.lifecycle).isEqualTo("hosted_read_90d")
+        assertThat(legacy?.idleTimeoutSeconds).isNull()
         assertThat(requests.revoke(party, receipt.connectionId)).isTrue()
         assertThat(requests.rotateHostedRefresh(identity, family, winningCredential, reference())).isNull()
         assertThat(requests.activeFamily(identity, family)).isNull()
@@ -375,6 +373,12 @@ class McpOAuthHandoffStoreIT {
         check(requests.bindChallenge(request.requestRef, owner, challenge))
         check(requests.stage(stage))
         return checkNotNull(requests.activate(stage, reference(), null)).connectionId
+    }
+
+    private fun assertInitialLifetime(receipt: McpConnectRequestStore.ActivationReceipt) {
+        val lifetime = checkNotNull(receipt.grantLifetime())
+        assertThat(lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond).isEqualTo(7_776_000L)
+        assertThat(lifetime.idleTimeoutSeconds).isEqualTo(2_592_000L)
     }
 
     private suspend fun rotateTwice(
