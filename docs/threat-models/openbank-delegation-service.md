@@ -956,7 +956,10 @@ provenance and the lifecycle event in one transaction. Collection defaults to di
 **Tampering, repudiation and information disclosure.** Wrong payload hashes and expired proposals
 are refused before the payee can leave the service on a fraud call. A live first approval calls the
 existing fraud scoring route under the dedicated `openbank-delegation` M2M client and relays only
-the authenticated synthetic taint. Timeout, transport error and malformed response become explicit
+the authenticated synthetic taint. The call uses fraud-service's parallel private-CA mTLS listener
+on 8443 with TLS 1.3, hostname verification and delegation-service's existing mounted client
+certificate; the original HTTP listener remains for callers not yet migrated. Timeout, transport
+error and malformed response become explicit
 unavailable evidence, never an ALLOW or UNKNOWN verdict; caller cancellation is not swallowed.
 
 The checked mandate and minimised common/shadow evidence are written by the same one-shot

@@ -421,8 +421,10 @@ epoch. The live threshold rules read their existing table.
 **Spoofing and information disclosure.** The existing scoring route accepts a closed instruction
 origin, bounded client id and non-negative proposal age. The dedicated
 `service-account-openbank-delegation` identity may call only `fraud.score`; the customer-edge veto
-and the staff-only review/summary reads remain in force. Synthetic classification is derived from
-the authenticated service-to-service taint, never a caller-supplied boolean.
+and the staff-only review/summary reads remain in force. Its scoring call uses a parallel private-CA
+mTLS listener on 8443 with TLS 1.3 and the existing OIDC and namespace/port NetworkPolicy controls;
+HTTP 8133 remains for callers not yet migrated. Synthetic classification is derived from the
+authenticated service-to-service taint, never a caller-supplied boolean.
 
 The ordinary rule result is unchanged. The additive channel observation uses closed reason codes,
 a capped score and a pinned model version. Its staff summary aggregates by verdict, reason and model

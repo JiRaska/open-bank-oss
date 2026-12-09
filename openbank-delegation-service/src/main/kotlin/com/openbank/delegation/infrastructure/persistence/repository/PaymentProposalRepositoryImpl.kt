@@ -512,28 +512,11 @@ class PaymentProposalRepositoryImpl(
         require(next.revision == current.revision + 1) { "a proposal transition advances the revision by one" }
         val approvalWrite = current.status == PaymentProposalStatus.PENDING &&
             next.status == PaymentProposalStatus.APPROVED
-        val evidence = next.fraudEvidence
-        val assessed = evidence as? ProposalFraudEvidence.Assessed
-        val unavailable = evidence as? ProposalFraudEvidence.Unavailable
         val update = if (approvalWrite) {
             session.createNativeQuery<Any>(UPDATE_APPROVAL_SQL)
                 .setParameter("mandate", checked?.id)
                 .setParameter("mandateRevision", checked?.revision)
-                .setParameter(
-                    "fraudStatus",
-                    when (evidence) {
-                        is ProposalFraudEvidence.Assessed -> "ASSESSED"
-                        is ProposalFraudEvidence.Unavailable -> "VERDICT_UNAVAILABLE"
-                        null -> null
-                    },
-                )
-                .setParameter("fraudVerdict", assessed?.verdict?.name)
-                .setParameter("fraudRuleVersion", assessed?.ruleVersion)
-                .setParameter("fraudShadowVerdict", assessed?.shadowVerdict?.name)
-                .setParameter("fraudShadowScore", assessed?.shadowScore)
-                .setParameter("fraudShadowReasons", assessed?.shadowReasons?.joinToString(","))
-                .setParameter("fraudShadowModelVersion", assessed?.shadowModelVersion)
-                .setParameter("fraudUnavailableCause", unavailable?.cause?.name)
+                .withFraudEvidence(next.fraudEvidence)
         } else {
             session.createNativeQuery<Any>(UPDATE_SQL)
         }
@@ -681,4 +664,24 @@ class PaymentProposalRepositoryImpl(
              where id = :id and revision = :expectedRevision
         """
     }
+}
+
+private fun Mutiny.Query<Any>.withFraudEvidence(evidence: ProposalFraudEvidence?): Mutiny.Query<Any> {
+    val assessed = evidence as? ProposalFraudEvidence.Assessed
+    val unavailable = evidence as? ProposalFraudEvidence.Unavailable
+    return setParameter(
+        "fraudStatus",
+        when (evidence) {
+            is ProposalFraudEvidence.Assessed -> "ASSESSED"
+            is ProposalFraudEvidence.Unavailable -> "VERDICT_UNAVAILABLE"
+            null -> null
+        },
+    )
+        .setParameter("fraudVerdict", assessed?.verdict?.name)
+        .setParameter("fraudRuleVersion", assessed?.ruleVersion)
+        .setParameter("fraudShadowVerdict", assessed?.shadowVerdict?.name)
+        .setParameter("fraudShadowScore", assessed?.shadowScore)
+        .setParameter("fraudShadowReasons", assessed?.shadowReasons?.joinToString(","))
+        .setParameter("fraudShadowModelVersion", assessed?.shadowModelVersion)
+        .setParameter("fraudUnavailableCause", unavailable?.cause?.name)
 }

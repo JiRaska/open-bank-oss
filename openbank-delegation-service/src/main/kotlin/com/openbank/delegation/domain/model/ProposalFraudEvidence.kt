@@ -22,7 +22,7 @@ sealed interface ProposalFraudEvidence {
             }
             requireVersion(ruleVersion, "ruleVersion")
             requireVersion(shadowModelVersion, "shadowModelVersion")
-            require(shadowScore in 0..100) { "shadowScore must be between 0 and 100" }
+            require(shadowScore in 0..MAX_FRAUD_SCORE) { "shadowScore must be between 0 and $MAX_FRAUD_SCORE" }
             require(shadowReasons.size <= MAX_REASONS && shadowReasons.all { it.matches(REASON) }) {
                 "shadowReasons must be bounded uppercase reason codes"
             }
@@ -43,6 +43,11 @@ sealed interface ProposalFraudEvidence {
     }
 }
 
+private const val MAX_FRAUD_SCORE = 100
+private const val MAX_VERSION_LENGTH = 64
+
 private fun requireVersion(value: String, field: String) {
-    require(value.isNotBlank() && value.length <= 64) { "$field must be 1..64 non-blank characters" }
+    require(value.isNotBlank() && value.length <= MAX_VERSION_LENGTH) {
+        "$field must be 1..$MAX_VERSION_LENGTH non-blank characters"
+    }
 }

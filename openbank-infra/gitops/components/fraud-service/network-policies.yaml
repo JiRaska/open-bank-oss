@@ -57,6 +57,8 @@ spec:
       ports:
         - protocol: TCP
           port: 8133
+        - protocol: TCP
+          port: 8443
     - from:
         - namespaceSelector:
             matchLabels:

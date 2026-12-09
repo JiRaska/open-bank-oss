@@ -370,6 +370,9 @@ mp:
     rest-client:
       party-service:
         tls-configuration-name: party-authority
+      # The new fraud scoring edge uses the parallel private-CA mTLS listener.
+      fraud-service:
+        tls-configuration-name: party-authority
       # The private KYB listener trusts the Delegation client certificate.
       kyb-service:
         url: ${KYB_SERVICE_URL:https://localhost:8443}

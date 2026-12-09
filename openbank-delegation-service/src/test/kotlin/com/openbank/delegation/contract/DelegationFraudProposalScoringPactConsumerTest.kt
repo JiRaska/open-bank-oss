@@ -64,6 +64,18 @@ class DelegationFraudProposalScoringPactConsumerTest {
         .status(400)
         .toPact()
 
+    @Pact(consumer = "openbank-delegation-service", provider = "openbank-fraud-service")
+    fun missingIdentityPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no valid M2M identity is presented")
+        .uponReceiving("POST an MCP proposal without an M2M identity")
+        .path(SCORE_PATH)
+        .method("POST")
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(REQUEST)
+        .willRespondWith()
+        .status(401)
+        .toPact()
+
     @Test
     @PactTestFor(pactMethod = "proposalScoringPact")
     fun `the additive shadow evidence is where the adapter reads it`(mockServer: MockServer) {
@@ -83,6 +95,14 @@ class DelegationFraudProposalScoringPactConsumerTest {
             .body(REQUEST.replace("MCP_CLIENT_PROPOSAL", "MODEL_DREAM"))
             .post(ClientRoute.of(FraudServiceRestClient::class.java, "score"))
             .then().statusCode(400)
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "missingIdentityPact")
+    fun `a missing M2M identity is rejected before scoring`(mockServer: MockServer) {
+        given().baseUri(mockServer.getUrl()).contentType(ContentType.JSON).body(REQUEST)
+            .post(ClientRoute.of(FraudServiceRestClient::class.java, "score"))
+            .then().statusCode(401)
     }
 
     private companion object {

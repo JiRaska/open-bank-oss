@@ -4,6 +4,39 @@
   },
   "interactions": [
     {
+      "description": "POST an MCP proposal without an M2M identity",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "body": {
+          "accountId": "7a1c0000-0000-4000-8000-000000000002",
+          "amount": 12.00,
+          "channel": "MOBILE_APP",
+          "counterparty": {
+            "scheme": "IBAN",
+            "value": "DE89370400440532013000"
+          },
+          "currency": "EUR",
+          "initiationMode": "CUSTOMER_PRESENT",
+          "origin": "MCP_CLIENT_PROPOSAL",
+          "originClientId": "pact-mcp-client",
+          "proposalAgeSeconds": 5,
+          "rail": "SEPA"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/fraud/score"
+      },
+      "response": {
+        "status": 401
+      }
+    },
+    {
       "description": "POST an MCP proposal for ordinary scoring with shadow evidence",
       "providerStates": [
         {

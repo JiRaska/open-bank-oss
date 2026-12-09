@@ -164,7 +164,7 @@ spec:
             - name: SCA_SERVICE_URL
               value: http://sca-service.sca.svc:8110
             - name: FRAUD_SERVICE_URL
-              value: http://fraud-service.fraud.svc:8133
+              value: https://fraud-service.fraud.svc:8443
             # Connect receipt uses SCA's private mTLS listener and the mounted Delegation certificate.
             # ADR-0384: expose only registered short IDs as metric labels. URL and retired
             # clients share one unlisted bucket. Changes are checked against the admission list.
