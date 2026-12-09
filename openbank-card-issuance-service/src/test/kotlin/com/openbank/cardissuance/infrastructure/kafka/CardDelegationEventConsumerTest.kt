@@ -4,9 +4,6 @@
 
 package com.openbank.cardissuance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.cardissuance.application.port.`in`.CardUseCase
 import com.openbank.cardissuance.application.port.out.CardDelegationProjectionRepository
 import com.openbank.cardissuance.domain.model.DelegatedCardGrant
@@ -17,13 +14,15 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 class CardDelegationEventConsumerTest {
 
     private val repository: CardDelegationProjectionRepository = mockk(relaxed = true)
     private val cardUseCase: CardUseCase = mockk(relaxed = true)
-    private val objectMapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = jacksonObjectMapper()
     private lateinit var consumer: CardDelegationEventConsumer
 
     private val grantId: UUID = UUID.randomUUID()

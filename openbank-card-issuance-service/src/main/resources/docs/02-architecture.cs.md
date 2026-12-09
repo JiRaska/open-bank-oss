@@ -52,6 +52,10 @@ graph TB
   kpub -.-> kafka[(Kafka)]
 ```
 
+## Fingerprinty delegation událostí
+
+Konzument delegation událostí používá stejný typ mapperu Jackson 3 jako sdílené API `RequestFingerprints`. V Quarkus 4 tak zůstávají fingerprinty idempotence typově kompatibilní bez změny obsahu události nebo algoritmu fingerprintu.
+
 ## Hexagonální vrstvy
 
 Struktura balíčků odráží **ports-and-adapters** (ADR-0002):

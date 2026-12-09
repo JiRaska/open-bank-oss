@@ -52,6 +52,10 @@ graph TB
   kpub -.-> kafka[(Kafka)]
 ```
 
+## Delegation event fingerprints
+
+The delegation consumer uses the same Jackson 3 mapper type as the shared `RequestFingerprints` API. This keeps idempotency fingerprints type-compatible under Quarkus 4 without changing the event payload or fingerprint algorithm.
+
 ## Hexagonal layers
 
 The package structure reflects **ports-and-adapters** (ADR-0002):
