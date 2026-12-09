@@ -55,6 +55,10 @@ graph TB
   fxcli -.-> fxsvc[fx-service]
 ```
 
+## Request fingerprint mapper compatibility
+
+Journal-history and pension-book reconciliation adapters use the Jackson 3 mapper type required by the shared `RequestFingerprints` API. All CDI-injected mappers in ledger use cases, persistence and outbox publishing use the same container type. JSON canonicalization inputs, event payloads and fingerprint behavior are unchanged.
+
 ## Hexagonal layers
 
 The directory structure reflects **ports-and-adapters** (ADR-0002):

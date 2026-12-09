@@ -3,8 +3,6 @@
 
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.ledger.application.port.`in`.FreezeClosedPeriodCommand
 import com.openbank.ledger.application.port.`in`.GetPeriodTrialBalanceQuery
 import com.openbank.ledger.application.port.out.ClosedPeriodRepository
@@ -23,6 +21,7 @@ import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -39,7 +38,7 @@ class ClosedPeriodSnapshotServiceTest {
     private val service = ClosedPeriodService(
         journals,
         closes,
-        ObjectMapper().registerModule(JavaTimeModule()),
+        ObjectMapper(),
         AccountingClock.bank(clock),
         clock,
     )

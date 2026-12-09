@@ -4,7 +4,6 @@
 
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.ledger.application.port.`in`.GetAccountCurrencyBalanceQuery
 import com.openbank.ledger.application.port.`in`.GetControlAccountTieOutQuery
 import com.openbank.ledger.application.port.`in`.GetJournalQuery
@@ -46,6 +45,7 @@ import io.vertx.pgclient.PgException
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.PersistenceException
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 

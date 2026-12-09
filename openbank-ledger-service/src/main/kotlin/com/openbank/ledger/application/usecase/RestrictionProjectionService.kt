@@ -4,7 +4,6 @@
 
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.ledger.application.port.`in`.RestrictionProjection
 import com.openbank.ledger.application.port.`in`.RestrictionProjectionUseCase
 import com.openbank.ledger.application.port.out.RestrictionProjectionRepository
@@ -13,6 +12,7 @@ import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.restriction.Restriction
 import com.openbank.libs.restriction.RestrictionScope
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 
 @ApplicationScoped
