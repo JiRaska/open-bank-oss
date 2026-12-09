@@ -1922,8 +1922,8 @@ gates:
     run: |
       python3 openbank-infra/scripts/generate-service-runbooks.py --force
       git add -A --intent-to-add docs/runbooks/
-      git add --refresh -- docs/runbooks/
-      if ! git diff --exit-code docs/runbooks/; then
+      if [ -n "$(git diff --name-only -- docs/runbooks/)" ]; then
+        git diff -- docs/runbooks/
         echo "::error::Service runbook drift — run 'python3 openbank-infra/scripts/generate-service-runbooks.py --force' and commit the result (a new file listed above means a service has no committed runbook). Never hand-edit a generated runbook."
         exit 1
       fi
