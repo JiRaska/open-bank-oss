@@ -99,5 +99,8 @@ gradle.beforeProject {
         resolutionStrategy.force("org.freemarker:freemarker:2.3.35")
         // GHSA-xxph-c9ww-hj94: project/plugin forces do not reach this independent classpath.
         resolutionStrategy.force("com.google.guava:guava:33.8.0-jre")
+        // CycloneDX 3.6.1 calls the Jackson 2 jsonMapper API. Quarkus 4 otherwise
+        // selects json-schema-validator 3.x, which accepts Jackson 3 instead.
+        resolutionStrategy.force("com.networknt:json-schema-validator:2.0.8")
     }
 }
