@@ -4,7 +4,6 @@
 
 package com.openbank.consent.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.consent.application.port.out.ConsentOutboxRepository
 import com.openbank.consent.application.port.out.ConsentRepository
 import com.openbank.consent.domain.model.Consent
@@ -16,6 +15,7 @@ import io.quarkus.hibernate.reactive.panache.PanacheRepository
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.OffsetDateTime
 import java.util.UUID
 

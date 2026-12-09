@@ -106,3 +106,7 @@ Dispatcher polyká chyby na nejvyšší úrovni, takže scheduler nikdy nespadne
 - **Odolnost** — SmallRye Fault Tolerance na volání SCA i na dispatch outboxu.
 - **Observabilita** — Micrometer/Prometheus metriky a OpenTelemetry tracing (OTLP) se `service.name = openbank-consent-service`.
 - **Bezpečnostní hlavičky** — striktní CSP, HSTS, `X-Frame-Options: DENY` atd., nastavené globálně v `application.yaml`.
+
+## Hranice Jackson mapperů
+
+Consent resource a persistence repozitáře injektují Jackson 3 (`tools.jackson.databind.ObjectMapper`), aby typy mapperů odpovídaly Quarkus 4 a sdíleným libs-runtime customizerům. Tvary consent payloadů a event kontrakty se nemění.

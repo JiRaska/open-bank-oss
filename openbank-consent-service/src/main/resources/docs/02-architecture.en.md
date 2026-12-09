@@ -106,3 +106,7 @@ The dispatcher swallows top-level errors so the scheduler never crashes; per-eve
 - **Resilience** — SmallRye Fault Tolerance on both the SCA call and the outbox dispatch.
 - **Observability** — Micrometer/Prometheus metrics and OpenTelemetry tracing (OTLP) ship with `service.name = openbank-consent-service`.
 - **Security headers** — strict CSP, HSTS, `X-Frame-Options: DENY`, etc., set globally in `application.yaml`.
+
+## Jackson mapper boundary
+
+The consent resource and persistence repositories inject Jackson 3 (`tools.jackson.databind.ObjectMapper`) so their mapper types match Quarkus 4 and shared libs-runtime customizers. Consent payload shapes and event contracts are unchanged.
