@@ -163,10 +163,7 @@ class CustomerReadTools @Inject constructor(
     ).associateBy { it.definition.name }
 
     /** Tools whose capability at least one active grant carries. No grant ⇒ no tools. */
-    fun list(
-        grants: List<CustomerGrant>,
-        connectionBound: Boolean = false,
-    ): List<ToolDefinition> {
+    fun list(grants: List<CustomerGrant>, connectionBound: Boolean = false): List<ToolDefinition> {
         val balanceDiscoveryEnabled = connectionBound && boundBalance?.enabled == true
         return tools.values.filter { tool ->
             val name = tool.definition.name
