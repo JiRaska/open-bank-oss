@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.parity
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.treasury.domain.LedgerMapGolden
 import com.openbank.treasury.domain.cashflow.CashFlow
 import com.openbank.treasury.domain.cashflow.FlowDirection
@@ -24,6 +23,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 

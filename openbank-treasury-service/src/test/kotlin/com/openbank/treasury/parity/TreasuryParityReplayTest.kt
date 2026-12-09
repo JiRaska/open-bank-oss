@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.parity
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.treasury.application.usecase.ScheduleService
 import com.openbank.treasury.domain.cashflow.CashFlow
 import com.openbank.treasury.domain.cashflow.ProductLedger
@@ -15,6 +14,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import tools.jackson.databind.JsonNode
 import java.io.File
 import java.math.BigDecimal
 
@@ -55,8 +55,8 @@ class TreasuryParityReplayTest {
     @Test
     fun `a wrong expected value is reported as a named finding, not swallowed`() {
         val (_, node) = fixtures().first { it.second["id"].asText() == "mm-placement-czk-holiday-001" }
-        val tampered = node.deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>()
-        val flow = tampered["expected"]["flows"][1] as com.fasterxml.jackson.databind.node.ObjectNode
+        val tampered = node.deepCopy() as tools.jackson.databind.node.ObjectNode
+        val flow = tampered["expected"]["flows"][1] as tools.jackson.databind.node.ObjectNode
         flow.put("amount", "1.00")
         flow.put("paymentDate", "2000-01-03")
         val findings = replay(tampered)
@@ -72,7 +72,7 @@ class TreasuryParityReplayTest {
         val service = ParityFixtures.scheduleService(fixture, deal)
         val actual = runBlocking { service.generate(deal, ParityFixtures.fixings(fixture)).flows }
         val tolerance = BigDecimal(fixture["tolerance"]["amount"].asText())
-        return compare(id, fixture["expected"]["flows"].toList(), actual, tolerance)
+        return compare(id, fixture["expected"]["flows"].values().toList(), actual, tolerance)
     }
 
     private data class Key(val leg: Int?, val period: Int?, val kind: String)

@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.security.Roles
 import com.openbank.treasury.application.port.`in`.ProposeReferenceCommand
@@ -34,6 +33,7 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import tools.jackson.databind.JsonNode
 import java.time.Instant
 import java.time.LocalDate
 

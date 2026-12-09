@@ -4,11 +4,6 @@
 
 package com.openbank.treasury.infrastructure
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.exc.InvalidFormatException
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.libs.finance.schedule.Frequency
 import com.openbank.treasury.domain.cashflow.RateSource
 import com.openbank.treasury.domain.cashflow.RateSourceWire
@@ -21,6 +16,11 @@ import com.openbank.treasury.infrastructure.rest.LegSpecDto
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.exc.InvalidFormatException
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -28,9 +28,9 @@ import java.time.LocalDate
 class LegWireJacksonTest {
     // As the service's mapper: Quarkus does not fail on unknown properties (a LegSpec writes `singlePeriod`).
     private val mapper = LegWireJackson.register(
-        jacksonObjectMapper().registerModule(
-            JavaTimeModule(),
-        ).disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES),
+        (jacksonObjectMapper() as JsonMapper).rebuild().disable(
+            DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+        ).build(),
     )
     private val start = LocalDate.parse("2026-11-02")
     private val leg = LegSpec(

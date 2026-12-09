@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.treasury.application.port.`in`.CashFlowUseCase
 import com.openbank.treasury.application.port.`in`.NostroBreakResolutionUseCase
 import com.openbank.treasury.application.port.`in`.NostroBreakUseCase
@@ -44,6 +43,7 @@ import com.openbank.treasury.infrastructure.quote.SimulatedQuoteConfig
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Produces
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 

@@ -4,8 +4,6 @@
 
 package com.openbank.treasury.nostro
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.treasury.application.port.`in`.NostroBreakSweep
 import com.openbank.treasury.application.port.out.NostroAccountNotFoundException
 import com.openbank.treasury.application.port.out.NostroBreakNotFoundException
@@ -31,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -112,7 +111,7 @@ class NostroBreakServiceTest {
     private var today = LocalDate.parse("2026-09-25")
     private var at: Instant? = null
     private val clock get() = Clock.fixed(at ?: today.atTime(10, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     private fun reconciliation() = NostroReconciliationService(statements, ledger, accounts, clock)
     private fun service() = NostroBreakService(

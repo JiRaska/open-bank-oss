@@ -5,9 +5,6 @@
 package com.openbank.treasury.infrastructure.reference
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.treasury.domain.reference.BookPayload
 import com.openbank.treasury.domain.reference.BucketSetPayload
 import com.openbank.treasury.domain.reference.CalendarPayload
@@ -22,6 +19,10 @@ import com.openbank.treasury.domain.reference.RegulatoryCodePayload
 import com.openbank.treasury.domain.reference.SecurityPayload
 import com.openbank.treasury.domain.reference.SsiPayload
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
 
 /**
  * The kind decides the payload type (the path names the kind, the body is its payload). Unknown
@@ -29,11 +30,13 @@ import jakarta.enterprise.context.ApplicationScoped
  */
 @ApplicationScoped
 class ReferencePayloadCodec(objectMapper: ObjectMapper) {
-    private val writer: ObjectMapper = objectMapper.copy().addMixIn(
+    private val writer: JsonMapper = requireNotNull(objectMapper as? JsonMapper) {
+        "reference payload serialization needs a JSON mapper, got ${objectMapper.javaClass.name}"
+    }.rebuild().addMixIn(
         ReferencePayload::class.java,
         PayloadMixIn::class.java,
-    )
-    private val strict: ObjectMapper = writer.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    ).build()
+    private val strict: JsonMapper = writer.rebuild().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 
     /** `recordKind` is derived from the type, never part of the stored or sent JSON. */
     @JsonIgnoreProperties("recordKind")
@@ -47,7 +50,7 @@ class ReferencePayloadCodec(objectMapper: ObjectMapper) {
         }
         return try {
             strict.treeToValue(node, typeOf(kind))
-        } catch (e: com.fasterxml.jackson.core.JacksonException) {
+        } catch (e: tools.jackson.core.JacksonException) {
             throw IllegalArgumentException("invalid ${kind.wire} payload: ${e.originalMessage}", e)
         }
     }

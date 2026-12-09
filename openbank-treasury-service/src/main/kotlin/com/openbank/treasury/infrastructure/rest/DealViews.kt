@@ -4,14 +4,14 @@
 
 package com.openbank.treasury.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.treasury.application.port.out.PositionClose
 import com.openbank.treasury.application.port.out.SavedFilter
 import com.openbank.treasury.domain.model.Deal
 import com.openbank.treasury.domain.model.DealKind
 import com.openbank.treasury.domain.model.DealState
 import com.openbank.treasury.domain.model.ProductType
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
