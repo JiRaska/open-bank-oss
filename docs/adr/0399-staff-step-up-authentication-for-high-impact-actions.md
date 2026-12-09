@@ -1,7 +1,8 @@
 ---
 date: 2026-12-02
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — full step-up activation and D4 end-to-end audit evidence remain"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Declared high-impact staff actions require a fresh phishing-resistant 
 ---
 
 # ADR-0399 — Staff step-up authentication for high-impact actions
+
+**Delivery audit (2026-12-08).** High-impact actions can challenge staff through a real passkey flow. Full activation and the accepted audit-evidence loop are not yet demonstrated.
 
 ## Context
 
@@ -90,13 +93,18 @@ step-up rule in the shared rego and that no M2M grant (`shared_m2m_matrix_write_
 step-up action. Lands advisory, then enforced. An OPA test denies each listed action for a token
 without `acr`, with a stale `auth_time`, and for a service-account principal.
 
-### Delivery check
+## Delivery check
 
 - `grep -n "^step_up:" openbank-libs/governance/rules.yaml` prints the block.
 - `opa eval` against a built bundle: a listed action with `acr` absent resolves `allow=false`
   with reason `step_up_required`; with fresh `passkey-stepup` and the role, `allow=true`.
 - Admin-ui contains an `acr_values` re-authentication path.
-- Today all three print nothing, hence `planned`.
+- At decision time all three were absent; the executable checks below measure the current delivered and missing slices.
+
+```bash
+test -f openbank-admin-ui/src/components/auth/StepUpPrompt.tsx && echo StepUpPrompt.tsx  # passkey challenge UI
+git grep -n -E 'StepUpAudited|step_up_(completed|succeeded)' -- openbank-audit-service/src/main openbank-admin-ui/src  # required D4 step-up audit evidence
+```
 
 ## Compliance impact
 

@@ -1,7 +1,8 @@
 ---
 date: 2026-09-19
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — legacy account SigningRule removal and full payment-rail adoption remain"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "delegation-service owns the business signing policy, signer groups, tr
 ---
 
 # ADR-0312 — Business payment signing: multi-signature approval and trusted payees
+
+**Delivery audit (2026-12-08).** The delegation-centered business-signing slice is delivered. The legacy account signing model has not been removed and rail adoption is incomplete.
 
 ## Context
 
@@ -103,11 +106,16 @@ Lifecycle events are published through the transactional outbox on `openbank.del
   identified by `principal.id`), not a new CI gate: the guards are single code paths in
   delegation-service and each is proven by a sabotage test.
 
-### Delivery check
+## Delivery check
 
 `grep -c 'release-claim' openbank-delegation-service/src/main/resources/openapi.yaml` prints ≥ 1
 and `grep -rn 'openbank.delegation.approval-events' openbank-delegation-service/src/main/resources/application.yaml`
 prints the outgoing channel. Absent either, this ADR is not delivered.
+
+```bash
+git grep -n 'TrustedPayee' -- openbank-delegation-service/src/main  # delegation trusted payees
+git grep -n 'SigningRule' -- openbank-account-service/src/main  # prints nothing when the legacy account signing model is removed
+```
 
 ## Threats
 

@@ -1,7 +1,8 @@
 ---
 date: 2026-08-21
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#6214 — binding offer and customer acceptance remain outside the delivered credit journey"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Customer lending is pull-only: no credit offer reaches a customer who 
 ---
 
 # ADR-0269 — Customer-facing lending: pull-only offer surfacing, one credit journey, priced only by the server
+
+**Delivery audit (2026-12-08).** The pull-only surfacing and server-pricing slices are delivered. The accepted journey cannot be marked shipped before its binding offer/acceptance path exists.
 
 ## Context
 
@@ -142,6 +145,13 @@ afterwards.
   journey; the route stays, its response gains journey state.
 - Campaign templates for credit gain a mandatory product-kind field so the step gate can refuse
   them.
+
+## Delivery check
+
+```bash
+git grep -n 'CreditProfileResource' -- openbank-analytics-sink/src/main  # server-derived credit profile
+git grep -n -E 'BindingOffer|AcceptOffer|OfferAcceptance' -- openbank-customer-edge/src/main  # required binding offer and acceptance
+```
 
 ## Compliance impact
 
