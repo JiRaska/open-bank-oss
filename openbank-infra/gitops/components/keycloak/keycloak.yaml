@@ -133,6 +133,15 @@ spec:
                   name: keycloak-mcp-sca-client
                   key: client-secret
                   optional: true
+            # Optional so an absent observability key cannot prevent the bank's sole IdP
+            # from starting. The listener still emits only subject_ref=unkeyed until the
+            # owner provisions it; an optional ref is not evidence of a keyed report.
+            - name: KC_SPI_EVENTS_LISTENER__OPENBANK_MCP_FAMILY_REVOCATION__SUBJECT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-mcp-family-revocation
+                  key: subject-key
+                  optional: true
             # KC_HEALTH_ENABLED, KC_CACHE=local, KC_METRICS_ENABLED and KC_FEATURES
             # (token-exchange, admin-fine-grained-authz:v1 — mobile/SCA, ADR-0021/0065)
             # are BUILD-TIME options, now baked into the optimized image
