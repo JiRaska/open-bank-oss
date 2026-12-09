@@ -4,6 +4,7 @@
 
 package com.openbank.transaction.integration
 
+import com.openbank.transaction.infrastructure.persistence.TransactionMigrationLockTimeoutCallback
 import com.openbank.transaction.it.PostgresRedpandaTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -12,7 +13,11 @@ import io.restassured.RestAssured
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.eclipse.microprofile.config.ConfigProvider
+import org.flywaydb.core.Flyway
+import org.flywaydb.core.api.FlywayException
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import java.sql.Connection
 import java.sql.SQLException
 import java.time.LocalDate
@@ -190,6 +195,49 @@ class TransactionGlobalIdempotencyIT {
     }
 
     @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    fun `V22 Flyway callback bounds lock wait and a failed attempt rolls back`() = inEmptySchema { schema ->
+        assertThat(ConfigProvider.getConfig().getValue("quarkus.flyway.callbacks", String::class.java))
+            .isEqualTo(TransactionMigrationLockTimeoutCallback::class.java.name)
+        flyway(schema, "21").migrate()
+        dataSource.connection.use { holder ->
+            holder.autoCommit = false
+            holder.createStatement().use { s ->
+                s.execute("set search_path to $schema")
+                s.execute("lock table transactions in access share mode")
+            }
+            try {
+                val started = System.nanoTime()
+                assertThatThrownBy { flyway(schema, "22").migrate() }
+                    .isInstanceOf(FlywayException::class.java)
+                    .satisfies({ ex -> assertThat(sqlState(ex)).isEqualTo("55P03") })
+                val waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                assertThat(waited).isGreaterThanOrEqualTo(4_000).isLessThan(20_000)
+                dataSource.connection.use { c ->
+                    assertThat(
+                        scalar(
+                            c,
+                            "select count(*) from pg_class where relname='transaction_idempotency_keys' " +
+                                "and relnamespace='$schema'::regnamespace",
+                        ),
+                    ).isZero()
+                }
+            } finally {
+                holder.rollback()
+            }
+        }
+
+        // Positive control: the real Flyway migration succeeds after the blocker releases its lock.
+        flyway(schema, "22").migrate()
+        dataSource.connection.use { c ->
+            assertThat(scalar(c, "select count(*) from $schema.transaction_idempotency_keys")).isZero()
+            assertThat(
+                scalar(c, "select count(*) from $schema.flyway_schema_history where version = '22' and success"),
+            ).isEqualTo(1)
+        }
+    }
+
+    @Test
     fun `future partition inherits protection and identity cannot move`() = inIsolatedSchema { c ->
         c.autoCommit = false
         c.createStatement().use { s ->
@@ -228,6 +276,28 @@ class TransactionGlobalIdempotencyIT {
             "/db/migration/V22__global_transaction_idempotency.sql",
         ),
     ).readText()
+
+    private fun flyway(schema: String, target: String): Flyway = Flyway.configure()
+        .dataSource(dataSource)
+        .schemas(schema)
+        .locations("classpath:db/migration")
+        .target(target)
+        .callbacks(TransactionMigrationLockTimeoutCallback())
+        .load()
+
+    private fun inEmptySchema(block: (String) -> Unit) {
+        val schema = "global_idempotency_${UUID.randomUUID().toString().replace("-", "")}"
+        dataSource.connection.use { c ->
+            c.createStatement().use { s ->
+                s.execute("create schema $schema")
+                try {
+                    block(schema)
+                } finally {
+                    s.execute("drop schema $schema cascade")
+                }
+            }
+        }
+    }
 
     private fun inIsolatedSchema(block: (Connection) -> Unit) {
         val schema = "global_idempotency_${UUID.randomUUID().toString().replace("-", "")}"
@@ -295,6 +365,11 @@ class TransactionGlobalIdempotencyIT {
             rows.getLong(1)
         }
     }
+
+    private fun sqlState(error: Throwable): String? = generateSequence(error) { it.cause }
+        .filterIsInstance<SQLException>()
+        .firstOrNull()
+        ?.sqlState
 
     private fun awaitBlockedBy(pid: Long) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
