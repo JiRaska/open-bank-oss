@@ -98,11 +98,11 @@ class CustomerProposePaymentToolTest {
     fun `status is listed for hosted and combined DPoP connections with a proposal grant`() {
         val propose = listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT))
         val readOnly = listOf(grant(CustomerCapabilities.READ_BALANCES))
-        assertThat(statusTools.list(propose, connectionBound = true, hosted = true).map { it.name })
+        assertThat(statusTools.list(propose, connectionBound = true).map { it.name })
             .contains(statusTool)
         assertThat(statusTools.list(propose, connectionBound = true).map { it.name }).contains(statusTool)
         assertThat(statusTools.list(propose).map { it.name }).doesNotContain(statusTool)
-        assertThat(statusTools.list(readOnly, connectionBound = true, hosted = true).map { it.name })
+        assertThat(statusTools.list(readOnly, connectionBound = true).map { it.name })
             .doesNotContain(statusTool)
         assertThat(statusTools.list(readOnly, connectionBound = true).map { it.name }).doesNotContain(statusTool)
         assertThat(statusTools.call(statusTool, statusArgs, caller, propose))

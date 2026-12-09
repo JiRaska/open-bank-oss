@@ -166,7 +166,6 @@ class CustomerReadTools @Inject constructor(
     fun list(
         grants: List<CustomerGrant>,
         connectionBound: Boolean = false,
-        hosted: Boolean = false,
     ): List<ToolDefinition> {
         val balanceDiscoveryEnabled = connectionBound && boundBalance?.enabled == true
         return tools.values.filter { tool ->
@@ -187,11 +186,10 @@ class CustomerReadTools @Inject constructor(
         val spec = tools[tool] ?: return Outcome.Refused("tool not available on the customer channel", null)
         val capability = spec.capability
         val connectionBound = caller.grantKey?.connectionId != null
-        val hosted = connectionBound && caller.grantKey.keyThumbprint == null
         if (!toolAvailable(tool, connectionBound)) {
             return Outcome.Refused("tool not available for an MCP connection", capability)
         }
-        if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound, hosted)
+        if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound)
         if (tool == PROPOSE_PAYMENT) return propose(spec, arguments, caller, grants)
         if (tool == GET_PAYMENT_PROPOSAL_STATUS) {
             return readProposalStatus(
@@ -222,7 +220,6 @@ class CustomerReadTools @Inject constructor(
         caller: Caller,
         grants: List<CustomerGrant>,
         connectionBound: Boolean,
-        hosted: Boolean,
     ): Outcome {
         val detailed = grants.filter { it.allows(spec.capability) }
         // Connect V2 creates one grant per selected account, with all of its approved capabilities.
@@ -241,7 +238,7 @@ class CustomerReadTools @Inject constructor(
         }
         val capability = if (detailed.isEmpty()) CustomerCapabilities.READ_BALANCES else spec.capability
         val accounts = accountSelectors(mapper, detailed, balanceOnly) { grant ->
-            list(listOf(grant), connectionBound, hosted).map { it.name }
+            list(listOf(grant), connectionBound).map { it.name }
         }
         // Discovery serializes only the consented selector fields constructed above, and like every
         // other customer result it passes the masker: the own IBAN leaves as its last four characters

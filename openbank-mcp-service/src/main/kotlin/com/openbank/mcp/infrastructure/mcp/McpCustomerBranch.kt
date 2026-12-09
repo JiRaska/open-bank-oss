@@ -273,7 +273,7 @@ internal class McpCustomerBranch(
 
     private fun list(ctx: ConsentContext, grants: Grants, id: JsonNode, observation: McpRequestObservation): Response {
         val offered = (grants as? Grants.Known)?.let {
-            deps.tools.list(it.grants, it.key.connectionId != null, it.key.keyThumbprint == null)
+            deps.tools.list(it.grants, it.key.connectionId != null)
         }.orEmpty()
         val reason = when {
             grants is Grants.Unknown -> grants.reason
