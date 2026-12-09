@@ -34,7 +34,9 @@ data class PlaceHoldCommand(
 
     val currency: String get() = amount.currency.code
 }
-data class ReleaseHoldCommand(val holdId: UUID)
+
+/** Generic/payment recovery is never a legal release; only Balance's legal workflow may opt in. */
+data class ReleaseHoldCommand(val holdId: UUID, val legalWorkflow: Boolean = false)
 data class CreditAccountCommand(val accountId: UUID, val amount: Money, val referenceId: String) {
     init {
         requirePositive(amount)
