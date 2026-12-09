@@ -89,6 +89,8 @@ spec:
             # closed (AccountScreeningUnavailableException) — blocking onboarding.
             - name: SANCTIONS_SERVICE_URL
               value: http://sanctions-service.sanctions.svc:8123
+            - name: LEGAL_PROCESS_SERVICE_URL
+              value: https://legal-process-service.legal-process.svc:8443
             # The default datasource exposes BOTH a JDBC leg (Hibernate ORM +
             # Flyway, blocking) and a reactive leg (reactive repositories) onto
             # the same CNPG primary; username is the `openbank` owner, password
