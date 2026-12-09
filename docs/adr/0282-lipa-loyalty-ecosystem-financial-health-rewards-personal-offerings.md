@@ -1,7 +1,8 @@
 ---
 date: 2026-09-05
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — D6–D9 personal offerings and household gift/community capabilities remain"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Lístky reward financial health, never credit or spend: a closed-loop 
 ---
 
 # ADR-0282 — Lípa: a financial-health loyalty ecosystem tying rewards, micro-segments, personal offerings and Customer 360 together
+
+**Delivery audit (2026-12-08).** Lípa has a real loyalty and operator/customer surface. The later personal-offering and household/community decisions remain undelivered.
 
 ## Context
 
@@ -212,6 +215,13 @@ obligation and two approvals.
   it is the same silver layer.
 - The annual cap, the expiry, the closed loop and the exclusion of credit bound the economic exposure
   and the regulatory surface; loosening any of them is a new ADR.
+
+## Delivery check
+
+```bash
+test -d openbank-loyalty-service/src/main && echo openbank-loyalty-service  # loyalty production service
+git grep -n 'PersonalOfferingOverlay' -- 'openbank-*/src/main/**'  # required personal-offering overlay
+```
 
 ## Compliance impact
 

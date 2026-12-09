@@ -22,6 +22,8 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    'aa03a3ca048fe282375857cd6edcadc5ec2f8a53',
+    'cfe5f98d721d6b8272a94d5ce49b9c7a571ecd15',
     '4ac13bb7fab6ccae71a559ebd75abd7b0b6ce740',
     'da91225093435e4b3c22e1f7174ac7666ce90d3a',
     '82d8c40319e2998ace280d3f162ff80cd142e5f9',

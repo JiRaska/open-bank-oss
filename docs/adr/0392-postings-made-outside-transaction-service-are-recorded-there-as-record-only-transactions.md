@@ -1,7 +1,8 @@
 ---
 date: 2026-12-01
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#17822, #17823, #17826, #17837, #17825 — producer wiring, static gate, settlement, backfill/runtime evidence and journal-origin rollout remain"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "A service that posts a customer-pocket journal itself must record it i
 ---
 
 # ADR-0392 — Postings made outside transaction-service are recorded there as record-only transactions
+
+**Delivery audit (2026-12-08).** The transaction-service record-only operation, ledger-origin verification, authorization, alerts and tests are implemented. Interest and billing producer clients, the static pairing gate, settlement, historical/runtime evidence and the final require-journal-origin rollout remain undelivered.
 
 ## Context
 
@@ -175,8 +178,9 @@ the independent control.
 ## Consequences
 
 **Positive**
-- Every customer-pocket posting has a transaction (interest and billing now, settlement with #17837), so period close reconciles without weakening
-  the control.
+- Once the producer slices land, every customer-pocket posting has a transaction (interest and billing through #17822/#17823,
+  settlement with #17837), so period close reconciles without weakening the control. The transaction-service operation alone
+  does not pair any producer posting.
 - Missing pairings surface within a day (#17819), not as an unexplained delta at month end.
 
 **Negative**
@@ -201,10 +205,10 @@ tracked in #17826 as a release condition of the gate graduating. The static gate
 stays in place; whether a ledger-side control later replaces it is the follow-up ADR's decision.
 Until #17837 lands, settlement-service is a declared gate exception tracked to #17837 (it posts
 customer pockets but has no record-only path yet); the #17819 sweep and its alert cover its
-postings in the meantime, so "every customer-pocket posting has a transaction" holds for interest
-and billing first and for settlement only with #17837.
+postings in the meantime, so "every customer-pocket posting has a transaction" is intended to hold for interest
+and billing after #17822/#17823 and for settlement only with #17837; it does not hold for those producers yet.
 
-### Delivery check
+## Delivery check
 
 ```
 # 1. The operation exists in transaction-service's contract (expect exactly one match):
@@ -278,6 +282,13 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 Not delivered if any of 1–3 prints nothing, 4 is false, any of 5–9 fails or does not exist, or
 10 does not hold.
 
+```bash
+git grep -n '@Path("/api/v1/transactions/record-only")' -- openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/rest/RecordOnlyTransactionResource.kt  # record-only transaction endpoint
+git grep -n 'RecordOnlyTransactionClient' -- openbank-interest-service/src/main openbank-billing-service/src/main  # required producer clients
+git grep -n 'pocket-posting-record-only' -- .github/gates/gates.yaml  # required static record-only pairing gate
+git grep -n 'require-journal-origin: true' -- openbank-infra/gitops openbank-transaction-service/src/main/resources/application.yaml  # required enforced journal-origin rollout
+```
+
 ## Compliance impact
 
 - PCI DSS: not applicable — no card data is involved.
@@ -297,6 +308,7 @@ billing-service (a new outbound call and its authorization) —
 ## References
 
 - #17802 (measurement), #17812 (closed: ledger-sourced entries), #17815, #17818, #17819
-- Implementation: #17821 (transaction record-only), #17822 (interest), #17823 (billing),
-  #17824 (FX legs), #17825 (backfill), #17826 / #17834 (static gate), #17837 (settlement), #17842 (follow-up ADR: ledger-side enforcement)
+- Implementation and follow-up: #17821 (transaction record-only, delivered), #17822 (interest, open),
+  #17823 (billing, open), #17824 (FX legs), #17825 (backfill, open), #17826 / #17834 (static gate, open),
+  #17837 (settlement, open), #17842 (follow-up ADR: ledger-side enforcement)
 - ADR-0003, ADR-0035, ADR-0039, ADR-0143, ADR-0144, ADR-0223, ADR-0342
