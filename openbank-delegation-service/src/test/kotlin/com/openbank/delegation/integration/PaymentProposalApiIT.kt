@@ -366,6 +366,55 @@ class PaymentProposalApiIT {
         assertThat(rowStatus(proposalId)).isEqualTo("PENDING")
     }
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `combined DPoP create and status use the exact connection grant and key`() {
+        val ownership = mockk<RestResourceOwnershipClient>()
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
+            OwnershipVerdict.OWNED
+        QuarkusMock.installMockForType(ownership, RestResourceOwnershipClient::class.java)
+        val connection = seedConnection(thumbprint = JKT, proposalScope = true)
+        val grant = seedGrant(connection)
+        seedSelectedOrigin(connection, grant, false)
+        val id = create(connectionId = connection).statusCode(201).body("status", equalTo("PENDING"))
+            .extract().path<String>("proposalId")
+        val proposalId = UUID.fromString(id)
+        assertThat(grantOf(proposalId)).isEqualTo(grant)
+
+        hostedStatus(proposalId, connection, keyThumbprint = JKT).statusCode(200)
+            .body("proposalId", equalTo(id)).body("status", equalTo("PENDING"))
+        val missing = hostedStatus(UUID.randomUUID(), connection, keyThumbprint = JKT)
+            .statusCode(404).extract().asString()
+        assertThat(hostedStatus(proposalId, connection).statusCode(404).extract().asString()).isEqualTo(missing)
+        assertThat(
+            hostedStatus(proposalId, connection, keyThumbprint = "A".repeat(43))
+                .statusCode(404).extract().asString(),
+        ).isEqualTo(missing)
+        hostedStatus(proposalId, connection, keyThumbprint = "not-a-jkt").statusCode(400)
+        val otherConnection = seedConnection(thumbprint = JKT, proposalScope = true)
+        seedGrant(otherConnection)
+        assertThat(
+            hostedStatus(proposalId, otherConnection, keyThumbprint = JKT).statusCode(404).extract().asString(),
+        ).isEqualTo(missing)
+        hostedStatus(proposalId, connection, asParty = UUID.randomUUID(), keyThumbprint = JKT).statusCode(404)
+        hostedStatus(proposalId, connection, client = "unrelated", keyThumbprint = JKT).statusCode(404)
+
+        create(connectionId = connection, debtor = UUID.randomUUID()).statusCode(403)
+        val readOnlyConnection = seedConnection(thumbprint = JKT, proposalScope = true)
+        seedGrant(readOnlyConnection, capability = "ACCOUNT_READ_BALANCES")
+        create(connectionId = readOnlyConnection).statusCode(403)
+        decide(proposalId, "approve", hashOf(proposalId), party).statusCode(403)
+        decide(proposalId, "execution", hashOf(proposalId), party, UUID.randomUUID()).statusCode(403)
+        assertThat(rowStatus(proposalId)).isEqualTo("PENDING")
+    }
+
     private fun assertHostedStatusBinding(proposalId: UUID, connection: UUID) {
         val matchingStatus = hostedStatus(proposalId, connection).statusCode(200)
             .body("proposalId", equalTo(proposalId.toString())).body("status", equalTo("PENDING"))
@@ -1475,9 +1524,15 @@ class PaymentProposalApiIT {
                 ) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
         ).header("Idempotency-Key", key).post("/api/v1/payment-proposals/hosted").then()
 
-    private fun hostedStatus(id: UUID, connection: UUID, asParty: UUID = party, client: String = CLIENT) =
-        given().queryParam("partyId", asParty).queryParam("mcpClientId", client).queryParam("connectionId", connection)
-            .get("/api/v1/payment-proposals/hosted/$id/status").then()
+    private fun hostedStatus(
+        id: UUID,
+        connection: UUID,
+        asParty: UUID = party,
+        client: String = CLIENT,
+        keyThumbprint: String? = null,
+    ) = given().queryParam("partyId", asParty).queryParam("mcpClientId", client).queryParam("connectionId", connection)
+        .apply { keyThumbprint?.let { queryParam("keyThumbprint", it) } }
+        .get("/api/v1/payment-proposals/hosted/$id/status").then()
 
     private fun decide(
         id: UUID,

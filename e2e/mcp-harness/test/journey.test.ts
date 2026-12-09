@@ -8,7 +8,7 @@ import { loadJourneyConfig } from '../src/config.ts'
 import { generateDpopKey } from '../src/dpop.ts'
 import { exerciseTools } from '../src/journey.ts'
 import { pushAuthorizationRequest } from '../src/oauth.ts'
-import { assertBalanceRead, assertPendingProposal } from '../src/proposal-receipt.ts'
+import { assertBalanceRead, assertPendingProposal, assertPendingProposalStatus } from '../src/proposal-receipt.ts'
 import { observeApproval, verifyPendingOwnerProposal } from '../src/proposal-observation.ts'
 
 const proposal = {
@@ -86,6 +86,16 @@ test('proposal verification requires a PENDING receipt that matches the request'
   assert.throws(() => assertPendingProposal(wrap({ ...receipt, amount: '3.50' }), proposal), /amount and currency/)
   assert.throws(() => assertPendingProposal(wrap({ ...receipt, currency: 'EUR' }), proposal), /amount and currency/)
   assert.throws(() => assertPendingProposal([{ type: 'text', text: JSON.stringify(receipt) }], proposal), /wrapped/)
+})
+
+test('proposal status verification requires the same PENDING proposal', () => {
+  const id = '00000000-0000-4000-8000-000000000002'
+  assert.doesNotThrow(() => assertPendingProposalStatus(wrap({ proposalId: id, status: 'PENDING' }), id))
+  assert.throws(() => assertPendingProposalStatus(wrap({ proposalId: id, status: 'APPROVED' }), id), /same PENDING/)
+  assert.throws(
+    () => assertPendingProposalStatus(wrap({ proposalId: '00000000-0000-4000-8000-000000000003', status: 'PENDING' }), id),
+    /same PENDING/,
+  )
 })
 
 test('PAR binds the DPoP proof to its endpoint and answers a nonce challenge', async (t) => {
@@ -211,13 +221,16 @@ test('V2 proposal verification requires an actual synthetic balance before creat
   let balances: unknown[] = []
   const client: Parameters<typeof exerciseTools>[0] = {
     listTools: async () => ({
-      tools: ['get_balance', 'propose_payment'].map((name) => ({ name, inputSchema: { type: 'object' } })),
+      tools: ['get_balance', 'propose_payment', 'get_payment_proposal_status'].map((name) => ({ name, inputSchema: { type: 'object' } })),
     }),
     callTool: async ({ name }) => {
       calls.push(name)
-      return { content: wrap(name === 'get_balance'
+      const result = name === 'get_balance'
         ? { balances }
-        : { proposalId: id, status: 'PENDING', amount: '1.50', currency: 'CZK' }) }
+        : name === 'propose_payment'
+          ? { proposalId: id, status: 'PENDING', amount: '1.50', currency: 'CZK' }
+          : { proposalId: id, status: 'PENDING', expiresAt: '2026-11-20T10:00:00Z' }
+      return { content: wrap(result) }
     },
   }
   const step: Parameters<typeof exerciseTools>[2] = async (_name, run) => run()
@@ -225,7 +238,7 @@ test('V2 proposal verification requires an actual synthetic balance before creat
   assert.deepEqual(calls, ['get_balance'])
   balances = [{ accountId: proposal.debtorAccountId, currency: 'CZK', availableAmount: 10 }]
   assert.equal(await exerciseTools(client, cfg, step), id)
-  assert.deepEqual(calls, ['get_balance', 'get_balance', 'propose_payment'])
+  assert.deepEqual(calls, ['get_balance', 'get_balance', 'propose_payment', 'get_payment_proposal_status'])
 })
 
 test('the owner proof reads exactly one pending instruction and refuses a recorded execution', async (t) => {

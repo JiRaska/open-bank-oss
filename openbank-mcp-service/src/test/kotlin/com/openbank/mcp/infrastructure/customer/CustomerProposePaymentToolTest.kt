@@ -88,25 +88,31 @@ class CustomerProposePaymentToolTest {
     )
     private val hostedKey = GrantKey(key.partyId, "mcp-bank-hosted-chatgpt", null, UUID.randomUUID())
     private val hostedCaller = caller.copy(clientId = hostedKey.clientId, grantKey = hostedKey, sessionId = null)
+    private val combinedKey = key.copy(connectionId = UUID.randomUUID())
+    private val combinedCaller = caller.copy(grantKey = combinedKey)
     private val proposalId = UUID.randomUUID()
     private val statusArgs = mapper.createObjectNode().put("proposalId", proposalId.toString())
     private val statusTool = CustomerReadTools.GET_PAYMENT_PROPOSAL_STATUS
 
     @Test
-    fun `status is only listed and callable for a hosted connection with a proposal grant`() {
+    fun `status is listed for hosted and combined DPoP connections with a proposal grant`() {
         val propose = listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT))
         val readOnly = listOf(grant(CustomerCapabilities.READ_BALANCES))
         assertThat(statusTools.list(propose, connectionBound = true, hosted = true).map { it.name })
             .contains(statusTool)
-        assertThat(statusTools.list(propose, connectionBound = true).map { it.name }).doesNotContain(statusTool)
+        assertThat(statusTools.list(propose, connectionBound = true).map { it.name }).contains(statusTool)
+        assertThat(statusTools.list(propose).map { it.name }).doesNotContain(statusTool)
         assertThat(statusTools.list(readOnly, connectionBound = true, hosted = true).map { it.name })
             .doesNotContain(statusTool)
+        assertThat(statusTools.list(readOnly, connectionBound = true).map { it.name }).doesNotContain(statusTool)
         assertThat(statusTools.call(statusTool, statusArgs, caller, propose))
             .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
         assertThat(statusTools.call(statusTool, statusArgs, hostedCaller, readOnly))
             .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
+        assertThat(statusTools.call(statusTool, statusArgs, combinedCaller, readOnly))
+            .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
         val injectedParty = statusArgs.deepCopy().put("partyId", UUID.randomUUID().toString())
-        assertThat(statusTools.call(statusTool, injectedParty, hostedCaller, propose))
+        assertThat(statusTools.call(statusTool, injectedParty, combinedCaller, propose))
             .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
         verify(exactly = 0) { statusReader.get(any(), any()) }
         assertThat(queries).isEmpty()
@@ -126,6 +132,22 @@ class CustomerProposePaymentToolTest {
         assertThat(result.result.content.single().text).contains("EXECUTION_FAILED", proposalId.toString())
         assertThat(queries.single().action).isEqualTo("query.payment_proposal.readonly")
         verify(exactly = 0) { store.createHosted(any(), any()) }
+    }
+
+    @Test
+    fun `combined DPoP status reads through the exact verified connection and key`() {
+        val expiry = OffsetDateTime.parse("2026-11-20T10:00:00Z")
+        every { statusReader.get(proposalId, combinedKey) } returns
+            McpProposalStatus(proposalId, "PENDING", expiry)
+        val result = statusTools.call(
+            statusTool,
+            statusArgs,
+            combinedCaller,
+            listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT)),
+        ) as CustomerReadTools.Outcome.Allowed
+        assertThat(result.result.content.single().text).contains("PENDING", proposalId.toString())
+        verify(exactly = 1) { statusReader.get(proposalId, combinedKey) }
+        assertThat(queries.single().action).isEqualTo("query.payment_proposal.readonly")
     }
 
     @Test

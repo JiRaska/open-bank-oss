@@ -47,6 +47,19 @@ class McpHostedConsentOpenApiTest {
         }
         assertThat(lifetime.path("required").map { it.asText() })
             .containsExactly("lifecycle", "activatedAtEpochSecond", "expiresAtEpochSecond")
+        assertThat(activation.at("/idleTimeoutSeconds/description").asText())
+            .contains("Required with every new hosted lifecycle activation", "exactly 30 days")
+    }
+
+    @Test
+    fun `proposal status contract binds an optional exact DPoP key`() {
+        val contract = requireNotNull(javaClass.getResourceAsStream("/openapi.yaml")).use {
+            ObjectMapper().valueToTree<JsonNode>(Yaml().load<Any>(it))
+        }
+        val parameters = contract.at("/paths/~1api~1v1~1payment-proposals~1hosted~1{id}~1status/get/parameters")
+        val key = parameters.single { it.path("name").asText() == "keyThumbprint" }
+        assertThat(key.path("required").asBoolean()).isFalse()
+        assertThat(key.at("/schema/pattern").asText()).isEqualTo("^[A-Za-z0-9_-]{43}$")
     }
 
     @Test

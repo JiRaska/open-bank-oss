@@ -351,23 +351,28 @@ class McpConnectRequestStore(
     enum class HostedProposalAccess { ALLOWED, DENIED, CLIENT_SUSPENDED }
 
     /**
-     * DENIED unless [connection] is [party]'s live hosted connection for [client] holding the proposal
-     * scope. A matching connection of a suspended client is CLIENT_SUSPENDED (ADR-0384 D4), so callers
+     * DENIED unless [connection] is [party]'s live connection for [client] holding the proposal
+     * scope and exactly matching [keyThumbprint] (null for bearer hosted, non-null for combined DPoP).
+     * A matching connection of a suspended client is CLIENT_SUSPENDED (ADR-0384 D4), so callers
      * can answer it distinctly from a missing scope. Read under the shared client lock.
      */
-    suspend fun hostedPaymentProposalAccess(party: UUID, client: String, connection: UUID): HostedProposalAccess =
-        underClientShared(client) { sql ->
-            sql.preparedQuery(HOSTED_PAYMENT_PROPOSAL_CONNECTION)
-                .execute(Tuple.of(party, client, connection, HOSTED_PAYMENT_PROPOSAL_SCOPE))
-                .map { rows ->
-                    val row = rows.firstOrNull()
-                    when {
-                        row == null -> HostedProposalAccess.DENIED
-                        row.getBoolean("suspended") -> HostedProposalAccess.CLIENT_SUSPENDED
-                        else -> HostedProposalAccess.ALLOWED
-                    }
+    suspend fun hostedPaymentProposalAccess(
+        party: UUID,
+        client: String,
+        connection: UUID,
+        keyThumbprint: String? = null,
+    ): HostedProposalAccess = underClientShared(client) { sql ->
+        sql.preparedQuery(HOSTED_PAYMENT_PROPOSAL_CONNECTION)
+            .execute(Tuple.of(party, client, connection, keyThumbprint, HOSTED_PAYMENT_PROPOSAL_SCOPE))
+            .map { rows ->
+                val row = rows.firstOrNull()
+                when {
+                    row == null -> HostedProposalAccess.DENIED
+                    row.getBoolean("suspended") -> HostedProposalAccess.CLIENT_SUSPENDED
+                    else -> HostedProposalAccess.ALLOWED
                 }
-        }.awaitSuspending()
+            }
+    }.awaitSuspending()
 
     suspend fun listConnections(partyId: UUID): List<Connection> = pool.preparedQuery(LIST_CONNECTIONS)
         .execute(Tuple.of(partyId))
@@ -571,8 +576,7 @@ class McpConnectRequestStore(
                   AND expires_at > statement_timestamp() AND connection_id IS NULL
                   AND ($11::text IS NOT NULL) =
                       (scopes && ARRAY['mcp:hosted:read:90d','mcp:hosted:read-propose:90d']::text[])
-                  AND ($14::bigint IS NULL OR $14 = $HOSTED_IDLE_SECONDS)
-                  AND ($13::text IS DISTINCT FROM '$HOSTED_PROPOSAL_LIFECYCLE' OR $14::bigint IS NOT NULL)
+                  AND ($11::text IS NULL OR $14 = $HOSTED_IDLE_SECONDS)
                   AND ($11::text IS NULL OR ($HOSTED_LIFETIME_ELIGIBLE))
                   -- ADR-0384 D4: a suspended client gets no new connection until the stop is lifted.
                   AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
@@ -719,10 +723,10 @@ class McpConnectRequestStore(
             SELECT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
                            WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED') AS suspended
             FROM mcp_connect_requests
-            WHERE party_id = $1 AND client_id = $2 AND connection_id = $3 AND par_jkt IS NULL
+            WHERE party_id = $1 AND client_id = $2 AND connection_id = $3 AND par_jkt IS NOT DISTINCT FROM $4
               AND activated_at IS NOT NULL AND revoked_at IS NULL
               AND grant_valid_until > statement_timestamp() AND $WITHIN_IDLE
-              AND $4 = ANY(scopes)
+              AND $5 = ANY(scopes)
         """
         const val LIST_CONNECTIONS = """
             SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, r.client_name, r.last_used_at,

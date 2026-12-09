@@ -175,7 +175,7 @@ class CustomerReadTools @Inject constructor(
                 val balanceSelector = name == LIST_ACCOUNTS && grant.balanceSelector(balanceDiscoveryEnabled)
                 grant.allows(tool.capability) || balanceSelector
             }
-            toolAvailable(name, connectionBound, hosted) && granted
+            toolAvailable(name, connectionBound) && granted
         }.map { it.definition }
     }
 
@@ -188,7 +188,7 @@ class CustomerReadTools @Inject constructor(
         val capability = spec.capability
         val connectionBound = caller.grantKey?.connectionId != null
         val hosted = connectionBound && caller.grantKey.keyThumbprint == null
-        if (!toolAvailable(tool, connectionBound, hosted)) {
+        if (!toolAvailable(tool, connectionBound)) {
             return Outcome.Refused("tool not available for an MCP connection", capability)
         }
         if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound, hosted)
@@ -250,8 +250,10 @@ class CustomerReadTools @Inject constructor(
         return Outcome.Allowed(render(accounts), capability, null)
     }
 
-    private fun toolAvailable(tool: String, connectionBound: Boolean, hosted: Boolean): Boolean {
-        if (tool == GET_PAYMENT_PROPOSAL_STATUS) return hosted && boundProposalEnabled && proposalStatus != null
+    private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean {
+        if (tool == GET_PAYMENT_PROPOSAL_STATUS) {
+            return connectionBound && boundProposalEnabled && proposalStatus != null
+        }
         if (!connectionBound) return true
         return when (tool) {
             LIST_ACCOUNTS -> true

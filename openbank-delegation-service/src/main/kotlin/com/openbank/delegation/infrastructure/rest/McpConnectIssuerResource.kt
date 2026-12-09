@@ -326,12 +326,7 @@ class McpConnectIssuerResource(
             return null
         }
         if (!hostedLifetimeEnabled) throw NotFoundException()
-        require(
-            link.idleTimeoutSeconds == HOSTED_IDLE_SECONDS ||
-                (link.idleTimeoutSeconds == null && link.lifecycle == HOSTED_MCP_GRANT_LIFECYCLE),
-        ) {
-            "invalid hosted inactivity policy"
-        }
+        require(link.idleTimeoutSeconds == HOSTED_IDLE_SECONDS) { "invalid hosted inactivity policy" }
         val binding = requireNotNull(link.hostedRefresh) { "hosted refresh binding is required" }
         require(HOSTED_SUBJECT.matches(binding.subject) && REQUEST_REF.matches(binding.digest)) {
             "invalid hosted refresh binding"

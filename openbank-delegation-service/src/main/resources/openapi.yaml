@@ -32,7 +32,8 @@ info:
   # 1.56.0 -> 1.57.0 (#17995): additive MCP operator controls and decision routes.
   # 1.57.0 -> 1.58.0: independent read/proposal consent and explicit refresh inactivity policy.
   # The grant lifetime keeps its lifecycle enum; the approved profile is the additive consentProfile.
-  version: 1.58.0
+  # 1.58.0 -> 1.59.0: additive optional JKT on proposal status; require idle policy on new hosted activation.
+  version: 1.59.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -119,23 +120,28 @@ paths:
     get:
       operationId: getHostedPaymentProposalStatus
       tags: [Payment proposals]
-      summary: Read the lifecycle status of a hosted MCP payment proposal
+      summary: Read the lifecycle status of an MCP payment proposal
       description: >-
-        Available only to the authenticated MCP service for the exact active hosted
-        connection and the original source-account proposal grant. This read does
+        Available only to the authenticated MCP service for the exact active bearer-hosted
+        or combined DPoP connection and the original source-account proposal grant. This read does
         not update the proposal. EXECUTED acknowledges execution, not settlement.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: partyId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: mcpClientId, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
         - { name: connectionId, in: query, required: true, schema: { type: string, format: uuid } }
+        - name: keyThumbprint
+          in: query
+          required: false
+          description: Exact DPoP JKT for a combined connection; omit only for a bearer-hosted connection.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
       responses:
         '200':
           description: Lifecycle status and proposal expiry
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HostedProposalStatus' }
-        '400': { description: Missing required query parameters or invalid MCP client identifier }
+        '400': { description: Missing required query parameters or invalid MCP client identifier or DPoP key thumbprint }
         '403': { description: Caller is not mcp-service }
         '404': { description: Proposal is unavailable for this connection or a UUID parameter is malformed }
         '409': { description: The bank has suspended this MCP client (error code CLIENT_SUSPENDED, ADR-0384 D4) }
@@ -3482,7 +3488,11 @@ components:
           properties:
             refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
             lifecycle: { type: string, enum: [hosted_read_90d, hosted_read_propose_90d] }
-            idleTimeoutSeconds: { type: integer, format: int64, enum: [2592000] }
+            idleTimeoutSeconds:
+              type: integer
+              format: int64
+              enum: [2592000]
+              description: Required with every new hosted lifecycle activation; exactly 30 days.
             hostedRefresh:
               type: object
               description: Required with the hosted lifecycle. The issuer retains the raw credential.
