@@ -184,7 +184,7 @@ class McpOAuthHandoffStoreIT {
     }
 
     @Test
-    fun `stored pre-V65 hosted read family rotates without idle or proposal escalation`(): Unit = onEventLoop {
+    fun `stored pre-V66 hosted read family rotates without idle or proposal escalation`(): Unit = onEventLoop {
         val party = UUID.randomUUID()
         val request = binding().request(party).copy(
             clientId = "mcp-bank-hosted-chatgpt",
@@ -208,7 +208,7 @@ class McpOAuthHandoffStoreIT {
         )
         val receipt = checkNotNull(requests.activate(stage, family, initial))
         assertInitialLifetime(receipt)
-        // Build the pre-V65 null state only after valid activation: the new activation path must never create it.
+        // Build the pre-V66 null state only after valid activation: the new activation path must never create it.
         pool.preparedQuery(
             """UPDATE mcp_connect_requests SET hosted_grant_lifecycle = NULL,
                hosted_refresh_last_used_at = NULL WHERE request_ref = $1""",

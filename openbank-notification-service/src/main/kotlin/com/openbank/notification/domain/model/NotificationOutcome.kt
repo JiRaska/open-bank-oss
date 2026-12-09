@@ -65,6 +65,7 @@ data class NotificationOutcomeEvent(
         const val REASON_REROUTED_NO_DEVICE: String = "rerouted_no_active_device"
         const val REASON_PUSH_REJECTED: String = "push_rejected_by_provider"
         const val REASON_PREFERENCE_MUTED: String = "channel_muted_by_preference"
+        const val REASON_PUSH_COALESCED: String = "push_coalesced_rate_limited"
 
         /**
          * ADR-0252 phase 0: every device's push adapter was disabled, so nothing left the process.

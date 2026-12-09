@@ -24,6 +24,7 @@ import com.openbank.notification.domain.NotificationCopyCatalog
 import com.openbank.notification.domain.RecipientAddress
 import com.openbank.notification.domain.model.EmailSendOutcome
 import com.openbank.notification.domain.model.ManagedNotificationTemplate
+import com.openbank.notification.domain.model.McpPushCoalescing
 import com.openbank.notification.domain.model.MobileDeepLink
 import com.openbank.notification.domain.model.NotificationCategory
 import com.openbank.notification.domain.model.NotificationChannel
@@ -832,7 +833,7 @@ class NotificationConsumer @Inject constructor(
      */
     private fun maybeSendPush(req: NotificationRequest, subject: String, entity: NotificationEntity): Uni<Void> {
         val category = req.template.category
-        if (category == NotificationCategory.SECURITY) return sendPush(req, subject, entity)
+        if (category == NotificationCategory.SECURITY) return sendUnlessCoalesced(req, subject, entity)
         return Panache.withTransaction { preferenceRepo.findByParty(req.partyId) }.chain { pref ->
             val enabled = when (category) {
                 NotificationCategory.PAYMENTS -> pref?.paymentsPush ?: true
@@ -842,7 +843,7 @@ class NotificationConsumer @Inject constructor(
                 NotificationCategory.SECURITY -> true
             }
             if (enabled) {
-                sendPush(req, subject, entity)
+                sendUnlessCoalesced(req, subject, entity)
             } else {
                 log.infof("PUSH suppressed by preference: party=%s category=%s", req.partyId, category)
                 markStatus(
@@ -851,6 +852,33 @@ class NotificationConsumer @Inject constructor(
                     NotificationOutcome.SUPPRESSED,
                     NotificationOutcomeEvent.REASON_PREFERENCE_MUTED,
                 )
+            }
+        }
+    }
+
+    /**
+     * Collapse only an accepted recent PUSH in the template's declared scope. The new row and its
+     * SUPPRESSED outcome remain durable, so account-grant fan-out stays visible in the inbox.
+     */
+    private fun sendUnlessCoalesced(req: NotificationRequest, subject: String, entity: NotificationEntity): Uni<Void> {
+        val policy = McpPushCoalescing.forTemplate(req.template) ?: return sendPush(req, subject, entity)
+        val correlationScope = if (policy.connectionScoped) req.correlationId else null
+        return notificationRepo.countRecentSentPushes(
+            partyId = req.partyId,
+            since = Instant.now(clock).minus(McpPushCoalescing.WINDOW),
+            excludeId = entity.notificationId,
+            templates = policy.templates.map { it.name }.toSet(),
+            correlationScope = correlationScope,
+        ).chain { recent ->
+            if (recent > 0) {
+                markStatus(
+                    req,
+                    entity,
+                    NotificationOutcome.SUPPRESSED,
+                    NotificationOutcomeEvent.REASON_PUSH_COALESCED,
+                )
+            } else {
+                sendPush(req, subject, entity)
             }
         }
     }
@@ -996,11 +1024,15 @@ class NotificationConsumer @Inject constructor(
     }.replaceWithVoid()
 
     private fun validMobileDeepLink(req: NotificationRequest): Boolean {
-        val link = req.deepLink ?: return req.template != NotificationTemplate.MCP_PAYMENT_DRAFT
+        val link = req.deepLink ?: return when (req.template) {
+            NotificationTemplate.MCP_PAYMENT_DRAFT, NotificationTemplate.MCP_PROPOSAL_EXPIRED -> false
+            else -> true
+        }
         if (req.channel != NotificationChannel.PUSH || !MobileDeepLink.isAllowed(link)) return false
         return when (req.template) {
             NotificationTemplate.MCP_CONNECT_APPROVAL -> MobileDeepLink.isMcpConnect(link)
-            NotificationTemplate.MCP_PAYMENT_DRAFT -> MobileDeepLink.isMcpPaymentDraft(link)
+            NotificationTemplate.MCP_PAYMENT_DRAFT, NotificationTemplate.MCP_PROPOSAL_EXPIRED ->
+                MobileDeepLink.isMcpPaymentDraft(link)
             else -> !MobileDeepLink.isMcpConnect(link) && !MobileDeepLink.isMcpPaymentDraft(link)
         }
     }

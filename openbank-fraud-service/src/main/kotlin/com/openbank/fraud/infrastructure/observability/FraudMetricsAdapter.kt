@@ -89,6 +89,6 @@ class FraudMetricsAdapter(private val registry: MeterRegistry?) : FraudMetricsPo
 
         // Keep this bounded to rails with verified in-repo fraud-scoring callers. The request
         // remains free-form for API compatibility, but must never control Prometheus cardinality.
-        private val KNOWN_RAILS = setOf("SEPA", "SEPA_INSTANT", "DOMESTIC", "FX", "CARD")
+        private val KNOWN_RAILS = setOf("SEPA", "SEPA_INSTANT", "DOMESTIC", "FX", "CARD", "OWN_ACCOUNT")
     }
 }

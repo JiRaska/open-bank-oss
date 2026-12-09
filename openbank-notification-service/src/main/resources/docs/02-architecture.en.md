@@ -196,3 +196,22 @@ and no caller-supplied variables. Its optional deep link must be
 only routes the user to a review. The app fetches the request with the personal
 session and verifies the bound challenge before the user can approve it. Deploy
 this Notification consumer before the SCA producer starts sending the template.
+
+### Customer MCP proposals and assistant lifecycle
+
+Four customer notices cover this flow: `MCP_PAYMENT_DRAFT`, `MCP_PROPOSAL_EXPIRED`,
+`MCP_ASSISTANT_CONNECTED` and `MCP_ASSISTANT_DISCONNECTED`. Proposal push text is generic;
+validated `amount`, `currency` and `client` values appear only in the authenticated inbox body.
+Synthetic suppression reads only the `x-openbank-synthetic` Kafka header through `SyntheticTaint`:
+case-insensitive `true` suppresses, while an absent header, `1`, or a JSON body field does not.
+
+Only party-addressable MCP grant lifecycle events create customer security notices. Client-wide
+`McpClientSuspended`/`McpClientUnsuspended` events carry no party and create neither a customer
+notice nor a kill-switch claim. A party-addressable grant revocation may map the fixed
+`client_kill_switch` reason to bank-cause copy.
+
+Push coalescing retains every inbox row. Created and expired proposals share a party-wide 15-minute
+window. Lifecycle security pushes use a 15-minute window scoped by `connectionId` and template;
+old records without a connection use a deterministic party-client scope. A suppressed push is
+`SUPPRESSED` with `push_coalesced_rate_limited`, never a fabricated provider handoff. Lifecycle
+processing failures use the explicit `openbank.dlq.notification.mcp-assistant-events-in` DLQ.

@@ -154,7 +154,7 @@ internal class McpCustomerBranch(
     private sealed interface Grants {
         data class Known(val key: GrantKey, val grants: List<CustomerGrant>) : Grants
 
-        data class Unknown(val reason: String, val decision: McpCallAuditor.Decision) : Grants
+        data class Unknown(val reason: String, val decision: McpCallAuditor.Decision, val party: UUID?) : Grants
     }
 
     /**
@@ -169,13 +169,13 @@ internal class McpCustomerBranch(
             else -> null
         }
         val party = claim?.takeIf { UUID_SHAPE.matches(it) }?.let(UUID::fromString)
-            ?: return Grants.Unknown("token carries no party_id", McpCallAuditor.Decision.DENY)
+            ?: return Grants.Unknown("token carries no party_id", McpCallAuditor.Decision.DENY, party = null)
         val key = GrantKey(party, outcome.client.clientId, outcome.keyThumbprint, outcome.connectionId)
         return try {
             Grants.Known(key, deps.grantCache.grants(key, includeAccountTypes))
         } catch (e: GrantLookupUnavailable) {
             log.warnf("customer grant lookup unavailable: %s", e.message)
-            Grants.Unknown(LOOKUP_UNAVAILABLE, UNAVAILABLE)
+            Grants.Unknown(LOOKUP_UNAVAILABLE, UNAVAILABLE, party)
         }
     }
 
@@ -204,7 +204,7 @@ internal class McpCustomerBranch(
         val args = params.path("arguments")
         val known = grants as? Grants.Known ?: run {
             val unknown = grants as Grants.Unknown
-            deps.recordToolCall(tool, unknown.decision, outcome.client.clientId, startedAt)
+            deps.recordUnresolvedCall(tool, unknown.decision, outcome.client.clientId, unknown.party, startedAt)
             audit(ctx.agentId, tool, params, unknown.reason, ctx.actChain, decision = unknown.decision)
             return toolError(id, AUTHZ_UNAVAILABLE)
         }
@@ -220,7 +220,14 @@ internal class McpCustomerBranch(
             resourceProof = resourceProof,
         )
         val result = deps.tools.call(tool, args, caller, known.grants)
-        deps.recordToolCall(tool, result.auditDecision(), outcome.client.clientId, startedAt)
+        deps.recordDecidedCall(
+            tool,
+            result,
+            result.auditDecision(),
+            outcome.client.clientId,
+            known.key.partyId,
+            startedAt,
+        )
         deps.recordActivity(known.key, tool, result)
         return respond(result, known.key, ctx, tool, params, id)
     }
