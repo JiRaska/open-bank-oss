@@ -90,6 +90,42 @@ data class FraudRiskEvidence(
     val originClientId: String? = null,
     val proposalAgeSeconds: Long? = null,
 ) {
+    /** Retains the published JVM constructor and its Kotlin default-argument bridge. */
+    constructor(
+        channel: InitiationChannel? = null,
+        deviceSessionRef: String? = null,
+        merchantCategoryCode: String? = null,
+        merchantCountry: String? = null,
+        vopResult: VopResult? = null,
+    ) : this(
+        channel = channel,
+        deviceSessionRef = deviceSessionRef,
+        merchantCategoryCode = merchantCategoryCode,
+        merchantCountry = merchantCountry,
+        vopResult = vopResult,
+        origin = null,
+        originClientId = null,
+        proposalAgeSeconds = null,
+    )
+
+    /** Retains the published JVM copy methods; proposal evidence survives a legacy copy. */
+    fun copy(
+        channel: InitiationChannel? = this.channel,
+        deviceSessionRef: String? = this.deviceSessionRef,
+        merchantCategoryCode: String? = this.merchantCategoryCode,
+        merchantCountry: String? = this.merchantCountry,
+        vopResult: VopResult? = this.vopResult,
+    ): FraudRiskEvidence = FraudRiskEvidence(
+        channel = channel,
+        deviceSessionRef = deviceSessionRef,
+        merchantCategoryCode = merchantCategoryCode,
+        merchantCountry = merchantCountry,
+        vopResult = vopResult,
+        origin = origin,
+        originClientId = originClientId,
+        proposalAgeSeconds = proposalAgeSeconds,
+    )
+
     init {
         when (origin) {
             InstructionOrigin.MCP_CLIENT_PROPOSAL -> {
