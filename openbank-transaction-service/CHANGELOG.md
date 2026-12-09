@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.1](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.4.0...transaction-service-v2.4.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **transaction:** bound V22 maintenance lock wait ([#18410](https://github.com/JiRaska/open-bank-oss/issues/18410)) ([cb1141e](https://github.com/JiRaska/open-bank-oss/commit/cb1141ed76aa77a0e29387b95c46a91b522a9ce4))
+
 ## [2.4.0](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.3.0...transaction-service-v2.4.0) (2026-12-08)
 
 
