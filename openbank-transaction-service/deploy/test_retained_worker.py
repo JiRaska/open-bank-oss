@@ -229,12 +229,14 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                                      "payment-execution")
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)
 
-        # Preparation never advances or reconfigures the mixed API/worker Rollout.
-        self.assertEqual(self.container(self.rollout)["image"], f"{self.registry}:sandbox-9e765663")
+        # Compatible-v1 advances only the API; retained worker Deployments stay immutable.
+        self.assertEqual(self.container(self.rollout)["image"],
+                         f"{self.registry}:sandbox-cb1141ed@sha256:{self.candidate_digest}")
         api_env = self.env(self.rollout)
-        self.assertNotIn("OPENBANK_TRANSACTION_WORKER_ENABLED", api_env)
+        self.assertEqual(api_env["OPENBANK_TRANSACTION_WORKER_ENABLED"], "false")
         self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")
-        self.assertNotIn("OPENBANK_OUTBOX_DISPATCH_ENABLED", api_env)
+        self.assertEqual(api_env["OPENBANK_OUTBOX_DISPATCH_ENABLED"], "true")
+        self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", api_env)
 
     def test_committed_workers_match_renderer_for_current_api_template(self):
         expected = []
@@ -271,8 +273,9 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                     "ports": [{"protocol": "TCP", "port": 8085}],
                 }])
         canary = self.rollout["spec"]["strategy"]["canary"]
-        self.assertEqual(canary["steps"][0], {"setWeight": 10})
-        self.assertEqual(canary["analysis"]["startingStep"], 1)
+        self.assertEqual(canary["steps"][0], {"pause": {}})
+        self.assertEqual(canary["steps"][1], {"setWeight": 10})
+        self.assertEqual(canary["analysis"]["startingStep"], 2)
 
         monitor_path = (self.repo / "openbank-infra/gitops/components/observability" /
                         "podmonitor-openbank-services.yaml")
