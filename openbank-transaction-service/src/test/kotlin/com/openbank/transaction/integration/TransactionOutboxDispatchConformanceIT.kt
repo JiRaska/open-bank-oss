@@ -59,7 +59,7 @@ class TransactionOutboxDispatchConformanceIT : OutboxDispatchConformanceIT() {
     override val channelName = "transaction-events-out"
 
     override suspend fun seed(message: OutboxMessage) {
-        Panache.withTransaction { repository.persistInTransaction(message) }.awaitSuspending()
+        Panache.withTransaction { repository.persistMessageUni(message) }.awaitSuspending()
     }
 
     override suspend fun triggerDispatch() {
