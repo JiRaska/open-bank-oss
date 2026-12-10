@@ -5,6 +5,8 @@
 package com.openbank.analytics.application
 
 import com.openbank.analytics.application.port.out.CryptoErasure
+import com.openbank.analytics.application.port.out.ErasedSubjects
+import com.openbank.analytics.application.port.out.PartyRefDeriver
 import com.openbank.libs.analytics.AggregateKey
 import com.openbank.libs.analytics.LegalBasis
 import com.openbank.libs.analytics.RetentionPolicies
@@ -75,6 +77,11 @@ class ErasureService {
 
     @Inject lateinit var clock: Clock
 
+    /** Used only by MCP_PARTY; other erasure categories retain their existing behaviour exactly. */
+    @Inject lateinit var erasedSubjects: ErasedSubjects
+
+    @Inject lateinit var partyRefs: PartyRefDeriver
+
     private val log = Logger.getLogger(ErasureService::class.java)
 
     // Moved to the shared com.openbank.libs.security.sanitizeForLog (#10907), imported above.
@@ -115,7 +122,17 @@ class ErasureService {
         // returns 0 for a subject with no warehouse data.
         if (!cryptoErasure.performsErasure) return noBackendDecision(aggregateType, aggregateId, requestedBy, now)
 
-        val rows = cryptoErasure.erase(AggregateKey(aggregateType, aggregateId))
+        // Only the MCP pseudonym subject needs a durable anti-recreation tombstone and cache eviction.
+        // Keeping this branch scoped avoids changing any other erasure category's write behaviour.
+        val subject = if (aggregateType == "MCP_PARTY") {
+            java.util.UUID.fromString(aggregateId).toString().also {
+                erasedSubjects.record(aggregateType, it)
+                partyRefs.evict(it)
+            }
+        } else {
+            aggregateId
+        }
+        val rows = cryptoErasure.erase(AggregateKey(aggregateType, subject))
         log.infof(
             "erasure PERFORMED %s/%s category=%s rows=%d by=%s",
             aggregateType.sanitizeForLog(),

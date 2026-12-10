@@ -109,6 +109,8 @@ object RetentionPolicies {
         // unclassified aggregate reads exactly like a classified one in every report.
         "PARTY", "KYC", "KYB" -> DataCategory.KYC
         "CONSENT" -> DataCategory.CONSENT
+        // ADR-0384 D3: behavioural channel telemetry is erasable; PARTY itself stays under KYC hold.
+        "MCP_PARTY" -> DataCategory.BEHAVIOURAL
         else -> DataCategory.ACCOUNTING
     }
 }

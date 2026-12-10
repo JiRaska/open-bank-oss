@@ -5,6 +5,10 @@
 package com.openbank.analytics.application
 
 import com.openbank.libs.analytics.TopicProducers
+import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
+import com.openbank.libs.synthetic.SyntheticTaint
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
+import org.eclipse.microprofile.reactive.messaging.Message
 
 /**
  * Broker-side attribution for one consumed record (issue #2598).
@@ -33,6 +37,36 @@ data class EventAddress(
 ) {
     companion object {
         val NONE = EventAddress()
+
+        /**
+         * Lifts the broker metadata a consumer would otherwise discard. Absent metadata is not an
+         * error. Shared by the domain-event consumer and the customer MCP channel consumer, so the
+         * ADR-0252 synthetic taint is read from the transport the same way on both paths.
+         */
+        fun of(message: Message<String>): EventAddress {
+            val meta = message.getMetadata(IncomingKafkaRecordMetadata::class.java).orElse(null)
+                ?: return NONE
+
+            @Suppress("UNCHECKED_CAST")
+            val record = meta as IncomingKafkaRecordMetadata<Any?, String>
+            val ceType = record.headers
+                ?.lastHeader(OutboxKafkaHeaders.HEADER_EVENT_TYPE)
+                ?.value()
+                ?.toString(Charsets.UTF_8)
+                ?.takeIf { it.isNotBlank() }
+            val synthetic = record.headers
+                ?.lastHeader(SyntheticTaint.KAFKA_HEADER)
+                ?.value()
+                ?.toString(Charsets.UTF_8)
+                ?.let(SyntheticTaint::isTainted)
+                ?: false
+            return EventAddress(
+                topic = record.topic?.takeIf { it.isNotBlank() },
+                key = record.key?.toString()?.takeIf { it.isNotBlank() },
+                ceType = ceType,
+                synthetic = synthetic,
+            )
+        }
     }
 }
 

@@ -21,6 +21,14 @@ class ReplayPlanTest(unittest.TestCase):
         sql = "CREATE OR REPLACE VIEW openbank_analytics.v AS SELECT * FROM (SELECT * FROM OPENBANK_ANALYTICS.t) x LEFT JOIN openbank_analytics.u u ON x.id=u.id ARRAY JOIN splitByChar(',', x.a) a;"
         self.assertEqual(plan.view_dependencies(sql), {"openbank_analytics.t", "openbank_analytics.u"})
 
+    def test_materialized_view_to_known_table_and_final_modifier(self):
+        sql = (
+            "CREATE MATERIALIZED VIEW IF NOT EXISTS openbank_analytics.mv "
+            "TO openbank_analytics.target AS SELECT * FROM openbank_analytics.source FINAL "
+            "WHERE synthetic = 0;"
+        )
+        self.assertEqual(plan.view_dependencies(sql), {"openbank_analytics.source"})
+
     def test_unknown_relation_forms_rejected(self):
         for relation in ("missing_table", "other.table", "`openbank_analytics`.`t`", "numbers(10)", "openbank_analytics.t()", "openbank_analytics.t, missing", 'openbank_analytics.t AS "b", outside.secret', 'openbank_analytics.t FINAL AS b, outside.secret'):
             with self.subTest(relation=relation), self.assertRaises(plan.PlanError):
@@ -49,13 +57,21 @@ class ReplayPlanTest(unittest.TestCase):
             match[1].lower()
             for source in (root / plan.SQL_DIRECTORY).glob("V*__*.sql")
             for sql in plan.statements(source.read_text())
-            if (match := plan.VIEW.match(sql))
+            if (match := (plan.VIEW.match(sql) or plan.MATERIALIZED_VIEW.match(sql)))
         }
-        compiled_views = [match[1].lower() for _, sql in compiled if (match := plan.VIEW.match(sql))]
+        compiled_views = [
+            match[1].lower()
+            for _, sql in compiled
+            if (match := (plan.VIEW.match(sql) or plan.MATERIALIZED_VIEW.match(sql)))
+        ]
         self.assertTrue(source_views)
         self.assertCountEqual(compiled_views, source_views)
-        first_view = next(i for i, (_, sql) in enumerate(compiled) if plan.VIEW.match(sql))
-        self.assertTrue(all(plan.VIEW.match(sql) for _, sql in compiled[first_view:]))
+        first_view = next(
+            i for i, (_, sql) in enumerate(compiled) if plan.VIEW.match(sql) or plan.MATERIALIZED_VIEW.match(sql)
+        )
+        self.assertTrue(
+            all(plan.VIEW.match(sql) or plan.MATERIALIZED_VIEW.match(sql) for _, sql in compiled[first_view:])
+        )
         for _, sql in compiled:
             self.assertEqual(plan.statements(sql), [sql])
         self.assertTrue(any("ADD INDEX IF NOT EXISTS" in sql for _, sql in compiled))
@@ -79,6 +95,8 @@ class ReplayPlanTest(unittest.TestCase):
                 'ALTER TABLE openbank_analytics.bronze_events ADD COLUMN IF NOT EXISTS x UInt8, DROP COLUMN event_id;',
                 'ALTER TABLE openbank_analytics.bronze_events ADD COLUMN IF NOT EXISTS x UInt8, DELETE WHERE 1;',
                 'CREATE TABLE IF NOT EXISTS openbank_analytics.bad (x UInt8) ENGINE=MergeTree ORDER BY x AS WITH 1 AS x SELECT x;',
+                'CREATE MATERIALIZED VIEW IF NOT EXISTS openbank_analytics.bad TO openbank_analytics.missing AS SELECT * FROM openbank_analytics.bronze_events;',
+                'CREATE MATERIALIZED VIEW IF NOT EXISTS openbank_analytics.bad TO openbank_analytics.bronze_events AS SELECT * FROM openbank_analytics.missing;',
             ):
                 added.write_text(sql)
                 with self.subTest(sql=sql), self.assertRaises(plan.PlanError):
