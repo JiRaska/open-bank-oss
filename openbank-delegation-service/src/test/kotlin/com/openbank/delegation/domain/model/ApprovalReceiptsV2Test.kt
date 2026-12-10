@@ -54,13 +54,33 @@ class ApprovalReceiptsV2Test {
 
     private fun mlKey(): PublicKey = ApprovalReceiptsV2.mlDsa87PublicKey(b64.decode(mlEntry["publicKey"] as String))
 
-    private fun keySet(esKey: PublicKey = esKey(), receiptVersion: Int? = 2) = listOf(
-        ReceiptKey(esEntry["kid"] as String, "ES256", esKey, receiptVersion = receiptVersion),
-        ReceiptKey(mlEntry["kid"] as String, "ML-DSA-87", mlKey()),
+    private fun keySet(
+        esKey: PublicKey = esKey(),
+        receiptVersion: Int? = 2,
+        notBefore: Instant? = Instant.parse("2026-01-01T00:00:00Z"),
+        notAfter: Instant? = Instant.parse("2027-01-01T00:00:00Z"),
+        use: String? = "sig",
+    ) = listOf(
+        ReceiptKey(
+            esEntry["kid"] as String,
+            "ES256",
+            esKey,
+            receiptVersion = receiptVersion,
+            notBefore = notBefore,
+            notAfter = notAfter,
+        ),
+        ReceiptKey(
+            mlEntry["kid"] as String,
+            "ML-DSA-87",
+            mlKey(),
+            notBefore = notBefore,
+            notAfter = notAfter,
+            use = use,
+        ),
     )
 
-    private fun ec(): KeyPair =
-        KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    private fun ec(curve: String = "secp256r1"): KeyPair =
+        KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec(curve)) }.generateKeyPair()
 
     private fun sign(alg: String, key: PrivateKey, input: ByteArray): ByteArray = Signature.getInstance(alg).run {
         initSign(key)
@@ -105,6 +125,26 @@ class ApprovalReceiptsV2Test {
             File("../openbank-contracts/openbank-delegation-service/receipt-test-vector/receipt.json"),
         )
         assertThat(ApprovalReceiptsV2.verify(v1, esKey(), mlKey())).isFalse()
+    }
+
+    @Test
+    fun `both key windows and ML-DSA signing use are mandatory at the key-set boundary`() {
+        val receipt = json("receipt.json")
+        val approvedAt = Instant.parse(receipt["approvedAt"] as String)
+        assertThat(ApprovalReceiptsV2.verify(receipt, keySet(notBefore = approvedAt))).isTrue()
+        listOf(
+            keySet(notBefore = approvedAt.plusSeconds(1)),
+            keySet(notAfter = approvedAt),
+            keySet(notAfter = approvedAt.minusSeconds(1)),
+            keySet(notBefore = null),
+            keySet(notAfter = null),
+            keySet(use = null),
+            keySet(use = "enc"),
+        ).forEach { keys -> assertThat(ApprovalReceiptsV2.verify(receipt, keys)).isFalse() }
+        val (es, ml) = keySet()
+        assertThat(ApprovalReceiptsV2.verify(receipt, listOf(es.copy(notBefore = approvedAt.plusSeconds(1)), ml)))
+            .isFalse()
+        assertThat(ApprovalReceiptsV2.verify(receipt, listOf(es, ml.copy(notAfter = approvedAt)))).isFalse()
     }
 
     @Test
@@ -171,6 +211,11 @@ class ApprovalReceiptsV2Test {
             File("../openbank-contracts/openbank-delegation-service/receipt-test-vector/receipt.json"),
         ) + ("mcpClientId" to listOf("not-a-jcs-receipt-value"))
         assertThat(ApprovalReceiptsV2.verify(v1, keySet(receiptVersion = null))).isFalse()
+        listOf("\uD800", "\uDC00").forEach { surrogate ->
+            val invalid = json("receipt.json") + ("mcpClientId" to surrogate)
+            assertThat(ApprovalReceiptsV2.verify(invalid, keySet())).isFalse()
+            assertThat(ApprovalReceiptsV2.verify(invalid, esKey(), mlKey())).isFalse()
+        }
     }
 
     @Test
@@ -205,5 +250,29 @@ class ApprovalReceiptsV2Test {
         assertThat(ApprovalReceiptsV2.verify(receipt, es.public, pq.public)).isTrue()
         assertThat(ApprovalReceiptsV2.verify(receipt, ec().public, pq.public)).isFalse()
         assertThat(ApprovalReceiptsV2.verify(receipt, es.public, ml.generateKeyPair().public)).isFalse()
+        listOf("secp384r1", "secp521r1").forEach { curve ->
+            val wrongCurve = ec(curve).public
+            assertThat(ReceiptKey("es-kid", "ES256", wrongCurve, receiptVersion = 2).servesEs256()).isFalse()
+            assertThat(ApprovalReceiptsV2.verify(receipt, wrongCurve, pq.public)).isFalse()
+            val wrongCurveKeys = listOf(
+                ReceiptKey(
+                    "es-kid",
+                    "ES256",
+                    wrongCurve,
+                    receiptVersion = 2,
+                    notBefore = Instant.parse("2026-01-01T00:00:00Z"),
+                    notAfter = Instant.parse("2027-01-01T00:00:00Z"),
+                ),
+                ReceiptKey(
+                    "ml-kid",
+                    "ML-DSA-87",
+                    pq.public,
+                    notBefore = Instant.parse("2026-01-01T00:00:00Z"),
+                    notAfter = Instant.parse("2027-01-01T00:00:00Z"),
+                    use = "sig",
+                ),
+            )
+            assertThat(ApprovalReceiptsV2.verify(receipt, wrongCurveKeys)).isFalse()
+        }
     }
 }
