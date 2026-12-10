@@ -21,9 +21,6 @@
 # What is left below is older debt from the pre-#3670 scope, tracked separately.
 # Do not add further entries.
 openbank-agent-service/src/main/kotlin/com/openbank/agent/domain/McpTypes.kt:import com.fasterxml.jackson.annotation.JsonInclude
-openbank-agent-service/src/main/kotlin/com/openbank/agent/domain/McpTypes.kt:import com.fasterxml.jackson.databind.JsonNode
-openbank-agent-service/src/main/kotlin/com/openbank/agent/domain/model/ModelTypes.kt:import com.fasterxml.jackson.databind.JsonNode
-openbank-copilot-service/src/main/kotlin/com/openbank/copilot/domain/model/ModelTypes.kt:import com.fasterxml.jackson.databind.JsonNode
 openbank-libs-domain/src/main/kotlin/com/openbank/libs/domain/identifiers/EntityId.kt:import com.fasterxml.jackson.annotation.JsonCreator
 openbank-libs-domain/src/main/kotlin/com/openbank/libs/domain/identifiers/EntityId.kt:import com.fasterxml.jackson.annotation.JsonValue
 openbank-libs-domain/src/main/kotlin/com/openbank/libs/domain/identifiers/LendingIds.kt:import com.fasterxml.jackson.annotation.JsonCreator
