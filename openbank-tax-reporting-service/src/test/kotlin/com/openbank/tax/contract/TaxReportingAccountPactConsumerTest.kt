@@ -75,6 +75,7 @@ class TaxReportingAccountPactConsumerTest {
                     // accrual pact on this same state.
                 }
                 o.`object`("pagination") { p ->
+                    p.numberType("limit", PAGE_LIMIT)
                     p.booleanType("hasNextPage", false)
                 }
             }.build(),
@@ -112,6 +113,7 @@ class TaxReportingAccountPactConsumerTest {
                     a.stringType("accountType", "CURRENT")
                 }
                 o.`object`("pagination") { p ->
+                    p.numberType("limit", PAGE_LIMIT)
                     p.booleanType("hasNextPage", false)
                 }
             }.build(),
