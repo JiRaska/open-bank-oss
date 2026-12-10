@@ -13,9 +13,13 @@ Before enabling traffic:
    configure `barmanObjectStore` and a scheduled base backup, then restart/admit the database pods
    with that identity. Create the first base backup and list S3 objects;
    `ContinuousArchiving=True` alone is not backup evidence.
-2. Seed `legal-process/isds` and `account-service/protected-account` in OpenBao. Keep ISDS polling
-   and replies disabled until legal operations accepts the mailbox and trust anchors. The product
-   UUID must name the fee-free protected-account catalog product.
+2. Seed `legal-process/isds` and `account-service/protected-account` in OpenBao. The disabled
+   baseline deliberately deploys neither ExternalSecret nor their environment references, so an
+   unseeded integration cannot degrade Argo or prevent legal-process from starting. The enablement
+   change must restore both ExternalSecret manifests, wire the product UUID into account and the
+   ISDS credentials into legal-process. Keep ISDS polling and replies disabled until legal
+   operations accepts the mailbox and trust anchors. The product UUID must name the fee-free
+   protected-account catalog product.
 3. Apply the account audience mapper to the live realm with `kcadm`; editing the cold-start import
    template does not update a running realm. Verify a real account client token has
    `aud=openbank-legal-process-service` and other clients do not acquire that audience.

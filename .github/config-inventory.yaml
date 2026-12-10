@@ -315,11 +315,6 @@ openbao:
     - temporal/db
   unprovisioned:
     - kind: openbao
-      names: [account-service/protected-account, legal-process/isds]
-      reason: "The protected-account product UUID is deployment-specific and legal operations seeds the ISDS credentials before enabling intake; both rollout steps fail closed until the owner provisions them."
-      issue: 18068
-      review_by: 2027-03-09
-    - kind: openbao
       names: [keycloak/kyc-service]
       reason: "dedicated openbank-kyc client secret is owner-provisioned before rollout; the required pod secret ref fails closed until the live client, exact ROLE_API grant and KV entry exist"
       issue: 15723

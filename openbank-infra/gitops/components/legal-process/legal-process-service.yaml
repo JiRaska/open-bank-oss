@@ -49,11 +49,9 @@ spec:
             - {name: QUARKUS_HTTP_SSL_CLIENT_AUTH, value: required}
             - {name: QUARKUS_HTTP_SSL_PROTOCOLS, value: TLSv1.3}
             - {name: AUTHZ_ENFORCE, value: "true"}
+            # Disabled intake/replies need no ISDS credentials. The enablement change adds the
+            # ExternalSecret and these references only after legal operations seeds OpenBao.
             - {name: LEGAL_ISDS_POLL_ENABLED, value: "false"}
-            - name: LEGAL_ISDS_AUTH_BASIC
-              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_ISDS_AUTH_BASIC, optional: false}}
-            - name: LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD
-              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD, optional: false}}
             - {name: LEGAL_REPLY_SEND_ENABLED, value: "false"}
             - {name: LEGAL_WORM_BACKEND, value: POSTGRES}
             # Tracing stays disabled until Tempo exposes a TLS endpoint; statutory metadata never uses plaintext.
