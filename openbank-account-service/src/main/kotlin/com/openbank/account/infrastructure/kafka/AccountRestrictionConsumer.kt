@@ -25,6 +25,8 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
@@ -47,12 +49,16 @@ class AccountRestrictionConsumer(
     @Incoming("restriction-snapshots-in")
     @Suppress("TooGenericExceptionCaught")
     suspend fun consumeSnapshot(message: Message<String>) {
+        val metadata = message.getMetadata(IncomingKafkaRecordMetadata::class.java).orElse(null)
+        if (metadata == null) {
+            log.warn("Restriction snapshot has no broker source metadata; settlement remains pending")
+            awaitCancellation()
+        }
         try {
-            val metadata = requireNotNull(message.getMetadata(IncomingKafkaRecordMetadata::class.java).orElse(null)) {
-                "Restriction snapshots require broker source metadata"
-            }
             consume(message.payload, SourceOffset(metadata.topic, metadata.partition, metadata.offset))
             Uni.createFrom().completionStage(message.ack()).awaitSuspending()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
         } catch (failure: Exception) {
             Uni.createFrom().completionStage(message.nack(failure)).awaitSuspending()
         }
@@ -60,7 +66,7 @@ class AccountRestrictionConsumer(
 
     /** Direct-call seam for projection tests; broker calls always carry a durable source offset. */
     // Every persistence failure is transient until the bounded retry is exhausted.
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "ThrowsCount")
     suspend fun consume(payload: String, source: SourceOffset? = null): RevisionOutcome? {
         val incoming = runCatching {
             val request = objectMapper.readValue(payload, AccountRestrictionSnapshotRequest::class.java)
@@ -77,6 +83,8 @@ class AccountRestrictionConsumer(
             } catch (e: AccountRestrictionConflictException) {
                 recordFailure(source)
                 throw e
+            } catch (cancellation: CancellationException) {
+                throw cancellation
             } catch (e: Exception) {
                 if (attempt >= MAX_ATTEMPTS) {
                     recordFailure(source)
@@ -101,8 +109,25 @@ class AccountRestrictionConsumer(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun recordFailure(source: SourceOffset?) {
-        if (source != null) failures.record(source.topic, source.partition, source.offset)
+        if (source == null) return
+        var backoffMs = RETRY_BACKOFF_MS
+        while (true) {
+            try {
+                failures.record(source.topic, source.partition, source.offset)
+                return
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Exception) {
+                log.warnf(
+                    "Restriction barrier write failed (%s); retrying without settling the message",
+                    failure.javaClass.simpleName,
+                )
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(MAX_BARRIER_BACKOFF_MS)
+            }
+        }
     }
 
     data class SourceOffset(val topic: String, val partition: Int, val offset: Long)
@@ -110,6 +135,7 @@ class AccountRestrictionConsumer(
     private companion object {
         const val MAX_ATTEMPTS = 4
         const val RETRY_BACKOFF_MS = 500L
+        const val MAX_BARRIER_BACKOFF_MS = 10_000L
     }
 }
 

@@ -4,7 +4,9 @@
 
 package com.openbank.account.integration
 
+import com.openbank.account.application.port.out.AccountRestrictionFailureStore
 import com.openbank.account.application.usecase.AccountRestrictionStandingService
+import com.openbank.account.infrastructure.kafka.KafkaAccountRestrictionCoverage
 import com.openbank.account.integration.AccountRestrictionBrokerResource.Companion.DLQ
 import com.openbank.account.integration.AccountRestrictionBrokerResource.Companion.TOPIC
 import com.openbank.account.integration.AccountRestrictionBrokerResource.Companion.producer
@@ -24,6 +26,7 @@ import org.apache.kafka.common.TopicPartition
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import java.time.Clock
 import java.time.Duration
 import java.util.Properties
 import java.util.UUID
@@ -61,10 +64,16 @@ class AccountRestrictionDlqBrokerIT {
                     ).get(30, TimeUnit.SECONDS)
                     awaitCommitted(admin, group, TopicPartition(TOPIC, accepted.partition()), accepted.offset() + 1)
 
-                    producer.send(
+                    val conflicting = producer.send(
                         ProducerRecord(TOPIC, 0, failedId.toString(), snapshot(failedId, failedScope, release = true)),
                     ).get(30, TimeUnit.SECONDS)
                     awaitDeadLetter(deadLetters, failedId.toString())
+                    awaitCommitted(
+                        admin,
+                        group,
+                        TopicPartition(TOPIC, conflicting.partition()),
+                        conflicting.offset() + 1,
+                    )
 
                     val later = producer.send(
                         ProducerRecord(
@@ -76,6 +85,18 @@ class AccountRestrictionDlqBrokerIT {
                     ).get(30, TimeUnit.SECONDS)
                     awaitCommitted(admin, group, TopicPartition(TOPIC, later.partition()), later.offset() + 1)
 
+                    val barrierFreeCoverage = KafkaAccountRestrictionCoverage(
+                        ConfigProvider.getConfig(),
+                        object : AccountRestrictionFailureStore {
+                            override suspend fun record(topic: String, partition: Int, offset: Long) = Unit
+                            override suspend fun hasFailures(): Boolean = false
+                        },
+                        Clock.systemUTC(),
+                    )
+                    val brokerVerifiedAt = VertxContextSupport.subscribeAndAwait {
+                        uni(CoroutineScope(Dispatchers.Unconfined)) { barrierFreeCoverage.verifiedAt() }
+                    }
+                    assertThat(brokerVerifiedAt).isNotNull()
                     assertThat(standing().standing).isNull()
                 }
             }

@@ -13,6 +13,7 @@ import com.openbank.libs.restriction.RestrictionAmount
 import com.openbank.libs.restriction.RestrictionDisposition
 import com.openbank.libs.restriction.RestrictionScope
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.util.UUID
@@ -24,22 +25,29 @@ class AccountRestrictionStandingService(
     private val coverage: AccountRestrictionCoverage,
     private val clock: Clock,
 ) {
+    @Suppress("TooGenericExceptionCaught")
     suspend fun standing(accountId: UUID, partyId: UUID, freshness: Duration): AccountRestrictionStanding {
         require(!freshness.isNegative && !freshness.isZero) { "freshness must be positive" }
         val verifiedAt = coverage.verifiedAt()
         val fresh = verifiedAt != null && !clock.instant().isAfter(verifiedAt.plus(freshness))
-        val active = projection.findForAccount(accountId, partyId)
-            .filter { projected ->
-                val restriction = projected.restriction
-                val standingScope = restriction.identity.scope is RestrictionScope.Account ||
-                    restriction.identity.scope is RestrictionScope.Party
-                restriction.active &&
-                    standingScope &&
-                    (
-                        restriction.disposition == RestrictionDisposition.PENDING ||
-                            restriction.amount == RestrictionAmount.Full
-                        )
-            }
+        val active = try {
+            projection.findForAccount(accountId, partyId)
+                .filter { projected ->
+                    val restriction = projected.restriction
+                    val standingScope = restriction.identity.scope is RestrictionScope.Account ||
+                        restriction.identity.scope is RestrictionScope.Party
+                    restriction.active &&
+                        standingScope &&
+                        (
+                            restriction.disposition == RestrictionDisposition.PENDING ||
+                                restriction.amount == RestrictionAmount.Full
+                            )
+                }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return AccountRestrictionStanding(null, emptySet(), verifiedAt, false)
+        }
         val standing = when {
             active.isNotEmpty() -> AccountStanding(
                 mayDebit = false,
