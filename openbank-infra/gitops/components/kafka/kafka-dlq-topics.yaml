@@ -88,6 +88,22 @@ spec:
     retention.ms: 2592000000
     cleanup.policy: delete
 ---
+# openbank-account-service :: channel `restriction-snapshots-in`
+# Conflicting or repeatedly failing snapshots remain inspectable without wedging the standing projection.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.dlq.account.restriction-snapshots-in
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
 # openbank-agent-service :: channel `oversight-events`
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic

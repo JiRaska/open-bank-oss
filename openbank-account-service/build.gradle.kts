@@ -11,6 +11,7 @@ plugins {
 
 dependencies {
     implementation(project(":openbank-libs-market"))
+    implementation(project(":openbank-libs-restriction"))
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.hibernate.reactive.panache)

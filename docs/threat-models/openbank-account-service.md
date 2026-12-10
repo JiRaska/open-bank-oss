@@ -4,7 +4,7 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 -->
 # Threat model — account-service
 
-- **Date:** 2026-10-29
+- **Date:** 2026-12-10
 - **Status:** Lightweight STRIDE/DFD (ADR-0030 D2). Money-path bounded context.
 - **Service ADR:** see `docs/adr/` (account lifecycle); platform controls per ADR-0029/0030/0034.
 
@@ -26,12 +26,13 @@ that is balance-service).
                                                                 +--> [product-catalog] (OIDC M2M read, sync, fail-open, ADR-0158)
 [analytics-sink INITIAL_LOAD] --OIDC M2M read--> (GET /api/v1/accounts/active) --> [account-service]
 [Kafka party events] --in--> [account-service PartyEventConsumer] --activate--> [account-service]
+[Kafka restriction snapshots] --in--> [account-service AccountRestrictionConsumer] --> [(Postgres: restriction standing read model)]
                                                                 |
                                                                 +--M2M client_credentials (ROLE_OPERATOR)--> [transaction-service POST /api/v1/transactions]   (welcome bonus, sandbox-only)
 ```
 
 - **External entities:** operators/admins (human, OIDC via Keycloak), downstream consumers of account events, party-service (event source).
-- **Trust boundaries:** UI↔service (mTLS + OIDC + OPA authz, ADR-0034); service↔Postgres; service↔Kafka (outbox + party-events-in); **analytics-sink↔account-service (INBOUND M2M read, new — the ADR-0143 fleet sweep `GET /api/v1/accounts/active`)**; **service↔transaction-service (outbound M2M, new — welcome-bonus grant)**; **account-service↔sanctions-service** (new, OIDC M2M, ADR-0032 §C); **account-service↔product-catalog** (OIDC M2M read, ADR-0158 — fail-**open**, a deliberately different posture from the sanctions gate: an unreachable product catalogue is reference-data unavailability, not a compliance risk, and must never block account opening).
+- **Trust boundaries:** UI↔service (mTLS + OIDC + OPA authz, ADR-0034); service↔Postgres; service↔Kafka (outbox + party-events-in + restriction-snapshots-in); **analytics-sink↔account-service (INBOUND M2M read, new — the ADR-0143 fleet sweep `GET /api/v1/accounts/active`)**; **service↔transaction-service (outbound M2M, new — welcome-bonus grant)**; **account-service↔sanctions-service** (new, OIDC M2M, ADR-0032 §C); **account-service↔product-catalog** (OIDC M2M read, ADR-0158 — fail-**open**, a deliberately different posture from the sanctions gate: an unreachable product catalogue is reference-data unavailability, not a compliance risk, and must never block account opening).
 - **Assets:** account identity, IBAN, freeze/closure state, ownership linkage, **the oidc-client M2M secret** (grants ROLE_OPERATOR on the money path).
 
 ## 3. Authn/Authz
@@ -69,6 +70,7 @@ holder facts remain separate data sources for the GSFT completeness checks.
 | **I**nfo disclosure | Domain metrics leak PII / enable per-customer inference via high-cardinality labels | `DomainMetrics` low-cardinality contract (ADR-0077): `openbank.accounts.created` tagged only by `product_type` (closed `AccountType` enum) + `currency`; `openbank.accounts.closed` adds a `reason` **normalized to a closed set** (`customer_request`/`regulatory`/`fraud`/`inactivity`/`unspecified`/`other`) — the operator-supplied free-text reason never becomes a label; outbox-backlog gauge tagged only by `service`. Never an account id, IBAN, party id, or balance. Counters increment only after the commit + publish. `/q/metrics` is cluster-internal |
 | **I**nfo disclosure | Authorization-id enumeration via the revoke route: `DELETE /api/v1/accounts/{accountId}/authorizations/{authorizationId}` distinguishing "this id exists on another account" from "this id does not exist" | `AuthorizationNotFoundExceptionMapper` and `AuthorizationNotOnAccountExceptionMapper` both answer 404 with a byte-identical `AUTHORIZATION_NOT_FOUND` body, so an operator scoped to one account gets no existence oracle over ids on accounts they do not hold. The distinction is kept in a WARN log, not on the wire. Same posture as the `X-Customer-Party-Id` row above. |
 | **S**poofing / **E**oP | Forged or replayed `PARTY_CREATED`, or a party-ACTIVE event (`KYC_STATUS_CHANGED` / `PARTY_UPDATED`), for a COMPANY / SOLE_TRADER causes an unreviewed automatic business account | Only party-service publishes `openbank.party.events` (Kafka mTLS + KafkaUser ACLs); opening is **flag-gated default-OFF** (`openbank.account.onboarding.open-business-accounts`, sandbox only) so production keeps operator opening; the account opens `PENDING_ACTIVATION` (no debit/credit) and activates only when party-service's KYC+AML two-key gate flips the party ACTIVE; idempotent per party (`onboarding-business-account-<partyId>` + existing-CURRENT check) so a replay opens nothing; TRUST and unknown types are never opened; no savings account and no welcome bonus for business accounts |
+| **T**ampering / **I**nfo disclosure | A forged, reordered or tipped-off restriction snapshot corrupts standing or exposes a reason code | Kafka mTLS and the account KafkaUser grant only Read on the compacted snapshot topic. Strict schema-v1 parsing rejects every undeclared field, including `reasonCode`; the domain carries no reason. Per-restriction locking and `RevisionGuard` reject conflicting revisions and preserve newer RELEASE tombstones. Snapshot write and monotonic watermark update are atomic. Stale absence reads UNKNOWN rather than unrestricted; a known active FULL/PENDING restriction remains restricted while stale. This is an internal read model only: no freeze, posting, notification or customer surface. Exhausted transient retries and conflicts are nacked to the account-specific DLQ; malformed payloads are logged without their payload and acknowledged without advancing freshness. |
 | **D**oS | Mass open/close churn | Gateway rate limits; outbox decouples event load |
 | **E**oP | Viewer escalates to freeze/close | Distinct roles; OPA enforce; deny-by-default |
 | **S**poofing / **E**oP (M2M) | Compromise of the `oidc-client` secret → mint a ROLE_OPERATOR token → inject arbitrary transactions via transaction-service `POST /api/v1/transactions` | Secret held only in a K8s Secret (ExternalSecret from Vault), never in image/git; rotatable; least-privilege client (`openbank-services`); welcome-bonus call is **flag-gated default-OFF** and **sandbox-only**. Residual: transaction-service does not currently distinguish caller identity beyond the role — accepted residual risk in sandbox (see §5) |
@@ -113,6 +115,8 @@ not change any existing request's outcome until explicitly flipped.
   it is a strict improvement over the prior state of no guard at all.
 
 ## 6. Change log
+
+- **2026-12-10** — **ADR-0397 D2 restriction standing read model.** A new inbound Kafka trust boundary consumes complete schema-v1 restriction snapshots from a compacted, mTLS/ACL-protected topic into a local PostgreSQL projection. **Tampering:** complete revisions use the shared revision guard under a per-restriction transaction lock; conflicting content rolls back both the snapshot and watermark, stale deliveries cannot resurrect a HOLD over RELEASE, and all outcomes advance only a monotonic watermark. **Disclosure:** undeclared fields, specifically `reasonCode`, are rejected and payload text is not logged. **Availability/integrity:** stale or absent watermarks make an empty scope UNKNOWN, never unrestricted; known active restrictions fail closed while stale. Exhausted transient failures and same-revision conflicts are nacked to the account-specific DLQ, whose topic and Write ACL ship together. No REST endpoint, legal freeze origin, enforcement, notification or customer-facing effect is added. Rollback: stop the consumer and apply the V41 header's table drops only after confirming that no reader needs the projection.
 
 - **2026-10-29** — **Party identity is separate from the per-attempt screening key (#11694).**
   Account opening now sends `partyId` as `subjectId` while retaining

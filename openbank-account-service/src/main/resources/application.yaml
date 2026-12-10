@@ -190,6 +190,17 @@ mp:
         key:
           serializer: org.apache.kafka.common.serialization.StringSerializer
     incoming:
+      # ADR-0397 D2: internal read-model snapshots only; never freeze or enforcement commands.
+      restriction-snapshots-in:
+        connector: smallrye-kafka
+        topic: openbank.restriction.snapshots
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.account.restriction-snapshots-in
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # Onboarding account lifecycle (ADR-0267): open a PENDING_ACTIVATION account on
       # PARTY_CREATED and activate it when the party clears KYC + AML.
       party-events-in:
