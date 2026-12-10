@@ -21,7 +21,7 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import tools.jackson.databind.SerializationFeature
+import tools.jackson.core.StreamWriteFeature
 import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -133,7 +133,7 @@ class ClearingLedgerPostJournalPactConsumerTest {
             .statusCode(201)
             .extract().asString()
 
-        val response = MAPPER.readValue(raw, JournalResponse::class.java)
+        val response: JournalResponse = MAPPER.readValue(raw, JournalResponse::class.java)
         assertThat(response.transactionId).isEqualTo(posting.batchId)
         assertThat(response.status).isEqualTo("POSTED")
     }
@@ -149,7 +149,7 @@ class ClearingLedgerPostJournalPactConsumerTest {
         const val EXPECTED_JOURNALS_PATH = "/api/v1/journals"
 
         /** Same Jackson shape the REST client uses; plain BigDecimal keeps the amount scale on the wire. */
-        val MAPPER = jacksonMapperBuilder().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
+        val MAPPER = jacksonMapperBuilder().enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
 
         fun clientDerivedJournalsPath(): String =
             ClearingLedgerRestClient::class.java.getAnnotation(Path::class.java).value
