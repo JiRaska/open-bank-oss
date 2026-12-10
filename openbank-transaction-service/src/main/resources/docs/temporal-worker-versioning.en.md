@@ -62,8 +62,8 @@ workloads directly, or execute a V22/application rollback as a substitute.
    Retain the original API deployment during this preparation. The renderer disables the old
    image's removed `payment-scheme-accepted` consumer (ADR-0108); its topic and ACL must not be
    recreated for a retained worker. It also sets `QUARKUS_FLYWAY_MIGRATE_AT_START=false` only on
-   this legacy worker: the candidate exclusively owns startup schema migration, while the retained
-   older image must neither migrate nor validate its shorter migration history against the
+   this legacy worker: within the retained pair only the candidate owns startup schema migration,
+   while the retained older image must neither migrate nor validate its shorter migration history against the
    candidate's newer backward-compatible schema. Do not use Flyway repair to hide those newer rows.
 3. Render a second worker from the new SDK 1.40 image, omitting `--legacy`. Confirm
    its deployment version and both task-queue pollers in Temporal before routing.
