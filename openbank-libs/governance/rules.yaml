@@ -783,6 +783,8 @@ change_requirements:
     # tracking issue (#NNN); a stale entry (the topic now has a producer, or is no longer consumed)
     # is reported, and fails under --enforce only in the first case.
     consumer_allowlist:
+      - topic: "openbank.restriction.snapshots"
+        reason: "ADR-0397 D2 consumer-first read-model intake: the authoritative restriction writer is an external legal-operations boundary, not an in-tree OpenBank producer. Account-service verifies broker source metadata and fail-closed coverage before using snapshots. The V22/transaction environment acceptance is tracked separately and is not closed by the account barrier PR. TRACKING (2026-12-10, #18547): #18547."
       - topic: "openbank.treasury.payments"
         reason: "ADR-0344 split of #13413: swift-service's TreasuryPaymentReleasedConsumer and audit-service's subscription land first (bank-own transfer rail slice); the treasury-service producer arrives with the market-and-payments slice, which MUST remove this entry in the same PR. Until then the consumer is inert, not faked. TRACKING (2026-10-23, #13698): #13698."
       - topic: "openbank.accounts.account.status-changed"

@@ -25,7 +25,9 @@ info:
   # 1.30 -> 1.31 (legal-process PR 7): additive — staff-only protected-account (o.s.ř. §304c–§304e)
   # request, court-notice, propose / approve / reject and withdraw operations under
   # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
-  version: 1.31.0
+  # 1.31 -> 1.32 (#18440): additive — AccountStanding publishes the restriction projection's
+  # ACCOUNT_RESTRICTED reason; existing clients may treat an unknown reason as restricted.
+  version: 1.32.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -1949,7 +1951,7 @@ components:
           type: string
           nullable: true
           description: Why the account may not be debited; null when it is in good standing.
-          enum: [ACCOUNT_PENDING_ACTIVATION, ACCOUNT_DORMANT, ACCOUNT_FROZEN, ACCOUNT_CLOSED]
+          enum: [ACCOUNT_PENDING_ACTIVATION, ACCOUNT_DORMANT, ACCOUNT_FROZEN, ACCOUNT_CLOSED, ACCOUNT_RESTRICTED]
 
     ProductRevisionPin:
       type: object

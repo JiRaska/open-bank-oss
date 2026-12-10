@@ -197,6 +197,11 @@ mp:
         failure-strategy: dead-letter-queue
         dead-letter-queue:
           topic: openbank.dlq.account.restriction-snapshots-in
+        # The compacted snapshot is the complete initial state. Nested YAML resolves the dotted
+        # connector property and ships atomically with the connector, unlike a ConfigMap override.
+        auto:
+          offset:
+            reset: earliest
         value:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
         key:

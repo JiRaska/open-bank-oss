@@ -28,9 +28,9 @@
 #   the whole retained log instead of resuming at the tail. See #2945 for the per-channel
 #   assessment and the owner decision that has to precede it.
 #
-#   The NEW restriction-snapshots-in channel is the deliberate exception: this compacted topic is
-#   the complete initial state, not a money-path command stream. A new group MUST replay it from
-#   earliest; no existing channel's reset policy is changed.
+#   The restriction-snapshots-in channel deliberately keeps its `earliest` reset in the nested
+#   application.yaml form, shipped in the same image as its connector. Naming that new channel here
+#   would declare it to the old deployed image before the new one rolls out (SRMSG00071).
 #
 #   Why a properties FILE and not env vars: quarkusio/quarkus#30106 and
 #   smallrye/smallrye-reactive-messaging#2028 document an unresolved upstream bug where an env-var
@@ -54,4 +54,3 @@ data:
     config_ordinal=500
     mp.messaging.incoming.party-events-in.group.id=openbank-account-service
     mp.messaging.incoming.delegation-events-in.group.id=openbank-account-service
-    mp.messaging.incoming.restriction-snapshots-in.auto.offset.reset=earliest
