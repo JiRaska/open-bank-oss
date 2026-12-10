@@ -42,7 +42,8 @@ rollouts:
   analysis_sha256: 63d0352703a03c4318e351cfca5a25a676732d49d2bb755c6b654e466c514d8b
 - path: openbank-infra/gitops/components/payments/payments-services.yaml
   name: transaction-service
-  analysis_sha256: 63d0352703a03c4318e351cfca5a25a676732d49d2bb755c6b654e466c514d8b
+  # Reviewed with the initial owner pause: analysis starts only at the first weighted step.
+  analysis_sha256: 1897550102314efb8ee214eb4e40a1ae95bda3f3e9d05002b791db2dd879871b
 - path: openbank-infra/gitops/components/payments/payments-services.yaml
   name: sepa-payment
   analysis_sha256: 63d0352703a03c4318e351cfca5a25a676732d49d2bb755c6b654e466c514d8b
