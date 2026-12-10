@@ -59,7 +59,11 @@ def render(source, image, legacy=False):
         "OPENBANK_OUTBOX_RETENTION_ENABLED": "false",
         "OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED": str(not legacy).lower(),
     }
-    if not legacy:
+    if legacy:
+        # The retained SDK 1.25.1 image still contains the payment-scheme-accepted consumer.
+        # ADR-0108 removed that unused rail-settlement path and its ACL; do not revive either.
+        values["MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED"] = "false"
+    else:
         values.update({
             "OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME": "payment-execution",
             "OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID": digest,
