@@ -37,6 +37,6 @@ describe('SigningAlgorithms post-quantum status (ADR-0403)', () => {
     expect(within(code).getByText('2027-06-30')).toBeTruthy()
     expect(within(code).getByText('UNCLASSIFIED')).toBeTruthy()
     expect(screen.getByTestId('pq-summary').textContent).toContain('1 classical exceptions')
-    expect(screen.getByText('1 rows without a status')).toBeTruthy()
+    expect(screen.getByText(/1 rows without a status/)).toBeTruthy()
   })
 })

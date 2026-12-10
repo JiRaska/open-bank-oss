@@ -93,7 +93,8 @@ describe('the committed derived inventory', () => {
   })
 
   it('has a declared exception on every non-EC/HMAC row (the CI gate enforces the same in python)', () => {
-    const undeclared = inv.entries.filter((e) => !COMPLIANT_FAMILIES.has(e.family) && !e.exception)
+    // In-code signers are classified by pqStatus (below), not by the RSA-exception list.
+    const undeclared = inv.entries.filter((e) => e.kind !== 'code-signer' && !COMPLIANT_FAMILIES.has(e.family) && !e.exception)
     expect(undeclared).toEqual([])
     for (const e of inv.entries.filter((x) => x.exception)) {
       expect(e.exception?.reason && e.exception.owner && e.exception.issue).toBeTruthy()
