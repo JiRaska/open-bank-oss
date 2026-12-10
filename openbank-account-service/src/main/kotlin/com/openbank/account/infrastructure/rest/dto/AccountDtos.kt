@@ -63,9 +63,11 @@ data class AccountResponse(
     val bookingContext: com.openbank.account.domain.model.AccountBookingContext? = null,
     /**
      * Whether money may leave or enter the account now (ADR-0374 D4). Payment rails read this
-     * instead of interpreting [status] themselves. Always present on a response this service wrote.
+     * instead of interpreting [status] themselves. Null means UNKNOWN: restriction storage or
+     * coverage could not prove standing, so callers must fail closed rather than infer a permit.
      */
-    val standing: AccountStandingResponse,
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    val standing: AccountStandingResponse?,
 )
 
 /** `reason` is null exactly when the account is in good standing. */

@@ -22,6 +22,7 @@ import com.openbank.account.application.port.`in`.ResolvePocketQuery
 import com.openbank.account.application.port.`in`.SearchAccountsQuery
 import com.openbank.account.application.port.`in`.UnfreezeAccountCommand
 import com.openbank.account.application.port.`in`.UpdateSavingsGoalCommand
+import com.openbank.account.application.usecase.AccountRestrictionStandingService
 import com.openbank.account.application.usecase.PROTECTED_ACCOUNT_KEY_PREFIX
 import com.openbank.account.infrastructure.rest.dto.AccountBalanceResponse
 import com.openbank.account.infrastructure.rest.dto.AccountResponse
@@ -69,10 +70,12 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import java.net.URI
+import java.time.Duration
 import java.util.UUID
 
 /**
@@ -94,6 +97,9 @@ class AccountResource(
     private val accountUseCase: AccountUseCase,
     private val idempotencyStore: IdempotencyStore,
     private val objectMapper: ObjectMapper,
+    private val restrictionStandingService: AccountRestrictionStandingService,
+    @ConfigProperty(name = "openbank.account.restriction.standing-freshness", defaultValue = "PT5M")
+    private val restrictionFreshness: Duration,
 ) {
 
     // OIDC identity is taken from the CDI request-scoped SecurityIdentity, NOT the
@@ -211,7 +217,18 @@ class AccountResource(
     ): Response {
         val account = accountUseCase.getAccount(GetAccountQuery(accountId))
         ownershipRefusal(account.id, customerContext.scope(customerPartyId), account.partyId)?.let { return it }
-        return Response.ok(account.toResponse()).build()
+        val response = account.toResponse()
+        val restriction = restrictionStandingService.standing(account.id, account.partyId, restrictionFreshness).standing
+        val effectiveStanding = when {
+            restriction == null -> null
+            !restriction.mayDebit -> AccountStandingResponse(
+                mayDebit = false,
+                mayCredit = response.standing?.mayCredit == true && restriction.mayCredit,
+                reason = restriction.reason,
+            )
+            else -> response.standing
+        }
+        return Response.ok(response.copy(standing = effectiveStanding)).build()
     }
 
     @GET

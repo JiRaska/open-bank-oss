@@ -1934,6 +1934,8 @@ components:
           $ref: '#/components/schemas/ProductRevisionPin'
         standing:
           $ref: '#/components/schemas/AccountStanding'
+          nullable: true
+          description: Null means UNKNOWN; callers must fail closed when restriction storage or coverage cannot prove standing.
 
     AccountStanding:
       type: object

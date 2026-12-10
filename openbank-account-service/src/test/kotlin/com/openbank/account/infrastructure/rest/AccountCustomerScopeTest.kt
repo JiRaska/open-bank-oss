@@ -7,6 +7,7 @@ package com.openbank.account.infrastructure.rest
 import com.openbank.account.application.port.`in`.AccountUseCase
 import com.openbank.account.application.port.`in`.AuthorizationUseCase
 import com.openbank.account.application.port.`in`.SearchAccountsQuery
+import com.openbank.account.application.usecase.AccountRestrictionStandingService
 import com.openbank.account.domain.model.Account
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.api.pagination.PageInfo
@@ -26,6 +27,7 @@ import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import java.time.Duration
 import java.util.UUID
 
 /** #17843: customer scope is decided by the verified caller, not by the header's presence. */
@@ -49,7 +51,13 @@ class AccountCustomerScopeTest {
     private val staff = caller("openbank-admin-ui", "alice")
 
     private fun resource(useCase: AccountUseCase, who: SecurityIdentity) =
-        AccountResource(useCase, mockk(relaxed = true), mockk(relaxed = true)).also {
+        AccountResource(
+            useCase,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+            mockk<AccountRestrictionStandingService>(relaxed = true),
+            Duration.ofMinutes(5),
+        ).also {
             it.identity = who
             it.customerContext = CustomerContextResolver(who, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
         }
