@@ -7,6 +7,7 @@ package com.openbank.account.infrastructure.kafka
 import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.account.application.port.out.AccountRestrictionFailureStore
 import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.application.usecase.AccountRestrictionConflictException
 import com.openbank.account.domain.model.restriction.AccountRestriction
@@ -20,9 +21,13 @@ import com.openbank.libs.restriction.RestrictionScope
 import com.openbank.libs.restriction.RestrictionSource
 import com.openbank.libs.restriction.RevisionOutcome
 import com.openbank.libs.restriction.TippingOffClass
+import io.smallrye.mutiny.Uni
+import io.smallrye.mutiny.coroutines.awaitSuspending
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.delay
 import org.eclipse.microprofile.reactive.messaging.Incoming
+import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.time.Clock
@@ -33,25 +38,36 @@ import java.util.UUID
 @ApplicationScoped
 class AccountRestrictionConsumer(
     private val projection: AccountRestrictionProjection,
+    private val failures: AccountRestrictionFailureStore,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
 ) {
     private val log = Logger.getLogger(AccountRestrictionConsumer::class.java)
 
     @Incoming("restriction-snapshots-in")
-    suspend fun consumeSnapshot(payload: String) {
-        consume(payload)
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun consumeSnapshot(message: Message<String>) {
+        try {
+            val metadata = requireNotNull(message.getMetadata(IncomingKafkaRecordMetadata::class.java).orElse(null)) {
+                "Restriction snapshots require broker source metadata"
+            }
+            consume(message.payload, SourceOffset(metadata.topic, metadata.partition, metadata.offset))
+            Uni.createFrom().completionStage(message.ack()).awaitSuspending()
+        } catch (failure: Exception) {
+            Uni.createFrom().completionStage(message.nack(failure)).awaitSuspending()
+        }
     }
 
-    /** Returns null only for a malformed or undeclared payload, which is acknowledged without a write. */
+    /** Direct-call seam for projection tests; broker calls always carry a durable source offset. */
     // Every persistence failure is transient until the bounded retry is exhausted.
     @Suppress("TooGenericExceptionCaught")
-    suspend fun consume(payload: String): RevisionOutcome? {
+    suspend fun consume(payload: String, source: SourceOffset? = null): RevisionOutcome? {
         val incoming = runCatching {
             val request = objectMapper.readValue(payload, AccountRestrictionSnapshotRequest::class.java)
             AccountRestriction(request.toDomain(), request.watermark(), clock.instant())
         }.getOrElse {
-            log.warnf("Dropping unprocessable restriction snapshot (%s: %s)", it.javaClass.simpleName, it.message)
+            recordFailure(source)
+            log.warnf("Dropping unprocessable restriction snapshot (%s)", it.javaClass.simpleName)
             return null
         }
         var attempt = 1
@@ -59,9 +75,11 @@ class AccountRestrictionConsumer(
             try {
                 return projection.project(incoming)
             } catch (e: AccountRestrictionConflictException) {
+                recordFailure(source)
                 throw e
             } catch (e: Exception) {
                 if (attempt >= MAX_ATTEMPTS) {
+                    recordFailure(source)
                     log.errorf(
                         e,
                         "Restriction %s projection failed after %d attempts; the record is nacked",
@@ -82,6 +100,12 @@ class AccountRestrictionConsumer(
             }
         }
     }
+
+    private suspend fun recordFailure(source: SourceOffset?) {
+        if (source != null) failures.record(source.topic, source.partition, source.offset)
+    }
+
+    data class SourceOffset(val topic: String, val partition: Int, val offset: Long)
 
     private companion object {
         const val MAX_ATTEMPTS = 4

@@ -6,6 +6,7 @@ package com.openbank.account.integration
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
+import com.openbank.account.application.port.out.AccountRestrictionCoverage
 import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.application.usecase.AccountRestrictionConflictException
 import com.openbank.account.application.usecase.AccountRestrictionStandingService
@@ -16,9 +17,12 @@ import com.openbank.libs.restriction.RestrictionDisposition
 import com.openbank.libs.restriction.RestrictionScope
 import com.openbank.libs.restriction.RevisionOutcome
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
+import io.quarkus.test.InjectMock
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
@@ -26,17 +30,20 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hibernate.reactive.mutiny.Mutiny
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @QuarkusTest
+@TestProfile(AccountRestrictionProjectionIT.Profile::class)
 @QuarkusTestResource(
     value = PostgresRedpandaRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
@@ -52,6 +59,9 @@ class AccountRestrictionProjectionIT {
     @Inject
     lateinit var standingService: AccountRestrictionStandingService
 
+    @InjectMock
+    lateinit var coverage: AccountRestrictionCoverage
+
     @Inject
     lateinit var objectMapper: ObjectMapper
 
@@ -63,9 +73,12 @@ class AccountRestrictionProjectionIT {
     private val restrictionId = UUID.randomUUID()
     private val freshWatermark: Instant = Instant.now().minusSeconds(30)
     private val staleWatermark: Instant = Instant.now().minus(Duration.ofHours(2))
+    private var coverageBlocked = false
 
     @BeforeEach
     fun cleanProjection() {
+        coverageBlocked = false
+        stubCoverage(null)
         onEventLoop {
             sessionFactory.withTransaction { session ->
                 session.createNativeQuery<Any>("DELETE FROM account_restriction_projection").executeUpdate()
@@ -179,7 +192,7 @@ class AccountRestrictionProjectionIT {
     }
 
     @Test
-    fun `party full and pending restrictions affect standing but limited pocket terms do not`() {
+    fun `party pending restricts standing but limited pocket terms do not`() {
         consume(snapshot(scopeType = "PARTY", scopeId = partyId, disposition = RestrictionDisposition.PENDING))
         consume(
             snapshot(
@@ -196,17 +209,69 @@ class AccountRestrictionProjectionIT {
     }
 
     @Test
+    fun `party full hold restricts standing`() {
+        consume(snapshot(scopeType = "PARTY", scopeId = partyId))
+
+        assertThat(standing().standing).isEqualTo(RESTRICTED)
+    }
+
+    @Test
+    fun `a later snapshot for another scope does not prove this scope unrestricted`() {
+        consume(snapshot(scopeId = UUID.randomUUID(), watermark = freshWatermark.plusSeconds(30)))
+        coverageBlocked = true
+        stubCoverage(null)
+
+        assertThat(standing().standing).isNull()
+    }
+
+    @Test
+    fun `a later snapshot after a conflict does not bridge the failed record`() {
+        val failedScope = UUID.randomUUID()
+        consume(snapshot(revision = 1, scopeId = failedScope))
+        assertThatThrownBy {
+            consume(snapshot(revision = 1, disposition = RestrictionDisposition.RELEASE, scopeId = failedScope))
+        }.isInstanceOf(AccountRestrictionConflictException::class.java)
+        consume(
+            snapshot(
+                restrictionId = UUID.randomUUID(),
+                scopeId = UUID.randomUUID(),
+                watermark = freshWatermark.plusSeconds(30),
+            ),
+        )
+
+        assertThat(standing().standing).isNull()
+    }
+
+    @Test
     fun `an undeclared reason code is refused without advancing freshness`() {
         val event = objectMapper.readTree(snapshot()).deepCopy<ObjectNode>()
         event.put("reasonCode", "AML_SECRET")
 
         assertThat(consume(objectMapper.writeValueAsString(event))).isNull()
+        coverageBlocked = true
+        stubCoverage(null)
 
         assertThat(onEventLoop { projection.watermark() }).isNull()
         assertThat(standing().standing).isNull()
     }
 
-    private fun consume(event: String): RevisionOutcome? = onEventLoop { consumer.consume(event) }
+    private fun consume(event: String): RevisionOutcome? = try {
+        onEventLoop { consumer.consume(event) }.also {
+            if (!coverageBlocked) {
+                stubCoverage(objectMapper.readTree(event).get("watermark")?.let { Instant.parse(it.asText()) })
+            }
+        }
+    } catch (failure: Throwable) {
+        coverageBlocked = true
+        stubCoverage(null)
+        throw failure
+    }
+
+    private fun stubCoverage(verifiedAt: Instant?) {
+        runBlocking {
+            Mockito.`when`(coverage.verifiedAt()).thenReturn(verifiedAt)
+        }
+    }
 
     private fun stored() = onEventLoop { projection.findById(restrictionId) }!!
 
@@ -252,6 +317,8 @@ class AccountRestrictionProjectionIT {
 
     private fun <T> onEventLoop(block: suspend () -> T): T =
         VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }
+
+    class Profile : QuarkusTestProfile
 
     private companion object {
         val FRESHNESS: Duration = Duration.ofMinutes(5)

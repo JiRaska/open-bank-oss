@@ -4,6 +4,7 @@
 
 package com.openbank.account.application.usecase
 
+import com.openbank.account.application.port.out.AccountRestrictionCoverage
 import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.domain.model.AccountStanding
 import com.openbank.account.domain.model.StandingReason
@@ -20,12 +21,13 @@ import java.util.UUID
 @ApplicationScoped
 class AccountRestrictionStandingService(
     private val projection: AccountRestrictionProjection,
+    private val coverage: AccountRestrictionCoverage,
     private val clock: Clock,
 ) {
     suspend fun standing(accountId: UUID, partyId: UUID, freshness: Duration): AccountRestrictionStanding {
         require(!freshness.isNegative && !freshness.isZero) { "freshness must be positive" }
-        val watermark = projection.watermark()
-        val fresh = watermark != null && !clock.instant().isAfter(watermark.watermark.plus(freshness))
+        val verifiedAt = coverage.verifiedAt()
+        val fresh = verifiedAt != null && !clock.instant().isAfter(verifiedAt.plus(freshness))
         val active = projection.findForAccount(accountId, partyId)
             .filter { projected ->
                 val restriction = projected.restriction
@@ -50,7 +52,7 @@ class AccountRestrictionStandingService(
         return AccountRestrictionStanding(
             standing = standing,
             activeRestrictionIds = active.mapTo(linkedSetOf()) { it.restriction.restrictionId },
-            watermark = watermark?.watermark,
+            watermark = verifiedAt,
             fresh = fresh,
         )
     }
