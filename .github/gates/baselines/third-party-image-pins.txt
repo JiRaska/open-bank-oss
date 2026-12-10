@@ -119,6 +119,7 @@
 1 openbank-infra/gitops/components/ledger/ledger-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/ledger/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/ledger/redis.yaml|valkey/valkey
+1 openbank-infra/gitops/components/legal-process/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/lending/lending-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/lending/postgres.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/lending/redis.yaml|valkey/valkey

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.30.2...mcp-service-v0.31.0) (2026-12-10)
+
+
+### Features
+
+* **mcp-service:** bind hosted payment drafts to signed consent profiles ([#18416](https://github.com/JiRaska/open-bank-oss/issues/18416)) ([3d1bd06](https://github.com/JiRaska/open-bank-oss/commit/3d1bd06273047ae68360b86580ee0a7b978484f2))
+
 ## [0.30.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.30.1...mcp-service-v0.30.2) (2026-12-09)
 
 

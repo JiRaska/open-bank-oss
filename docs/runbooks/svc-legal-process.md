@@ -8,19 +8,6 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 > Operational runbook for the `legal-process` service. Data domain **compliance**,
 > classification **restricted**, datastore **PostgreSQL**.
 
-## Deployment status — NOT DEPLOYED
-
-**This service has no workload anywhere in `openbank-infra/gitops/`** — no Deployment,
-no Rollout, and therefore no namespace, no CNPG cluster, no NetworkPolicy and no
-PodMonitor coverage. It is a released component (it has a `version.txt`) that has never
-run, so **every `kubectl` command below names a namespace that does not exist** and every
-procedure here is a plan rather than a rehearsed one.
-
-The production-readiness matrix reports it as **NOT-DEPLOYED** rather than NO-GO for the
-same reason: the cells it fails are consequences of the absent workload, not controls
-someone skipped, and none of them can be closed by a repo change. Whether this service
-should be deployed is an owner decision — see the service's own `CLAUDE.md`.
-
 ## Service identity
 
 | Field | Value |
@@ -43,7 +30,7 @@ triaging an incident that starts on `legal-process`.
 
 ## Health & probes
 
-- Readiness: not declared in a matching workload · Liveness: not declared in a matching workload
+- Readiness: `GET :8085/q/health/ready` · Liveness: `GET :8085/q/health/live`
 - Metrics: scraped by the fleet PodMonitor (namespace `legal-process`); dashboards in Grafana.
 - Logs: `kubectl logs -n legal-process deploy/legal-process-service -f`, or Loki
   `{namespace="legal-process"}`.

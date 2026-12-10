@@ -224,7 +224,7 @@ class LegalFundsService(
 
     private suspend fun release(d: Disbursement) {
         balances.listHolds(d.accountId).filter { it.referenceId == d.transactionId.toString() }
-            .forEach { balances.releaseHold(ReleaseHoldCommand(it.id)) }
+            .forEach { balances.releaseHold(ReleaseHoldCommand(it.id, legalWorkflow = true)) }
         repo.advance(d.transactionId, DisbursementStatus.VOID)
     }
 
@@ -240,6 +240,7 @@ class LegalFundsService(
     companion object {
         const val HOLD_DEBTOR = "LEGAL_PROTECTED_WITHDRAWAL"
         const val HOLD_REMITTANCE = "LEGAL_REMITTANCE"
+        val LEGAL_HOLD_REASONS = setOf(HOLD_DEBTOR, HOLD_REMITTANCE)
         private const val MAX_ATTEMPTS = 3
     }
 }

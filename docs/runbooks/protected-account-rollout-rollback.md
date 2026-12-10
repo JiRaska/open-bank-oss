@@ -1,0 +1,51 @@
+# Protected-account evidence rollout and rollback
+
+## Owners and preflight
+
+Platform owns GitOps/CNPG and image publication; IAM owns the live realm and audience mapper;
+legal operations owns ISDS secrets, the protected product UUID and attestation; account and
+admin-ui owners deploy their services. Do not infer a successful rollout from GitOps sync alone.
+
+Before enabling traffic:
+
+1. Merge and apply the `legal-process` Pod Identity association in `sandbox-platform/db-backups.tf`
+   before enabling backups. In the follow-up GitOps change, remove the temporary backup exemption,
+   configure `barmanObjectStore` and a scheduled base backup, then restart/admit the database pods
+   with that identity. Create the first base backup and list S3 objects;
+   `ContinuousArchiving=True` alone is not backup evidence.
+2. Seed `legal-process/isds` and `account-service/protected-account` in OpenBao. Keep ISDS polling
+   and replies disabled until legal operations accepts the mailbox and trust anchors. The product
+   UUID must name the fee-free protected-account catalog product.
+3. Apply the account audience mapper to the live realm with `kcadm`; editing the cold-start import
+   template does not update a running realm. Verify a real account client token has
+   `aud=openbank-legal-process-service` and other clients do not acquire that audience.
+4. Publish the legal-process image, sync namespace/CNPG/ExternalSecrets/NetworkPolicy/OPA and the
+   service. Check `/q/health/ready`, generated bundle checksum, backup objects and mTLS. Run the
+   real OIDC/JWKS/OPA smoke: named account allowed, wrong audience/principal denied, machine denied
+   attestation, human intake allowed.
+5. Deploy account with `LEGAL_PROCESS_SERVICE_URL`, named M2M secret, TLS material and product UUID.
+   Then deploy admin-ui. Attest a synthetic receipt as a person and verify it from account M2M.
+
+## Rollback by state
+
+Stop new approvals first by removing account's protected-product configuration. Do not disable
+verified-notice enforcement. Keep legal evidence, accounts, migrations and outbox history.
+
+- `PENDING_APPROVAL`: no account exists. Withdraw through the normal two-person path or leave the
+  request held while the old account/legal-process versions are restored.
+- `OPENING` without `openedAccountId`: repeat resume only after legal-process and the evidence are
+  healthy. The fingerprinted idempotent opening prevents deliberate duplicate creation.
+- `OPENING` with `openedAccountId`: resume uses only the stored account after an exact evidence
+  version match. Do not open another account or delete the recorded account automatically.
+- `ESTABLISHED`: rollback does not undo the legal fact. Legal and operations must escalate, review
+  restrictions and follow any required court §304e process. Never rewrite/delete the account or
+  evidence automatically.
+- Emitted/consumed outbox events remain immutable history. Consumers must be idempotently paused or
+  forward-fixed; no replay is allowed to create a second account or transfer funds.
+
+No funds-routing consumer is activated. Its activation requires a versioned signed-evidence binding
+for `payerAccount`, `enforcedAccount` and `receivedOn` and a separate money-path review.
+
+The account V40 evidence-version column is additive. Rollback is forward-only: deploy code that no
+longer reads it, retain it for audit, and add a later reviewed migration only if schema removal is
+explicitly approved. Never edit an applied migration.

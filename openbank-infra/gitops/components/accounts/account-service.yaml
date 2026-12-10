@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "8f6600594ee6c356"
+        openbank.tech/policy-checksum: "d480d7ae319849ef"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -89,6 +89,8 @@ spec:
             # closed (AccountScreeningUnavailableException) — blocking onboarding.
             - name: SANCTIONS_SERVICE_URL
               value: http://sanctions-service.sanctions.svc:8123
+            - name: LEGAL_PROCESS_SERVICE_URL
+              value: https://legal-process-service.legal-process.svc:8443
             # The default datasource exposes BOTH a JDBC leg (Hibernate ORM +
             # Flyway, blocking) and a reactive leg (reactive repositories) onto
             # the same CNPG primary; username is the `openbank` owner, password
