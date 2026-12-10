@@ -179,7 +179,23 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
       # that point instead; Karpenter also subtracts this from allocatable, so
       # bin-packing gets honest. NOTE: any change here drifts every node of
       # this class → Karpenter rolls them per the NodePool disruption budgets.
+      #
+      # maxPods 110 (EKS-recommended ceiling for <30 vCPU with VPC CNI prefix
+      # delegation, enabled in modules/eks). Without it Karpenter derives maxPods
+      # from ENI x secondary-IP limits, which no longer bounds pod IPs once
+      # prefixes are on. Apply the substrate addon change and verify its health
+      # BEFORE applying this platform NodeClass drift. The required pre-apply
+      # subnet-capacity check is scripts/check-vpc-cni-prefix-capacity.py; do not
+      # infer contiguous /28 availability from the subnet CIDR or free-IP count.
+      # Each default-class NodePool has its own one-node budget, so default and
+      # stateful may replace two nodes simultaneously in the same subnet. A fresh
+      # pre-platform PASS at (existing + 2) * 8 free /28 per subnet covers the whole
+      # remaining drift without assuming old-block release. Later checks are optional
+      # conservative observations, never physical pauses between automatic waves.
+      # Default drift additionally retains its 07:00-09:00 UTC window; stateful has
+      # no equivalent window.
       kubelet = {
+        maxPods                   = 110
         evictionHard              = { "memory.available" = "300Mi" }
         evictionSoft              = { "memory.available" = "500Mi" }
         evictionSoftGracePeriod   = { "memory.available" = "60s" }

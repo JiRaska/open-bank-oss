@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 from pathlib import Path
+import re
 import unittest
 
 import yaml
@@ -81,6 +82,21 @@ class RetainedWorkerTest(unittest.TestCase):
             raise AssertionError(f"expected one {kind}, found {len(matches)}")
         return matches[0]
 
+    def test_recovery_token_changes_only_the_candidate_pod_template(self):
+        default_resources = renderer.render(self.source, self.image)
+        recovered_resources = renderer.render(
+            self.source, self.image, recovery_token="2026-12-10T16:45:23Z",
+        )
+        default_annotations = default_resources[0]["spec"]["template"]["metadata"]["annotations"]
+        recovered_annotations = recovered_resources[0]["spec"]["template"]["metadata"]["annotations"]
+        self.assertNotIn("openbank.tech/worker-recovery-token", default_annotations)
+        self.assertEqual(
+            recovered_annotations["openbank.tech/worker-recovery-token"],
+            "2026-12-10T16:45:23Z",
+        )
+        del recovered_annotations["openbank.tech/worker-recovery-token"]
+        self.assertEqual(recovered_resources, default_resources)
+
     def test_candidate_does_not_receive_legacy_runtime_overrides(self):
         resources = renderer.render(self.source, self.image)
         pod = resources[0]["spec"]["template"]["spec"]
@@ -124,6 +140,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
     legacy_digest = "4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1"
     candidate_digest = "b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae"
     registry = "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service"
+    candidate_recovery_token = "2026-12-10T16:45:23Z"
 
     def setUp(self):
         payments = self.repo / "openbank-infra/gitops/components/payments"
@@ -229,12 +246,19 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                                      "payment-execution")
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)
 
-        # Preparation never advances or reconfigures the mixed API/worker Rollout.
-        self.assertEqual(self.container(self.rollout)["image"], f"{self.registry}:sandbox-9e765663")
+        # Auto-deploy advances only the API; retained worker Deployments stay immutable.
+        self.assertRegex(
+            self.container(self.rollout)["image"],
+            rf"^{re.escape(self.registry)}:sandbox-[0-9a-f]{{8}}@sha256:[0-9a-f]{{64}}$",
+        )
         api_env = self.env(self.rollout)
-        self.assertNotIn("OPENBANK_TRANSACTION_WORKER_ENABLED", api_env)
+        self.assertEqual(api_env["OPENBANK_TRANSACTION_WORKER_ENABLED"], "false")
         self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")
-        self.assertNotIn("OPENBANK_OUTBOX_DISPATCH_ENABLED", api_env)
+        # The separately deployed outbox-v2 pause survives compatible-v1; re-enable is a later PR.
+        self.assertEqual(api_env["OPENBANK_OUTBOX_DISPATCH_ENABLED"], "false")
+        self.assertEqual(sum(e.get("name") == "OPENBANK_OUTBOX_DISPATCH_ENABLED"
+                             for e in self.container(self.rollout).get("env", [])), 1)
+        self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", api_env)
 
     def test_committed_workers_match_renderer_for_current_api_template(self):
         expected = []
@@ -243,6 +267,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 copy.deepcopy(self.rollout),
                 f"{self.registry}@sha256:{digest}",
                 legacy=legacy,
+                recovery_token=None if legacy else self.candidate_recovery_token,
             ))
         self.assertEqual(self.worker_documents, expected)
 
@@ -252,6 +277,13 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
         aliases = [token for token in yaml.scan(text)
                    if isinstance(token, (yaml.AliasToken, yaml.AnchorToken))]
         self.assertEqual(aliases, [])
+
+    def test_owner_activation_preserves_the_separate_outbox_pause(self):
+        runbook = (self.repo / "openbank-transaction-service/src/main/resources/docs" /
+                   "temporal-worker-versioning.en.md").read_text(encoding="utf-8")
+        self.assertNotIn("OPENBANK_OUTBOX_DISPATCH_ENABLED=true", runbook)
+        self.assertIn("exactly one effective `OPENBANK_OUTBOX_DISPATCH_ENABLED=false`", runbook)
+        self.assertIn("separate re-enable PR", runbook)
 
     def test_workers_are_not_api_endpoints_and_rollout_waits_for_owner(self):
         self.assertEqual(len(self.api_services), 2)
@@ -271,8 +303,9 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                     "ports": [{"protocol": "TCP", "port": 8085}],
                 }])
         canary = self.rollout["spec"]["strategy"]["canary"]
-        self.assertEqual(canary["steps"][0], {"setWeight": 10})
-        self.assertEqual(canary["analysis"]["startingStep"], 1)
+        self.assertEqual(canary["steps"][0], {"pause": {}})
+        self.assertEqual(canary["steps"][1], {"setWeight": 10})
+        self.assertEqual(canary["analysis"]["startingStep"], 2)
 
         monitor_path = (self.repo / "openbank-infra/gitops/components/observability" /
                         "podmonitor-openbank-services.yaml")
