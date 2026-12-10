@@ -42,6 +42,14 @@ history. It can bound only a pending V22; an already applied V22 must never be r
 
 ## 2. Establish the writer and retry barrier
 
+The ADR-0355 `worker_preparation` phase is independent of this migration. It may introduce only
+the retained legacy and candidate Temporal worker Deployments while both holds and the original
+mixed API/worker Rollout remain unchanged. It does not execute V22 or establish either barrier.
+After deployed Temporal compatibility evidence is accepted, use the following separately reviewed
+V22 environment configuration before the hold release and candidate API rollout. If any prerequisite
+is incomplete at the start of the conditional window, record the reason and move the window; do not
+turn preparation evidence into permission to deploy the API or run Flyway.
+
 Use separately reviewed environment configuration; do not make ad-hoc GitOps or workload edits.
 The barrier has two independent halves and both must remain active until the post-checks finish:
 
