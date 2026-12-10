@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [security, crypto-keys, payments, compliance]
-summary: "Bank-signed long-lived evidence (ADR-0401 receipts first) gets a second ML-DSA-87 signature beside ES256; protocol-bound signatures stay classical as dated exceptions; tokens wait until Keycloak and verifiers support ML-DSA."
+summary: "Bank-signed long-lived evidence (receipts, audit anchors) gets a second ML-DSA-87 signature beside ES256; protocol-bound signatures stay classical as dated exceptions; tokens wait until Keycloak and verifiers support ML-DSA."
 ---
 
 # ADR-0403 — ML-DSA post-quantum signatures for bank-owned signing
@@ -41,7 +41,10 @@ Measured on `origin/main` (2026-12-10):
 - Sixteen `src/main` files create or verify signatures. By who controls the algorithm:
   - **Bank format, bank signer**: delegation-service receipts (ADR-0401; delegation-service is a
     money-path service with a threat model) and `openbank-libs-fincrime` `CountShadowEpoch`
-    (Ed25519 evidence from a trusted publisher, verified in-house).
+    (Ed25519 evidence from a trusted publisher, verified in-house), and audit-service's
+    chain anchors (`AwsKmsAnchorSigner`, KMS `ECDSA_SHA_256`; ADR-0031 D5 and ADR-0133), the
+    tamper-evidence root of the whole audit trail, checked offline by the enforced gate
+    `audit-anchor-offline-verifier-unit-test`.
   - **Fixed by a counterparty or standard**: Mastercard OAuth signing (scheme), APNs (Apple),
     PAdES seal and PSD2 QSeal (eIDAS qualified certificates), mdoc (ISO 18013-5), SCA device
     assertions and staff/customer passkeys (WebAuthn authenticators), AP2 (protocol), agent
@@ -85,7 +88,8 @@ with ML-DSA support is present; without it the verifier reports a distinct
 `PARTIALLY VERIFIED (classical only)` outcome, never VERIFIED. We do not hand-write FIPS 204 in
 Python: a hand-rolled lattice verifier is more risk than the dependency.
 
-**D5 — Scope now.** Receipts first, then `CountShadowEpoch`. Receipts signed before D3 step (2)
+**D5 — Scope now.** Receipts first, then audit chain anchors (same KMS pattern, the longest
+retention in the estate), then `CountShadowEpoch`. Receipts signed before D3 step (2)
 keep only ES256; re-signing or timestamping them is out of scope.
 
 **D6 — Everything else is a declared exception**, registered like ADR-0391's RSA exceptions with
@@ -169,7 +173,7 @@ tokens, and no new paid service for this ADR: KMS keys at standard rates and the
 
 ## References
 
-- ADR-0095, ADR-0121, ADR-0172, ADR-0391, ADR-0401
+- ADR-0031, ADR-0095, ADR-0121, ADR-0133, ADR-0172, ADR-0391, ADR-0401
 - FIPS 204 — Module-Lattice-Based Digital Signature Standard (ML-DSA)
 - JEP 497 — Quantum-Resistant Module-Lattice-Based Digital Signature Algorithm
 - AWS KMS developer guide — ML-DSA keys
