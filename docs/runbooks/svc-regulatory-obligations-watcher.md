@@ -43,8 +43,8 @@ triaging an incident that starts on `regulatory-obligations-watcher`.
 
 ## Activation with partial provisioning
 
-The Deployment sets `OPENBANK_REGULATORY_WATCHER_ENABLED: "true"`; for staged activation, change
-that GitOps value to `"false"` until the read path has passed its smoke tests. The kill switch
+The Deployment sets `OPENBANK_REGULATORY_WATCHER_ENABLED: "false"`; keep that GitOps value until
+the read path has passed its smoke tests. The kill switch
 skips every scheduled or operator-triggered run. Missing secrets are optional and fail closed, but
 they are not a substitute for the kill switch during provisioning.
 
