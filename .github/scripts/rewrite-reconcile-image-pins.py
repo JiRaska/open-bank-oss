@@ -22,6 +22,29 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _document_spans(text: str) -> list[tuple[int, int, str]]:
+    separators = list(re.finditer(r"(?m)^---[ \t]*(?:#.*)?$", text))
+    boundaries = [0, *(match.start() for match in separators), len(text)]
+    return [
+        (start, end, text[start:end])
+        for start, end in zip(boundaries, boundaries[1:], strict=False)
+        if start < end
+    ]
+
+
+def _mutable_matches(text: str, pattern: re.Pattern[str]) -> list[re.Match[str]]:
+    """Exclude image references in immutable worker YAML documents."""
+    spans = _document_spans(text)
+    annotation = re.compile(r"(?m)^[ \t]*openbank\.tech/worker-image-digest:")
+    return [
+        match for match in pattern.finditer(text)
+        if not any(
+            start <= match.start() < end and annotation.search(document)
+            for start, end, document in spans
+        )
+    ]
+
+
 def rewrite(
     root: Path, registry: str, tags_json: str, digests_json: str,
     *, publication_context: tuple[str, str, str] | None = None,
@@ -73,23 +96,24 @@ def rewrite(
         )
 
         count = 0
-        image_field = re.compile(r"^[ \t]*image:[ \t]*[\"']?" + re.escape(image) + ":")
+        image_field = re.compile(r"(?m)^[ \t]*image:[ \t]*[\"']?" + re.escape(image) + ":")
         for manifest, original in updated_contents.items():
+            matches = _mutable_matches(original, pattern)
+            mutable_offsets = {match.start() for match in matches}
             initial_tag = None
             if publication is not None and (
-                sum(bool(image_field.match(line)) for line in original.splitlines())
-                != len(list(pattern.finditer(original)))
+                len(_mutable_matches(original, image_field)) != len(matches)
             ):
                 raise ValueError(f"malformed selected image reference: {manifest.relative_to(root)}")
-            if publication is not None and pattern.search(original):
+            if publication is not None and matches:
                 relative = manifest.relative_to(root).as_posix()
                 initial = publication.git('show', f'{source}:{relative}', root=root).decode('utf-8')
                 # Use the writer's exact parser for both revisions. Ambiguous initial pins
                 # cannot be assigned a single prior identity by taking only the first one.
-                if (sum(bool(image_field.match(line)) for line in initial.splitlines())
-                        != len(list(pattern.finditer(initial)))):
+                initial_matches = _mutable_matches(initial, pattern)
+                if len(_mutable_matches(initial, image_field)) != len(initial_matches):
                     raise ValueError(f"malformed selected image reference: {relative}")
-                initial_refs = {(m['tag'], m['digest']) for m in pattern.finditer(initial)}
+                initial_refs = {(m['tag'], m['digest']) for m in initial_matches}
                 if len(initial_refs) != 1:
                     raise ValueError(f"missing or ambiguous initial image reference: {relative}")
                 initial_tag = next(iter(initial_refs))[0]
@@ -97,7 +121,10 @@ def rewrite(
             def replace_image(
                 match: re.Match[str], *, image: str = image, tag: str = tag,
                 digest: str = digest, initial_tag: str | None = initial_tag,
+                mutable_offsets: set[int] = mutable_offsets,
             ) -> str:
+                if match.start() not in mutable_offsets:
+                    return match.group(0)
                 if publication is not None:
                     verdict = publication.decision(
                         event, reconcile, initial_tag, match['tag'], tag, source, root=root
@@ -111,7 +138,8 @@ def rewrite(
                     f"{image}:{tag}@{digest}{match.group('quote')}{match.group('suffix')}"
                 )
 
-            updated, changed = pattern.subn(replace_image, original)
+            updated = pattern.sub(replace_image, original)
+            changed = len(matches)
             if changed:
                 updated_contents[manifest] = updated
                 count += changed
