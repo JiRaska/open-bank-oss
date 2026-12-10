@@ -105,6 +105,42 @@ class AccountRestrictionConsumerTest {
     }
 
     @Test
+    fun `malformed exact offset produces no ack or nack before durable barrier write`(): Unit = runBlocking {
+        val events = mutableListOf<String>()
+        val store = RecoveringFailureStore(events)
+        val outcome = Outcome("{not-json", metadata(), events)
+        val consumer = AccountRestrictionConsumer(
+            NoopProjection,
+            store,
+            ObjectMapper(),
+            Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
+        )
+        val job = async(start = CoroutineStart.UNDISPATCHED) { consumer.consumeSnapshot(outcome.message) }
+        try {
+            repeat(3) { index ->
+                withTimeout(3_000) { store.started[index].await() }
+                assertThat(outcome.acked).isFalse()
+                assertThat(outcome.nacked).isNull()
+                assertThat(job.isActive).isTrue()
+                store.release[index].complete(Unit)
+            }
+            job.join()
+        } finally {
+            store.release.forEach { it.complete(Unit) }
+            job.cancelAndJoin()
+        }
+
+        assertThat(store.sources).containsExactly(
+            Triple(TOPIC, PARTITION, OFFSET),
+            Triple(TOPIC, PARTITION, OFFSET),
+            Triple(TOPIC, PARTITION, OFFSET),
+        )
+        assertThat(events).containsExactly("record:1", "record:2", "record:3", "stored", "ack")
+        assertThat(outcome.acked).isTrue()
+        assertThat(outcome.nacked).isNull()
+    }
+
+    @Test
     fun `missing broker metadata neither acks nor nacks and remains cancellable`(): Unit = runBlocking {
         val outcome = Outcome(VALID_PAYLOAD)
         val consumer = AccountRestrictionConsumer(
@@ -191,10 +227,12 @@ class AccountRestrictionConsumerTest {
     private class RecoveringFailureStore(private val events: MutableList<String>) : AccountRestrictionFailureStore {
         val started = List(3) { CompletableDeferred<Unit>() }
         val release = List(3) { CompletableDeferred<Unit>() }
+        val sources = mutableListOf<Triple<String, Int, Long>>()
         var attempts = 0
 
         override suspend fun record(topic: String, partition: Int, offset: Long) {
             attempts++
+            sources += Triple(topic, partition, offset)
             events += "record:$attempts"
             started[attempts - 1].complete(Unit)
             release[attempts - 1].await()
