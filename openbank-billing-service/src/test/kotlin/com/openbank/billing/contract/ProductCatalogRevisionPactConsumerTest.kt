@@ -184,7 +184,7 @@ class ProductCatalogRevisionPactConsumerTest {
         assertThat(revision.content.attributes["productType"]).isEqualTo("CURRENT")
         // The bridge keys the embedded fee by the same code the price component carries.
         val embedded = mapper.readTree(revision.content.attributes["legacyDocument"] as String)["fees"]
-        assertThat(embedded.map { it["id"].asText() }).containsExactly("f1")
+        assertThat(embedded.asSequence().map { it["id"].asText() }.toList()).containsExactly("f1")
     }
 
     @Test
