@@ -56,6 +56,9 @@ object ApprovalReceiptsV2 {
     const val ML_DSA_87_PUBLIC_KEY_BYTES = 2592
     const val MAX_SIGNING_INPUT_BYTES = 4096
     private const val ES256_SIGNATURE_BYTES = 64
+    private val UTC_TIMESTAMP = Regex(
+        "[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,9})?Z",
+    )
 
     private val PREFIX: ByteArray = "openbank.mcp.proposal.receipt.v2".toByteArray(Charsets.US_ASCII) + byteArrayOf(0)
 
@@ -75,8 +78,10 @@ object ApprovalReceiptsV2 {
         require(SIGNATURE_FIELD !in body && ML_DSA_SIGNATURE_FIELD !in body) {
             "signing input excludes both signatures"
         }
-        return PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
+        val input = PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
             .toByteArray(Charsets.UTF_8)
+        require(input.size <= MAX_SIGNING_INPUT_BYTES) { "v2 signing input over $MAX_SIGNING_INPUT_BYTES bytes" }
+        return input
     }
 
     /** A raw 2592-byte ML-DSA-87 public key (the key set's `publicKey`) as a JCA key. */
@@ -92,7 +97,7 @@ object ApprovalReceiptsV2 {
      * refused under a key marked [ReceiptKey.receiptVersion] 2, under a non-ES256 key, and under a key
      * valid past [v2CutoverAt]; so a v2 body stripped of its ML-DSA half and re-signed as v1 is
      * rejected even by someone who can forge ES256. Each key must match the role it is resolved for.
-     * Validity windows are the key-set loader's concern.
+     * Both keys' validity windows and canonical UTC `approvedAt` are enforced here.
      */
     fun verify(receipt: Map<String, Any>, keys: List<ReceiptKey>, v2CutoverAt: Instant? = null): Boolean = runCatching {
         val byKid = keys.associateBy { it.kid }
@@ -100,7 +105,9 @@ object ApprovalReceiptsV2 {
         val esIdentities = keys.filter { it.servesEs256() }.map { it.publicKey.encoded.toList() }
         if (esIdentities.toSet().size != esIdentities.size) return@runCatching false
         val es = byKid[receipt["kid"] as? String] ?: return@runCatching false
-        val approvedAt = Instant.parse(receipt["approvedAt"] as? String)
+        val approvedAtText = receipt["approvedAt"] as? String
+        requireNotNull(approvedAtText?.takeIf { UTC_TIMESTAMP.matches(it) }) { "approvedAt must be canonical UTC" }
+        val approvedAt = Instant.parse(approvedAtText)
         if (!es.servesEs256() || !es.validAt(approvedAt)) return@runCatching false
         return@runCatching when (receipt["v"]) {
             ApprovalReceipts.VERSION -> v1MaySign(es, v2CutoverAt) && verifyV1(receipt, es.publicKey)
@@ -146,6 +153,7 @@ object ApprovalReceiptsV2 {
         if (!isReceiptP256(es256Key)) return@runCatching false
         val input = PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
             .toByteArray(Charsets.UTF_8)
+        if (input.size > MAX_SIGNING_INPUT_BYTES) return@runCatching false
         val esJose = receipt[SIGNATURE_FIELD] as String
         return@runCatching check("SHA256withECDSA", es256Key, input, ApprovalReceipts.joseToDer(esJose)) &&
             check("ML-DSA", mlDsa87Key, input, mlRaw)
