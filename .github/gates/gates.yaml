@@ -4648,12 +4648,12 @@ gates:
       python3 .github/scripts/gen-signing-algorithm-inventory.py --check
 
   - id: signing-algorithm-exceptions
-    name: "every RSA token-signing use is a declared exception, and no declaration is stale (ADR-0391, enforced)"
+    name: "every RSA token-signing use is a declared exception, every inventory row has a post-quantum status, and no declaration is stale or expired (ADR-0391, ADR-0403, enforced)"
     group: registry
     budget_seconds: 60   # CI measured 30.5s / 35.8s (self-test + full gitops + service-config scan)
     mode: enforced
     min_subjects: 80   # same inventory rows (the declared exception count lives in rules.yaml only)
-    rationale: "After the ES256 cutover an RS256 client or verifier pin is either a deliberate, owned exception or a regression; nothing else distinguishes the two. Stale declarations fail too, so the exception list can only shrink by being noticed."
+    rationale: "After the ES256 cutover an RS256 client or verifier pin is either a deliberate, owned exception or a regression; nothing else distinguishes the two. Stale declarations fail too, so the exception list can only shrink by being noticed. ADR-0403 adds the post-quantum axis: each in-code signer is dual or a classical-exception naming its counterparty and a review date, and a passed date fails."
     review_after: "2027-06-01"
     selftest: python3 .github/scripts/check-signing-algorithm-exceptions.py --self-test
     selftest_expect: pass

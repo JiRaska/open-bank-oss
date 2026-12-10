@@ -39,6 +39,18 @@ Exposure rule (stated in the output, not implied): anything belonging to the cus
 auth-server-url. A verifier whose URL is set but cannot be resolved is treated as `external`
 (conservative); one with no URL in scope uses the service default, the staff realm => `internal`.
 
+IN-CODE SIGNERS (ADR-0403): every src/main Kotlin/Java file that creates or verifies a signature
+(`Signature.getInstance`, a JOSE `alg` literal, a JCA `SHAxxxwith...` name, a KMS signing spec, a
+jose4j AlgorithmIdentifiers constant) becomes one `code-signer` row, found by scanning the code —
+never from a hand list. Comment lines are ignored; openbank-libs-testing is out (test material).
+
+POST-QUANTUM STATUS (ADR-0403 D6/D7): every row carries `pqStatus` = `dual` | `classical-exception`
+| `pending-issuer`. Token rows (Keycloak/OIDC: realm, client, verifier pin, idp, webauthn) are
+`pending-issuer` by derivation (D7: tokens wait for the issuer). Code-signer rows take their status
+from rules.yaml: signing_algorithm_exceptions.code_signers; a `classical-exception` there must name
+its counterparty and a review_date, which the gate enforces. A code row with no declaration has
+`pqStatus: null` and fails the gate.
+
 Allowed RSA uses are declared in openbank-libs/governance/rules.yaml: signing_algorithm_exceptions
 and joined onto the rows here so the UI can show reason + owner; the enforcement lives in
 check-signing-algorithm-exceptions.py, which uses derive() below on the live tree.
@@ -689,6 +701,76 @@ def load_exceptions(root: pathlib.Path) -> list[dict]:
     return list(block.get("allowed") or [])
 
 
+PQ_STATUSES = ("dual", "classical-exception", "pending-issuer")
+CODE_KIND = "code-signer"
+CODE_EXCLUDED_MODULES = {"openbank-libs-testing"}  # test material (throwaway listener certs), not a signer
+
+_CODE_LITERALS = [
+    re.compile(r'"(ES(?:256|384|512)|RS(?:256|384|512)|PS(?:256|384|512)|EdDSA|Ed25519)"'),
+    re.compile(r'"(SHA\d+with(?:ECDSA|RSA|DSA)\w*)"'),
+    re.compile(r'\b(ECDSA_SHA_\d+|RSASSA_\w+)\b'),
+    re.compile(r'AlgorithmIdentifiers\.(ECDSA_USING\w+|EDDSA|RSA_\w+)'),
+    re.compile(r'JWSAlgorithm\.(\w+)'),
+]
+_CODE_GETINSTANCE = re.compile(r'\bSignature\.getInstance\(')
+
+
+def _code_label(tok: str) -> str:
+    t = tok.upper()
+    if "ECDSA" in t or re.fullmatch(r"ES\d+", t):
+        return "ECDSA"
+    if "RSA" in t or re.fullmatch(r"[RP]S\d+", t):
+        return "RSA"
+    if t in {"EDDSA", "ED25519"}:
+        return "EdDSA"
+    return tok
+
+
+def _code_signer_rows(root: pathlib.Path) -> list[dict]:
+    rows: list[dict] = []
+    for p in sorted(root.glob("openbank-*/src/main/**/*")):
+        if p.suffix not in (".kt", ".java") or not p.is_file():
+            continue
+        rel = p.relative_to(root).as_posix()
+        module = rel.split("/", 1)[0]
+        if module in CODE_EXCLUDED_MODULES:
+            continue
+        labels: set[str] = set()
+        uses_jca = False
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            code = line.strip()
+            if code.startswith(("//", "*", "/*")):
+                continue
+            code = code.split(" //", 1)[0]
+            if _CODE_GETINSTANCE.search(code):
+                uses_jca = True
+            for rx in _CODE_LITERALS:
+                for m in rx.finditer(code):
+                    labels.add(_code_label(m.group(1)))
+        if not labels and not uses_jca:
+            continue
+        alg = "+".join(sorted(labels)) if labels else "unresolved"
+        rows.append({
+            "realm": None, "signer": "unknown", "exposure": "internal", "file": rel,
+            "id": rid(CODE_KIND, rel), "kind": CODE_KIND, "subject": f"{module}: {p.name}",
+            "algorithm": alg, "implicit": False,
+        })
+    return rows
+
+
+def load_code_signers(root: pathlib.Path) -> list[dict]:
+    rules = yaml.safe_load((root / RULES_REL).read_text(encoding="utf-8")) or {}
+    block = rules.get("signing_algorithm_exceptions") or {}
+    return list(block.get("code_signers") or [])
+
+
+def pq_status(row: dict, code_decl: dict | None) -> str | None:
+    """Token rows wait for the issuer (D7); a code signer's status is only what rules.yaml declares."""
+    if row["kind"] != CODE_KIND:
+        return "pending-issuer"
+    return None if code_decl is None else code_decl.get("pq_status")
+
+
 # Families that may stand WITHOUT a declaration. Everything else — RSA, unpinned, unresolved,
 # unknown attribute, unparseable or unplaced — needs one (fail closed).
 COMPLIANT_FAMILIES = {"EC", "HMAC"}
@@ -708,9 +790,12 @@ def derive(root: pathlib.Path) -> list[dict]:
     for p in sorted(root.glob("openbank-*/src/main/resources/application*")):
         if p.suffix in (".yaml", ".yml", ".properties"):
             rows += _service_config_rows(p, p.relative_to(root).as_posix(), wl_env)
+    rows += _code_signer_rows(root)
     for r in rows:
         alg = r["algorithm"]
-        if r["kind"] in ("unparseable", "client-unknown-alg", "idp-unknown-alg") or alg == "unresolved":
+        if r["kind"] == CODE_KIND:
+            r["family"] = "RSA" if "RSA" in alg else "EC" if alg != "unresolved" else "other"
+        elif r["kind"] in ("unparseable", "client-unknown-alg", "idp-unknown-alg") or alg == "unresolved":
             r["family"] = "other"
         else:
             r["family"] = family(alg)
@@ -725,13 +810,19 @@ def derive(root: pathlib.Path) -> list[dict]:
 def build(root: pathlib.Path) -> dict:
     rows = derive(root)
     by_id = {e.get("id"): e for e in load_exceptions(root)}
+    code_by_id = {e.get("id"): e for e in load_code_signers(root)}
     for r in rows:
         e = by_id.get(r["id"])
         r["exception"] = None if e is None else {
             "reason": e.get("reason"), "owner": e.get("owner"), "issue": e.get("issue")}
+        c = code_by_id.get(r["id"]) if r["kind"] == CODE_KIND else None
+        r["pqStatus"] = pq_status(r, c)
+        r["pq"] = None if c is None or c.get("pq_status") != "classical-exception" else {
+            "counterparty": c.get("counterparty"), "reviewDate": str(c.get("review_date") or ""),
+            "reason": c.get("reason"), "owner": c.get("owner"), "issue": c.get("issue")}
     return {
         "generatedBy": ".github/scripts/gen-signing-algorithm-inventory.py",
-        "adr": "ADR-0391",
+        "adr": "ADR-0391, ADR-0403",
         "source": "declared",
         "exposureRule": "realm openbank-customers => external; staff realm and in-cluster verifiers => internal",
         "entries": rows,
@@ -919,6 +1010,14 @@ quarkus:
        "  - path: env.json6902.yaml\n    target: {kind: DaemonSet, name: 'svcr-.*'}\n")
     _w(tmp / GITOPS_REL / "overlays/o2/env.json6902.yaml",
        "- op: add\n  path: /spec/template/spec/containers/0/env/-\n  value: {name: FOO, value: bar}\n")
+    # in-code signers (ADR-0403): JCA literal, JOSE literals incl. RSA, comment-only, test-only, excluded module
+    K = "src/main/kotlin/p"
+    _w(tmp / f"openbank-svcsig/{K}/A.kt", 'val s = Signature.getInstance("SHA256withECDSA")  // inline comment "RS256"\n')
+    _w(tmp / f"openbank-svcsig/{K}/B.kt", 'val a = listOf("RS256", "EdDSA")\n')
+    _w(tmp / f"openbank-svcsig/{K}/C.kt", "val s = Signature.getInstance(name)\n")
+    _w(tmp / f"openbank-svcsig/{K}/Comment.kt", '// "RS256" is not used here\n/* "ES256" */\n * "EdDSA"\n')
+    _w(tmp / "openbank-svcsig/src/test/kotlin/p/T.kt", 'val a = "RS256"\n')
+    _w(tmp / f"openbank-libs-testing/{K}/L.kt", 'val a = "SHA256withRSA"\n')
     gov = tmp / "openbank-libs/governance"
     _w(gov / "rules.yaml", "signing_algorithm_exceptions:\n  allowed:\n"
        f"    - {{id: '{rid('client', KC_REL + '/realm-template.json', 'staff', 'tool', 'id.token.signed.response.alg')}', reason: r, owner: o, issue: '#1'}}\n")
@@ -998,6 +1097,10 @@ FIXTURE_EXPECT = {
     _v("openbank-svcl/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
     _v("openbank-svcr/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
     _v("openbank-svcm/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
+    # in-code signers (ADR-0403)
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/A.kt"): ("ECDSA", "EC", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/B.kt"): ("EdDSA+RSA", "RSA", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/C.kt"): ("unresolved", "other", "internal"),
 }
 
 
@@ -1015,7 +1118,7 @@ def self_test() -> int:
                 failures.append(f"missing row {rid_}")
             elif (r["algorithm"], r["family"], r["exposure"]) != (alg, fam, exp):
                 failures.append(f"{rid_}: got {(r['algorithm'], r['family'], r['exposure'])}, want {(alg, fam, exp)}")
-        cases += 5
+        cases += 7
         if any("rsa-off" in x or ":enc" in x for x in rows):
             failures.append("a DISABLED key and an encryption key must not be rows")
         if any("client-only" in x or ":plain:" in x or "broken.yaml" in x
@@ -1030,6 +1133,12 @@ def self_test() -> int:
             failures.append("user.info.response.signature.alg must be BANK-signed")
         if len(rows) != len(FIXTURE_EXPECT):
             failures.append(f"row count {len(rows)} != {len(FIXTURE_EXPECT)}: {sorted(set(rows) - set(FIXTURE_EXPECT))}")
+        if any(r["pqStatus"] != "pending-issuer" for k, r in rows.items() if r["kind"] != CODE_KIND):
+            failures.append("every token row must be pending-issuer")
+        if any(r["pqStatus"] is not None for r in rows.values() if r["kind"] == CODE_KIND):
+            failures.append("an undeclared code signer must have NO status")
+        if any("T.kt" in x or "Comment.kt" in x or "L.kt" in x for x in rows):
+            failures.append("test sources, comment-only files and openbank-libs-testing must not be code-signer rows")
         if render(tmp) != render(tmp):
             failures.append("output is not deterministic")
         cases += 1
