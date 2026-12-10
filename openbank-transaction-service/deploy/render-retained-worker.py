@@ -62,7 +62,10 @@ def render(source, image, legacy=False):
     if legacy:
         # The retained SDK 1.25.1 image still contains the payment-scheme-accepted consumer.
         # ADR-0108 removed that unused rail-settlement path and its ACL; do not revive either.
-        values["MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED"] = "false"
+        # A properties file preserves the hyphenated channel name. Its env-var spelling is split by
+        # SmallRye into mp.messaging.incoming.payment.scheme.accepted.enabled, discovering an
+        # unconfigured channel named `payment` and aborting startup with SRMSG00071.
+        values["QUARKUS_CONFIG_LOCATIONS"] = "/mnt/legacy-msg-config/override.properties"
         # Within this retained pair only the candidate owns schema migration. The legacy image
         # must neither alter nor validate its older history against the newer compatible schema.
         values["QUARKUS_FLYWAY_MIGRATE_AT_START"] = "false"
@@ -92,6 +95,7 @@ def render(source, image, legacy=False):
             }, "template": template,
         },
     }
+    resources = [deployment]
     # Workers poll outbound. Admit only observability on management; never expose the API listener.
     policy = {
         "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
@@ -106,7 +110,24 @@ def render(source, image, legacy=False):
             }],
         },
     }
-    return [deployment, policy]
+    resources.append(policy)
+    if legacy:
+        config_map_name = f"{name}-msg-override"
+        template["spec"].setdefault("volumes", []).append({
+            "name": "legacy-msg-override", "configMap": {"name": config_map_name},
+        })
+        container.setdefault("volumeMounts", []).append({
+            "name": "legacy-msg-override", "mountPath": "/mnt/legacy-msg-config", "readOnly": True,
+        })
+        resources.append({
+            "apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"name": config_map_name, "namespace": namespace, "labels": selector},
+            "data": {"override.properties": (
+                "config_ordinal=500\n"
+                "mp.messaging.incoming.payment-scheme-accepted.enabled=false\n"
+            )},
+        })
+    return resources
 
 
 def main():

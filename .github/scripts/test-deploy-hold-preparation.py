@@ -171,7 +171,10 @@ class RendererPreparationContractTest(unittest.TestCase):
         ]
         self.assertEqual(actual, preparation["images"])
         self.assertEqual(rollout, original)
-        self.assertEqual({resource["kind"] for resource in rendered}, {"Deployment", "NetworkPolicy"})
+        self.assertEqual(
+            {resource["kind"] for resource in rendered},
+            {"ConfigMap", "Deployment", "NetworkPolicy"},
+        )
 
 
 if __name__ == "__main__":
