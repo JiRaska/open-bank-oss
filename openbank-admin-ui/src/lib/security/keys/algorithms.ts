@@ -21,6 +21,18 @@ import type { Family } from './families'
 export { COMPLIANT_FAMILIES, type Family } from './families'
 export type Exposure = 'external' | 'internal'
 
+/** ADR-0403: post-quantum status of an inventory row. `null` only on an unclassified in-code signer (the CI gate fails on it). */
+export type PqStatus = 'dual' | 'classical-exception' | 'pending-issuer'
+
+/** A `classical-exception` code signer: who fixes the algorithm, and when it is re-reviewed. */
+export interface PqException {
+  counterparty: string | null
+  reviewDate: string | null
+  reason: string | null
+  owner: string | null
+  issue: string | null
+}
+
 export interface InventoryException { reason: string | null; owner: string | null; issue: string | null }
 
 export interface InventoryEntry {
@@ -28,6 +40,7 @@ export interface InventoryEntry {
   kind: 'realm-default' | 'realm-signing-key' | 'realm-verification-key' | 'client-token-signing'
     | 'client-assertion' | 'client-unknown-alg' | 'verifier-pin' | 'unparseable'
     | 'idp-assertion-signing' | 'idp-assertion-verification' | 'idp-unknown-alg' | 'realm-webauthn'
+    | 'code-signer'
   realm: string | null
   subject: string
   algorithm: string | null
@@ -37,6 +50,8 @@ export interface InventoryEntry {
   file: string
   family: Family
   exception: InventoryException | null
+  pqStatus: PqStatus | null
+  pq: PqException | null
 }
 
 export interface Inventory {
@@ -70,6 +85,12 @@ export interface AlgorithmSummary {
   externalExceptions: number
   internalExceptions: number
   unpinnedVerifiers: number
+  /** Post-quantum status counts over ALL rows (ADR-0403). */
+  pqDual: number
+  pqClassicalException: number
+  pqPendingIssuer: number
+  /** Rows with no status — must be 0; the CI gate fails otherwise. */
+  pqUnclassified: number
 }
 
 export interface AlgorithmsReport {
@@ -99,7 +120,7 @@ export function loadInventory(file = inventoryFile()): Inventory | null {
 }
 
 const isBankSigning = (e: InventoryEntry) =>
-  e.signer === 'bank' && e.kind !== 'verifier-pin' && e.kind !== 'unparseable'
+  e.signer === 'bank' && e.kind !== 'verifier-pin' && e.kind !== 'unparseable' && e.kind !== 'code-signer'
 
 export function summarize(entries: InventoryEntry[]): AlgorithmSummary {
   const ext = entries.filter((e) => e.exposure === 'external' && isBankSigning(e))
@@ -114,6 +135,10 @@ export function summarize(entries: InventoryEntry[]): AlgorithmSummary {
     externalExceptions: entries.filter((e) => e.exposure === 'external' && e.exception).length,
     internalExceptions: entries.filter((e) => e.exposure === 'internal' && e.exception).length,
     unpinnedVerifiers: entries.filter((e) => e.kind === 'verifier-pin' && e.family === 'unpinned').length,
+    pqDual: entries.filter((e) => e.pqStatus === 'dual').length,
+    pqClassicalException: entries.filter((e) => e.pqStatus === 'classical-exception').length,
+    pqPendingIssuer: entries.filter((e) => e.pqStatus === 'pending-issuer').length,
+    pqUnclassified: entries.filter((e) => !e.pqStatus).length,
   }
 }
 
