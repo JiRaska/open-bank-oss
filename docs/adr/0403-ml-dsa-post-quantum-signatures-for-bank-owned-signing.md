@@ -51,7 +51,7 @@ Measured on `origin/main` (2026-12-10):
     SVIDs (SPIFFE), DPoP proofs and the hosted-bank client assertions in
     `HostedBankTransitProof` (verified by the vendor's authorization server; keys in OpenBao
     Transit), QRlessPay descriptors (ADR-0095; signed by keys on customer phones).
-  - **Token issuance**: Keycloak 26.6.3 to 26.8.0 in this tree. None signs tokens with ML-DSA.
+  - **Token issuance**: Keycloak 26.6.3 to 26.8.2 in this tree. None signs tokens with ML-DSA.
 - The receipt verifier is **Python standard library only, by design** (its own docstring: "a
   customer, a proposing client or a dispute handler runs on their own machine"). The standard
   library has no ML-DSA. It is held to its rejection paths by the enforced gate
@@ -94,19 +94,33 @@ For an approval receipt, `v: 2` has this exact wire format:
   silently switching to `EXTERNAL_MU`. This keeps JDK 25 and offline verification interoperable.
   A future evidence format that needs `EXTERNAL_MU` must specify that mode and its μ computation
   explicitly instead of reusing the receipt rule.
+- A v2 verifier pins values and rejects (exit 1) anything else: `alg` exactly `ES256`, `mlDsaAlg`
+  exactly `ML-DSA-87`, `mlDsaKid` different from `kid`, the key entry resolved for each check
+  carrying the matching `alg` (an EC entry is never used for ML-DSA or the reverse), a
+  4,627-byte ML-DSA signature and a 2,592-byte public key. A v2 receipt lacking `mlDsaAlg`,
+  `mlDsaKid` or `mlDsaSignature` is REJECTED (exit 1), never PARTIALLY VERIFIED.
 
 **D3 — Order: verify, then sign, then require.** (1) Verifiers accept v1 and verify both
 signatures on v2 without yet refusing v1; a v2 receipt missing either signature is malformed.
-(2) The signer emits both on every new v2 receipt. (3) Verifiers require v2 with both valid
-signatures at a declared cutover instant, while v1 receipts approved before that instant remain
-verifiable as v1. A v1 verifier must reject, not misread, a v2 receipt.
+(2) The signer emits both on every new v2 receipt, under a FRESH ES256 `kid` that has never
+signed a v1 receipt; the key set marks it `receiptVersion: 2`. The last v1 key's `notAfter` is
+set to the cutover instant. (3) Verifiers require v2 with both valid signatures for every key
+marked `receiptVersion: 2`, and refuse v1 under any such key or any key whose validity window
+reaches past cutover. A v1 verifier must reject, not misread, a v2 receipt.
+
+The cutover is decided by the key, not by `approvedAt`: `approvedAt` sits inside the signed body,
+so a forger who can break ES256 can backdate it, but cannot place a v1 receipt under a v2-only key
+or extend a retired key's published window. This bounds the downgrade to receipts genuinely
+issued before cutover; those stay ES256-only and so remain forgeable by a quantum adversary, which
+D5 accepts.
 
 **D4 — The offline verifier stays installable-free for ES256.** The ES256 half keeps verifying
 with the standard library alone. The ML-DSA half uses `cryptography` 47 or newer AND a backend
 that implements ML-DSA-87; merely installing the package is not sufficient because some builds
 and wheels do not provide that backend. The verifier detects the actual capability, not just the
 package version. Without it, a v2 receipt gets the distinct `PARTIALLY VERIFIED (classical only)`
-outcome and exit code 3, never VERIFIED; exit 0 remains exclusive to full VERIFIED. A v1 receipt
+outcome and exit code 3, never VERIFIED; exit 0 remains exclusive to full VERIFIED. Exit 3 applies
+only when every v2 field is present and well-formed and the backend alone is missing. A v1 receipt
 keeps its existing ADR-0401 outcome. We do not hand-write FIPS 204 in Python: a hand-rolled lattice
 verifier is more risk than the dependency.
 
@@ -116,7 +130,8 @@ retention in the estate), then `CountShadowEpoch`, then product IR revision sign
 and Transit ML-DSA support is confirmed first). Receipts signed before D3 step (2)
 keep only ES256; re-signing or timestamping them is out of scope.
 
-**D6 — Everything else is a declared exception**, registered like ADR-0391's RSA exceptions with
+**D6 — Everything else is a declared exception**, registered in the signing-algorithm inventory's exception gate (#17922,
+`check-signing-algorithm-exceptions.py`) with
 the party that fixes the algorithm and a review date, and moved when that party supports a
 post-quantum algorithm. Supply-chain signatures (cosign on the KMS key, ADR-0121) are outside
 this ADR.
@@ -174,9 +189,16 @@ tokens, and no new paid service for this ADR: KMS keys at standard rates and the
 **Gates**
 - `approval-receipt-offline-verifier` (enforced) gains a committed v2 test vector: dual-signed
   must verify; ES256-valid with a tampered ML-DSA half must be REJECTED; ML-DSA absent from the
-  environment must give PARTIALLY VERIFIED and exit 3, never VERIFIED or exit 0.
-- The signing-algorithm inventory (#17922, enforced) gains a post-quantum status per row
-  (`dual`, `classical-exception`, `pending-issuer`); a row without one fails.
+  environment must give PARTIALLY VERIFIED and exit 3, never VERIFIED or exit 0; a v1 receipt
+  under a `receiptVersion: 2` key, a stripped ML-DSA field and each pinned-value mismatch must be
+  REJECTED. The gate runner REQUIRES the ML-DSA backend: when it is missing the self-test fails
+  rather than skipping the ML-DSA cases. The backend-absent case is produced inside the self-test
+  by hiding the backend from the verifier, so one run covers both. `min_subjects` rises with the
+  case count.
+- The signing-algorithm inventory (#17922, enforced) carries a post-quantum status per row,
+  including rows for in-code signers (receipts, audit anchors, `CountShadowEpoch`, the IR signer):
+  `dual` (with evidence), `pending-dual` (D5 scope), `classical-exception` (counterparty and
+  review date) or `pending-issuer` (tokens); a row without one fails.
 
 ### Delivery check
 
