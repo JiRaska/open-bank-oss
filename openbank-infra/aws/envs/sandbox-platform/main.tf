@@ -188,10 +188,12 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
       # subnet-capacity check is scripts/check-vpc-cni-prefix-capacity.py; do not
       # infer contiguous /28 availability from the subnet CIDR or free-IP count.
       # Each default-class NodePool has its own one-node budget, so default and
-      # stateful may replace two nodes simultaneously in the same subnet. Re-run
-      # the fail-closed gate before every wave; one pre-apply snapshot cannot prove
-      # the complete drift. Default drift additionally retains its 07:00-09:00 UTC
-      # window; stateful has no equivalent window.
+      # stateful may replace two nodes simultaneously in the same subnet. A fresh
+      # pre-platform PASS at (existing + 2) * 8 free /28 per subnet covers the whole
+      # remaining drift without assuming old-block release. Later checks are optional
+      # conservative observations, never physical pauses between automatic waves.
+      # Default drift additionally retains its 07:00-09:00 UTC window; stateful has
+      # no equivalent window.
       kubelet = {
         maxPods                   = 110
         evictionHard              = { "memory.available" = "300Mi" }

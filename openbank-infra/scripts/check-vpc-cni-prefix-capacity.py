@@ -19,9 +19,12 @@ budgets, either of which may select any discovered subnet. Existing secondary
 IPs remain allocated during mixed mode, so their blocks are not counted free.
 
 AvailableIpAddressCount is printed for context only. It cannot prove aligned,
-contiguous capacity. This is a gate for the CURRENT snapshot and next wave, not
-proof of a complete drift: re-run it before substrate apply, after substrate
-health verification, and before every subsequent default/stateful wave.
+contiguous capacity. Run before substrate for mixed-mode demand, and require a
+fresh PASS immediately before platform apply. With N current nodes and F >=
+8*N + 16 free blocks, after k replacements F_k >= 8*(N-k) + 16 even if no old
+block is released. That pre-platform PASS therefore covers the ENTIRE remaining
+drift. Later runs are optional conservative observations, never physical pauses
+in Karpenter's automatic drift, and may be over-strict after partial rollout.
 """
 
 import argparse
@@ -187,11 +190,18 @@ def load_aws_snapshot(args):
             f"{args.cluster_name}; check cluster name, region and credentials"
         )
     subnet_ids = sorted(item["SubnetId"] for item in subnets)
-    interfaces = _aws_json(
+    eni_response = _aws_json(
         args,
         "describe-network-interfaces",
         ["--filters", f"Name=subnet-id,Values={','.join(subnet_ids)}"],
-    ).get("NetworkInterfaces", [])
+    )
+    if not isinstance(eni_response, dict) or not isinstance(
+        eni_response.get("NetworkInterfaces"), list
+    ):
+        raise ValueError(
+            "describe-network-interfaces response must contain a NetworkInterfaces list"
+        )
+    interfaces = eni_response["NetworkInterfaces"]
     instances = _aws_json(
         args,
         "describe-instances",
@@ -245,13 +255,13 @@ def main(argv=None):
         )
     if all(row["Ok"] for row in rows):
         print(
-            "PASS: every discovered subnet funds the current nodes and next replacement "
-            "wave at this snapshot; re-run before every later wave."
+            "PASS: every discovered subnet funds the entire remaining drift from this "
+            "snapshot; later checks are conservative observations, not Karpenter pauses."
         )
         return 0
     print(
-        "FAIL: stop this wave. Every subnet needs 8 free /28 blocks per existing node "
-        "plus 16 for the two allowed replacements; re-run the gate before the next wave.",
+        "FAIL: stop the apply. Every subnet needs 8 free /28 blocks per existing node "
+        "plus 16 for the two allowed replacements; a pre-platform PASS covers full drift.",
         file=sys.stderr,
     )
     return 1

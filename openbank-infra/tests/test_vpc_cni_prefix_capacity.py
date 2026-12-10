@@ -182,7 +182,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("free /28=0", result.stdout)
         self.assertIn("required=16", result.stdout)
-        self.assertIn("next wave", result.stderr)
+        self.assertIn("stop the apply", result.stderr)
 
     def test_nonzero_aws_exit_returns_two(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -218,6 +218,25 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn("Reservations[].Instances", arguments)
         self.assertIn("tag:kubernetes.io/cluster/cluster-a,Values=owned", arguments)
         self.assertIn("instance-state-name,Values=pending,running", arguments)
+
+    def test_live_snapshot_rejects_missing_or_nonlist_network_interfaces(self):
+        for response in ("{}", '{"NetworkInterfaces":{}}'):
+            with self.subTest(response=response), tempfile.TemporaryDirectory() as directory:
+                aws = Path(directory) / "aws"
+                aws.write_text(
+                    "#!/bin/sh\n"
+                    "case \"$2\" in\n"
+                    "  describe-subnets) echo '{\"Subnets\":[{\"SubnetId\":\"subnet-a\",\"CidrBlock\":\"10.80.0.0/24\"}]}' ;;\n"
+                    f"  describe-network-interfaces) echo '{response}' ;;\n"
+                    "  describe-instances) echo '[]' ;;\n"
+                    "esac\n",
+                    encoding="utf-8",
+                )
+                aws.chmod(aws.stat().st_mode | stat.S_IXUSR)
+                args = Namespace(cluster_name="cluster-a", region=None, profile=None)
+                with patch.dict(os.environ, dict(os.environ, PATH=directory), clear=True):
+                    with self.assertRaisesRegex(ValueError, "NetworkInterfaces"):
+                        preflight.load_aws_snapshot(args)
 
     def test_invalid_aws_json_returns_two(self):
         with tempfile.TemporaryDirectory() as directory:
