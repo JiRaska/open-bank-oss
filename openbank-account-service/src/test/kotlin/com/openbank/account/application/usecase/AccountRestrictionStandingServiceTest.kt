@@ -41,9 +41,9 @@ class AccountRestrictionStandingServiceTest {
     }
 
     @Test
-    fun `page standing reads coverage once and projects every account`(): Unit = runBlocking {
+    fun `page standing reads coverage once and projects one batch`(): Unit = runBlocking {
         var coverageReads = 0
-        val projectedAccounts = mutableListOf<Pair<UUID, UUID>>()
+        val projectedBatches = mutableListOf<List<Pair<UUID, UUID>>>()
         val pageCoverage = object : AccountRestrictionCoverage {
             override suspend fun verifiedAt(): Instant {
                 coverageReads += 1
@@ -53,9 +53,14 @@ class AccountRestrictionStandingServiceTest {
         val pageProjection = object : AccountRestrictionProjection {
             override suspend fun project(incoming: AccountRestriction): RevisionOutcome = RevisionOutcome.APPLY
             override suspend fun findById(restrictionId: UUID): AccountRestriction? = null
-            override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> {
-                projectedAccounts += accountId to partyId
-                return emptyList()
+            override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> =
+                error("page must use the batch projection read")
+
+            override suspend fun findForAccounts(
+                accounts: List<Pair<UUID, UUID>>,
+            ): Map<UUID, List<AccountRestriction>> {
+                projectedBatches += accounts
+                return accounts.associate { it.first to emptyList() }
             }
 
             override suspend fun watermark(): AccountRestrictionWatermark? = null
@@ -70,9 +75,35 @@ class AccountRestrictionStandingServiceTest {
         val result = service.standings(accounts, Duration.ofMinutes(5))
 
         assertThat(coverageReads).isEqualTo(1)
-        assertThat(projectedAccounts).containsExactlyElementsOf(accounts)
+        assertThat(projectedBatches).containsExactly(accounts)
         assertThat(result.keys).containsExactlyInAnyOrderElementsOf(accounts.map { it.first })
         assertThat(result.values).allMatch { it.standing?.mayDebit == true && it.fresh }
+    }
+
+    @Test
+    fun `a missing batch entry fails closed only for that account`(): Unit = runBlocking {
+        val present = UUID.randomUUID() to UUID.randomUUID()
+        val missing = UUID.randomUUID() to UUID.randomUUID()
+        val batchProjection = object : AccountRestrictionProjection {
+            override suspend fun project(incoming: AccountRestriction): RevisionOutcome = RevisionOutcome.APPLY
+            override suspend fun findById(restrictionId: UUID): AccountRestriction? = null
+            override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> = emptyList()
+            override suspend fun findForAccounts(
+                accounts: List<Pair<UUID, UUID>>,
+            ): Map<UUID, List<AccountRestriction>> = mapOf(present.first to emptyList())
+            override suspend fun watermark(): AccountRestrictionWatermark? = null
+        }
+        val service = AccountRestrictionStandingService(
+            batchProjection,
+            coverage,
+            Clock.fixed(now, ZoneOffset.UTC),
+        )
+
+        val result = service.standings(listOf(present, missing), Duration.ofMinutes(5))
+
+        assertThat(result.getValue(present.first).standing?.mayDebit).isTrue()
+        assertThat(result.getValue(missing.first).standing).isNull()
+        assertThat(result.getValue(missing.first).fresh).isFalse()
     }
 
     @Test
@@ -93,6 +124,9 @@ class AccountRestrictionStandingServiceTest {
         override suspend fun project(incoming: AccountRestriction): RevisionOutcome = RevisionOutcome.APPLY
         override suspend fun findById(restrictionId: UUID): AccountRestriction? = null
         override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> =
+            throw ProjectionUnavailable("projection database unavailable")
+
+        override suspend fun findForAccounts(accounts: List<Pair<UUID, UUID>>): Map<UUID, List<AccountRestriction>> =
             throw ProjectionUnavailable("projection database unavailable")
 
         override suspend fun watermark(): AccountRestrictionWatermark? = null

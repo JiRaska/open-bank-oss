@@ -251,6 +251,8 @@ class AccountRestrictionConsumerTest {
 
         override suspend fun findById(restrictionId: UUID): AccountRestriction? = null
         override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> = emptyList()
+        override suspend fun findForAccounts(accounts: List<Pair<UUID, UUID>>): Map<UUID, List<AccountRestriction>> =
+            accounts.associate { it.first to emptyList() }
         override suspend fun watermark(): AccountRestrictionWatermark? = null
     }
 
@@ -263,6 +265,8 @@ class AccountRestrictionConsumerTest {
         override suspend fun project(incoming: AccountRestriction): RevisionOutcome = RevisionOutcome.APPLY
         override suspend fun findById(restrictionId: UUID): AccountRestriction? = null
         override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> = emptyList()
+        override suspend fun findForAccounts(accounts: List<Pair<UUID, UUID>>): Map<UUID, List<AccountRestriction>> =
+            accounts.associate { it.first to emptyList() }
         override suspend fun watermark(): AccountRestrictionWatermark? = null
     }
 
