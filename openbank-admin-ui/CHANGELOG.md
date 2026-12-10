@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.37.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.37.0...admin-ui-v4.37.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **account:** revalidate protected-account court evidence ([#18440](https://github.com/JiRaska/open-bank-oss/issues/18440)) ([9cb57f5](https://github.com/JiRaska/open-bank-oss/commit/9cb57f5eb2ae954785791aec36f88b55428d0338))
+
+## [4.37.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.36.0...admin-ui-v4.37.0) (2026-12-10)
+
+
+### Features
+
+* **analytics-sink:** consume customer MCP warehouse history ([#18438](https://github.com/JiRaska/open-bank-oss/issues/18438)) ([e04451d](https://github.com/JiRaska/open-bank-oss/commit/e04451dad67918afa29da0885d38d89667ccaf91))
+
 ## [4.36.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.35.1...admin-ui-v4.36.0) (2026-12-09)
 
 

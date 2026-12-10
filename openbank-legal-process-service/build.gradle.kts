@@ -25,9 +25,27 @@ dependencies {
 
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.quarkus.test.security)
+    testImplementation(libs.quarkus.test.security.oidc)
+    testImplementation(libs.pact.provider)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.testcontainers.postgresql)
+}
+
+// providerPactTest recompiles classes from src/test/kotlin as a separate compilation. Match the
+// ordinary test compilation's friend access so those tests can use main's internal fixtures.
+tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileProviderPactTestKotlin") {
+    friendPaths.from(sourceSets.main.get().output.classesDirs)
+}
+
+tasks.withType<Test>().configureEach {
+    val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
+    val opaBundle = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-opa-bundle.yaml")
+    val legalDeployment = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-service.yaml")
+    inputs.files(keycloakDockerfile, opaBundle, legalDeployment).withPropertyName("legalSecurityInfrastructure")
+    systemProperty("openbank.test.keycloak-dockerfile", keycloakDockerfile.absolutePath)
+    systemProperty("openbank.test.opa-bundle", opaBundle.absolutePath)
+    systemProperty("openbank.test.legal-deployment", legalDeployment.absolutePath)
 }
 
 kover {

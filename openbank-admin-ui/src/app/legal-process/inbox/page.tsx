@@ -59,6 +59,8 @@ export default function LegalInboxPage() {
   const canIntake = auth.hasPermission('legal:intake')
   const canEvidence = auth.hasPermission('legal:evidence')
   const [message, setMessage] = useState('')
+  const [debtorPartyId, setDebtorPartyId] = useState('')
+  const [debtorError, setDebtorError] = useState(false)
   const [busy, setBusy] = useState(false)
   const actionInFlight = useRef(false)
 
@@ -107,9 +109,11 @@ export default function LegalInboxPage() {
     setSelected(row)
     setOpened(null)
     setMessage('')
+    setDebtorPartyId('')
+    setDebtorError(false)
   }
 
-  async function action(operation: 'extract' | 'assignment', body?: object) {
+  async function action(operation: 'extract' | 'assignment' | 'court-notice-attestation', body?: object) {
     if (!id || actionInFlight.current) return
     actionInFlight.current = true
     setBusy(true)
@@ -122,7 +126,7 @@ export default function LegalInboxPage() {
       })
       try {
         await readDetail(id)
-        setMessage(operation === 'assignment' ? 'assigned' : 'extracted')
+        setMessage(operation === 'assignment' ? 'assigned' : operation === 'extract' ? 'extracted' : 'attested')
       } catch {
         setOpened(null)
         setMessage('refresh')
@@ -174,9 +178,10 @@ export default function LegalInboxPage() {
     detail: t('Zprávu nelze načíst.', 'The message could not be loaded.'),
     error: t('Výsledek operace se nepodařilo potvrdit. Obnovte zprávu.', 'The action could not be confirmed. Refresh the message.'),
     refresh: t('Operace proběhla, detail se nepodařilo obnovit.', 'The action succeeded, but the details could not be refreshed.'),
-    conflict: t('Přidělení mezitím změnil jiný operátor. Zkontrolujte aktuální stav.', 'Another operator changed the assignment. Review the current state.'),
+    conflict: t('Zprávu mezitím změnil jiný operátor. Zkontrolujte aktuální stav.', 'Another operator changed the message. Review the current state.'),
     assigned: t('Přidělení uloženo.', 'Assignment saved.'),
     extracted: t('Vytěžení dokončeno.', 'Extraction finished.'),
+    attested: t('Dlužník byl k soudní výzvě potvrzen.', 'The debtor was attested for the court notice.'),
     download: t('Originál se nepodařilo stáhnout.', 'The original could not be downloaded.'),
     gone: t('Zpráva už pro vás není dostupná.', 'This message is no longer available to you.'),
     denied: t('Tuto operaci nemáte oprávnění provést.', 'You are not permitted to perform this action.'),
@@ -228,7 +233,7 @@ export default function LegalInboxPage() {
         <h2>{t('Zpráva ISDS', 'ISDS message')} {selected.deliveryId}</h2>
         <button className="btn btn-secondary" disabled={busy} onClick={() => select(null)}>{t('Zavřít detail', 'Close details')}</button>
       </div>
-      {message && <p role={['assigned', 'extracted'].includes(message) ? 'status' : 'alert'}>{labels[message]}</p>}
+      {message && <p role={['assigned', 'extracted', 'attested'].includes(message) ? 'status' : 'alert'}>{labels[message]}</p>}
       {!opened && !message && <LoadingState label={t('Načítání…', 'Loading…')} />}
       {opened && <>
         <p className="mb-3"><StatusBadge status={opened.receipt.extractionStatus ?? 'PENDING'} label={status(opened.receipt.extractionStatus)} tone={opened.receipt.extractionStatus ? 'warning' : 'neutral'} /></p>
@@ -243,6 +248,24 @@ export default function LegalInboxPage() {
           <div><dt>{t('Počet příloh', 'Attachments')}</dt><dd>{opened.draft.attachmentCount}</dd></div>
         </dl>}
         {opened.draft?.status === 'MANUAL_REVIEW' && <p>{t('Obálku musí posoudit operátor.', 'An operator must review the envelope.')}</p>}
+        {opened.draft?.status === 'DRAFT' && canIntake && <form className="grid gap-2 mb-3" onSubmit={event => {
+          event.preventDefault()
+          const parsed = z.uuid().safeParse(debtorPartyId)
+          setDebtorError(!parsed.success)
+          if (parsed.success) void action('court-notice-attestation', {
+            debtorPartyId: parsed.data,
+            expectedRevision: opened.receipt.revision,
+          })
+        }}>
+          <label htmlFor="court-notice-debtor">{t('UUID dlužníka pro soudní výzvu', 'Debtor UUID for the court notice')}</label>
+          <input id="court-notice-debtor" value={debtorPartyId} disabled={busy} required
+            aria-invalid={debtorError} aria-describedby={debtorError ? 'court-notice-debtor-error' : undefined}
+            onChange={event => { setDebtorPartyId(event.target.value); setDebtorError(false) }} />
+          {debtorError && <p id="court-notice-debtor-error" role="alert">{t('Zadejte platné UUID dlužníka.', 'Enter a valid debtor UUID.')}</p>}
+          <button className="btn btn-primary" type="submit" disabled={busy}>
+            {busy ? t('Ukládání…', 'Saving…') : t('Potvrdit dlužníka', 'Attest debtor')}
+          </button>
+        </form>}
         {opened.canAssign && canIntake && <AssignmentControl
           label={t('Přidělit týmu', 'Assign to team')}
           options={teams.map(value => ({ value, label: teamName(value) }))}

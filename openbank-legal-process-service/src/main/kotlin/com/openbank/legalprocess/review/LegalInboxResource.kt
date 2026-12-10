@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.openbank.legalprocess.isds.PostgresIsdsPoll
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.BadRequestException
@@ -44,6 +45,14 @@ constructor(
     @JsonProperty("team") val team: ReviewTeam?,
     @JsonProperty("expectedRevision") val expectedRevision: Int?,
 )
+
+internal data class CourtNoticeAttestationRequest
+@JsonCreator
+constructor(
+    @JsonProperty("debtorPartyId") val debtorPartyId: UUID?,
+    @JsonProperty("expectedRevision") val expectedRevision: Int?,
+)
+
 internal data class InboxPage(val items: List<InboxReceipt>, val hasMore: Boolean)
 
 @Path("/api/v1/legal-inbox")
@@ -125,6 +134,18 @@ internal class LegalInboxResource(
         Response.ok(mapOf("status" to "ok"))
     }
 
+    @POST
+    @Path("/{id}/court-notice-attestation")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Authorize(action = "legal.inbox.court-notice.attest", resource = "#id")
+    fun attestCourtNotice(@PathParam("id") id: UUID, request: CourtNoticeAttestationRequest?): Response = handle {
+        if (!ServiceAccountIdentity.isHumanStaff(identity)) throw ForbiddenException()
+        val debtor = request?.debtorPartyId ?: throw BadRequestException()
+        val revision = request.expectedRevision?.takeIf { it >= 0 } ?: throw BadRequestException()
+        review.attestCourtNotice(id, operator(setOf(LEGAL_INTAKE)), debtor, revision)
+        Response.ok(mapOf("status" to "ok"))
+    }
+
     private fun operator(required: Set<String> = INBOX_READ): InboxOperator {
         if (required.none(identity::hasRole)) throw ForbiddenException()
         val mailboxes = mailboxKeys.orElse(emptyList()).asSequence()
@@ -143,6 +164,8 @@ internal class LegalInboxResource(
         } catch (_: ReceiptMissing) {
             Response.status(Response.Status.NOT_FOUND)
         } catch (_: RevisionConflict) {
+            Response.status(Response.Status.CONFLICT)
+        } catch (_: CourtNoticeNotVerifiable) {
             Response.status(Response.Status.CONFLICT)
         }
         return privateResponse(response)

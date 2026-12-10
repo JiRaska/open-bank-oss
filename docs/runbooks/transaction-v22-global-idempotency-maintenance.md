@@ -42,6 +42,14 @@ history. It can bound only a pending V22; an already applied V22 must never be r
 
 ## 2. Establish the writer and retry barrier
 
+The ADR-0355 `worker_preparation` phase is independent of this migration. It may introduce only
+the retained legacy and candidate Temporal worker Deployments while both holds and the original
+mixed API/worker Rollout remain unchanged. It does not execute V22 or establish either barrier.
+After deployed Temporal compatibility evidence is accepted, use the following separately reviewed
+V22 environment configuration before the hold release and candidate API rollout. If any prerequisite
+is incomplete at the start of the conditional window, record the reason and move the window; do not
+turn preparation evidence into permission to deploy the API or run Flyway.
+
 Use separately reviewed environment configuration; do not make ad-hoc GitOps or workload edits.
 The barrier has two independent halves and both must remain active until the post-checks finish:
 
@@ -229,3 +237,18 @@ No row below is completed by this repository change.
 | Rollback plans | Compatible application subject and branch-specific approvals | PENDING |
 | Post-checks | Flyway checksum, registry/trigger/duplicate results, deployed probe | PENDING |
 | Governance decision | Separate owner review; holds remain unless explicitly changed | PENDING |
+
+## 7. Already-applied V22 remediation
+
+An existing V22 row is a STOP for the first-time procedure above, not a reason to claim that its
+barriers existed retrospectively. Do not repair, rerun, rewrite or roll back the migration. The owner
+must review an environment-specific record that identifies the subject and rollback image, separates
+retrospective evidence from unavailable barrier records, states residual risk, and requires the
+current registry/trigger/reconciliation checks plus a deployed cross-date probe or equivalent
+environment-specific evidence. The probe must isolate synthetic writes and must not create financial
+transactions, outbox events or workflows.
+
+The reviewed `transaction-v22-sandbox-acceptance-20261210.md` record and its isolated PostgreSQL
+contender probe are the implementation of this path for #18547. Such acceptance does not release a
+hold by itself: hold release remains a separate reviewed change, and future first-time deployments
+must establish both barriers before application boot can run Flyway.

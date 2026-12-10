@@ -1848,13 +1848,15 @@ def has_label(p: dict, name: str) -> bool:
 
 def suite_arrival(data: dict, sha: str, branch: str, repo: str) -> float | None:
     """Earliest check-suite created_at for `sha` on `branch` OF THIS REPOSITORY (a fork's branch of the
-    same name is ignored), or None. A suite read with no total, or more suites than one page, is unknowable."""
+    same name is ignored), or None. Same-repo suites may have null head_repository; repository.full_name
+    then identifies the suite's repository. An explicit fork head_repository still refuses the fallback.
+    A suite read with no total, or more suites than one page, is unknowable."""
     suites = data.get("check_suites")
     if not isinstance(suites, list) or not isinstance(data.get("total_count"), int) or data["total_count"] > len(suites):
         return None
     times = [iso_epoch(cs.get("created_at")) for cs in suites
              if cs.get("head_branch") == branch and cs.get("head_sha") == sha
-             and ((cs.get("head_repository") or {}).get("full_name") == repo)]
+             and ((cs.get("head_repository") or cs.get("repository") or {}).get("full_name") == repo)]
     times = [t for t in times if t is not None]
     return min(times) if times else None
 
@@ -10913,7 +10915,12 @@ def hotfix_lane_self_test(check) -> None:
     refused("comments unreadable at grant time -> fail closed", type("NC", (GH,), {"issue_comments": lambda s, n: None})())
     # Suites: this repository's branch only; a fork's same-named branch never counts.
     suite = lambda repo_name, at: {"head_branch": "fix/x", "head_sha": head, "created_at": at,
-                                   "head_repository": {"full_name": repo_name}}
+                                   "head_repository": {"full_name": repo_name},
+                                   "repository": {"full_name": repo_name}}
+    check("suite_arrival: same-repo null head_repository falls back to suite repository",
+          suite_arrival({"total_count": 1, "check_suites": [{**suite(repo, "2026-11-21T09:00:00Z"),
+                                                              "head_repository": None}]},
+                        head, "fix/x", repo) == before)
     check("suite_arrival: a fork's same-branch suite is ignored",
           suite_arrival({"total_count": 2, "check_suites": [suite("evil/fork", "2026-11-21T08:00:00Z"),
                                                             suite(repo, "2026-11-21T11:00:00Z")]},

@@ -1,11 +1,11 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-09T09:16:51.000Z",
-  "inputFingerprint": "sha256:d7ee471c2cd2572f6fbd231097c80414a76216959db924c0a9b72fe92871999c",
+  "generatedAt": "2026-12-10T06:40:30.000Z",
+  "inputFingerprint": "sha256:bb9b46911ac67f743f88f80bccc9479a7e7a6bf5f9ebfe66e99391977cf8be5c",
   "counts": {
-    "namespaces": 89,
-    "networkPolicies": 173,
+    "namespaces": 90,
+    "networkPolicies": 176,
     "externalSecrets": 282,
     "clusterPolicies": 0
   },
@@ -534,6 +534,15 @@
       "declared": true
     },
     {
+      "name": "legal-process",
+      "group": "domain",
+      "role": {
+        "cs": "legal-process",
+        "en": "legal-process"
+      },
+      "declared": true
+    },
+    {
       "name": "lending",
       "group": "domain",
       "role": {
@@ -898,11 +907,11 @@
         "en": "Locked doors between floors — without a pass you cannot move between departments."
       },
       "summary": {
-        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 173 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
-        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 173 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
+        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 176 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
+        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 176 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
       },
       "controls": [
-        "NetworkPolicy manifests (173)",
+        "NetworkPolicy manifests (176)",
         "per-namespace deny-by-default (target)"
       ],
       "adr": [
@@ -1151,8 +1160,8 @@
         "en": "Technical separation of workloads and legal entities"
       },
       "reality": {
-        "cs": "89 namespaců",
-        "en": "89 namespaces"
+        "cs": "90 namespaců",
+        "en": "90 namespaces"
       },
       "status": "live"
     },
@@ -1166,8 +1175,8 @@
         "en": "deny-by-default in every ns"
       },
       "reality": {
-        "cs": "173 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
-        "en": "173 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
+        "cs": "176 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
+        "en": "176 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
       },
       "status": "partial"
     },

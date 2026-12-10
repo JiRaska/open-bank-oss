@@ -22,6 +22,9 @@ per directory rather than one for the namespace):
     sidecar on 9121, keycloak management on 9000) — the scrape edge is DERIVED from
     the monitor specs, not a hardcoded 8085, so a new metrics endpoint with a
     monitor is reachable by Prometheus the moment its monitor is declared,
+  - immutable Temporal workers annotated `openbank.tech/worker-image-digest` are excluded
+    from generated ingress allow-lists because their renderer supplies a management-only
+    policy; their outbound dependency and Kafka declarations are still scanned,
   - admin-ui allowed on every service HTTP port (the BFF discovers services
     dynamically via the k8s API, ADR-0051/0056 — its edges are not in env),
   - workloads opting into `open-bank.tech/port-scoped-ingress: "true"` admit a
@@ -667,6 +670,56 @@ spec:
         case("unannotated metrics port keeps admin-ui and all of observability", port_peers(),
              [("admin-ui", False), ("observability", False)])
 
+    # Immutable Temporal workers carry their own management-only ingress policy. A generated
+    # allow-list would add same-namespace and admin-ui access to application ports that must
+    # not be reachable there; outbound dependency extraction still needs their Deployment docs.
+    with tempfile.TemporaryDirectory() as temp_dir:
+        component = pathlib.Path(temp_dir) / "fixture"
+        component.mkdir()
+        (component / "workloads.yaml").write_text("""\
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fixture-worker
+  namespace: fixture
+spec:
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: fixture-worker}
+      annotations:
+        openbank.tech/worker-image-digest: sha256:0123456789abcdef
+    spec:
+      containers:
+        - name: worker
+          ports:
+            - {name: http, containerPort: 8102}
+            - {name: management, containerPort: 8085}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fixture-api, namespace: fixture}
+spec:
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: fixture-api}
+    spec:
+      containers:
+        - name: api
+          ports: [{name: http, containerPort: 8102}]
+""", encoding="utf-8")
+        previous_components, previous_argv = COMPONENTS, sys.argv
+        try:
+            globals()["COMPONENTS"] = temp_dir
+            sys.argv = [sys.argv[0]]
+            main()
+        finally:
+            globals()["COMPONENTS"] = previous_components
+            sys.argv = previous_argv
+        documents = yaml.safe_load_all((component / "network-policies.yaml").read_text(encoding="utf-8"))
+        names = sorted(doc["metadata"]["name"] for doc in documents)
+        case("immutable worker is excluded from generated ingress allow-lists", names,
+             ["fixture-api-ingress-allow-list"])
+
     if fails:
         for f in fails:
             sys.stderr.write(f"::error::self-test: {f}\n")
@@ -748,6 +801,7 @@ def main():
                     if isinstance(v, str):
                         blob_parts.append(v)
             annotations = meta.get("annotations", {}) or {}
+            template_annotations = (tpl.get("metadata", {}) or {}).get("annotations", {}) or {}
             scoped_names = annotations.get("open-bank.tech/workload-scoped-ingress-ports", "").split(",")
             scoped_names = {port_name.strip() for port_name in scoped_names if port_name.strip()}
             unknown_ports = scoped_names - ports.keys()
@@ -761,6 +815,9 @@ def main():
                 # workloads may have callers hidden in Secrets or runtime discovery.
                 "port_scoped": annotations.get(
                     "open-bank.tech/port-scoped-ingress") == "true",
+                # These workers own a renderer-supplied management-only ingress policy. Keep
+                # scanning their outbound declarations, but never add broader ingress authority.
+                "immutable_worker": "openbank.tech/worker-image-digest" in template_annotations,
                 # A store that exactly ONE workload may talk to (e.g. mcp-valkey, the customer
                 # channel's replay store): its same-namespace rule names that workload instead of
                 # every co-tenant pod in a shared namespace (#16791).
@@ -977,6 +1034,10 @@ def main():
         if (ns, wl_name) == ("mcp-synthetic-sandbox", "mcp-synthetic-router"):
             # The private router admits only the fixture runner on TLS. A generated
             # same-namespace or Admin UI policy would add parallel ingress authority.
+            continue
+        if wl.get("immutable_worker"):
+            # NetworkPolicies are additive: even a management allow-list here would duplicate
+            # authority, while the ordinary same-namespace/BFF rules would expose worker APIs.
             continue
         # The fleet PodMonitor scrapes the port NAMED "management" — 8085 by
         # convention, but some workloads expose it on a different number (e.g.

@@ -22,6 +22,7 @@ import com.openbank.account.application.port.`in`.ResolvePocketQuery
 import com.openbank.account.application.port.`in`.SearchAccountsQuery
 import com.openbank.account.application.port.`in`.UnfreezeAccountCommand
 import com.openbank.account.application.port.`in`.UpdateSavingsGoalCommand
+import com.openbank.account.application.usecase.PROTECTED_ACCOUNT_KEY_PREFIX
 import com.openbank.account.infrastructure.rest.dto.AccountBalanceResponse
 import com.openbank.account.infrastructure.rest.dto.AccountResponse
 import com.openbank.account.infrastructure.rest.dto.AccountStandingResponse
@@ -138,6 +139,11 @@ class AccountResource(
         // non-nullable type only decided where the NPE landed — a 500 that tells the caller the
         // server broke. libs-runtime maps IllegalArgumentException to 400.
         requireNotNull(idempotencyKey) { "Idempotency-Key header is required" }
+        // The protected-account opening owns this namespace; a public caller must not pre-occupy
+        // the key a protected-account request will open under.
+        require(!idempotencyKey.startsWith(PROTECTED_ACCOUNT_KEY_PREFIX, ignoreCase = true)) {
+            "Idempotency-Key prefix '$PROTECTED_ACCOUNT_KEY_PREFIX' is reserved"
+        }
         // #10916: the key is bound to this request's fingerprint and claimed ATOMICALLY before any
         // side effect runs — a different body under the same key answers 409 IDEMPOTENCY_KEY_REUSED,
         // a concurrent duplicate answers 409 IDEMPOTENCY_REQUEST_IN_PROGRESS.

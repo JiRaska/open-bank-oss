@@ -88,10 +88,25 @@ acceptance is an open legal question and is not decided in code.
 | Draft and withdraw a reply | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (supervisor alone may override the recipient) |
 | Triage a receipt | `ROLE_LEGAL_INTAKE`, `_COUNSEL` |
 | Approve a reply | `ROLE_LEGAL_APPROVER`, never the reply's maker, never a service account |
+| Attest a court notice to a debtor | `ROLE_LEGAL_INTAKE`, human staff only, with `expectedRevision` |
+| Verify court-notice evidence internally | only named `service-account-openbank-account` with `ROLE_API` |
 | Anything restricted | additionally `legal:restricted` |
 
 Visible mailboxes are set by `legal.inbox.mailboxes`. Every read is audited in the same
-transaction. OPA actions are `legal.inbox.*`, advisory until the policy and matrix grants land.
+transaction. The deployed OPA bundle enforces `legal.inbox.court-notice.attest` separately from
+`legal.court-notice.verify`; holding the intake role does not let a machine attest.
+
+The internal verification response contains no evidence content. `VERIFIED` includes an opaque
+`v1:<sha256>` evidence version over the receipt, latest signature check, attestation, review state
+and requested court/debtor tuple. UNVERIFIED has no usable version. Account-service repeats this
+query at approval and OPENING resume; outages are retried by the operator after recovery.
+
+## Contract-test compilation
+
+The `providerPactTest` task uses a separate Kotlin compilation for the provider tests. Its
+`compileProviderPactTestKotlin` task declares main output classes as friend paths, matching the
+ordinary test compilation, so provider tests can use main's `internal` ISDS fixtures without
+making those fixtures public.
 
 ## Operations
 
