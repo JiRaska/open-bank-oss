@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,8 +72,8 @@ class AccountRestrictionProjectionIT {
     private val accountId = UUID.randomUUID()
     private val partyId = UUID.randomUUID()
     private val restrictionId = UUID.randomUUID()
-    private val freshWatermark: Instant = Instant.now().minusSeconds(30)
-    private val staleWatermark: Instant = Instant.now().minus(Duration.ofHours(2))
+    private val freshWatermark: Instant = Instant.now().truncatedTo(ChronoUnit.MICROS).minusSeconds(30)
+    private val staleWatermark: Instant = Instant.now().truncatedTo(ChronoUnit.MICROS).minus(Duration.ofHours(2))
     private var coverageBlocked = false
 
     @BeforeEach
