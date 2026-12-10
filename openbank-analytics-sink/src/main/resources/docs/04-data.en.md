@@ -58,3 +58,51 @@ Masking is **conservative allow-by-default**: a recognised key is masked irrever
 
 - **Bronze floor: 10 years** (`AnalyticsRetention.BRONZE_MINIMUM`; ClickHouse TTL set to match). This is a floor (raise, never lower) — deleting bronze is irreversible and forfeits recompute/reconcile.
 - **Erasure** (GDPR Art. 17) is handled by `ErasureService` applying per-category `RetentionPolicies`: erasable categories are **crypto-shredded** (`VaultCryptoErasure` when `erasure.backend=vault`); categories under an AML/accounting statutory hold are **refused** with a documented legal basis (Art. 17(3)(b)). Because only the pseudonymous id remains after sink-time masking, the residual data is already minimised.
+
+## Customer MCP channel (ADR-0384)
+
+`mcp-channel-in` is separate from `analytics-events-in` and is disabled by default. It consumes three
+explicit topics:
+
+| Topic | Warehouse destination | Retention |
+|---|---|---|
+| `openbank.mcp.customer.tool-calls` | `silver_mcp_tool_calls`; never bronze | 90 days from `occurred_at` |
+| `openbank.delegation.mcp-client-events` | allowlisted `MCP_CONNECTION` / `MCP_CLIENT` bronze envelopes | existing bronze policy |
+| `openbank.delegation.payment-proposal-events` | allowlisted `PAYMENTPROPOSAL` bronze envelopes | existing bronze policy |
+
+`gold_mcp_abuse_indicators` carries per-party measurements and also expires after 90 days. Other MCP
+gold views aggregate across parties and do not expose `party_ref`. Synthetic rows remain visible and
+filterable in silver, while gold baselines exclude them. Counts use event identity so at-least-once
+redelivery does not double a call or proposal.
+
+### Pseudonymisation and erasure
+
+The source records may carry a raw party UUID on the authenticated internal Kafka hop. Before any MCP
+warehouse write, `McpChannelConsumer` projects the record through `McpChannelProjection` and scans the
+serialised result for that raw UUID. A surviving value is refused. Tool-call fields outside the exact
+13-field `ToolCallFactV1` contract are rejected; lifecycle/proposal bodies use explicit allowlists.
+
+For a party that has not been erased, `VaultPartyRefDeriver` computes a Transit HMAC-SHA-256 under
+`<prefix>-mcp_party-<partyId>` (default prefix `analytics`) and stores only the resulting `party_ref`.
+The key material stays in Vault/OpenBao. The in-memory reference cache expires after 15 minutes. A
+`PARTY_ERASED` fact is honoured only on `openbank.party.events`; it erases the behavioural
+`MCP_PARTY` subject, not the `PARTY` subject under KYC legal hold.
+
+`ErasureService` writes `erased_subjects` and evicts the cache before destroying the Transit key.
+Derivation checks the tombstone before and after key creation, and a racing creator destroys a key it
+created after erasure. Later events for that party keep `party_ref = NULL`: countable, linked to
+nobody. The tombstone deliberately contains the raw subject UUID, has **no TTL**, and is a
+sink-internal compliance exception. It is not exposed through the reporting registry, a gold mart or
+a per-party REST endpoint; direct ClickHouse and backup access must still be restricted operationally.
+
+Malformed or superseded MCP records are quarantined with a redacted body and content hash, then ACKed.
+This differs from a persistent Vault/ClickHouse failure: that NACKs to the configured SmallRye DLQ,
+whose original record can contain the raw party UUID and whose retention is 30 days. See Operations.
+
+### Governed reports
+
+The admin-ui registry adds daily channel activity, reject mix, client scorecard, connection cohorts,
+proposal funnel, abuse indicators, key reuse and grant bursts. `party_ref` leaves the registry only
+for threshold-selected abuse rows. Thresholds are measurements, not fraud verdicts. There is no
+read-sweep report because `ToolCallFactV1` carries neither page count nor requested window days.
+The per-party REST activity lookup from the earlier ADR draft is not part of this consumer change.

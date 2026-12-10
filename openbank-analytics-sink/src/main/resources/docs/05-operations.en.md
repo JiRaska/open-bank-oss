@@ -25,6 +25,7 @@ All external dependencies are **opt-in** via env, defaulting to offline no-op/lo
 | Backfill | `ANALYTICS_BACKFILL_CHUNK` (`PT24H`) | — |
 | Schema governance | `ANALYTICS_SCHEMA_BACKEND` (`apicurio`), `ANALYTICS_SCHEMA_KNOWN`, `ANALYTICS_SCHEMA_STRICT` | config catalogue, gate open |
 | Erasure | `ANALYTICS_ERASURE_BACKEND` (`vault`), `ANALYTICS_VAULT_*` | NoOpCryptoErasure |
+| Customer MCP ingest | `ANALYTICS_MCP_INGEST_ENABLED` | `false`; startup guard requires Vault + durable ClickHouse bindings when on |
 | WORM | `ANALYTICS_WORM_BACKEND` (`s3`), `ANALYTICS_WORM_S3_*` | mirror/logging |
 | Health / RPO | `ANALYTICS_MAX_LAG_SECONDS` (`900`), `ANALYTICS_MAX_DEAD_LETTERS` (`100`) | — |
 | Residency | `ANALYTICS_RESIDENCY_REGION` (`eu-north-1`), `..._ALLOWED`, `..._ENFORCE` (`true`) | enforced |
@@ -59,6 +60,41 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 | Dead-letter rate | < 100 outstanding (readiness gates above this) |
 | Reconciliation drift | 0 unexplained per-aggregate version mismatches at the daily run |
 | Availability (operator REST) | best-effort — off the money path |
+
+## Customer MCP rollout, DLQ and rollback
+
+A new Kafka channel is **two deployments**, because Argo applies `analytics-sink-msg-override` before
+the new image. Naming a channel unknown to the running image makes SmallRye refuse boot with
+SRMSG00071.
+
+1. The consumer change ships the code, `mcp-channel-in` declaration, V18 schema/replay plan, DLQ topic
+   and Kafka ACLs with `ANALYTICS_MCP_INGEST_ENABLED=false`. It deliberately does **not** add MCP keys
+   to `override.properties`. The ACL covers both `openbank-analytics-sink` (the interim SmallRye
+   fallback group) and `analytics-sink-mcp` (the target group).
+2. Let an image containing the channel build and deploy. Verify the actual pod/image revision, not
+   merely an Argo `Synced` condition.
+3. A separate follow-up adds
+   `mp.messaging.incoming.mcp-channel-in.group.id=analytics-sink-mcp` and
+   `mp.messaging.incoming.mcp-channel-in.auto.offset.reset=earliest` to `override.properties`, then
+   verifies that the running consumer joined `analytics-sink-mcp`.
+4. Apply/verify V18 and confirm the image was built with `openbank.analytics.erasure.backend=vault`
+   and `openbank.analytics.sink.type=clickhouse`. `McpIngestPrerequisite` must find a capable key
+   holder/shredder, durable `erased_subjects` and a durable tool-call sink. Only then set
+   `ANALYTICS_MCP_INGEST_ENABLED=true` and roll the pod.
+
+There are two different failure stores. A malformed/superseded fact is ACKed after redacted
+quarantine (content hash, no original payload). A persistent Vault/ClickHouse dependency failure is
+NACKed and SmallRye writes the **original** record to
+`openbank.dlq.analytics-sink.mcp-channel-in`, retained for 30 days. That record can contain the raw
+party UUID. Inspect/replay it only through an authorised operator process, restore the failed
+dependency first, and account for DLQ records before retention expires. Do not replay malformed
+quarantine by guessing the redacted body; recover the upstream record instead.
+
+Rollback means setting `ANALYTICS_MCP_INGEST_ENABLED=false` or rolling back the image after draining
+or parking in-flight work. Never drop `erased_subjects`, delete Vault keys or purge DLQ evidence as a
+rollback shortcut. A warehouse restore must include/reconcile tombstones against independent erasure
+evidence before ingest resumes. Removing only the follow-up group override returns the channel to the
+fallback group and changes offset ownership; it is not a substitute for disabling ingest.
 
 ## Runbooks
 

@@ -179,6 +179,28 @@ mp:
         # fraud-service, PR #685 -> #698). Do not re-add them as dotted YAML keys either —
         # that reintroduces this exact bug.
 
+      mcp-channel-in:
+        # ADR-0384 D3: tool calls go only to the 90-day silver table; lifecycle/proposals to bronze.
+        # Off until this build has Vault crypto-shred, durable tombstones and ClickHouse bindings.
+        enabled: ${ANALYTICS_MCP_INGEST_ENABLED:false}
+        connector: smallrye-kafka
+        client:
+          id: analytics-sink-mcp-${quarkus.uuid}
+        topics: openbank.mcp.customer.tool-calls,openbank.delegation.mcp-client-events,openbank.delegation.payment-proposal-events
+        value.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.analytics-sink.mcp-channel-in
+          # Preserve the original producer bytes rather than JSON-quoting the String a second time.
+          key:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        # group.id / auto.offset.reset come from override.properties, never dotted YAML leaves (#686).
+        # TWO DEPLOYS: this PR ships the channel + ACL for fallback group openbank-analytics-sink.
+        # Only after this image deploys may a follow-up name mcp-channel-in in override.properties;
+        # doing both at once makes the old image fail boot with SRMSG00071 (msg-channel-image-parity).
+
 "%dev":
   quarkus:
     log:

@@ -25,6 +25,7 @@ Všechny externí závislosti jsou **opt-in** přes env, výchozí jsou offline 
 | Backfill | `ANALYTICS_BACKFILL_CHUNK` (`PT24H`) | — |
 | Schema governance | `ANALYTICS_SCHEMA_BACKEND` (`apicurio`), `ANALYTICS_SCHEMA_KNOWN`, `ANALYTICS_SCHEMA_STRICT` | config katalog, brána otevřená |
 | Výmaz | `ANALYTICS_ERASURE_BACKEND` (`vault`), `ANALYTICS_VAULT_*` | NoOpCryptoErasure |
+| Zákaznický MCP ingest | `ANALYTICS_MCP_INGEST_ENABLED` | `false`; při zapnutí startup guard vyžaduje Vault + trvalé ClickHouse bindingy |
 | WORM | `ANALYTICS_WORM_BACKEND` (`s3`), `ANALYTICS_WORM_S3_*` | zrcadlo/logging |
 | Health / RPO | `ANALYTICS_MAX_LAG_SECONDS` (`900`), `ANALYTICS_MAX_DEAD_LETTERS` (`100`) | — |
 | Rezidence | `ANALYTICS_RESIDENCY_REGION` (`eu-north-1`), `..._ALLOWED`, `..._ENFORCE` (`true`) | vynuceno |
@@ -59,6 +60,40 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 | Míra dead-letterů | < 100 nevyřízených (readiness blokuje nad tím) |
 | Rekonciliační drift | 0 nevysvětlených per-agregát verzních neshod při denním běhu |
 | Dostupnost (operátorský REST) | best-effort — mimo money-path |
+
+## Rollout, DLQ a rollback zákaznického MCP
+
+Nový Kafka channel vyžaduje **dvě nasazení**, protože Argo aplikuje `analytics-sink-msg-override`
+před novým image. Pojmenování channelu, který běžící image nezná, způsobí odmítnutí startu SmallRye
+s SRMSG00071.
+
+1. Consumer změna dodá kód, deklaraci `mcp-channel-in`, V18 schéma/replay plán, DLQ topic a Kafka ACL
+   s `ANALYTICS_MCP_INGEST_ENABLED=false`. Záměrně **nepřidává** MCP klíče do `override.properties`.
+   ACL pokrývá `openbank-analytics-sink` (dočasnou SmallRye fallback skupinu) i `analytics-sink-mcp`
+   (cílovou skupinu).
+2. Nechte sestavit a nasadit image obsahující channel. Ověřte skutečnou revizi podu/image, nikoli
+   pouze stav Argo `Synced`.
+3. Samostatný follow-up přidá do `override.properties`
+   `mp.messaging.incoming.mcp-channel-in.group.id=analytics-sink-mcp` a
+   `mp.messaging.incoming.mcp-channel-in.auto.offset.reset=earliest`; poté ověřte, že běžící consumer
+   skutečně vstoupil do skupiny `analytics-sink-mcp`.
+4. Aplikujte/ověřte V18 a potvrďte, že image byl sestaven s
+   `openbank.analytics.erasure.backend=vault` a `openbank.analytics.sink.type=clickhouse`.
+   `McpIngestPrerequisite` musí najít funkční držitele klíčů/shredder, trvalé `erased_subjects` a
+   trvalý tool-call sink. Teprve potom nastavte `ANALYTICS_MCP_INGEST_ENABLED=true` a restartujte pod.
+
+Existují dva různé failure stores. Malformed/superseded fakt se po redaktované karanténě ACKne
+(otisk obsahu, žádný původní payload). Trvalý výpadek závislosti Vault/ClickHouse se NACKne a SmallRye
+zapíše **původní** záznam do `openbank.dlq.analytics-sink.mcp-channel-in` s retencí 30 dní. Záznam
+může obsahovat surové party UUID. Prohlížejte/přehrávejte jej pouze autorizovaným operátorským
+procesem, nejprve obnovte selhavší závislost a před uplynutím retence vypořádejte všechny DLQ záznamy.
+Malformed karanténu nepřehrávejte odhadováním redaktovaného těla; obnovte upstream záznam.
+
+Rollback znamená nastavit `ANALYTICS_MCP_INGEST_ENABLED=false` nebo po vyřízení či zaparkování
+rozpracovaných zpráv vrátit image. Nikdy jako rollback zkratku nemažte `erased_subjects`, Vault klíče
+ani DLQ evidenci. Obnova warehouse musí před opětovným zapnutím ingestu zahrnout/rekonciliovat
+tombstones vůči nezávislé evidenční stopě výmazů. Odebrání pouze follow-up group override vrátí
+channel na fallback skupinu a změní vlastnictví offsetů; nenahrazuje vypnutí ingestu.
 
 ## Runbooky
 
