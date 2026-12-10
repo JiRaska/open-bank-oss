@@ -39,7 +39,8 @@ Measured on `origin/main` (2026-12-10):
 
 - Every service builds with `jvmToolchain(25)` and runs on `eclipse-temurin:25`. JDK 24 added
   ML-DSA to the default provider (JEP 497): signing and verifying in-process need no dependency.
-- Sixteen `src/main` files create or verify signatures. By who controls the algorithm:
+- The derived inventory has 38 `code-signer` rows for 38 distinct Kotlin/Java files: 35 under
+  `openbank-*/src/main` and three in the Keycloak extension. By who controls the algorithm:
   - **Bank format, bank signer**: delegation-service receipts (ADR-0401; delegation-service is a
     money-path service with a threat model) and `openbank-libs-fincrime` `CountShadowEpoch`
     (Ed25519 evidence from a trusted publisher, verified in-house), and audit-service's
