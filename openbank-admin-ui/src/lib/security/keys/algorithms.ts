@@ -22,15 +22,16 @@ export { COMPLIANT_FAMILIES, type Family } from './families'
 export type Exposure = 'external' | 'internal'
 
 /** ADR-0403: post-quantum status of an inventory row. `null` only on an unclassified in-code signer (the CI gate fails on it). */
-export type PqStatus = 'dual' | 'classical-exception' | 'pending-issuer'
+export type PqStatus = 'dual' | 'pending-dual' | 'classical-exception' | 'pending-issuer'
 
-/** A `classical-exception` code signer: who fixes the algorithm, and when it is re-reviewed. */
+/** Declaration behind a code signer's status: counterparty (classical-exception), review date, evidence (dual). */
 export interface PqException {
   counterparty: string | null
   reviewDate: string | null
   reason: string | null
   owner: string | null
   issue: string | null
+  evidence?: string | null
 }
 
 export interface InventoryException { reason: string | null; owner: string | null; issue: string | null }
@@ -87,6 +88,7 @@ export interface AlgorithmSummary {
   unpinnedVerifiers: number
   /** Post-quantum status counts over ALL rows (ADR-0403). */
   pqDual: number
+  pqPendingDual: number
   pqClassicalException: number
   pqPendingIssuer: number
   /** Rows with no status — must be 0; the CI gate fails otherwise. */
@@ -136,6 +138,7 @@ export function summarize(entries: InventoryEntry[]): AlgorithmSummary {
     internalExceptions: entries.filter((e) => e.exposure === 'internal' && e.exception).length,
     unpinnedVerifiers: entries.filter((e) => e.kind === 'verifier-pin' && e.family === 'unpinned').length,
     pqDual: entries.filter((e) => e.pqStatus === 'dual').length,
+    pqPendingDual: entries.filter((e) => e.pqStatus === 'pending-dual').length,
     pqClassicalException: entries.filter((e) => e.pqStatus === 'classical-exception').length,
     pqPendingIssuer: entries.filter((e) => e.pqStatus === 'pending-issuer').length,
     pqUnclassified: entries.filter((e) => !e.pqStatus).length,

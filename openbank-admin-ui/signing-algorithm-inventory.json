@@ -342,7 +342,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Verifies agent SVIDs signed by the SPIFFE issuer; the issuer fixes the algorithm.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -363,7 +364,8 @@
         "reviewDate": "2027-06-30",
         "reason": "AP2 mandates are signed by the counterparty's key in the algorithm the protocol names; the bank only verifies.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -378,13 +380,14 @@
       "implicit": false,
       "family": "EC",
       "exception": null,
-      "pqStatus": "classical-exception",
+      "pqStatus": "pending-dual",
       "pq": {
-        "counterparty": "bank (self), not in ADR-0403 D5 scope",
-        "reviewDate": "2027-06-30",
-        "reason": "Audit anchors are bank-signed ECDSA via AWS KMS; a post-quantum anchor is a separate decision the ADR has not scheduled.",
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: audit chain anchors gain an ML-DSA-87 signature next to ECDSA_SHA_256.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -399,13 +402,14 @@
       "implicit": false,
       "family": "EC",
       "exception": null,
-      "pqStatus": "classical-exception",
+      "pqStatus": "pending-dual",
       "pq": {
-        "counterparty": "bank (self), not in ADR-0403 D5 scope",
-        "reviewDate": "2027-06-30",
-        "reason": "Signs audit anchors with an AWS KMS ECDSA key; moves with the anchor format, not scheduled by ADR-0403.",
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: the anchor signer adds an ML-DSA-87 KMS key next to its ECDSA_SHA_256 key.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -426,7 +430,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Scheme OAuth 1.0a request signing is RSA-SHA256 by scheme specification.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -441,13 +446,14 @@
       "implicit": false,
       "family": "EC",
       "exception": null,
-      "pqStatus": "classical-exception",
+      "pqStatus": "pending-dual",
       "pq": {
-        "counterparty": "bank (self)",
+        "counterparty": null,
         "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5 rollout: receipts move to dual ES256 + ML-DSA-87 when the dual signer lands.",
+        "reason": "ADR-0403 D5: the receipt signing input names its algorithms; moves to v2 with ES256 + ML-DSA-87.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -462,13 +468,14 @@
       "implicit": false,
       "family": "EC",
       "exception": null,
-      "pqStatus": "classical-exception",
+      "pqStatus": "pending-dual",
       "pq": {
-        "counterparty": "bank (self)",
+        "counterparty": null,
         "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5 rollout: the receipt signer emits ES256 only until the dual signer lands.",
+        "reason": "ADR-0403 D5: the receipt signer emits ES256 only until the ML-DSA-87 KMS signer lands.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -483,13 +490,14 @@
       "implicit": false,
       "family": "EC",
       "exception": null,
-      "pqStatus": "classical-exception",
+      "pqStatus": "pending-dual",
       "pq": {
-        "counterparty": "bank (self)",
+        "counterparty": null,
         "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5 rollout: the receipt verifier checks ES256 only until the ML-DSA half lands.",
+        "reason": "ADR-0403 D5: the receipt verifier checks ES256 only until the ML-DSA half lands.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -510,7 +518,96 @@
         "reviewDate": "2027-06-30",
         "reason": "The PAdES seal algorithm is fixed by the qualified certificate and ETSI profile.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-infra/docker/keycloak/extension/src/main/java/com/openbank/keycloak/mcp/McpChatGptCimdDiscoveryFactory.java",
+      "id": "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpChatGptCimdDiscoveryFactory.java",
+      "kind": "code-signer",
+      "subject": "keycloak-extension: McpChatGptCimdDiscoveryFactory.java",
+      "algorithm": "RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "ChatGPT CIMD client (client signs its assertion)",
+        "reviewDate": "2027-06-30",
+        "reason": "Keycloak extension accepts the client's RS256 client assertion; the client signs, the bank only verifies.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-infra/docker/keycloak/extension/src/main/java/com/openbank/keycloak/mcp/McpConnectPolicy.java",
+      "id": "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpConnectPolicy.java",
+      "kind": "code-signer",
+      "subject": "keycloak-extension: McpConnectPolicy.java",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "MCP connect clients (client signs its assertion)",
+        "reviewDate": "2027-06-30",
+        "reason": "Keycloak extension requires ES256 client assertions; the client signs, the bank only verifies.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-infra/docker/keycloak/extension/src/main/java/com/openbank/keycloak/mcp/McpReadDelegationEvidence.java",
+      "id": "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpReadDelegationEvidence.java",
+      "kind": "code-signer",
+      "subject": "keycloak-extension: McpReadDelegationEvidence.java",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-06-30",
+        "reason": "Verifies the ES256 subject token the realm issued; moves when the issuer signs ML-DSA.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/isds/IsdsSignatureVerifier.kt",
+      "id": "code-signer:openbank-legal-process-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flegalprocess%2Fisds%2FIsdsSignatureVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-legal-process-service: IsdsSignatureVerifier.kt",
+      "algorithm": "unresolved",
+      "implicit": false,
+      "family": "other",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "Czech data-box information system (ISDS), which signs the messages",
+        "reviewDate": "2027-06-30",
+        "reason": "Verifies CMS signatures made by the state data-box system; the algorithm is fixed by that issuer, the bank only verifies.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -531,7 +628,8 @@
         "reviewDate": "2027-06-30",
         "reason": "DPoP proofs are signed by the client's own key; the bank only verifies the algorithms the client offers.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -544,15 +642,38 @@
       "subject": "openbank-libs-fincrime: CountShadowEpoch.kt",
       "algorithm": "EdDSA",
       "implicit": false,
-      "family": "EC",
+      "family": "EdDSA",
       "exception": null,
-      "pqStatus": "classical-exception",
+      "pqStatus": "pending-dual",
       "pq": {
-        "counterparty": "bank (self)",
+        "counterparty": null,
         "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5 rollout: Ed25519 evidence from a trusted publisher gains an ML-DSA half when the dual signer lands.",
+        "reason": "ADR-0403 D5: Ed25519 evidence from a trusted publisher gains an ML-DSA half.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt",
+      "id": "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt",
+      "kind": "code-signer",
+      "subject": "openbank-libs-runtime: OpenBaoTransitIrSigner.kt",
+      "algorithm": "unresolved",
+      "implicit": false,
+      "family": "other",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "Bank-owned IR revision signer (OpenBao Transit, ADR-0352). NOT yet in ADR-0403 D5 scope: the ADR needs amending to schedule it; until then this is a declared gap, not an exception.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -573,7 +694,8 @@
         "reviewDate": "2027-06-30",
         "reason": "DPoP proofs are signed by the client's own key; the bank only verifies the algorithms the client offers.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -594,7 +716,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Client assertions and bank signing pins are verified by the vendor's authorization server in the algorithm it accepts.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -615,7 +738,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Client assertion signed by an OpenBao Transit key; the vendor's authorization server fixes ES256.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -636,7 +760,8 @@
         "reviewDate": "2027-06-30",
         "reason": "The vendor signs with RS256; the bank only verifies against a pinned key.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -657,7 +782,8 @@
         "reviewDate": "2027-06-30",
         "reason": "APNs provider tokens must be ES256.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -678,7 +804,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Google service-account OAuth assertions are RS256.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -699,7 +826,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Push provider authentication JWTs: ES256 for APNs, RS256 for FCM; the provider fixes both.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -720,7 +848,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Verifies wallet credentials in the algorithms the EUDI profile permits.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -741,7 +870,8 @@
         "reviewDate": "2027-06-30",
         "reason": "mdoc issuer authentication is ECDSA by the standard.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -762,7 +892,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Verifies EU trusted-list signatures in the algorithms the publishers use.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -783,7 +914,8 @@
         "reviewDate": "2027-06-30",
         "reason": "The credential issuer signs ES256, the algorithm wallets are required to accept.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -804,7 +936,8 @@
         "reviewDate": "2027-06-30",
         "reason": "The advertised SD-JWT algorithms are what the wallet ecosystem supports.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -825,7 +958,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Proof-of-possession algorithms are those wallets can produce.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -846,7 +980,8 @@
         "reviewDate": "2027-06-30",
         "reason": "Issuer metadata advertises the algorithms wallets support.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -867,7 +1002,8 @@
         "reviewDate": "2027-06-30",
         "reason": "TPP QSeal algorithms are fixed by the qualified certificate.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -888,7 +1024,8 @@
         "reviewDate": "2027-06-30",
         "reason": "The device signs with its own key; the bank verifies the algorithm the authenticator offers.",
         "owner": "platform-security",
-        "issue": "#18533"
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {

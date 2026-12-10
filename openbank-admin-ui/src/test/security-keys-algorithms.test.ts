@@ -47,7 +47,7 @@ describe('summarize', () => {
     expect(s).toEqual({
       externalBankSigned: 2, externalBankSignedEc: 1, externalEcPercent: 50,
       externalExceptions: 1, internalExceptions: 1, unpinnedVerifiers: 1,
-      pqDual: 0, pqClassicalException: 0, pqPendingIssuer: 6, pqUnclassified: 0,
+      pqDual: 0, pqPendingDual: 0, pqClassicalException: 0, pqPendingIssuer: 6, pqUnclassified: 0,
     })
   })
 
@@ -108,12 +108,16 @@ describe('the committed derived inventory', () => {
       // Tokens wait for the issuer (D7); only in-code signers can be anything else.
       if (e.kind !== 'code-signer') expect(e.pqStatus).toBe('pending-issuer')
     }
-    const exceptions = inv.entries.filter((e) => e.pqStatus === 'classical-exception')
-    expect(exceptions.length).toBeGreaterThan(0)
-    for (const e of exceptions) {
+    for (const e of inv.entries.filter((x) => x.pqStatus === 'classical-exception')) {
       expect(e.pq?.counterparty).toBeTruthy()
+      expect(e.pq?.counterparty).not.toMatch(/^bank \(self/i)
       expect(e.pq?.reviewDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     }
+    for (const e of inv.entries.filter((x) => x.pqStatus === 'pending-dual')) {
+      expect(e.pq?.issue).toMatch(/^#\d+$/)
+      expect(e.pq?.reviewDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    }
+    for (const e of inv.entries.filter((x) => x.pqStatus === 'dual')) expect(e.pq?.evidence).toBeTruthy()
   })
 
   it('keeps code signers out of the external EC share', () => {
@@ -122,7 +126,8 @@ describe('the committed derived inventory', () => {
     expect(all.externalBankSigned).toBe(withoutCode.externalBankSigned)
     expect(all.externalEcPercent).toBe(withoutCode.externalEcPercent)
     expect(all.pqUnclassified).toBe(0)
-    expect(all.pqClassicalException).toBe(inv.entries.filter((e) => e.kind === 'code-signer').length)
+    // Every row has exactly one status, so the buckets partition the inventory whatever mix ships.
+    expect(all.pqDual + all.pqPendingDual + all.pqClassicalException + all.pqPendingIssuer).toBe(inv.entries.length)
   })
 
   it('carries no key material or Secret reference', () => {

@@ -22,6 +22,8 @@ import type { AlgorithmsReport, InventoryEntry, PqStatus } from '@/lib/security/
 const FAMILY_TONE: Record<Family, { color: string; bg: string; border: string }> = {
   EC:       { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
   RSA:      { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
+  EdDSA:    { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
+  'ML-DSA': { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
   HMAC:     { color: 'var(--info-text)',    bg: 'var(--info-bg)',    border: 'var(--info-border)' },
   unpinned: { color: 'var(--danger-text)',  bg: 'var(--danger-bg)',  border: 'var(--danger-border)' },
   other:    { color: 'var(--text-secondary)', bg: 'var(--surface-3)', border: 'var(--border-strong)' },
@@ -29,6 +31,7 @@ const FAMILY_TONE: Record<Family, { color: string; bg: string; border: string }>
 
 const PQ_TONE: Record<PqStatus | 'none', { color: string; bg: string; border: string }> = {
   dual:                  { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
+  'pending-dual':        { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
   'classical-exception': { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
   'pending-issuer':      { color: 'var(--info-text)',    bg: 'var(--info-bg)',    border: 'var(--info-border)' },
   none:                  { color: 'var(--danger-text)',  bg: 'var(--danger-bg)',  border: 'var(--danger-border)' },
@@ -76,6 +79,7 @@ export function SigningAlgorithms() {
 
   const pqLabel = (st: PqStatus | null) => st == null ? t('NEZAŘAZENO', 'UNCLASSIFIED') : ({
     dual: t('duální (ML-DSA)', 'dual (ML-DSA)'),
+    'pending-dual': t('čeká na duální podpis', 'pending dual'),
     'classical-exception': t('klasická výjimka', 'classical exception'),
     'pending-issuer': t('čeká na vydavatele', 'pending issuer'),
   }[st])
@@ -121,7 +125,7 @@ export function SigningAlgorithms() {
               {' · '}{t('Externí výjimky', 'External exceptions')}: {s.externalExceptions}
             </strong>
             <span data-testid="pq-summary">
-              {' · '}{t('Post-kvantově', 'Post-quantum')}: {s.pqDual} {t('duálních', 'dual')}, {s.pqClassicalException} {t('klasických výjimek', 'classical exceptions')}, {s.pqPendingIssuer} {t('čeká na vydavatele', 'pending issuer')}
+              {' · '}{t('Post-kvantově', 'Post-quantum')}: {s.pqDual} {t('duálních', 'dual')}, {s.pqPendingDual} {t('čeká na duální', 'pending dual')}, {s.pqClassicalException} {t('klasických výjimek', 'classical exceptions')}, {s.pqPendingIssuer} {t('čeká na vydavatele', 'pending issuer')}
             </span>
             {s.pqUnclassified > 0 && (
               <span style={{ color: 'var(--danger-text)' }}>{' · '}{t(`${s.pqUnclassified} řádků bez stavu`, `${s.pqUnclassified} rows without a status`)}</span>
@@ -213,7 +217,7 @@ export function SigningAlgorithms() {
                     <thead>
                       <tr>
                         <th>{t('Kde', 'Where')}</th><th>{t('Algoritmus', 'Algorithm')}</th><th>{t('Post-kvantový stav', 'Post-quantum status')}</th>
-                        <th>{t('Protistrana', 'Counterparty')}</th><th>{t('Přezkum do', 'Review by')}</th>
+                        <th>{t('Protistrana / důvod', 'Counterparty / reason')}</th><th>{t('Přezkum do', 'Review by')}</th>
                       </tr>
                     </thead>
                     <tbody>
