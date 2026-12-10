@@ -165,7 +165,7 @@ class EudiPresentationVerifierImpl(
                 throw PidVerificationException("unsupported _sd_alg '$declared' (only '$SD_ALG_SHA_256' is supported)")
             }
         }
-        val sdHashes = (payload["_sd"]?.takeIf { it.isArray }?.map { it.asText() } ?: emptyList()).toSet()
+        val sdHashes = payload["_sd"]?.takeIf { it.isArray }?.asSequence()?.map { it.asText() }?.toSet().orEmpty()
         val sha = MessageDigest.getInstance("SHA-256")
         val claims = HashMap<String, JsonNode>()
         for (d in disclosures) {

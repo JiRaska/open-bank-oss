@@ -26,12 +26,14 @@ import com.openbank.pid.domain.model.IdDocument
 import com.openbank.pid.domain.model.IdDocumentType
 import com.openbank.pid.domain.model.KycAttributes
 import com.openbank.pid.domain.model.KycLevel
+import com.openbank.pid.domain.model.OnboardingChannel
 import com.openbank.pid.domain.model.Party
 import com.openbank.pid.domain.model.PartyCaseLifecycle
 import com.openbank.pid.domain.model.PartyRelationship
 import com.openbank.pid.domain.model.PartyRole
 import com.openbank.pid.domain.model.PartyStatus
 import com.openbank.pid.domain.model.PartyType
+import com.openbank.pid.domain.model.RelationshipStatus
 import com.openbank.pid.domain.model.VerificationSource
 import com.openbank.pid.infrastructure.persistence.entity.PartyEntity
 import com.openbank.pid.infrastructure.persistence.entity.PartyExternalIdEntity

@@ -89,11 +89,11 @@ class EudiCredentialIssuerResource(
         offerStore.create(preAuthCode, claims, Instant.now(clock))
         val offer = objectMapper.createObjectNode().apply {
             put("credential_issuer", issuer.issuerId)
-            set<tools.jackson.databind.JsonNode>(
+            set(
                 "credential_configuration_ids",
                 objectMapper.createArrayNode().add(PID_CONFIG_ID),
             )
-            set<tools.jackson.databind.JsonNode>(
+            set(
                 "grants",
                 objectMapper.createObjectNode().set(
                     "urn:ietf:params:oauth:grant-type:pre-authorized_code",
@@ -104,7 +104,7 @@ class EudiCredentialIssuerResource(
         val offerUri = "openid-credential-offer://?credential_offer=" +
             URLEncoder.encode(objectMapper.writeValueAsString(offer), StandardCharsets.UTF_8)
         val resp = objectMapper.createObjectNode().apply {
-            set<tools.jackson.databind.JsonNode>("credentialOffer", offer)
+            set("credentialOffer", offer)
             put("credentialOfferUri", offerUri)
         }
         return Response.ok(objectMapper.writeValueAsString(resp)).build()

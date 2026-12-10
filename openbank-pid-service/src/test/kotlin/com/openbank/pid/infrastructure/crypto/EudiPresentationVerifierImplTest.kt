@@ -68,7 +68,7 @@ class EudiPresentationVerifierImplTest {
                 put("issuing_country", "CZ")
                 sdAlg?.let { put("_sd_alg", it) }
                 if (bindHolder) {
-                    set<tools.jackson.databind.JsonNode>(
+                    set(
                         "cnf",
                         mapper.createObjectNode().set(
                             "jwk",
@@ -76,7 +76,7 @@ class EudiPresentationVerifierImplTest {
                         ),
                     )
                 }
-                set<tools.jackson.databind.JsonNode>(
+                set(
                     "_sd",
                     mapper.createArrayNode().apply { sd.forEach { add(it) } },
                 )

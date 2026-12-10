@@ -92,7 +92,7 @@ class AuthorizationRequestFactory(
             put("state", transactionId)
             put("iat", now)
             put("exp", now + requestObjectTtlSeconds)
-            set<tools.jackson.databind.JsonNode>(
+            set(
                 "presentation_definition",
                 presentationDefinition(transactionId),
             )
@@ -102,12 +102,12 @@ class AuthorizationRequestFactory(
 
     private fun presentationDefinition(id: String) = objectMapper.createObjectNode().apply {
         put("id", "pid-$id")
-        set<tools.jackson.databind.JsonNode>(
+        set(
             "input_descriptors",
             objectMapper.createArrayNode().add(
                 objectMapper.createObjectNode().apply {
                     put("id", "eu.europa.ec.eudi.pid.1")
-                    set<tools.jackson.databind.JsonNode>(
+                    set(
                         "format",
                         objectMapper.createObjectNode().set(
                             "vc+sd-jwt",
@@ -117,7 +117,7 @@ class AuthorizationRequestFactory(
                             ),
                         ),
                     )
-                    set<tools.jackson.databind.JsonNode>(
+                    set(
                         "constraints",
                         objectMapper.createObjectNode().set(
                             "fields",
@@ -132,7 +132,7 @@ class AuthorizationRequestFactory(
     }
 
     private fun field(claim: String) = objectMapper.createObjectNode().apply {
-        set<tools.jackson.databind.JsonNode>(
+        set(
             "path",
             objectMapper.createArrayNode().add("$.$claim"),
         )

@@ -44,7 +44,7 @@ class TrustedListServiceTest {
         val issuers = mapper.createArrayNode().add(
             mapper.createObjectNode().apply {
                 put("iss", "https://pid-issuer.cz")
-                set<tools.jackson.databind.JsonNode>(
+                set(
                     "jwks",
                     mapper.readTree("""{"keys":[${pidIssuerKey.toJson(JsonWebKey.OutputControlLevel.PUBLIC_ONLY)}]}"""),
                 )
@@ -54,7 +54,7 @@ class TrustedListServiceTest {
             put("iss", "https://lotl.scheme.eu")
             put("iat", Instant.now(testClock).epochSecond)
             exp?.let { put("exp", it) }
-            set<tools.jackson.databind.JsonNode>("trusted_issuers", issuers)
+            set("trusted_issuers", issuers)
         }
         return JsonWebSignature().apply {
             this.payload = mapper.writeValueAsString(payload)

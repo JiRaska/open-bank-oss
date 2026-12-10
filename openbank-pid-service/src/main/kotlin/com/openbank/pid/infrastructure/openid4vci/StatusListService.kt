@@ -75,7 +75,7 @@ class StatusListService(
             put("iat", now.epochSecond)
             put("exp", now.epochSecond + ttlSeconds)
             put("ttl", ttlSeconds)
-            set<tools.jackson.databind.JsonNode>(
+            set(
                 "status_list",
                 objectMapper.createObjectNode().apply {
                     put("bits", 1)

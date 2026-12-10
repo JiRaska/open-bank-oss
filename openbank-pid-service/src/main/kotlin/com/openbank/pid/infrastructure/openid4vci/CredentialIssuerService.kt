@@ -63,14 +63,14 @@ class CredentialIssuerService(
             put("exp", now + credentialTtlSeconds)
             put("issuing_country", claims.issuingCountry)
             put("_sd_alg", "sha-256")
-            set<tools.jackson.databind.JsonNode>(
+            set(
                 "cnf",
                 objectMapper.createObjectNode().set(
                     "jwk",
                     objectMapper.readTree(holderJwk.toJson(JsonWebKey.OutputControlLevel.PUBLIC_ONLY)),
                 ),
             )
-            set<tools.jackson.databind.JsonNode>(
+            set(
                 "status",
                 objectMapper.createObjectNode().set(
                     "status_list",
@@ -79,7 +79,7 @@ class CredentialIssuerService(
                         .put("uri", statusList.statusListUri),
                 ),
             )
-            set<tools.jackson.databind.JsonNode>(
+            set(
                 "_sd",
                 objectMapper.createArrayNode().apply { sd.forEach { add(it) } },
             )

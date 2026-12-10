@@ -195,7 +195,7 @@ class PidApiContractTest {
     @TestSecurity(user = "contract-test", roles = ["ROLE_OPERATOR"])
     fun `legacy external-id lookup preserves its published spec while serving its actual parameters`() {
         val documented = spec.at("/paths/~1api~1v1~1parties~1by-external-id/get/parameters")
-            .map { it.path("name").asText() }
+            .asSequence().map { it.path("name").asText() }.toList()
         // Keep the existing GET contract unchanged in this additive POST release. The source
         // currently binds type/value; exact reconciliation of this legacy spec drift is separate.
         assertThat(documented).containsExactly("externalId", "source")
@@ -298,7 +298,7 @@ class PidApiContractTest {
     @Test
     @TestSecurity(user = "contract-test", roles = ["ROLE_OPERATOR"])
     fun `a resolve request missing every spec-required field is rejected, not silently resolved`() {
-        val required = requestSchema(RESOLVE_PATH, "post").get("required").map { it.asText() }
+        val required = requestSchema(RESOLVE_PATH, "post").get("required").values().map { it.asText() }
         assertThat(required).describedAs("declared required fields on %s", RESOLVE_PATH).isNotEmpty()
 
         // A 200 on an empty body would be a NO_MATCH over nothing — which, per this endpoint's own
