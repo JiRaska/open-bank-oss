@@ -27,7 +27,7 @@ class NoAliasSafeDumper(yaml.SafeDumper):
         return True
 
 
-def render(source, image, legacy=False):
+def render(source, image, legacy=False, recovery_token=None):
     if not re.fullmatch(r"[^\s@]+@sha256:[a-f0-9]{64}", image):
         raise ValueError("worker image must be pinned by its complete sha256 digest")
     if source.get("kind") != "Rollout" or source.get("metadata", {}).get("name") != "transaction-service":
@@ -40,7 +40,10 @@ def render(source, image, legacy=False):
     labels[APP_LABEL] = name
     labels["app.kubernetes.io/component"] = "temporal-worker"
     # Kubernetes label values are limited to 63 characters; full digest is an annotation/env value.
-    template["metadata"].setdefault("annotations", {})["openbank.tech/worker-image-digest"] = digest
+    annotations = template["metadata"].setdefault("annotations", {})
+    annotations["openbank.tech/worker-image-digest"] = digest
+    if recovery_token is not None:
+        annotations["openbank.tech/worker-recovery-token"] = recovery_token
     for key in ("rollouts-pod-template-hash", "pod-template-hash"):
         labels.pop(key, None)
     containers = template["spec"]["containers"]
@@ -136,6 +139,7 @@ def main():
     parser.add_argument("--source", required=True, help="environment's reviewed multi-document Rollout YAML")
     parser.add_argument("--image", required=True, help="immutable image reference including @sha256:digest")
     parser.add_argument("--legacy", action="store_true", help="retain the original SDK 1.25.1 unversioned image")
+    parser.add_argument("--recovery-token", help="change only the pod template to recover a replacement worker")
     args = parser.parse_args()
     with open(args.source, encoding="utf-8") as stream:
         matches = [d for d in yaml.safe_load_all(stream) if d and d.get("kind") == "Rollout"
@@ -143,7 +147,7 @@ def main():
     if len(matches) != 1:
         parser.error("source must contain exactly one transaction-service Rollout")
     try:
-        resources = render(matches[0], args.image, args.legacy)
+        resources = render(matches[0], args.image, args.legacy, args.recovery_token)
     except (KeyError, ValueError) as error:
         parser.error(str(error))
     yaml.dump_all(resources, sys.stdout, Dumper=NoAliasSafeDumper, sort_keys=False)

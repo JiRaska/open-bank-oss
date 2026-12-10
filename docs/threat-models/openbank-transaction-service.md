@@ -755,6 +755,10 @@ executions. Require server-side drainage evidence before retirement, retain arti
 for recovery, and keep changes under the existing two-review money-path process.
 No new payment command, retry policy, API contract or schema is introduced.
 
+## 2026-12-10 — ADR-0355 candidate worker recovery
+
+A Ready candidate pod with no server-side workflow or activity poller is unavailable for payment execution. A reviewed pod-template recovery annotation creates a replacement candidate process with the same immutable image digest and build identity. It changes no selector, endpoint, credential, network edge, schema, routing, dispatch or API Rollout state, and leaves the legacy worker untouched. Acceptance requires both candidate pollers before any separately authorized ramp; otherwise routing remains unchanged. Residual risk: the SDK reconnect root cause remains unconfirmed, so replacement is bounded recovery rather than a claimed permanent reconnect fix.
+
 ## Synthetic transfer admission (#7284)
 
 Synthetic own-account transfers require a verified edge client and trusted taint on a dedicated route. The route fixes the amount and currency and derives the daily idempotency key. A retry preserves the original transaction and its journal classification.
