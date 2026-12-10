@@ -112,6 +112,7 @@ object ApprovalReceipts {
 object Jcs {
     private const val DEFAULT_MAX_CHARS = 65_536
     private const val MAX_DEPTH = 64
+    private const val INITIAL_BUILDER_CAPACITY = 256
 
     /** Canonicalize without allocating past the caller's bound or recursing without limit. */
     fun canonicalize(value: Any?, maxChars: Int = DEFAULT_MAX_CHARS): String {
@@ -120,7 +121,7 @@ object Jcs {
     }
 
     private class Writer(val maxChars: Int) {
-        val out = StringBuilder(minOf(maxChars, 256))
+        val out = StringBuilder(minOf(maxChars, INITIAL_BUILDER_CAPACITY))
 
         fun append(text: String) {
             require(out.length + text.length <= maxChars) { "JCS output exceeds $maxChars characters" }

@@ -219,6 +219,38 @@ class ApprovalReceiptsV2Test {
     }
 
     @Test
+    fun `the signing input cap is exactly 4096 UTF-8 bytes in every verify path`() {
+        val receipt = json("receipt.json")
+        val body = receipt - "signature" - "mlDsaSignature"
+        fun bodyWithClient(clientId: String) = body + ("mcpClientId" to clientId)
+
+        val emptySize = ApprovalReceiptsV2.signingInput(bodyWithClient("")).size
+        val ascii = "a".repeat(ApprovalReceiptsV2.MAX_SIGNING_INPUT_BYTES - emptySize)
+        assertThat(ApprovalReceiptsV2.signingInput(bodyWithClient(ascii))).hasSize(4096)
+        val oversized = listOf(ascii + "a", "é".repeat(ascii.length), "😀".repeat(ascii.length))
+        oversized.forEach { clientId ->
+            assertThatThrownBy { ApprovalReceiptsV2.signingInput(bodyWithClient(clientId)) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+            val invalid = bodyWithClient(clientId) +
+                mapOf("signature" to receipt["signature"]!!, "mlDsaSignature" to receipt["mlDsaSignature"]!!)
+            assertThat(ApprovalReceiptsV2.verify(invalid, keySet())).isFalse()
+            assertThat(ApprovalReceiptsV2.verify(invalid, esKey(), mlKey())).isFalse()
+        }
+    }
+
+    @Test
+    fun `key-set verification accepts only the canonical UTC approvedAt grammar`() {
+        val receipt = json("receipt.json")
+        listOf(
+            "2026-12-02T11:15:30+01:00",
+            "2026-12-02T10:15Z",
+            "2026-12-02T10:15:30.1234567890Z",
+        ).forEach { approvedAt ->
+            assertThat(ApprovalReceiptsV2.verify(receipt + ("approvedAt" to approvedAt), keySet())).isFalse()
+        }
+    }
+
+    @Test
     fun `a receipt dual-signed with fresh JDK keys verifies, and either key swapped for a stranger's fails`() {
         val statement = ApprovalReceiptStatement(
             receiptId = UUID.fromString("01938a3e-0000-7000-8000-000000000003"),
