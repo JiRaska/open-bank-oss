@@ -771,7 +771,19 @@ _SIGNING_MARKERS = [
     re.compile(r"\bio\.jsonwebtoken\b|\bSignatureAlgorithm\s*\."),                  # jjwt
     re.compile(r"\bcom\.auth0\.jwt\b|\bAlgorithm\s*\.\s*(?:RSA|ECDSA|HMAC)\d+\s*\("),  # auth0
     re.compile(r"\bcom\.nimbusds\.jose\b|\bJWSAlgorithm\b"),
+    # BouncyCastle lightweight API: signers live in crypto.signers and are named <Alg>Signer
+    re.compile(r"\borg\.bouncycastle\.crypto\.signers\b|\b(?:Ed25519|Ed448|ECDSA|DSA|RSADigest|PSS|ECNR|ISO9796d2|SM2|GOST3410)\w*Signer\b"),
+    re.compile(r"\bcom\.google\.crypto\.tink\b|\bPublicKey(?:Sign|Verify)\b"),   # Tink
+    re.compile(r"\bkms\s*\.\s*(?:sign|verify)\s*\("),                              # AWS KMS without a spec
 ]
+# KMS request types are only a signer when the KMS SDK is imported (a domain `SignRequest` DTO is not).
+_KMS_IMPORT = re.compile(r"\bimport\s+software\.amazon\.awssdk\.services\.kms\b")
+_KMS_REQUEST = re.compile(r"\b(?:Sign|Verify)Request\b")
+# Catch-all, only where a crypto library is imported (so a domain `ApprovalSigner(` is not a hit).
+_CRYPTO_IMPORT = re.compile(
+    r"\bimport\s+(?:java\.security|javax\.crypto|org\.bouncycastle|com\.google\.crypto|software\.amazon\.awssdk\.services\.kms"
+    r"|org\.jose4j|com\.nimbusds|io\.jsonwebtoken|com\.auth0\.jwt|io\.smallrye\.jwt)\b")
+_SIGNER_CTOR = re.compile(r"\b\w*(?:Signer|Verifier)\s*\(")
 _SIG_IMPORT_ALIAS = re.compile(r"\bimport\s+java\.security\.Signature\s+as\s+(\w+)")
 # Algorithm TOKENS (these name the algorithm; the markers above only say a signature exists).
 _ALG_TOKENS = [
@@ -820,6 +832,10 @@ def code_signal(text: str) -> tuple[set[str], bool]:
     """(algorithm labels, any signing marker) for COMMENT-STRIPPED source."""
     labels: set[str] = set()
     marked = any(rx.search(text) for rx in _SIGNING_MARKERS)
+    if not marked and _KMS_IMPORT.search(text) and _KMS_REQUEST.search(text):
+        marked = True
+    if not marked and _CRYPTO_IMPORT.search(text) and _SIGNER_CTOR.search(text):
+        marked = True
     names = ["Signature"] + _SIG_IMPORT_ALIAS.findall(text)
     alias = "|".join(map(re.escape, names))
     # `Signature\n.getInstance(`, `Sig.getInstance(` (import alias) and `Signature::getInstance`.
@@ -839,6 +855,7 @@ _CHEAP_ANY = (
     "ES256", "ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "HS256", "HS384", "HS512",
     "EdDSA", "Ed25519", "Ed448", "ECDSA", "RSASSA", "ML-DSA", "ML_DSA", "ml-dsa", "ml_dsa", "SHA1with", "SHA256with",
     "SHA384with", "SHA512with", "sha1with", "sha256with", "sha384with", "sha512with",
+    "bouncycastle", "tink", "PublicKeySign", "PublicKeyVerify", "SignRequest", "VerifyRequest", "Signer", "Verifier",
 )
 
 
@@ -849,6 +866,7 @@ def _cheap_hit(raw: str) -> bool:
         return True
     low = raw.lower()
     return (("signature" in low and "getinstance" in low) or ("algorithm" in low and ("rsa" in low or "hmac" in low))
+            or ("kms" in low and ("sign" in low or "verify" in low))
             or ("transit" in low and ("sign" in low or "verify" in low)) or ("exchange" in low and "sign" in low)
             or ("jwt" in low and ("claims" in low or "issuer" in low or "subject" in low)))
 
@@ -1163,6 +1181,14 @@ quarkus:
     _w(tmp / f"{S}/O.kt", 'val a = "ML-DSA-87"\n')                      # post-quantum: its own family
     _w(tmp / f"{S}/Q.kt", "val a = JWSAlgorithm.FOOBAR\n")             # a name the scanner cannot place
     _w(tmp / f"{S}/R.kt", 'val a = "HS256"\n')
+    _w(tmp / f"{S}/P1.kt", "import org.bouncycastle.crypto.signers.Ed25519Signer\nval s = Ed25519Signer()\n")   # BC lightweight
+    _w(tmp / f"{S}/P2.kt", "import com.google.crypto.tink.PublicKeySign\nval s: PublicKeySign = h\n")             # Tink
+    _w(tmp / f"{S}/P3.kt", "val r = kms.sign(req)\n")                                                              # KMS, no spec
+    _w(tmp / f"{S}/P4.kt", "import java.security.PublicKey\nval v = HomeGrownSignatureVerifier(key)\n")          # catch-all
+    _w(tmp / f"{S}/P6.kt", "val r = SignRequest(id)\n")                                                             # domain DTO: NOT a hit
+    _w(tmp / f"{S}/P7.kt", "import software.amazon.awssdk.services.kms.model.SignRequest\nval r = SignRequest.builder()\n")  # KMS SDK request
+    _w(tmp / f"{S}/P5.kt", "val v = HomeGrownSigner(key)\n")                                                       # no crypto import: NOT a hit
+    _w(tmp / "openbank-other/src/main/resources/ml.txt", 'val a = "ML-DSA-87"\n')                                  # evidence in another module
     _w(tmp / "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java", 'class X { String a = "ES256"; }\n')
     gov = tmp / "openbank-libs/governance"
     _w(gov / "rules.yaml", "signing_algorithm_exceptions:\n  allowed:\n"
@@ -1260,6 +1286,11 @@ FIXTURE_EXPECT = {
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/O.kt"): ("ML-DSA", "ML-DSA", "internal"),
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/Q.kt"): ("other", "other", "internal"),
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/R.kt"): ("HMAC", "HMAC", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P1.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P2.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P3.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P4.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P7.kt"): ("unresolved", "other", "internal"),
     rid("code-signer", "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java"): ("ECDSA", "EC", "internal"),
 }
 

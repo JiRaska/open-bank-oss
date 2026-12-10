@@ -6080,3 +6080,41 @@ signing_algorithm_exceptions:
       reason: "The device signs with its own key; the bank verifies the algorithm the authenticator offers."
       owner: platform-security
       issue: "#18533"
+    - id: "code-signer:openbank-ap2-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fap2%2Fapplication%2FAp2MandateVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "AP2 protocol (mandate signers)"
+      review_date: "2027-06-30"
+      reason: "Verifies AP2 mandates signed by the counterparty's key in the algorithm the protocol names; the bank only verifies."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAnchorSignerProducer.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "Wires the audit anchor signer; follows the ADR-0403 D5 audit-anchor ML-DSA-87 rollout."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FLocalHmacAnchorSigner.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "Local HMAC anchor signer (non-production fallback); follows the ADR-0403 D5 audit-anchor rollout."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-card-processing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardprocessing%2Finfrastructure%2Fscheme%2FMastercardSignerProducer.kt"
+      pq_status: classical-exception
+      counterparty: "Mastercard (card scheme)"
+      review_date: "2027-06-30"
+      reason: "Wires the scheme OAuth signer whose RSA-SHA256 algorithm the card scheme fixes."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FIrSigning.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "HMAC IR signer, the non-OpenBao variant; follows the ADR-0403 D5 IR-revision rollout of OpenBaoTransitIrSigner."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-products%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproducts%2Fcli%2FObp.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "Product CLI that signs IR revisions through the HMAC IR signer; follows the ADR-0403 D5 IR-revision rollout."
+      owner: platform-security
+      issue: "#18533"

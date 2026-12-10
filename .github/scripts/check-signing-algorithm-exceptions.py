@@ -16,9 +16,14 @@ FAILS on:
   * a declaration naming an EC/HMAC row — an exception that excuses nothing;
   * a declaration missing reason / owner / issue;
   * ADR-0403 post-quantum status: a row with no status; an in-code signer (kind code-signer, found by
-    scanning src/main) with no `signing_algorithm_exceptions.code_signers` entry, an unknown status,
-    or `pending-issuer` (reserved for token rows); a `classical-exception` without counterparty or
-    review_date, or whose review_date is malformed or in the past; a stale code_signers entry.
+    scanning src/main) with no `signing_algorithm_exceptions.code_signers` entry or an unknown
+    status; a `classical-exception` without counterparty or review_date, or whose review_date is
+    malformed, past or more than 18 months out; a stale code_signers entry.
+    `pending-issuer` is allowed on a code row (a verify-only signer of an issuer's tokens, such as
+    McpReadDelegationEvidence) ONLY with reason, owner, issue and a valid review_date, and only when
+    the row is not in `d5_scope_files` (D5 signers must be `dual` or `pending-dual`).
+    `dual` needs `evidence`: the row's own file, or a src/main file in the same module (top-level
+    directory), naming ML-DSA in code; evidence from an unrelated module is rejected.
     Token rows are `pending-issuer` by derivation (D7) and need no entry.
 
 Run:       python3 .github/scripts/check-signing-algorithm-exceptions.py
@@ -89,13 +94,16 @@ def _missing(rid_: str, label: str, d: dict, keys: tuple[str, ...]) -> list[str]
     return [f"{label} {rid_} is missing {k}" for k in keys if not str(d.get(k) or "").strip()]
 
 
-def _evidence_findings(rid_: str, d: dict, root: pathlib.Path) -> list[str]:
+def _evidence_findings(rid_: str, d: dict, root: pathlib.Path, row_file: str) -> list[str]:
     ev = str(d.get("evidence") or "").strip()
     if not ev:
         return [f"dual {rid_} is missing evidence (a src/main file whose code names ML-DSA)"]
     path = pathlib.PurePosixPath(ev)
     if path.is_absolute() or ".." in path.parts or "src/main" not in ev:
         return [f"dual {rid_}: evidence {ev!r} must be a repo-relative src/main path"]
+    if ev != row_file and ev.split("/", 1)[0] != row_file.split("/", 1)[0]:
+        return [f"dual {rid_}: evidence {ev!r} is in another module than the signer ({row_file}) — "
+                "it must be the signer's own file or a file of the same module"]
     f = root / ev
     if not f.is_file():
         return [f"dual {rid_}: evidence file {ev} does not exist"]
@@ -142,7 +150,7 @@ def pq_findings(rows: list[dict], root: pathlib.Path, today: datetime.date, min_
             continue
         issue_bad = (not ISSUE_RE.match(str(d.get("issue") or "").strip()))
         if status == "dual":
-            out += _evidence_findings(rid_, d, root)
+            out += _evidence_findings(rid_, d, root, r["file"])
             if issue_bad:
                 out.append(f"dual {rid_} needs an issue ref like '#123'")
         elif status in ("pending-dual", "pending-issuer"):
@@ -215,6 +223,7 @@ def self_test() -> int:
             if fam not in gen.COMPLIANT_FAMILIES and not k.startswith("code-signer:")]
     KP = "openbank-svcsig/src/main/kotlin/p"
     CA, CB, CC = (rid("code-signer", f"{KP}/{n}.kt") for n in "ABC")
+    CX = rid("code-signer", "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java")
     CODE_IDS = [k for k in gen.FIXTURE_EXPECT if k.startswith("code-signer:")]
     TODAY = today_utc()
     SOON = (TODAY + datetime.timedelta(days=60)).isoformat()
@@ -224,6 +233,8 @@ def self_test() -> int:
         for i in CODE_IDS:
             if i == CB:
                 lines.append(f"    - {{id: '{i}', pq_status: dual, evidence: {KP}/O.kt, issue: '#2'}}\n")
+            elif i == CX:
+                lines.append(f"    - {{id: '{i}', pq_status: pending-issuer, review_date: '{SOON}', reason: r, owner: o, issue: '#2'}}\n")
             elif i == CC:
                 lines.append(f"    - {{id: '{i}', pq_status: pending-dual, review_date: '{SOON}', reason: r, owner: o, issue: '#2'}}\n")
             else:
@@ -359,6 +370,18 @@ def self_test() -> int:
     run("code signer excused via the RSA list", edit_rules("  allowed:\n", f"  allowed:\n    - {{id: '{CB}', reason: r, owner: o, issue: '#1'}}\n"), "excuses nothing")
     run("pending-dual without issue", edit_rules(f"pending-dual, review_date: '{SOON}', reason: r, owner: o, issue: '#2'", f"pending-dual, review_date: '{SOON}', reason: r, owner: o, issue: 'later'"), "needs an issue ref")
     run("pending-dual past review_date", edit_rules(f"pending-dual, review_date: '{SOON}'", "pending-dual, review_date: '2020-01-01'"), "EXPIRED pending-dual")
+    # pending-issuer on a code row: the baseline already carries a valid one (X.java), so the clean
+    # baseline proves it is allowed; each requirement and the D5 exclusion is then proven below.
+    PI = f"{CX}', pq_status: pending-issuer, review_date: '{SOON}', reason: r, owner: o, issue: '#2'"
+    run("pending-issuer code row without reason", edit_rules(PI, PI.replace("reason: r, ", "")), "is missing reason")
+    run("pending-issuer code row without owner", edit_rules(PI, PI.replace("owner: o, ", "")), "is missing owner")
+    run("pending-issuer code row without issue", edit_rules(PI, PI.replace("issue: '#2'", "issue: ''")), "needs an issue ref")
+    run("pending-issuer code row without review_date", edit_rules(PI, PI.replace(f"review_date: '{SOON}', ", "")), "is missing review_date")
+    run("pending-issuer code row with a past review_date", edit_rules(PI, PI.replace(SOON, "2020-01-01")), "EXPIRED pending-issuer")
+    run("D5 scope signer declared pending-issuer", edit_rules(f"{CC}', pq_status: pending-dual", f"{CC}', pq_status: pending-issuer"), "must be dual or pending-dual")
+    # dual evidence: own file or same module only
+    run("dual with its own file as evidence", edit_rules(f"evidence: {KP}/O.kt", f"evidence: {KP}/B.kt"), "never names ML-DSA")  # own file exists but names no ML-DSA
+    run("dual with evidence from an unrelated module", edit_rules(f"evidence: {KP}/O.kt", "evidence: openbank-other/src/main/resources/ml.txt"), "another module")
     # dual needs evidence
     run("dual without evidence", edit_rules(f"evidence: {KP}/O.kt, ", ""), "missing evidence")
     run("dual with evidence that does not exist", edit_rules(f"{KP}/O.kt, issue", f"{KP}/Nope.kt, issue"), "does not exist")
