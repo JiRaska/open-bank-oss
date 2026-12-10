@@ -198,7 +198,7 @@ class ApprovalReceiptsV2Test {
         assertThat(
             ApprovalReceiptsV2.verify(downgradedUnderLegacyKid, listOf(reusedAttackerKey, keys.first())),
         ).isFalse()
-        val reusedVectorKey = keys.first().copy(kid = "legacy-reused", receiptVersion = null)
+        val reusedVectorKey = keySet().first().copy(kid = "legacy-reused", receiptVersion = null)
         assertThat(ApprovalReceiptsV2.verify(json("receipt.json"), listOf(reusedVectorKey) + keySet())).isFalse()
     }
 
