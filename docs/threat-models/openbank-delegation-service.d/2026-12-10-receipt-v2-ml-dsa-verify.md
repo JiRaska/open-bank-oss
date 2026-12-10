@@ -16,8 +16,19 @@
     bypass that guard. Tests run both downgrade forms and expect rejection or an unverifiable key
     set, and fail when the guards are removed. Kotlin verification returns false on malformed JCS
     rather than throwing through the Boolean decision boundary.
+  - *Expired or not-yet-valid keys:* both v1 and v2 require each selected key to carry a non-empty,
+    ordered `notBefore`/`notAfter` window containing the signed `approvedAt` (`notBefore` inclusive,
+    `notAfter` exclusive). A v2 receipt must lie in both the ES256 and ML-DSA windows; missing or
+    malformed time metadata fails closed.
   - *Algorithm confusion:* `alg` and `mlDsaAlg` are pinned, `mlDsaKid` must differ from `kid`,
     each key entry must match the role it is resolved for (an EC entry never serves the ML-DSA
-    check and vice versa), and signature and key lengths are fixed.
+    check and vice versa), ML-DSA entries require `use: sig`, and signature and key lengths are
+    fixed. ES256 keys must match every P-256 domain parameter, not merely advertise an EC key or
+    a 256-bit field.
+  - *Unicode differential and resource exhaustion:* malformed UTF-16 lone surrogates are rejected
+    in JCS member names and values, before UTF-8 replacement characters can make two inputs share
+    signed bytes. Canonicalization has a nesting limit and a caller-supplied output bound checked
+    before each append; v2 bounds it to the remaining signing-input budget instead of allocating
+    first and checking afterward.
   - *Supply chain:* the offline gate installs a hash-pinned `cryptography` into a private venv;
     the verifier itself stays standard-library-only for ES256.

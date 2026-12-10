@@ -110,46 +110,73 @@ object ApprovalReceipts {
  * shape an independent JCS verifier would canonicalise otherwise.
  */
 object Jcs {
-    fun canonicalize(value: Any?): String = StringBuilder().also { write(it, value) }.toString()
+    private const val DEFAULT_MAX_CHARS = 65_536
+    private const val MAX_DEPTH = 64
 
-    private fun write(out: StringBuilder, value: Any?) {
-        when (value) {
-            is String -> string(out, value)
-            is Int, is Long -> out.append(value.toString())
-            is Map<*, *> -> {
-                // RFC 8785 §3.2.3: members sorted by their names as UTF-16 code units, which is
-                // exactly Kotlin's String ordering.
-                val keys = value.keys.map { requireNotNull(it as? String) { "JCS keys must be strings" } }
-                out.append('{')
-                keys.sorted().forEachIndexed { n, key ->
-                    if (n > 0) out.append(',')
-                    string(out, key)
-                    out.append(':')
-                    write(out, value[key])
-                }
-                out.append('}')
-            }
-            else -> throw IllegalArgumentException(
-                "JCS value not supported in a receipt: ${value?.javaClass?.simpleName}",
-            )
-        }
+    /** Canonicalize without allocating past the caller's bound or recursing without limit. */
+    fun canonicalize(value: Any?, maxChars: Int = DEFAULT_MAX_CHARS): String {
+        require(maxChars >= 0) { "JCS output bound must not be negative" }
+        return Writer(maxChars).also { it.write(value, 0) }.out.toString()
     }
 
-    /** ECMAScript JSON.stringify string escaping (RFC 8785 §3.2.2.2). */
-    private fun string(out: StringBuilder, s: String) {
-        out.append('"')
-        for (c in s) {
-            when (c) {
-                '"' -> out.append("\\\"")
-                '\\' -> out.append("\\\\")
-                '\b' -> out.append("\\b")
-                '\u000C' -> out.append("\\f")
-                '\n' -> out.append("\\n")
-                '\r' -> out.append("\\r")
-                '\t' -> out.append("\\t")
-                else -> if (c < ' ') out.append("\\u%04x".format(c.code)) else out.append(c)
+    private class Writer(val maxChars: Int) {
+        val out = StringBuilder(minOf(maxChars, 256))
+
+        fun append(text: String) {
+            require(out.length + text.length <= maxChars) { "JCS output exceeds $maxChars characters" }
+            out.append(text)
+        }
+
+        fun write(value: Any?, depth: Int) {
+            require(depth <= MAX_DEPTH) { "JCS nesting exceeds $MAX_DEPTH levels" }
+            when (value) {
+                is String -> string(value)
+                is Int, is Long -> append(value.toString())
+                is Map<*, *> -> {
+                    // RFC 8785 §3.2.3: members sorted by their names as UTF-16 code units, which is
+                    // exactly Kotlin's String ordering.
+                    val keys = value.keys.map { requireNotNull(it as? String) { "JCS keys must be strings" } }
+                    append("{")
+                    keys.sorted().forEachIndexed { n, key ->
+                        if (n > 0) append(",")
+                        string(key)
+                        append(":")
+                        write(value[key], depth + 1)
+                    }
+                    append("}")
+                }
+                else -> throw IllegalArgumentException(
+                    "JCS value not supported in a receipt: ${value?.javaClass?.simpleName}",
+                )
             }
         }
-        out.append('"')
+
+        /** ECMAScript JSON.stringify string escaping (RFC 8785 §3.2.2.2), rejecting malformed UTF-16. */
+        private fun string(s: String) {
+            append("\"")
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                when {
+                    c.isHighSurrogate() -> {
+                        require(i + 1 < s.length && s[i + 1].isLowSurrogate()) { "JCS string has a lone surrogate" }
+                        append(c.toString() + s[i + 1])
+                        i++
+                    }
+                    c.isLowSurrogate() -> throw IllegalArgumentException("JCS string has a lone surrogate")
+                    c == '"' -> append("\\\"")
+                    c == '\\' -> append("\\\\")
+                    c == '\b' -> append("\\b")
+                    c == '\u000C' -> append("\\f")
+                    c == '\n' -> append("\\n")
+                    c == '\r' -> append("\\r")
+                    c == '\t' -> append("\\t")
+                    c < ' ' -> append("\\u%04x".format(c.code))
+                    else -> append(c.toString())
+                }
+                i++
+            }
+            append("\"")
+        }
     }
 }
