@@ -141,6 +141,52 @@ class AccountRestrictionConsumerTest {
     }
 
     @Test
+    fun `retry exhausted projection durably barriers before nack without ack`(): Unit = runBlocking {
+        val events = mutableListOf<String>()
+        val outcome = Outcome(VALID_PAYLOAD, metadata(), events)
+        val failure = BarrierUnavailable("projection permanently unavailable")
+        val store = object : AccountRestrictionFailureStore {
+            override suspend fun record(topic: String, partition: Int, offset: Long) {
+                events += "barrier:$topic:$partition:$offset"
+            }
+
+            override suspend fun hasFailures(): Boolean = true
+        }
+        val projection = object : AccountRestrictionProjection {
+            override suspend fun project(incoming: AccountRestriction): RevisionOutcome {
+                events += "projection"
+                throw failure
+            }
+
+            override suspend fun findById(restrictionId: UUID): AccountRestriction? = null
+            override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> = emptyList()
+            override suspend fun findForAccounts(
+                accounts: List<Pair<UUID, UUID>>,
+            ): Map<UUID, List<AccountRestriction>> = accounts.associate { it.first to emptyList() }
+            override suspend fun watermark(): AccountRestrictionWatermark? = null
+        }
+        val consumer = AccountRestrictionConsumer(
+            projection,
+            store,
+            ObjectMapper(),
+            Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
+        )
+
+        consumer.consumeSnapshot(outcome.message)
+
+        assertThat(events).containsExactly(
+            "projection",
+            "projection",
+            "projection",
+            "projection",
+            "barrier:$TOPIC:$PARTITION:$OFFSET",
+            "nack",
+        )
+        assertThat(outcome.acked).isFalse()
+        assertThat(outcome.nacked).isSameAs(failure)
+    }
+
+    @Test
     fun `missing broker metadata neither acks nor nacks and remains cancellable`(): Unit = runBlocking {
         val outcome = Outcome(VALID_PAYLOAD)
         val consumer = AccountRestrictionConsumer(

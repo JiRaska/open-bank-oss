@@ -32,9 +32,9 @@ class PanacheAccountRestrictionFailureStore(private val clock: Clock) : AccountR
 
     override suspend fun hasFailures(): Boolean = Panache.withSession {
         Panache.getSession().flatMap { session ->
-            session.createNativeQuery<Long>(
-                "SELECT COUNT(*) FROM account_restriction_source_failure",
+            session.createNativeQuery<Boolean>(
+                "SELECT EXISTS (SELECT 1 FROM account_restriction_source_failure)",
             ).singleResult
         }
-    }.awaitSuspending() > 0
+    }.awaitSuspending()
 }

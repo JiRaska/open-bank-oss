@@ -23,7 +23,6 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
-import io.restassured.path.json.JsonPath
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -174,18 +173,7 @@ class AccountRestrictionStandingPageRestIT {
         }
     }
 
-    @Test
-    @TestSecurity(user = OPERATOR, roles = [Roles.OPERATOR])
-    fun `party list caps the requested page size at fifty`() {
-        stubCoverage(Instant.now())
-        stubProjection(UUID.randomUUID(), emptyList())
-
-        val page = readPartyPage(limit = 999)
-
-        assertThat(page.getInt("pagination.limit")).isEqualTo(50)
-    }
-
-    private fun readPartyPage(limit: Int, cursor: String? = null): JsonPath = given()
+    private fun readPartyPage(limit: Int, cursor: String? = null): io.restassured.path.json.JsonPath = given()
         .accept(ContentType.JSON)
         .queryParam("partyId", partyId)
         .queryParam("limit", limit)
@@ -193,6 +181,7 @@ class AccountRestrictionStandingPageRestIT {
         .get("/api/v1/accounts")
         .then()
         .statusCode(200)
+        .header("Cache-Control", "no-store")
         .extract()
         .jsonPath()
 
@@ -216,6 +205,11 @@ class AccountRestrictionStandingPageRestIT {
                 accounts.any { it.first == accountId }
             } ?: emptyList(),
         )
+        assertThat(
+            Mockito.mockingDetails(projection).invocations.none { invocation ->
+                invocation.method.name == "findForAccount"
+            },
+        ).isTrue()
     }
 
     private fun readStanding(route: ReadRoute, account: OpenedAccount) = given()
@@ -223,6 +217,7 @@ class AccountRestrictionStandingPageRestIT {
         .get(route.path(account))
         .then()
         .statusCode(200)
+        .header("Cache-Control", "no-store")
         .extract()
         .jsonPath()
         .getMap<String, Any?>("data.find { it.id == '${account.id}' }.standing")

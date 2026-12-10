@@ -49,6 +49,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
+@Suppress("LargeClass")
 class AccountServiceTest {
 
     private lateinit var accountRepository: AccountRepository
@@ -198,6 +199,17 @@ class AccountServiceTest {
         assertThat(page.data).containsExactly(accounts[0], accounts[1])
         assertThat(page.pagination.hasNextPage).isTrue()
         assertThat(CursorEncoder.decode(page.pagination.nextCursor!!)).isEqualTo(accounts[1].id.toString())
+    }
+
+    @Test
+    fun `list accounts preserves the established consumer page size`(): Unit = runBlocking {
+        val partyId = UUID.randomUUID()
+        coEvery { accountRepository.findByPartyId(partyId, any(), null) } returns emptyList()
+
+        val page = service.listAccounts(ListAccountsQuery(partyId = partyId, limit = 100))
+
+        assertThat(page.pagination.limit).isEqualTo(100)
+        coVerify { accountRepository.findByPartyId(partyId, 101, null) }
     }
 
     @Test

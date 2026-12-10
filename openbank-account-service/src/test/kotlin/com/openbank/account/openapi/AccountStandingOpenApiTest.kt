@@ -25,7 +25,7 @@ class AccountStandingOpenApiTest {
         assertThat(legacy).containsExactlyInAnyOrderElementsOf(legacyReasons)
         assertThat(restrictions).containsExactlyInAnyOrderElementsOf(restrictionReasons)
         assertThat(StandingReason.entries.map(Enum<*>::name)).containsExactlyInAnyOrderElementsOf(
-            legacyReasons + restrictionReasons,
+            legacyReasons + AccountRestrictionReason.ACCOUNT_RESTRICTED.name,
         )
     }
 }

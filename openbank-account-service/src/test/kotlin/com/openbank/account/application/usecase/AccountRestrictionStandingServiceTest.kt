@@ -81,6 +81,40 @@ class AccountRestrictionStandingServiceTest {
     }
 
     @Test
+    fun `empty page performs no coverage or projection reads`(): Unit = runBlocking {
+        var coverageReads = 0
+        var projectionReads = 0
+        val noReadCoverage = object : AccountRestrictionCoverage {
+            override suspend fun verifiedAt(): Instant {
+                coverageReads += 1
+                return now
+            }
+        }
+        val noReadProjection = object : AccountRestrictionProjection {
+            override suspend fun project(incoming: AccountRestriction): RevisionOutcome = RevisionOutcome.APPLY
+            override suspend fun findById(restrictionId: UUID): AccountRestriction? = null
+            override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> = emptyList()
+            override suspend fun findForAccounts(
+                accounts: List<Pair<UUID, UUID>>,
+            ): Map<UUID, List<AccountRestriction>> {
+                projectionReads += 1
+                return emptyMap()
+            }
+
+            override suspend fun watermark(): AccountRestrictionWatermark? = null
+        }
+        val service = AccountRestrictionStandingService(
+            noReadProjection,
+            noReadCoverage,
+            Clock.fixed(now, ZoneOffset.UTC),
+        )
+
+        assertThat(service.standings(emptyList(), Duration.ofMinutes(5))).isEmpty()
+        assertThat(coverageReads).isZero()
+        assertThat(projectionReads).isZero()
+    }
+
+    @Test
     fun `a missing batch entry fails closed only for that account`(): Unit = runBlocking {
         val present = UUID.randomUUID() to UUID.randomUUID()
         val missing = UUID.randomUUID() to UUID.randomUUID()

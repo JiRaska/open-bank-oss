@@ -491,7 +491,8 @@ class AccountService(
     }
 
     override suspend fun listAccounts(query: ListAccountsQuery): CursorPage<Account> {
-        val limit = query.limit.coerceIn(1, MAX_SEARCH_LIMIT)
+        // Preserve the existing consumer contract: batch standing composition must not cap this route.
+        val limit = query.limit
         val afterId = query.afterCursor?.let { UUID.fromString(CursorEncoder.decode(it)) }
         val accounts = accountRepository.findByPartyId(query.partyId, limit + 1, afterId)
         val hasNext = accounts.size > limit

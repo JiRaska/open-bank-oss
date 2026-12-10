@@ -201,6 +201,7 @@ class AccountPactFolderProviderVerificationTest {
 
     @BeforeEach
     fun resetRestrictionPorts() {
+        System.err.println("PACT-DIAG resetRestrictionPorts")
         Mockito.reset(restrictionCoverage, restrictionProjection)
     }
 
@@ -223,7 +224,15 @@ class AccountPactFolderProviderVerificationTest {
         if (context != null && TaxReportingReplayIdentity.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(TaxReportingReplayIdentity.identity())
         }
-        context?.verifyInteraction()
+        try {
+            context?.verifyInteraction()
+        } finally {
+            System.err.println(
+                "PACT-DIAG interaction=${context?.interaction?.description} " +
+                    "coverage=${Mockito.mockingDetails(restrictionCoverage).invocations} " +
+                    "projection=${Mockito.mockingDetails(restrictionProjection).invocations}",
+            )
+        }
     }
 
     /**
@@ -299,11 +308,13 @@ class AccountPactFolderProviderVerificationTest {
      */
     @State("an account owned by a known party exists")
     fun accountOwnedByKnownParty() {
+        System.err.println("PACT-DIAG state before stubbing")
         runBlocking {
             Mockito.doReturn(Instant.now()).`when`(restrictionCoverage).verifiedAt()
             Mockito.doReturn(mapOf(ACCOUNT_ID to emptyList<AccountRestriction>()))
                 .`when`(restrictionProjection).findForAccounts(listOf(ACCOUNT_ID to OWNER_PARTY_ID))
         }
+        System.err.println("PACT-DIAG state after stubbing")
         runOnVertxContext {
             if (accountRepository.findById(ACCOUNT_ID) != null) return@runOnVertxContext
             accountRepository.save(

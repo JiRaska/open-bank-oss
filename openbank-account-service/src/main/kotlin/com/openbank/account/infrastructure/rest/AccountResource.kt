@@ -219,7 +219,7 @@ class AccountResource(
     ): Response {
         val account = accountUseCase.getAccount(GetAccountQuery(accountId))
         ownershipRefusal(account.id, customerContext.scope(customerPartyId), account.partyId)?.let { return it }
-        return Response.ok(account.toRestrictionAwareResponse()).build()
+        return Response.ok(account.toRestrictionAwareResponse()).header("Cache-Control", "no-store").build()
     }
 
     @GET
@@ -233,7 +233,7 @@ class AccountResource(
     ): Response {
         val account = accountUseCase.getAccountByIban(GetAccountByIbanQuery(iban))
         ownershipRefusal(account.id, customerContext.scope(customerPartyId), account.partyId)?.let { return it }
-        return Response.ok(account.toRestrictionAwareResponse()).build()
+        return Response.ok(account.toRestrictionAwareResponse()).header("Cache-Control", "no-store").build()
     }
 
     @GET
@@ -251,7 +251,7 @@ class AccountResource(
         // answers 404 without touching the use case, matching the per-account routes.
         if (!customerContext.scope(customerPartyId).permits(partyId)) return accountNotFound()
         val page = accountUseCase.listAccounts(ListAccountsQuery(partyId, limit, cursor))
-        return Response.ok(page.toRestrictionAwareResponse()).build()
+        return Response.ok(page.toRestrictionAwareResponse()).header("Cache-Control", "no-store").build()
     }
 
     @GET
@@ -274,7 +274,7 @@ class AccountResource(
         // pagination (hasNextPage, cursor) never derive from another party's accounts.
         val ownParty = (scope as? CustomerScope.Customer)?.partyId
         val page = accountUseCase.searchAccounts(SearchAccountsQuery(q, limit, cursor, ownParty))
-        return Response.ok(page.toRestrictionAwareResponse()).build()
+        return Response.ok(page.toRestrictionAwareResponse()).header("Cache-Control", "no-store").build()
     }
 
     // ADR-0143: the fleet-wide "list every billable account" read billing-service's cycle
@@ -291,7 +291,7 @@ class AccountResource(
         @QueryParam("cursor") cursor: String?,
     ): Response {
         val page = accountUseCase.listActiveAccounts(ListActiveAccountsQuery(limit, cursor))
-        return Response.ok(page.toRestrictionAwareResponse()).build()
+        return Response.ok(page.toRestrictionAwareResponse()).header("Cache-Control", "no-store").build()
     }
 
     @GET
