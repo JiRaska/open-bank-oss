@@ -262,7 +262,8 @@ class TreasuryDealConsumer {
             val published = publishedLegs(
                 node,
                 LegDefaults(
-                    calendars = node.get("calendars")?.takeIf { it.isArray && it.size() > 0 }?.map { it.asText() },
+                    calendars = node.get("calendars")?.takeIf { it.isArray && it.size() > 0 }
+                        ?.asSequence()?.map { it.asText() }?.toList(),
                     businessDayConvention = node.text("businessDayConvention"),
                 ),
                 node.text("rollDirection"),

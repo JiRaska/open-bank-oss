@@ -123,7 +123,8 @@ class RiskLimitOutboxIT {
     @Test
     @TestSecurity(user = "risk", roles = ["ROLE_RISK"])
     fun `one evaluation's events commit together - a failing row rolls back the ones before it`() {
-        val analysis = onEventLoop { limits.evaluate(breachingRun("2024-04-03")) }
+        val runId = breachingRun("2024-04-03")
+        val analysis = onEventLoop { limits.evaluate(runId) }
         val otherRun = analysis.run.copy(id = UUID.randomUUID())
         val breach = analysis.evaluations.single { it.definition.id == "lcr-min" }
         // A second BREACH whose dedup key cannot fit dedup_key VARCHAR(512): its INSERT fails.
@@ -151,7 +152,8 @@ class RiskLimitOutboxIT {
     @TestSecurity(user = "risk", roles = ["ROLE_RISK"])
     fun `OK and NOT_EVALUABLE limits write nothing`() {
         ledger.inputs = Fixtures.tiedOut()
-        val analysis = onEventLoop { limits.evaluate(breachingRun("2024-04-04")) }
+        val runId = breachingRun("2024-04-04")
+        val analysis = onEventLoop { limits.evaluate(runId) }
         val quiet = analysis.copy(
             evaluations = analysis.evaluations.filter {
                 it.status == LimitStatus.OK ||
@@ -172,8 +174,8 @@ class RiskLimitOutboxIT {
     @Test
     @TestSecurity(user = "risk", roles = ["ROLE_RISK"])
     fun `a delivered event purged by SENT retention is still never re-emitted by a replay (#11901)`() {
-        val analysis = onEventLoop { limits.evaluate(breachingRun("2024-04-05")) }
-        val runId = analysis.run.id
+        val runId = breachingRun("2024-04-05")
+        val analysis = onEventLoop { limits.evaluate(runId) }
         assertThat(onEventLoop { outbox.recordNonOk(analysis, Instant.parse("2024-04-05T20:30:00Z")) }).isEqualTo(1)
         TestDb.execute(
             "UPDATE risk_outbox SET status = 'SENT', sent_at = TIMESTAMPTZ '2024-04-05T20:31:00Z' " +
@@ -198,8 +200,8 @@ class RiskLimitOutboxIT {
     @Test
     @TestSecurity(user = "risk", roles = ["ROLE_RISK"])
     fun `a legacy pod writing after the backfill cannot lose its replay guard during retention`() {
-        val analysis = onEventLoop { limits.evaluate(breachingRun("2024-04-07")) }
-        val runId = analysis.run.id
+        val runId = breachingRun("2024-04-07")
+        val analysis = onEventLoop { limits.evaluate(runId) }
         val key = "$runId:lcr-min:openbank-risk-appetite:2"
         // Simulate an old pod still running after V10 Flyway completed. Its INSERT knows only
         // risk_outbox, so a one-time migration backfill cannot see this row.
@@ -222,7 +224,8 @@ class RiskLimitOutboxIT {
     @Test
     @TestSecurity(user = "risk", roles = ["ROLE_RISK"])
     fun `SENT retention deletes only delivered rows older than the window`() {
-        val old = onEventLoop { limits.evaluate(breachingRun("2024-04-06")) }
+        val runId = breachingRun("2024-04-06")
+        val old = onEventLoop { limits.evaluate(runId) }
         val fresh = old.copy(run = old.run.copy(id = UUID.randomUUID()))
         val pending = old.copy(run = old.run.copy(id = UUID.randomUUID()))
         listOf(old, fresh, pending).forEach { a ->

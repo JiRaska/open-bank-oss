@@ -82,7 +82,7 @@ class FxFixingConsumer {
             val rates = node.path("rates")
             if (!rates.isArray || rates.isEmpty) return malformed("rates", payload)
             val receivedAt = clock.instant()
-            rates.map { r ->
+            rates.asSequence().map { r ->
                 FxFixingRate(
                     source = source,
                     fixingDate = fixingDate,
@@ -98,7 +98,7 @@ class FxFixingConsumer {
                     validTo = validTo,
                     receivedAt = receivedAt,
                 )
-            }
+            }.toList()
         } catch (e: Exception) {
             log.errorf(e, "[fx-fixing-in] malformed fixing event, acked: %.200s", payload)
             null

@@ -87,8 +87,8 @@ class RiskLoanInstrumentIT {
                 "/api/v1/risk/snapshots/$runId/instruments",
             ).then().statusCode(200).extract().asString(),
         )["instruments"]
-        assertThat(instruments.map { it["kind"].asText() }).containsOnly("AMORTISING_LOAN")
-        assertThat(instruments.map { it["loan"]["remainingPeriods"].asInt() }).containsOnly(6)
+        assertThat(instruments.asSequence().map { it["kind"].asText() }.toList()).containsOnly("AMORTISING_LOAN")
+        assertThat(instruments.asSequence().map { it["loan"]["remainingPeriods"].asInt() }.toList()).containsOnly(6)
         // #11107: the contract number survives persistence (V8) and reaches the read; B has none.
         val numbers = instruments.associate { i ->
             i["id"].asText() to i["contractNumber"]?.takeUnless { it.isNull }?.asText()

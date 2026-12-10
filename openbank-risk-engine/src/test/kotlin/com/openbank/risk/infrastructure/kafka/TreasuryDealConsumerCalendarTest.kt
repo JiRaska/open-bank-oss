@@ -26,7 +26,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import tools.jackson.core.type.TypeReference
-import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -35,7 +35,7 @@ import java.time.LocalDate
  * risk engine derives, so it equals the one treasury generates for the same legs through libs-finance.
  */
 class TreasuryDealConsumerCalendarTest {
-    private val mapper = ObjectMapper()
+    private val mapper = jacksonObjectMapper()
     private val consumer = TreasuryDealConsumer().also {
         it.objectMapper = mapper
         it.registry = SimpleMeterRegistry()
