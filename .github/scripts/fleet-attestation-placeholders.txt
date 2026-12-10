@@ -51,6 +51,11 @@
 # REMOVE THIS LINE once auto-deploy has built and pushed the service.
 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fetch-broker:sandbox-4d9ef15b
 
+# 2026-12-09. openbank-legal-process-service is a new service whose GitOps pin
+# precedes its first image build; the referenced image is absent from ECR.
+# REMOVE THIS LINE once auto-deploy has built and pushed the service.
+265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-fb80c17f372aff87a6b20ab5f404aa66295ae68a
+
 # 2026-11-19, ADR-0387 slice 4 (#16754). openbank-regulatory-obligations-watcher is a brand-new
 # service: its gitops manifest pins the commit that introduced the module before any image exists.
 #

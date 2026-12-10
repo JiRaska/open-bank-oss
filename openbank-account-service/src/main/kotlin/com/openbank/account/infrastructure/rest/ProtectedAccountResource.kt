@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.account.infrastructure.rest
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.account.application.usecase.CourtNoticeInput
+import com.openbank.account.application.usecase.ProtectedAccountService
+import com.openbank.account.application.usecase.ProtectedAccountWithdrawalService
+import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
+import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
+import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.libs.idempotency.IdempotencyKeyReusedException
+import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
+import com.openbank.libs.idempotency.IdempotencyScope
+import com.openbank.libs.idempotency.IdempotencyStore
+import com.openbank.libs.idempotency.RequestFingerprints
+import com.openbank.libs.idempotency.ReserveResult
+import com.openbank.libs.security.Roles
+import io.quarkus.logging.Log
+import io.quarkus.security.identity.SecurityIdentity
+import jakarta.annotation.security.RolesAllowed
+import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.ForbiddenException
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
+import jakarta.ws.rs.POST
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.Produces
+import jakarta.ws.rs.core.MediaType
+import jakarta.ws.rs.core.Response
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import org.eclipse.microprofile.openapi.annotations.Operation
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * Back-office intake for Czech protected accounts (o.s.ř. §304c–§304e). Staff-only and human-only:
+ * the debtor's request and the court's notice reach the bank through branch / data-box channels
+ * and are keyed in by legal operations; no customer-edge route and no machine caller exists.
+ *
+ * Opening a protected account is maker-checker across the ADR-0397 legal-operations roles: intake or counsel
+ * records the court notice, a legal officer proposes the opening, a legal approver — a third
+ * identity — approves or rejects it. Generic operator roles are not enough.
+ */
+@Path("/api/v1/protected-account-requests")
+@Produces(MediaType.APPLICATION_JSON)
+class ProtectedAccountResource(
+    private val service: ProtectedAccountService,
+    private val withdrawals: ProtectedAccountWithdrawalService,
+    private val identity: SecurityIdentity,
+    private val idempotencyStore: IdempotencyStore,
+    private val objectMapper: ObjectMapper,
+) {
+
+    @POST
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
+    @Authorize(action = "account.protected.request")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Record a debtor's protected-account request")
+    suspend fun create(
+        body: CreateProtectedAccountRequest?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val req = requireNotNull(body) { "request body is required" }
+        val form = DebtorRequestForm(
+            partyId = requireNotNull(req.partyId) { "partyId is required" },
+            debtorLegalName = requireNotNull(req.debtorLegalName) { "debtorLegalName is required" },
+            declaredNoOtherProtectedAccount = requireNotNull(req.declaredNoOtherProtectedAccount) {
+                "declaredNoOtherProtectedAccount is required"
+            },
+            requestedOn = parseDate(req.requestedOn, "requestedOn"),
+            enforcedAccountId = req.enforcedAccountId,
+        )
+        if (req.courtNotice != null) identity.requireNoticeRecorder()
+        return mutate(idempotencyKey, ROOT, req, Response.Status.CREATED.statusCode) { actor ->
+            service.request(form, req.courtNotice?.toInput(), actor)
+        }
+    }
+
+    @GET
+    @Path("/{id}")
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, Roles.COMPLIANCE, Roles.AUDITOR)
+    @Authorize(action = "account.protected.read", resource = "#id")
+    @Operation(summary = "Read a protected-account request")
+    suspend fun get(@PathParam("id") id: UUID): ProtectedAccountRequestResponse {
+        identity.humanActor()
+        return service.get(id).toResponse()
+    }
+
+    @POST
+    @Path("/{id}/court-notice")
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_COUNSEL)
+    @Authorize(action = "account.protected.notice", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Record the court's §304d(3) notice for a held request")
+    suspend fun courtNotice(
+        @PathParam("id") id: UUID,
+        body: CourtNoticeDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        identity.requireNoticeRecorder()
+        val input = requireNotNull(body) { "request body is required" }.toInput()
+        return mutate(idempotencyKey, "$ROOT/$id/court-notice", body) { actor ->
+            service.recordCourtNotice(id, input, actor)
+        }
+    }
+
+    @POST
+    @Path("/{id}/proposal")
+    @RolesAllowed(LEGAL_OFFICER)
+    @Authorize(action = "account.protected.propose", resource = "#id")
+    @Operation(summary = "Maker: propose opening the protected account")
+    suspend fun propose(@PathParam("id") id: UUID, @HeaderParam("Idempotency-Key") idempotencyKey: String?): Response =
+        mutate(idempotencyKey, "$ROOT/$id/proposal") { actor ->
+            service.proposeOpening(id, actor)
+        }
+
+    @POST
+    @Path("/{id}/proposal/approve")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.establish", resource = "#id")
+    @Operation(summary = "Checker: approve the proposal and open the protected account")
+    suspend fun approve(@PathParam("id") id: UUID, @HeaderParam("Idempotency-Key") idempotencyKey: String?): Response =
+        mutate(idempotencyKey, "$ROOT/$id/proposal/approve") { actor ->
+            service.approveOpening(id, actor)
+        }
+
+    @POST
+    @Path("/{id}/proposal/reject")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.establish", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Checker: reject the proposal with a reason; the request returns to READY")
+    suspend fun reject(
+        @PathParam("id") id: UUID,
+        body: ReasonDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val reason = requireNotNull(body?.reason) { "reason is required" }
+        return mutate(idempotencyKey, "$ROOT/$id/proposal/reject", body) { actor ->
+            service.reject(id, actor, reason)
+        }
+    }
+
+    @POST
+    @Path("/{id}/withdrawal")
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
+    @Authorize(action = "account.protected.withdraw", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Record the debtor's signed withdrawal; a second identity must confirm it")
+    suspend fun requestWithdrawal(
+        @PathParam("id") id: UUID,
+        body: WithdrawalDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val reason = requireNotNull(body?.reason) { "reason is required" }
+        val document = requireNotNull(body?.documentReference) { "documentReference is required" }
+        return mutate(idempotencyKey, "$ROOT/$id/withdrawal", body) { actor ->
+            withdrawals.requestWithdrawal(id, actor, reason, document)
+        }
+    }
+
+    @POST
+    @Path("/{id}/withdrawal/confirm")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.withdrawDecide", resource = "#id")
+    @Operation(summary = "Second identity: confirm the pending withdrawal; the request ends")
+    suspend fun confirmWithdrawal(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response = mutate(idempotencyKey, "$ROOT/$id/withdrawal/confirm") { actor ->
+        withdrawals.decideWithdrawal(id, actor, confirm = true)
+    }
+
+    @POST
+    @Path("/{id}/withdrawal/decline")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.withdrawDecide", resource = "#id")
+    @Operation(summary = "Second identity: decline the pending withdrawal; the request continues")
+    suspend fun declineWithdrawal(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response = mutate(idempotencyKey, "$ROOT/$id/withdrawal/decline") { actor ->
+        withdrawals.decideWithdrawal(id, actor, confirm = false)
+    }
+
+    private suspend fun mutate(
+        idempotencyKey: String?,
+        path: String,
+        body: Any? = null,
+        status: Int = Response.Status.OK.statusCode,
+        action: suspend (String) -> ProtectedAccountRequest,
+    ): Response {
+        val actor = identity.humanActor()
+        val key = requireNotNull(idempotencyKey) { "Idempotency-Key header is required" }
+        require(key.isNotBlank()) { "Idempotency-Key header is required" }
+        val scope = IdempotencyScope("account-protected", actor)
+        val hash = RequestFingerprints.of(objectMapper, "POST", path, body)
+        when (
+            val reserved = idempotencyStore.reserve(
+                scope,
+                key,
+                hash,
+                IdempotencyStore.DEFAULT_IN_FLIGHT_TTL_SECONDS,
+            )
+        ) {
+            is ReserveResult.Replay -> return Response.status(reserved.record.statusCode)
+                .entity(reserved.record.responseBody)
+                .type(MediaType.APPLICATION_JSON)
+                .header("X-Idempotency-Replayed", "true")
+                .build()
+
+            ReserveResult.Mismatch -> throw IdempotencyKeyReusedException()
+
+            ReserveResult.InFlight -> throw IdempotencyRequestInProgressException()
+
+            ReserveResult.Reserved -> Unit
+        }
+        var processed = false
+        val result = try {
+            action(actor).also { processed = true }
+        } finally {
+            if (!processed) {
+                withContext(NonCancellable) {
+                    runCatching { idempotencyStore.release(scope, key, hash) }
+                        .onFailure { Log.warn("Failed to release protected-account reservation", it) }
+                }
+            }
+        }
+        val payload = objectMapper.writeValueAsString(result.toResponse())
+        idempotencyStore.save(scope, key, hash, status, payload, IdempotencyStore.DEFAULT_RECORD_TTL_SECONDS)
+        return Response.status(status).entity(payload).type(MediaType.APPLICATION_JSON).build()
+    }
+
+    companion object {
+        private const val ROOT = "/api/v1/protected-account-requests"
+
+        // ADR-0397 legal-operations roles (staff realms only).
+        const val LEGAL_INTAKE = "ROLE_LEGAL_INTAKE"
+        const val LEGAL_OFFICER = "ROLE_LEGAL_OFFICER"
+        const val LEGAL_APPROVER = "ROLE_LEGAL_APPROVER"
+        const val LEGAL_COUNSEL = "ROLE_LEGAL_COUNSEL"
+    }
+}
+
+/**
+ * The court notice is the evidence that makes the bank's duty arise, so only intake or counsel
+ * record it — never the officer who proposes. The domain also refuses recorder == maker/checker.
+ */
+private fun SecurityIdentity.requireNoticeRecorder() {
+    if (!hasRole(ProtectedAccountResource.LEGAL_INTAKE) && !hasRole(ProtectedAccountResource.LEGAL_COUNSEL)) {
+        throw ForbiddenException("a court notice is recorded by legal intake or counsel only")
+    }
+}
+
+/** Interactive staff token only — a machine principal never acts here, whatever its roles. */
+private fun SecurityIdentity.humanActor(): String {
+    if (!ServiceAccountIdentity.isHumanStaff(this)) {
+        throw ForbiddenException("protected-account actions require an interactive staff identity")
+    }
+    return principal.name
+}
+
+data class CreateProtectedAccountRequest(
+    val partyId: UUID? = null,
+    val debtorLegalName: String? = null,
+    val declaredNoOtherProtectedAccount: Boolean? = null,
+    val requestedOn: String? = null,
+    val enforcedAccountId: UUID? = null,
+    val courtNotice: CourtNoticeDto? = null,
+)
+
+data class CourtNoticeDto(
+    val reference: String? = null,
+    val receivedOn: String? = null,
+    val payerAccount: String? = null,
+    val enforcedAccount: String? = null,
+    val sourceMessageId: String? = null,
+) {
+    fun toInput() = CourtNoticeInput(
+        reference = requireNotNull(reference) { "courtNotice.reference is required" },
+        receivedOn = parseDate(receivedOn, "courtNotice.receivedOn"),
+        payerAccount = requireNotNull(payerAccount) { "courtNotice.payerAccount is required" },
+        enforcedAccount = requireNotNull(enforcedAccount) { "courtNotice.enforcedAccount is required" },
+        sourceMessageId = requireNotNull(sourceMessageId) { "courtNotice.sourceMessageId is required" },
+    )
+}
+
+data class ReasonDto(val reason: String? = null)
+
+data class WithdrawalDto(val reason: String? = null, val documentReference: String? = null)
+
+data class ProtectedAccountRequestResponse(
+    val id: UUID,
+    val partyId: UUID,
+    val status: String,
+    val declaredNoOtherProtectedAccount: Boolean,
+    val enforcedAccountId: UUID?,
+    val requestedOn: LocalDate,
+    val dueBy: LocalDate,
+    val operationalDueBy: LocalDate,
+    val courtNoticeReference: String?,
+    val courtNoticeReceivedOn: LocalDate?,
+    val courtNoticePayerAccount: String?,
+    val courtNoticeEnforcedAccount: String?,
+    val courtNoticeRecordedBy: String?,
+    val courtNoticeSourceMessageId: String?,
+    val courtNoticeVerification: String?,
+    val courtNoticeLate: Boolean,
+    val proposedBy: String?,
+    val approvedBy: String?,
+    val lastRejectionBy: String?,
+    val lastRejectionReason: String?,
+    val withdrawalRequestedBy: String?,
+    val withdrawalConfirmedBy: String?,
+    val withdrawalPending: Boolean,
+    val withdrawalReason: String?,
+    val withdrawalDocumentReference: String?,
+    val openedAccountId: UUID?,
+    val accountId: UUID?,
+    val establishedOn: LocalDate?,
+    val establishedLate: Boolean,
+    val duplicateOfAccountId: UUID?,
+    val duplicateDiscoveredAt: Instant?,
+    val courtsNotifyBy: LocalDate?,
+    val escalationReason: String?,
+)
+
+private fun parseDate(value: String?, field: String): LocalDate {
+    val raw = requireNotNull(value) { "$field is required" }
+    return requireNotNull(runCatching { LocalDate.parse(raw) }.getOrNull()) { "$field must be an ISO local date" }
+}
+
+private fun ProtectedAccountRequest.toResponse() = ProtectedAccountRequestResponse(
+    id = id,
+    partyId = partyId,
+    status = status.name,
+    declaredNoOtherProtectedAccount = declaredNoOtherProtectedAccount,
+    enforcedAccountId = enforcedAccountId,
+    requestedOn = requestedOn,
+    dueBy = dueBy,
+    operationalDueBy = operationalDueBy,
+    courtNoticeReference = courtNotice?.reference,
+    courtNoticeReceivedOn = courtNotice?.receivedOn,
+    courtNoticePayerAccount = courtNotice?.payerAccount,
+    courtNoticeEnforcedAccount = courtNotice?.enforcedAccount,
+    courtNoticeRecordedBy = courtNotice?.recordedBy,
+    courtNoticeSourceMessageId = courtNotice?.sourceMessageId,
+    courtNoticeVerification = courtNotice?.verification?.name,
+    courtNoticeLate = courtNoticeLate,
+    proposedBy = proposedBy,
+    approvedBy = approvedBy,
+    lastRejectionBy = lastRejection?.by,
+    lastRejectionReason = lastRejection?.reason,
+    withdrawalRequestedBy = withdrawal?.requestedBy ?: pendingWithdrawal?.by,
+    withdrawalConfirmedBy = withdrawal?.confirmedBy,
+    withdrawalPending = pendingWithdrawal != null,
+    withdrawalReason = withdrawal?.reason ?: pendingWithdrawal?.reason,
+    withdrawalDocumentReference = withdrawal?.documentReference ?: pendingWithdrawal?.documentReference,
+    openedAccountId = openedAccountId,
+    accountId = accountId,
+    establishedOn = establishedOn,
+    establishedLate = establishedLate,
+    duplicateOfAccountId = duplicateOfAccountId,
+    duplicateDiscoveredAt = duplicateDiscoveredAt,
+    courtsNotifyBy = courtsNotifyBy,
+    escalationReason = escalation?.reason?.name,
+)

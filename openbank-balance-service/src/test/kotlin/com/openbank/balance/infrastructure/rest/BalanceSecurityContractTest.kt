@@ -37,7 +37,7 @@ class BalanceSecurityContractTest {
     @Test
     fun `every balance endpoint is role-gated, never permit-all`() {
         val all = endpoints(BalanceResource::class.java) + endpoints(ReconciliationResource::class.java) +
-            endpoints(LowBalanceAlertResource::class.java)
+            endpoints(LowBalanceAlertResource::class.java) + endpoints(LegalFundsResource::class.java)
         assertThat(all).describedAs("expected to find HTTP endpoints by reflection").isNotEmpty
 
         all.forEach { m ->
@@ -71,5 +71,21 @@ class BalanceSecurityContractTest {
     fun `reconciliation re-run is restricted to operator and admin`() {
         val m = ReconciliationResource::class.java.declaredMethods.single { it.name == "run" }
         assertThat(rolesOf(m)).containsExactlyInAnyOrder("ROLE_OPERATOR", "ROLE_ADMIN")
+    }
+
+    @Test
+    fun `legal release keeps supervisor maker and approver checker roles separate`() {
+        val request = LegalFundsResource::class.java.declaredMethods.single { it.name == "requestRelease" }
+        val approve = LegalFundsResource::class.java.declaredMethods.single { it.name == "approveRelease" }
+        assertThat(rolesOf(request)).containsExactly("ROLE_LEGAL_SUPERVISOR")
+        assertThat(rolesOf(approve)).containsExactly("ROLE_LEGAL_APPROVER")
+    }
+
+    @Test
+    fun `legal machine integration endpoints keep the API role`() {
+        val apply = LegalFundsResource::class.java.declaredMethods.single { it.name == "applyProceedings" }
+        val authorize = LegalFundsResource::class.java.declaredMethods.single { it.name == "authorize" }
+        assertThat(rolesOf(apply)).containsExactly("ROLE_API")
+        assertThat(rolesOf(authorize)).containsExactly("ROLE_API")
     }
 }

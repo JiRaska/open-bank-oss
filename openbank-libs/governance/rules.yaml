@@ -771,8 +771,6 @@ change_requirements:
         reason: "ADR-0301 D1, first slice. wealth-service publishes the declared-holding lifecycle; the two things that will read it are the customer-edge net-worth composition (D2, issue #9772) and the affluent micro-segment (D7, issue #9774), and D7 is itself blocked on unbuilt ADR-0282 D6 machinery. ADR-0006 sequences producers before consumers (#1916), so a consumer written now would have nothing to do. Not the #889 class — the absence is the plan, not an oversight, and the publish side is genuinely live rather than dormant. Re-triage: remove this entry with the first consumer PR, which the gate requires in that direction too since a stale entry fails under --enforce. TRACKING (2026-10-17, #13168): #9774."
       - topic: "openbank.risk.limit.events"
         reason: "ADR-0313 D9, first slice. risk-engine emits risk.limit.early-warning.v1 / breach.v1 from its transactional outbox after the EOD snapshot; D9 routes them to alerting and to the responsible human, and neither consumer exists yet (the admin console reads the same statuses from GET /snapshots/{id}/limits meanwhile). ADR-0006 sequences producers before consumers (#1916). Not the #889 class: the absence is the plan and the producer is fully wired (KafkaTopic CR and Write ACL in openbank-infra/gitops/components/risk). Re-triage: remove this entry with the first consumer PR (#10896). TRACKING (2026-10-17, #13168): #10896."
-      - topic: "openbank.mcp.customer.tool-calls"
-        reason: "ADR-0384 D2, producer slice (#17985 replacement). mcp-service publishes one bounded mcp.customer.tool-call.v1 fact per customer-channel tools/call; analytics-sink adds the consumer, Read ACL and nested dead-letter-queue topic in #18438. ADR-0006 sequences producers before consumers. Whichever of this producer PR and #18438 merges second must rebase onto main and remove this entry; the gate fails a stale entry under --enforce. TRACKING: #16605."
       - topic: "openbank.referral.reward-requested.v1"
         reason: "#7190's outbox relay is producer-only for this topic: the consumer that would post the reward is ADR-0310 D2, which is Proposed and needs human approval of the money-path owner (billing-service) and the expense account before anything may consume it. The producer is fully wired (components/referral/kafka-topic.yaml, Write+Describe in kafka-referral-service-mtls.yaml). openbank.referral.qualified.v1, its sibling, left this list when loyalty-service began consuming it (ADR-0310 D3). Re-triage and remove with the first reward-posting consumer. TRACKING (2026-10-17, #13168): #13176."
       - topic: "openbank.referral.reward-outcome.v1"
@@ -1962,6 +1960,8 @@ step_up:
   acr: passkey-stepup
   actions:
     - catalog.publish-ir               # ADR-0352 §7 / ADR-0399 D1. Market activation joins when it exists.
+    - balance.legal.release.request    # ADR-0397 maker; shadow only until staff re-authentication is ready.
+    - balance.legal.release.approve    # ADR-0397 checker; shadow only until staff re-authentication is ready.
 
 # ---------------------------------------------------------------------------------------
 # Feature-flag flip governance (ADR-0067 follow-up, issue #419). The OPA PEP (rest.rego)
@@ -2355,7 +2355,8 @@ architecture:
   # baseline-ratcheted — grandfathered violations burn down as touched, any NEW
   # framework reference fails CI. Scope is every per-service */domain/* package PLUS
   # the whole openbank-libs-domain module and its ADR-0317 context modules
-  # (openbank-libs-lending, openbank-libs-iso20022, openbank-libs-finance, openbank-libs-fincrime); openbank-libs-runtime is module-exempt
+  # (openbank-libs-lending, openbank-libs-iso20022, openbank-libs-finance, openbank-libs-fincrime,
+  # openbank-libs-legal); openbank-libs-runtime is module-exempt
   # (shares the domain package string for its JPA converters but IS the framework
   # side of the ADR-0122 split). Both an `import` and a fully-qualified reference
   # count — #3670 hid `jakarta.interceptor.InterceptorBinding` in the second form,
@@ -4153,6 +4154,16 @@ authz:
     ROLE_SUPERVISOR:
       grant:
         - balance.overdraftLimit
+    # ADR-0397: maker/checker release of a permitted legal debit that never booked. These are the
+    # only legal grants: integration apply/authorize and Ledger inspection/permit/revocation stay
+    # ungranted until their verified callers are provisioned. Base rest.rego excludes machines
+    # from matrix grants and balance_rest_ext.rego adds an explicit machine veto.
+    ROLE_LEGAL_SUPERVISOR:
+      grant:
+        - balance.legal.release.request
+    ROLE_LEGAL_APPROVER:
+      grant:
+        - balance.legal.release.approve
     ROLE_LENDING_OFFICER:
       grant:
         - lending.create
@@ -5133,6 +5144,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
       - "src/main/kotlin/com/openbank/account/application/usecase/SavingsProposalService.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/BalanceServiceClient.kt"
+      - "src/main/kotlin/com/openbank/account/infrastructure/client/LegalProcessCourtNoticeAdapter.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/PartyDirectoryClient.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/PassportCommitmentAdapter.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/ProductCatalogClient.kt"
@@ -5150,6 +5162,7 @@ security_sensitive_paths:
   openbank-balance-service:
     auth_crypto_payment:
       - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerBranchBooksClient.kt"
+      - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerRestrictionPermitClient.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"

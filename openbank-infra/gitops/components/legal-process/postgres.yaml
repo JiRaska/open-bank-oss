@@ -1,0 +1,45 @@
+# Statutory evidence database. The Pod Identity association must be merged and applied first;
+# only a later GitOps change may remove the exemption and enable barmanObjectStore backups.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: legal-process-db
+  namespace: legal-process
+  annotations:
+    open-bank.tech/backup-exempt-reason: Pre-publication only; enable backups after the Pod Identity association is merged and applied.
+spec:
+  instances: 2
+  primaryUpdateMethod: switchover
+  primaryUpdateStrategy: unsupervised
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector: {matchLabels: {cnpg.io/cluster: legal-process-db}}
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6
+  storage: {storageClass: gp3, size: 10Gi}
+  resources:
+    requests: {cpu: 150m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  postgresql:
+    parameters: {wal_keep_size: "64MB"}
+  bootstrap:
+    initdb: {database: openbank_legal_process, owner: openbank}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: legal-process-db-metrics
+  namespace: legal-process
+  labels: {cnpg.io/cluster: legal-process-db}
+spec:
+  selector:
+    matchLabels: {cnpg.io/cluster: legal-process-db, cnpg.io/podRole: instance}
+  podMetricsEndpoints:
+    - port: metrics
+      relabelings:
+        - {targetLabel: job, replacement: legal-process/legal-process-db}

@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.37.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.36.0...admin-ui-v4.37.0) (2026-12-10)
+
+
+### Features
+
+* **analytics-sink:** consume customer MCP warehouse history ([#18438](https://github.com/JiRaska/open-bank-oss/issues/18438)) ([e04451d](https://github.com/JiRaska/open-bank-oss/commit/e04451dad67918afa29da0885d38d89667ccaf91))
+
+## [4.36.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.35.1...admin-ui-v4.36.0) (2026-12-09)
+
+
+### Features
+
+* **regulatory-watcher:** enable regulatory-obligations-watcher via the fetch broker (ADR-0387 S4) ([#16829](https://github.com/JiRaska/open-bank-oss/issues/16829)) ([cf830c4](https://github.com/JiRaska/open-bank-oss/commit/cf830c4cef1d83de524ce0c20567a276ca5fcfc2))
+
 ## [4.35.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.35.0...admin-ui-v4.35.1) (2026-12-09)
 
 

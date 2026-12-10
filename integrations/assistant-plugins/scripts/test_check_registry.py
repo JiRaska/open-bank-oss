@@ -12,7 +12,7 @@ def source(schema):
     ).associateBy { it.definition.name }
     fun list() = tools.values
     private fun proposeSchema(): Map<String, Any> = schema(emptyMap(), emptyList())
-    private fun toolAvailable(tool: String, connectionBound: Boolean, hosted: Boolean): Boolean {
+    private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean {
         if (!connectionBound) return true
         return when (tool) {
             "sample" -> true

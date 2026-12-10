@@ -616,3 +616,55 @@ one, balance's server-only TLS calls are admitted exactly as before, and the ope
 calls are outside the MCP-only operations covered by the pinned-certificate check.
 No new caller of balance, no new privilege, credential or event. Rollback: revert the Delegation
 change; this service needs no change in either direction.
+
+## 2026-12-08 — Protected funds and Balance-funded Ledger permits (ADR-0397)
+
+**What changed.** Balance owns legal-attachment amounts (CZ o.s.r. §§304b, 307, 309): the one-off
+protected allowance, effective-dated verified pack parameters, highest-balance account selection,
+delivery-day priority with same-day pro-rata shares, and remittance dates. The API accepts
+revisioned proceedings snapshots and authorises one exact Ledger posting. V18 retains protected
+allowances, proceedings, attached accounts and disbursements as guarded evidence rows.
+
+**Spoofing / elevation.** `balance.legal.apply` and `balance.legal.authorize` deliberately have no
+OPA grant: their legal-process and payment-initiator machine identities are not provisioned, and
+no Ledger inspection/permit/revocation grant is added here. With OPA enforced these integration
+routes stay unavailable until those identities and grants land separately. The authenticated
+principal, never a request-body field, is the recorded actor. Maker/checker release is different:
+a human `ROLE_LEGAL_SUPERVISOR` may request and a different human `ROLE_LEGAL_APPROVER` may approve.
+Those are their only new grants; base OPA excludes machines from matrix decisions and Balance also
+vetoes machines explicitly. ADR-0399 step-up remains shadow, not enforcement.
+
+**Tampering / repudiation.** Balance validates that the exact posting has the request transaction
+id, debits only the requested amount from the attached pocket, and—for a remittance—credits only
+the immutable creditor account. It stores the canonical SHA-256 and rejects changed transaction-id
+replays across pocket, currency, amount, kind, proceedings, posting or actor. Permits are rebuilt
+from stored evidence. Evidence rows cannot be deleted and status only advances.
+
+**Fail-closed concurrency and release.** Decisions run under a per-debtor advisory lock and recheck
+the balance version; RESERVING amounts close the decision/hold gap. A failed first permit request
+may void only its own new record, never a replay. A PERMITTED debit remains held after expiry until
+maker/checker approval. Ledger revocation answers from the journal first: BOOKED and OPEN leave
+the hold untouched. Only REVOKED or NONE permits release. Both outcomes leave an immutable Ledger
+revocation tombstone, so a later posting of the released transaction cannot book even if legal
+enforcement is subsequently disabled or the pocket is unenrolled. The scheduler never releases;
+it publishes `openbank_balance_legal_permit_overdue_unbooked` and logs overdue transactions.
+
+**Creditor priority and privacy.** Remittance entitlement uses the gross pocket pool (seizable now
+plus amounts already remitted), delivery-day rank and same-day pro-rata allocation, less what each
+proceedings already received here. Re-asking cannot increase a share and protected funds are never
+remitted. A second debtor on an attached pocket is refused so the per-debtor lock remains
+sufficient. Stored proceedings data is limited to ids, dates and amounts; no legal reason codes or
+creditor identities are stored.
+
+**Residual risks / activation constraints.**
+- A delivery date with no covering verified period uses the nearest verified value, including the
+  earliest verified value before the first period, and marks the allowance provisional. The gauge
+  and `BalanceLegalParameterProvisional` keep the gap visible. Once verified data arrives the sweep
+  settles upward only; V18 prevents lowering protection.
+- Highest balance is evaluated on the allowance's first use and fixed thereafter, with lowest
+  account id breaking ties. Whether statute instead fixes that choice at order delivery remains an
+  open legal question.
+- Remittance dates are calendar days, only CZK is supported, and remittance without an internal
+  creditor account is refused pending an outbound-payment design.
+- Rollback disables new Balance wiring and Ledger legal enforcement before removing callers. Keep
+  Balance evidence rows and Ledger journals, revocations and tombstones; do not rewrite history.

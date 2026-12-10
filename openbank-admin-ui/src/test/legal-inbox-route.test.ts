@@ -54,6 +54,33 @@ describe('legal inbox BFF', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer operator-token')
     expect(JSON.parse(String(init.body))).toEqual({ team: 'LEGAL_REVIEW_CZ', expectedRevision: 3 })
   })
+  it('relays only the debtor and expected revision for a court-notice attestation', async () => {
+    vi.stubEnv('LEGAL_PROCESS_SERVICE_URL', 'http://legal.test')
+    const fetchMock = vi.fn(async () => new Response('{"status":"ok"}', { status: 200 })); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_LEGAL_INTAKE'])
+    const { POST } = await import('@/app/api/legal-inbox/[[...segments]]/route')
+    const debtor = '7a1c85f0-74c2-4f9d-b4b2-9f44df53db01'
+    const res = await POST(post(`/${ID}/court-notice-attestation`, {
+      debtorPartyId: debtor, expectedRevision: 2, extra: 'dropped',
+    }), ctx([ID, 'court-notice-attestation']))
+    expect(res.status).toBe(200)
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe(`http://legal.test/api/v1/legal-inbox/${ID}/court-notice-attestation`)
+    expect(JSON.parse(String(init.body))).toEqual({ debtorPartyId: debtor, expectedRevision: 2 })
+  })
+  it('rejects a malformed attestation and denies it without intake', async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
+    const { POST } = await import('@/app/api/legal-inbox/[[...segments]]/route')
+    as(['ROLE_LEGAL_OFFICER'])
+    expect((await POST(post(`/${ID}/court-notice-attestation`, {
+      debtorPartyId: ID, expectedRevision: 0,
+    }), ctx([ID, 'court-notice-attestation']))).status).toBe(403)
+    as(['ROLE_LEGAL_INTAKE'])
+    for (const body of [{ debtorPartyId: 'not-a-uuid', expectedRevision: 0 }, { debtorPartyId: ID, expectedRevision: -1 }]) {
+      expect((await POST(post(`/${ID}/court-notice-attestation`, body), ctx([ID, 'court-notice-attestation']))).status).toBe(400)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
   it('refuses a cross-origin or origin-less write from intake', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
     as(['ROLE_LEGAL_INTAKE'])

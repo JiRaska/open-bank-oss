@@ -767,3 +767,45 @@ controls:
     status: enforced
     evidence_refs:
       - { kind: test, ref: "openbank-tax-reporting-service/src/test/kotlin/com/openbank/tax/infrastructure/returns/crsfatca/CrsFatcaReturnDataAdapterTest.kt" }
+  # ADR-0395 legal process (exekuce / součinnost). Design only: the CZ jurisdiction pack maps
+  # each requirement to these ids; nothing executes them yet.
+  - id: legal-order-enforcement
+    title: "Account attachment orders: blocking, priority and payout timing"
+    category: "Legal process"
+    frameworks: [CNB]
+    references: ["o.s.ř. §304–§309"]
+    evidence: "Design contract only: CZ pack requirements validated by the legal-process-contracts gate; no runtime enforcement exists."
+    status: planned
+    evidence_refs:
+      - { kind: adr, ref: "0395" }
+      - { kind: gate, ref: "legal-process-contracts" }
+  - id: protected-funds
+    title: "Protected funds: one-off unseizable amount and protected account"
+    category: "Legal process"
+    frameworks: [CNB]
+    references: ["o.s.ř. §304b–§304e"]
+    evidence: "Design contract only; dated subsistence-minimum parameters in the CZ pack. No runtime protection exists."
+    status: planned
+    evidence_refs:
+      - { kind: adr, ref: "0395" }
+      - { kind: gate, ref: "legal-process-contracts" }
+  - id: legal-disclosure-scope
+    title: "Lawful disclosure to authorised requesters without tipping-off"
+    category: "Legal process"
+    frameworks: [CNB, AMLD, GDPR]
+    references: ["zákon č. 21/1992 Sb. §38", "zákon č. 253/2008 Sb.", "trestní řád §8"]
+    evidence: "Design contract only; the authorised-requester list in the CZ pack is unverified."
+    status: planned
+    evidence_refs:
+      - { kind: adr, ref: "0395" }
+      - { kind: gate, ref: "legal-process-contracts" }
+  - id: legal-capacity-authority
+    title: "Legal capacity and representative authority for account disposal"
+    category: "Legal process"
+    frameworks: [CNB]
+    references: ["zákon č. 89/2012 Sb. §31, §64"]
+    evidence: "Design contract only; no runtime capacity check exists."
+    status: planned
+    evidence_refs:
+      - { kind: adr, ref: "0395" }
+      - { kind: gate, ref: "legal-process-contracts" }

@@ -452,8 +452,9 @@ markers. Entries recorded before this section adopted fragments follow the block
   API routes continue to authenticate with the existing bearer and service-account checks.
   **Rollout:** the owner verifies the actual Keycloak authority certificate chain before the
   listener change ships. Balance uses server-only TLS. After the listener and MCP ingress have
-  been verified and the new MCP client certificate is ready, a separate GitOps change switches the
-  MCP client to HTTPS. A full day of successful traffic with no potential refusals gates enforcement
+  been verified and the new MCP client certificate is ready, the separate client-switch phase
+  mounts that identity and switches the MCP client to HTTPS. The guard stays in `report`; a full
+  day of successful traffic with no potential refusals gates the later enforcement change
   (runbook `docs/runbooks/mcp-transport-mtls-cutover.md`).
   **Residual:** shared-CA issuance leaves the SAN pin dependent on certificate issuer policy.
   The bearer and service-account checks continue to enforce request identity. A dedicated issuer
@@ -901,9 +902,11 @@ execution boundaries.
 
 The hosted status read is machine-authenticated under a separate MCP-only OPA action.
 It checks the approved connection and the original active proposal grant, matching party,
-client, connection, grant ID and source account. Unknown proposals and out-of-scope
-proposals return the same response. One query checks that the original grant still covers
-the source account while reading lifecycle metadata. It does not load the payment instruction.
+client, connection, grant ID and source account. Bearer-hosted reads require a stored null
+DPoP thumbprint; combined DPoP reads require the exact non-null thumbprint, and neither form
+can substitute for the other. Unknown proposals and out-of-scope proposals return the same
+response. One query checks that the original grant still covers the source account while
+reading lifecycle metadata. It does not load the payment instruction.
 Only the proposal ID, effective lifecycle status and
 expiry are returned. The read never writes a transition or triggers payment execution.
 An EXECUTED status acknowledges execution and conveys no settlement guarantee.
@@ -916,7 +919,19 @@ An assistant may save a pending transfer only through the machine-authenticated 
 
 The resolver reads the account only when MCP explicitly requests its type or identifiers and the active grant includes account details. It verifies the account ID and owner and returns an allowlisted personal account type. When identifiers were requested, it validates the authoritative IBAN and derives its BBAN using the shared account-number model. It omits details for a mismatched or unavailable record. A malformed IBAN yields no identifiers. Labels, owners and other account fields are excluded.
 
-## Independent hosted MCP balance consent
+## Independent hosted MCP consent
+
+The authority binds the signed lifecycle to the exact bank client, DPoP key, original
+scope set and selection presented in the SCA challenge. The combined profile requires
+balance access on every selected account and proposal access on at least one. Only
+explicitly selected accounts grant proposal or account-detail access. Every proposal
+requires a separate payment SCA to move funds. Rotating a new credential updates the
+stored last-use timestamp atomically, retaining its original 90-day deadline. Every new
+activation of either hosted profile requires the explicit 30-day idle timeout. The no-idle
+exception applies only to independent read-only families already stored before V66; it is
+not an activation mode and cannot be used to create a new family. A family idle for 30 days
+cannot rotate. Earlier balance-only credentials retain their original lifetime and can never
+acquire proposals by refreshing.
 
 The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.
 
@@ -950,6 +965,15 @@ humans must fill the current quorum and office slots. Each receipt can commit on
 actor, challenge and payload. PostgreSQL locks the operation and grant, and writes signatures,
 provenance and the lifecycle event in one transaction. Collection defaults to disabled.
 
+## 2026-12-09 — MCP client transport switch (ADR-0383 D3)
+
+The separate client-switch phase moves mcp-service's grant, activity and proposal calls to this
+service's HTTPS listener with the dedicated pinned client identity. Existing bearer authorization
+is unchanged and the guard remains in `report` mode. Other callers and the plaintext listener are
+unchanged. A missing client Secret, failed certificate verification or unavailable HTTPS endpoint
+fails the MCP call without a plaintext fallback. Enforcement remains a later change gated by a
+full day of successful guarded traffic and zero potential refusals; rollback first keeps `report`
+mode and then restores the previous client configuration.
 
 ## 2026-12-08 — Proposal approval fraud evidence (ADR-0384)
 

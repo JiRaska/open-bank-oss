@@ -856,6 +856,19 @@
       "exception": null
     },
     {
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Flegal-process%2Flegal-process-service.yaml:Deployment%2Flegal-process-service%20%2F%20legal-process-service:default",
+      "kind": "verifier-pin",
+      "realm": null,
+      "signer": "bank",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/legal-process/legal-process-service.yaml",
+      "subject": "Deployment/legal-process-service / legal-process-service (env)",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null
+    },
+    {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Flending%2Flending-service.yaml:Rollout%2Flending-service%20%2F%20lending-service:default",
       "kind": "verifier-pin",
       "realm": null,
