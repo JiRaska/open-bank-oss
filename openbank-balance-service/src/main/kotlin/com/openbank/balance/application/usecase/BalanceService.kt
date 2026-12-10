@@ -190,6 +190,9 @@ class BalanceService(
         val hold = holdRepo.findById(cmd.holdId)
             ?: throw HoldNotFoundException("Hold ${cmd.holdId} not found")
         if (hold.releasedAt != null) return hold
+        require(hold.reason !in LegalFundsService.LEGAL_HOLD_REASONS || cmd.legalWorkflow) {
+            "legal holds require booked settlement or the legal maker-checker workflow"
+        }
 
         val balance = balanceRepo.findByAccountIdAndCurrency(hold.accountId, hold.currency)
             ?: throw BalanceNotFoundException("Balance not found")
