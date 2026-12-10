@@ -192,6 +192,16 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
         self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")
         self.assertNotIn("OPENBANK_OUTBOX_DISPATCH_ENABLED", api_env)
 
+    def test_committed_workers_match_renderer_for_current_api_template(self):
+        expected = []
+        for digest, legacy in ((self.legacy_digest, True), (self.candidate_digest, False)):
+            expected.extend(renderer.render(
+                copy.deepcopy(self.rollout),
+                f"{self.registry}@sha256:{digest}",
+                legacy=legacy,
+            ))
+        self.assertEqual(self.worker_documents, expected)
+
     def test_worker_yaml_has_no_aliases_for_security_inventory(self):
         text = (self.repo / "openbank-infra/gitops/components/payments" /
                 "transaction-temporal-workers.yaml").read_text(encoding="utf-8")
