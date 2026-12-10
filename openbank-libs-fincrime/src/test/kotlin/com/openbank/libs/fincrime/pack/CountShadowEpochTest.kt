@@ -155,6 +155,24 @@ class CountShadowEpochTest {
     }
 
     @Test
+    fun `an old reader cannot silently accept a dual envelope`() {
+        val (baseline, candidate) = fixtures(PackDomain.AML)
+        val replay = CountShadowReplay.evidence(baseline, candidate, cases)
+        val epoch = epoch(replay)
+        val dual = SignedCountShadowEpoch(
+            epoch,
+            Base64.getEncoder().encodeToString(sign(epoch)),
+            Base64.getEncoder().encodeToString(signMlDsa(epoch)),
+        )
+        val dualJson = ObjectMapper().createObjectNode()
+            .put("signature", dual.signature)
+            .put("mlDsaSignature", dual.mlDsaSignature)
+        val oldReaderEnvelope = SignedCountShadowEpoch(epoch, dualJson["signature"].asText())
+        assertThat(oldReaderEnvelope.mlDsaSignature).isNull()
+        assertThat(oldReaderEnvelope.digest).isNotEqualTo(dual.digest)
+    }
+
+    @Test
     fun `a present but invalid ML-DSA half is rejected even when Ed25519 is valid`() {
         val (baseline, candidate) = fixtures(PackDomain.FRAUD)
         val replay = CountShadowReplay.evidence(baseline, candidate, cases)
