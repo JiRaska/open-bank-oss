@@ -8,15 +8,15 @@ import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
 import java.time.Instant
 import java.util.UUID
-import jakarta.enterprise.inject.Any as AnyQualifier
 
 /**
  * ADR-0374: a domestic payment parked by payment admission reports HELD. The projection's status
@@ -31,8 +31,8 @@ import jakarta.enterprise.inject.Any as AnyQualifier
 @QuarkusTestResource(ContextMessagingTestResource::class)
 class HeldDomesticPaymentProjectionIT {
     @Inject
-    @AnyQualifier
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Test
     fun `a held domestic payment is projected as a stage and its case request is not a lifecycle event`() {
@@ -40,13 +40,13 @@ class HeldDomesticPaymentProjectionIT {
         val payments = connector.source<String>("domestic-payment-events-in")
         payments.runOnVertxContext(true)
 
-        payments.send(lifecycle(paymentId, 1, "RECEIVED"))
-        payments.send(
+        payments.deliver(lifecycle(paymentId, 1, "RECEIVED"))
+        payments.deliver(
             """{"eventType":"PAYMENT_HELD","sourceService":"domestic-payment","paymentId":"$paymentId",""" +
                 """"aggregateRevision":2,"occurredAt":"${NOW.plusSeconds(2)}"}""",
         )
-        payments.send(lifecycle(paymentId, 2, "HELD"))
-        payments.send(lifecycle(paymentId, 3, "VALIDATED"))
+        payments.deliver(lifecycle(paymentId, 2, "HELD"))
+        payments.deliver(lifecycle(paymentId, 3, "VALIDATED"))
 
         await { projected("event_key = ?", "domestic-payment:$paymentId:3") == 1 }
         assertThat(projected("event_key = ?", "domestic-payment:$paymentId:2"))

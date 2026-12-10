@@ -60,26 +60,26 @@ quarkus:
     messaging:
       outgoing:
         context-audit-commitments-out:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
       incoming:
         aml-case-evidence-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
         delegation-history-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
         dispute-events-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
         ict-incident-events-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
         domestic-payment-events-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
         transaction-events-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
         ledger-events-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
         clearing-events-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
         sepa-payment-events-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
 
 mp:
   messaging:

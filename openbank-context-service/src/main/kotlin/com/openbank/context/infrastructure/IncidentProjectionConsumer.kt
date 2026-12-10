@@ -215,7 +215,8 @@ class IncidentProjectionConsumer(
         val occurredAt = Instant.parse(root.text("occurredAt"))
         val detectedAt = Instant.parse(incident.text("detectedAt"))
         val servicesNode = incident.path("affectedServices")
-        val services = servicesNode.takeIf { it.isArray }?.map { it.asText().trim() }.orEmpty()
+        val services: List<String> = servicesNode.takeIf { it.isArray }
+            ?.asSequence()?.map { it.asText().trim() }?.toList().orEmpty()
         require(
             runCatching { UUID.fromString(id) }.isSuccess &&
                 compatibilityVersion > 0 &&

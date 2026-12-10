@@ -16,8 +16,8 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.smallrye.mutiny.coroutines.asUni
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
-import io.smallrye.reactive.messaging.memory.InMemorySource
+import io.smallrye.reactive.messaging.memory.TestIncoming
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +25,7 @@ import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasEntry
 import org.junit.jupiter.api.Test
@@ -34,7 +35,6 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
-import jakarta.enterprise.inject.Any as AnyQualifier
 
 @QuarkusTest
 @QuarkusTestResource(
@@ -44,8 +44,8 @@ import jakarta.enterprise.inject.Any as AnyQualifier
 @QuarkusTestResource(ContextMessagingTestResource::class)
 class ContextApiIT {
     @Inject
-    @AnyQualifier
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Inject
     lateinit var assignmentAdministration: AssignmentAdministrationService
@@ -110,17 +110,17 @@ class ContextApiIT {
         listOf(source, payments, transactions, ledger, clearing, sepaReturns)
             .forEach { it.runOnVertxContext(true) }
 
-        repeat(2) { source.send(payload) }
-        source.send(complaintEvent(complaintId, reference, accountId, transactionId, disputeId, version - 1))
+        repeat(2) { source.deliver(payload) }
+        source.deliver(complaintEvent(complaintId, reference, accountId, transactionId, disputeId, version - 1))
         val clearingItemId = sendRailEvidence(clearing, sepaReturns, transactionId, reversalId)
         sendPaymentLifecycle(payments, transactionId)
         val bookingTransactionId = UUID.randomUUID()
         val journalId = UUID.randomUUID()
         val reversalJournalId = UUID.randomUUID()
-        ledger.send(ledgerPostedEvent(journalId, bookingTransactionId))
-        ledger.send(ledgerPostedEvent(reversalJournalId, reversalId))
-        transactions.send(transactionInitiatedEvent(bookingTransactionId, transactionId))
-        transactions.send(transactionReversalEvent(reversalId, bookingTransactionId))
+        ledger.deliver(ledgerPostedEvent(journalId, bookingTransactionId))
+        ledger.deliver(ledgerPostedEvent(reversalJournalId, reversalId))
+        transactions.deliver(transactionInitiatedEvent(bookingTransactionId, transactionId))
+        transactions.deliver(transactionReversalEvent(reversalId, bookingTransactionId))
         assertProjectionState(
             reference,
             transactionId,
@@ -169,7 +169,7 @@ class ContextApiIT {
         val source = connector.source<String>("sepa-payment-events-in")
         source.runOnVertxContext(true)
 
-        source.send(payload)
+        source.deliver(payload)
 
         awaitCount("context_projection_events", "aggregate_ref", "return-evidence:sepa:$paymentId:4", 1)
         assertThat(count("context_nodes", "node_key = ?", "reversal-transaction:$reversalId")).isZero()
@@ -251,8 +251,8 @@ class ContextApiIT {
         val source = connector.source<String>("ict-incident-events-in")
         source.runOnVertxContext(true)
         val version = NOW.epochSecond * 1_000_000_000 + NOW.nano
-        source.send(incidentEvent(incidentId, version, listOf("ledger-service", "payment-service")))
-        source.send(incidentEvent(incidentId, version + 1, listOf("ledger-service"), status = "CONTAINED"))
+        source.deliver(incidentEvent(incidentId, version, listOf("ledger-service", "payment-service")))
+        source.deliver(incidentEvent(incidentId, version + 1, listOf("ledger-service"), status = "CONTAINED"))
 
         awaitCount("context_projection_events", "aggregate_ref", "incident:$incidentId", 2)
         assertThat(count("context_edges", "from_key = ?", "incident:$incidentId")).isEqualTo(1)
@@ -606,21 +606,21 @@ class ContextApiIT {
             """"occurredAt":"${NOW.plusSeconds(revision)}"}"""
     }
 
-    private fun sendPaymentLifecycle(source: InMemorySource<String>, paymentId: UUID) {
-        source.send(domesticPaymentEvent(paymentId, 1, "RECEIVED"))
-        source.send(domesticPaymentEvent(paymentId, 2, "SENT_TO_CLEARING"))
-        source.send(domesticPaymentEvent(paymentId, 3, "RETURNED"))
-        source.send(domesticPaymentEvent(paymentId, 3, "RETURNED"))
+    private fun sendPaymentLifecycle(source: TestIncoming<String>, paymentId: UUID) {
+        source.deliver(domesticPaymentEvent(paymentId, 1, "RECEIVED"))
+        source.deliver(domesticPaymentEvent(paymentId, 2, "SENT_TO_CLEARING"))
+        source.deliver(domesticPaymentEvent(paymentId, 3, "RETURNED"))
+        source.deliver(domesticPaymentEvent(paymentId, 3, "RETURNED"))
     }
 
     private fun sendRailEvidence(
-        clearing: InMemorySource<String>,
-        sepaReturns: InMemorySource<String>,
+        clearing: TestIncoming<String>,
+        sepaReturns: TestIncoming<String>,
         paymentId: UUID,
         reversalId: UUID,
     ): UUID = UUID.randomUUID().also { itemId ->
-        clearing.send(clearingItemSettledEvent(itemId, UUID.randomUUID(), paymentId))
-        sepaReturns.send(sepaReturnedEvent(paymentId, reversalId))
+        clearing.deliver(clearingItemSettledEvent(itemId, UUID.randomUUID(), paymentId))
+        sepaReturns.deliver(sepaReturnedEvent(paymentId, reversalId))
     }
 
     private fun seedUnrelatedComplaint(paymentId: UUID): String =
@@ -708,7 +708,7 @@ class ContextApiIT {
 }
 
 class ContextMessagingTestResource : QuarkusTestResourceLifecycleManager {
-    override fun start(): Map<String, String> = InMemoryConnector.switchIncomingChannelsToInMemory(
+    override fun start(): Map<String, String> = TestingConnector.switchIncomingChannelsToTesting(
         "aml-case-evidence-in",
         "delegation-history-in",
         "dispute-events-in",
@@ -720,5 +720,5 @@ class ContextMessagingTestResource : QuarkusTestResourceLifecycleManager {
         "sepa-payment-events-in",
     ) + mapOf("openbank.context.require-strict-revisions" to "true")
 
-    override fun stop() = InMemoryConnector.clear()
+    override fun stop() = TestingConnector.clear()
 }

@@ -5,15 +5,15 @@ import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
 import java.time.Instant
 import java.util.UUID
-import jakarta.enterprise.inject.Any as AnyQualifier
 
 @QuarkusTest
 @QuarkusTestResource(
@@ -23,8 +23,8 @@ import jakarta.enterprise.inject.Any as AnyQualifier
 @QuarkusTestResource(ContextMessagingTestResource::class)
 class ContextNodeConcurrencyIT {
     @Inject
-    @AnyQualifier
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Test
     fun `concurrent ledger placeholders and transaction evidence retain both projections`() {
@@ -39,11 +39,11 @@ class ContextNodeConcurrencyIT {
             val journalId = UUID.randomUUID()
             // Separate channels run concurrently and insert the same natural-key node.
             if (index % 2 == 0) {
-                ledger.send(ledgerPostedEvent(journalId, transactionId))
-                transactions.send(transactionInitiatedEvent(transactionId, paymentId))
+                ledger.deliver(ledgerPostedEvent(journalId, transactionId))
+                transactions.deliver(transactionInitiatedEvent(transactionId, paymentId))
             } else {
-                transactions.send(transactionInitiatedEvent(transactionId, paymentId))
-                ledger.send(ledgerPostedEvent(journalId, transactionId))
+                transactions.deliver(transactionInitiatedEvent(transactionId, paymentId))
+                ledger.deliver(ledgerPostedEvent(journalId, transactionId))
             }
 
             val key = "booking-transaction:$transactionId"
@@ -53,7 +53,7 @@ class ContextNodeConcurrencyIT {
             assertThat(stringValue("context_nodes", "source_system", "node_key", key))
                 .isEqualTo("transaction-service")
             val rowId = stringValue("context_nodes", "node_row_id", "node_key", key)
-            transactions.send(transactionInitiatedEvent(transactionId, paymentId, version = 1))
+            transactions.deliver(transactionInitiatedEvent(transactionId, paymentId, version = 1))
             awaitCount("context_projection_events", "aggregate_ref", key, 2)
             assertThat(stringValue("context_nodes", "node_row_id", "node_key", key)).isEqualTo(rowId)
             assertThat(count("context_nodes", "node_key = ? AND source_version = 1", key)).isEqualTo(1)

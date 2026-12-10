@@ -13,7 +13,7 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.uni
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,8 +43,8 @@ class ContextAuditCommitmentRelayIT {
     @Inject lateinit var mapper: ObjectMapper
 
     @Inject
-    @Connector("smallrye-in-memory")
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Test
     fun `committed read audit relays only a digest and marks the row sent`() {
@@ -67,7 +67,7 @@ class ContextAuditCommitmentRelayIT {
             relay.dispatch()
         }
 
-        val messages = connector.sink<String>("context-audit-commitments-out").received()
+        val messages = connector.sink<String>("context-audit-commitments-out").sent()
         assertThat(messages).hasSize(1)
         val message = messages.single() as Message<String>
         val node = mapper.readTree(message.payload)

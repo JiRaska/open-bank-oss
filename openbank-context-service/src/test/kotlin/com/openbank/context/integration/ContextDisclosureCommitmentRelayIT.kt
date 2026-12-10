@@ -15,7 +15,7 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.uni
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,8 +45,8 @@ class ContextDisclosureCommitmentRelayIT {
     @Inject lateinit var mapper: ObjectMapper
 
     @Inject
-    @Connector("smallrye-in-memory")
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Test
     fun `disclosure is exported as a minimized commitment after atomic local write`() {
@@ -75,7 +75,7 @@ class ContextDisclosureCommitmentRelayIT {
             relay.dispatch()
         }
 
-        val messages = connector.sink<String>("context-audit-commitments-out").received()
+        val messages = connector.sink<String>("context-audit-commitments-out").sent()
         assertThat(messages).hasSize(1)
         val message = messages.single() as Message<String>
         val node = mapper.readTree(message.payload)

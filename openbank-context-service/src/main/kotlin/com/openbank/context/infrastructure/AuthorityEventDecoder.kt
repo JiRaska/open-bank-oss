@@ -50,10 +50,10 @@ class AuthorityEventDecoder(private val mapper: ObjectMapper) {
         require(capabilities.isMissingNode || capabilities.isArray && capabilities.size() <= MAX_CAPABILITIES) {
             "invalid authority capabilities"
         }
-        return capabilities.map {
+        return capabilities.asSequence().map {
             require(it.isTextual && it.asText().matches(SAFE_ENUM)) { "invalid authority capability" }
-            it.asText()
-        }.distinct().sorted()
+            requireNotNull(it.asText())
+        }.distinct().sorted().toList()
     }
 
     private fun approvals(root: JsonNode): Int? {
