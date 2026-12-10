@@ -47,7 +47,7 @@ describe('summarize', () => {
     expect(s).toEqual({
       externalBankSigned: 2, externalBankSignedEc: 1, externalEcPercent: 50,
       externalExceptions: 1, internalExceptions: 1, unpinnedVerifiers: 1,
-      pqDual: 0, pqPendingDual: 0, pqClassicalException: 0, pqPendingIssuer: 6, pqUnclassified: 0,
+      pqDual: 0, pqPendingDual: 0, pqSymmetric: 0, pqClassicalException: 0, pqPendingIssuer: 6, pqUnclassified: 0,
     })
   })
 
@@ -104,7 +104,7 @@ describe('the committed derived inventory', () => {
   it('gives EVERY row a post-quantum status, and a counterparty + review date to every classical exception (ADR-0403)', () => {
     expect(inv.entries.filter((e) => !e.pqStatus)).toEqual([])
     for (const e of inv.entries) {
-      expect(['dual', 'pending-dual', 'classical-exception', 'pending-issuer']).toContain(e.pqStatus)
+      expect(['dual', 'pending-dual', 'classical-exception', 'pending-issuer', 'symmetric']).toContain(e.pqStatus)
       // Tokens wait for the issuer (D7); only in-code signers can be anything else.
       if (e.kind !== 'code-signer') expect(e.pqStatus).toBe('pending-issuer')
     }
@@ -117,6 +117,8 @@ describe('the committed derived inventory', () => {
       expect(e.pq?.issue).toMatch(/^#\d+$/)
       expect(e.pq?.reviewDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     }
+    // symmetric is only ever HMAC (the CI gate enforces it; this pins the baked artefact too)
+    for (const e of inv.entries.filter((x) => x.pqStatus === 'symmetric')) expect(e.family).toBe('HMAC')
     for (const e of inv.entries.filter((x) => x.pqStatus === 'dual')) expect(e.pq?.evidence).toBeTruthy()
   })
 
@@ -127,7 +129,7 @@ describe('the committed derived inventory', () => {
     expect(all.externalEcPercent).toBe(withoutCode.externalEcPercent)
     expect(all.pqUnclassified).toBe(0)
     // Every row has exactly one status, so the buckets partition the inventory whatever mix ships.
-    expect(all.pqDual + all.pqPendingDual + all.pqClassicalException + all.pqPendingIssuer).toBe(inv.entries.length)
+    expect(all.pqDual + all.pqPendingDual + all.pqSymmetric + all.pqClassicalException + all.pqPendingIssuer).toBe(inv.entries.length)
   })
 
   it('carries no key material or Secret reference', () => {

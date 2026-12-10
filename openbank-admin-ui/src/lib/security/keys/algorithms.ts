@@ -22,7 +22,7 @@ export { COMPLIANT_FAMILIES, type Family } from './families'
 export type Exposure = 'external' | 'internal'
 
 /** ADR-0403: post-quantum status of an inventory row. `null` only on an unclassified in-code signer (the CI gate fails on it). */
-export type PqStatus = 'dual' | 'pending-dual' | 'classical-exception' | 'pending-issuer'
+export type PqStatus = 'dual' | 'pending-dual' | 'classical-exception' | 'pending-issuer' | 'symmetric'
 
 /** Declaration behind a code signer's status: counterparty (classical-exception), review date, evidence (dual). */
 export interface PqException {
@@ -89,6 +89,8 @@ export interface AlgorithmSummary {
   /** Post-quantum status counts over ALL rows (ADR-0403). */
   pqDual: number
   pqPendingDual: number
+  /** HMAC rows: Grover halves the strength, nothing to dual-sign. */
+  pqSymmetric: number
   pqClassicalException: number
   pqPendingIssuer: number
   /** Rows with no status — must be 0; the CI gate fails otherwise. */
@@ -139,6 +141,7 @@ export function summarize(entries: InventoryEntry[]): AlgorithmSummary {
     unpinnedVerifiers: entries.filter((e) => e.kind === 'verifier-pin' && e.family === 'unpinned').length,
     pqDual: entries.filter((e) => e.pqStatus === 'dual').length,
     pqPendingDual: entries.filter((e) => e.pqStatus === 'pending-dual').length,
+    pqSymmetric: entries.filter((e) => e.pqStatus === 'symmetric').length,
     pqClassicalException: entries.filter((e) => e.pqStatus === 'classical-exception').length,
     pqPendingIssuer: entries.filter((e) => e.pqStatus === 'pending-issuer').length,
     pqUnclassified: entries.filter((e) => !e.pqStatus).length,

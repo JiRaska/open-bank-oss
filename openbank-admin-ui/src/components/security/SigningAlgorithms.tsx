@@ -34,6 +34,7 @@ const PQ_TONE: Record<PqStatus | 'none', { color: string; bg: string; border: st
   'pending-dual':        { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
   'classical-exception': { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
   'pending-issuer':      { color: 'var(--info-text)',    bg: 'var(--info-bg)',    border: 'var(--info-border)' },
+  symmetric:             { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
   none:                  { color: 'var(--danger-text)',  bg: 'var(--danger-bg)',  border: 'var(--danger-border)' },
 }
 
@@ -82,6 +83,7 @@ export function SigningAlgorithms() {
     'pending-dual': t('čeká na duální podpis', 'pending dual'),
     'classical-exception': t('klasická výjimka', 'classical exception'),
     'pending-issuer': t('čeká na vydavatele', 'pending issuer'),
+    symmetric: t('symetrické (HMAC)', 'symmetric (HMAC)'),
   }[st])
   const Pq = ({ e }: { e: InventoryEntry }) => {
     const tone = PQ_TONE[e.pqStatus ?? 'none']
@@ -125,7 +127,7 @@ export function SigningAlgorithms() {
               {' · '}{t('Externí výjimky', 'External exceptions')}: {s.externalExceptions}
             </strong>
             <span data-testid="pq-summary">
-              {' · '}{t('Post-kvantově', 'Post-quantum')}: {s.pqDual} {t('duálních', 'dual')}, {s.pqPendingDual} {t('čeká na duální', 'pending dual')}, {s.pqClassicalException} {t('klasických výjimek', 'classical exceptions')}, {s.pqPendingIssuer} {t('čeká na vydavatele', 'pending issuer')}
+              {' · '}{t('Post-kvantově', 'Post-quantum')}: {s.pqDual} {t('duálních', 'dual')}, {s.pqPendingDual} {t('čeká na duální', 'pending dual')}, {s.pqClassicalException} {t('klasických výjimek', 'classical exceptions')}, {s.pqPendingIssuer} {t('čeká na vydavatele', 'pending issuer')}, {s.pqSymmetric} {t('symetrických', 'symmetric')}
             </span>
             {s.pqUnclassified > 0 && (
               <span style={{ color: 'var(--danger-text)' }}>{' · '}{t(`${s.pqUnclassified} řádků bez stavu`, `${s.pqUnclassified} rows without a status`)}</span>
