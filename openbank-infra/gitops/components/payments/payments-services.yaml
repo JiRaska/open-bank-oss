@@ -67,6 +67,10 @@ spec:
             # in the outbox table and are dispatched after the re-enable PR. Remove once no v1 pod remains.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "false"
+            # The retained SDK 1.25 image contains migrations only through V21. The versioned worker
+            # already applied the backward-compatible V22-V28 schema; do not validate it away on restart.
+            - name: QUARKUS_FLYWAY_MIGRATE_AT_START
+              value: "false"
             # Parallel private-CA TLS listener for new east-west clients (first: interest-service's
             # withholding-tax remittance leg). HTTP/8102 stays for existing callers (customer-edge,
             # account, statement, sdd, lending, standing-order, agent, mcp) until their own reviewed

@@ -319,6 +319,8 @@ locals {
     # lands and is applied BEFORE the cluster that archives with it, so WAL archiving never runs
     # without credentials.
     tax-reporting = { namespace = "tax-reporting", sa = "tax-reporting-db" }
+    # Apply this Pod Identity association before syncing the statutory legal-process CNPG backup.
+    legal-process = { namespace = "legal-process", sa = "legal-process-db" }
     # finrep-db: supervisory submission attempts + acknowledgements (ADR-0097 follow-up, #5914).
     # Association lands and is applied BEFORE the cluster that archives with it.
     finrep = { namespace = "finrep", sa = "finrep-db" }

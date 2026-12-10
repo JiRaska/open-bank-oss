@@ -1,0 +1,124 @@
+{
+  "consumer": {
+    "name": "openbank-account-service"
+  },
+  "interactions": [
+    {
+      "description": "GET verified court-notice evidence",
+      "providerStates": [
+        {
+          "name": "a signed court notice is attested for the requested debtor"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/internal/court-notice-verification",
+        "query": {
+          "courtReference": [
+            "REF-PACT"
+          ],
+          "debtorPartyId": [
+            "b7300000-0000-4000-8000-000000000071"
+          ],
+          "sourceMessageId": [
+            "10000001"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "evidenceVersion": "v1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "verification": "VERIFIED"
+        },
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.evidenceVersion": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET unverified court-notice evidence",
+      "providerStates": [
+        {
+          "name": "no signed court notice is attested for the requested debtor"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/internal/court-notice-verification",
+        "query": {
+          "courtReference": [
+            "REF-PACT"
+          ],
+          "debtorPartyId": [
+            "b7300000-0000-4000-8000-000000000071"
+          ],
+          "sourceMessageId": [
+            "10000002"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "evidenceVersion": null,
+          "verification": "UNVERIFIED"
+        },
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET court-notice evidence with a denied caller identity",
+      "providerStates": [
+        {
+          "name": "the caller is not the account service"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/internal/court-notice-verification",
+        "query": {
+          "courtReference": [
+            "REF-PACT"
+          ],
+          "debtorPartyId": [
+            "b7300000-0000-4000-8000-000000000071"
+          ],
+          "sourceMessageId": [
+            "10000001"
+          ]
+        }
+      },
+      "response": {
+        "status": 403
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-legal-process-service"
+  }
+}

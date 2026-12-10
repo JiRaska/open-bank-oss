@@ -1,0 +1,21 @@
+# Private-CA server certificate for account-service's mTLS evidence verification.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: legal-process-internal-tls
+  namespace: legal-process
+spec:
+  secretName: legal-process-internal-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey: {algorithm: ECDSA, size: 256}
+  commonName: legal-process-service.legal-process.svc
+  dnsNames:
+    - legal-process-service
+    - legal-process-service.legal-process
+    - legal-process-service.legal-process.svc
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io
+  usages: [digital signature, key encipherment, server auth, client auth]

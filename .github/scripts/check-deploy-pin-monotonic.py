@@ -45,7 +45,13 @@ fails as `repinned`. A changed `image:` line that is a sandbox pin (it says `san
 image was a sandbox pin before) but that the pin regex cannot read fails as `unparsed` — a shape
 the gate cannot judge is never skipped. Third-party images are out of scope.
 
-The one escape is explicit: the PR labelled `deploy-revert` may move pins backward (reported as
+A never-built first-deploy placeholder has no commit ancestry to compare. Its exact full pin may be
+replaced only when live main records it in `fleet-attestation-placeholders.txt`, and the new source
+commit is an ancestor of (or equal to) that same live main. This evidence is never read from the PR.
+An unreadable allowlist or live main, a different old digest/run suffix, or a source outside main fails
+closed. The ordinary full-pin comparison runs first, so registry changes and repinning stay blocked.
+
+The other escape is explicit: the PR labelled `deploy-revert` may move pins backward (reported as
 a notice, never silently). A merge-train carrier carries no labels of its own, so for a VERIFIED
 carrier the label is read from every member. The branch name and the `PR-Number:` trailers are
 both author-controlled, so verification is the train's own (as check-security-checklist's
@@ -92,6 +98,7 @@ PIN_RE = re.compile(r"^\s*(?:-\s*)?image:\s*['\"]?(?P<image>[^\s'\"@]+?):sandbox
 SANDBOX_TAG_RE = re.compile(r"(?<![A-Za-z0-9_.-])sandbox-[0-9a-fA-F]{7,40}(?![0-9a-zA-Z])")
 IMAGE_LINE_RE = re.compile(r"^\s*(?:-\s*)?image:\s*['\"]?(?P<ref>[^\s'\"]*)")
 PIN_ROOT = "openbank-infra/gitops"
+FIRST_DEPLOY_PLACEHOLDERS = ".github/scripts/fleet-attestation-placeholders.txt"
 REVERT_LABEL = "deploy-revert"
 
 OK, DOWNGRADE, DIVERGED, UNKNOWN, REPINNED, UNPARSED = "ok", "downgrade", "diverged", "unknown", "repinned", "unparsed"
@@ -150,6 +157,16 @@ def full_pins_at(root: str, rev: str, path: str) -> dict[str, tuple[str, str, st
 def pins_at(root: str, rev: str, path: str) -> dict[str, str]:
     r = git(root, "show", f"{rev}:{path}", check=False)
     return pins_in_text(r.stdout) if r.returncode == 0 else {}
+
+
+def placeholder_pins_at(root: str, rev: str) -> set[tuple[str, str, str]] | None:
+    """Exact pins independently recorded as never-built first-deploy placeholders on live main."""
+    r = git(root, "show", f"{rev}:{FIRST_DEPLOY_PLACEHOLDERS}", check=False)
+    if r.returncode != 0:
+        return None
+    # The evidence file carries one bare image reference per line, unlike a GitOps `image:` entry.
+    evidence = "\n".join(line if PIN_RE.match(line) else "image: " + line for line in r.stdout.splitlines())
+    return set(full_pins_in_text(evidence).values())
 
 
 def count_subjects(root: str) -> int:
@@ -389,7 +406,8 @@ def compare(old: tuple[str, str, str], new: tuple[str, str, str], ancestry: Call
 
 def judge(root: str, base: str, ancestry: Callable[[str, str], str],
           live_pins: Callable[[str], dict[str, tuple[str, str, str]] | None],
-          live_tree: Callable[[], dict[str, set[tuple[str, str, str]]] | None]) -> list[tuple[str, str, str, str, str]]:
+          live_tree: Callable[[], dict[str, set[tuple[str, str, str]]] | None],
+          first_deploy: Callable[[tuple[str, str, str], tuple[str, str, str]], bool] = lambda _old, _new: False) -> list[tuple[str, str, str, str, str]]:
     """(path, image, live pin, new pin, verdict) for every pin line the PR added, judged against LIVE main.
 
     Each ADDED line is judged on its own, against live main — never against the merge-base, since a
@@ -430,6 +448,9 @@ def judge(root: str, base: str, ancestry: Callable[[str, str], str],
                 continue
             for old in sorted(olds):
                 verdict = compare(old, new, ancestry)
+                if verdict != OK and first_deploy(old, new):
+                    print(f"::notice::{image}: evidenced first-deploy placeholder {old[0] + old[1]} -> {new[0] + new[1]} ({path})")
+                    continue
                 if verdict != OK:
                     shown = (old[2], new[2]) if verdict == REPINNED and old[2] != new[2] else (old[0] + old[1], new[0] + new[1])
                     out.append((path, image, shown[0], shown[1], verdict))
@@ -446,7 +467,9 @@ def run_gate(root: str, base: str, repo: str, number: str, head_ref: str, event:
              live_pins: Callable[[str], dict[str, tuple[str, str, str]] | None] | None = None,
              live_tree: Callable[[], dict[str, set[tuple[str, str, str]]] | None] | None = None,
              fetch_pr: Callable[[str, str], dict | None] = carrier_lib.gh_pr,
-             fetch_record: Callable[[str, str], str | None] = carrier_lib.gh_record_tree) -> int:
+             fetch_record: Callable[[str, str], str | None] = carrier_lib.gh_record_tree,
+             live_placeholders: Callable[[], set[tuple[str, str, str]] | None] | None = None,
+             live_main_sha: str | None = None) -> int:
     subjects = count_subjects(root)
     print(f"SUBJECTS={subjects}")
     if not base:
@@ -468,11 +491,12 @@ def run_gate(root: str, base: str, repo: str, number: str, head_ref: str, event:
     def decide(old: str, new: str) -> str:
         return resolve_ancestry(root, repo, old, new, hydrate=try_hydrate)
 
-    ref: str | None = None
-    if live_pins is None or live_tree is None:
-        ref = live_ref(root, branch)
-        print(f"live {branch}: {ref or 'not fetchable; falling back to the contents API'}")
+    ref = live_main_sha if live_main_sha is not None else live_ref(root, branch)
+    print(f"live {branch}: {ref or 'not fetchable; falling back to the contents API'}")
 
+    if live_placeholders is None:
+        def live_placeholders() -> set[tuple[str, str, str]] | None:
+            return placeholder_pins_at(root, ref) if ref is not None else None
     if live_pins is None:
         def live_pins(path: str) -> dict[str, tuple[str, str, str]] | None:
             if ref is not None:
@@ -482,7 +506,12 @@ def run_gate(root: str, base: str, repo: str, number: str, head_ref: str, event:
         def live_tree() -> dict[str, set[tuple[str, str, str]]] | None:
             return tree_pins(root, ref) if ref is not None else None   # API mode: no whole-tree view
 
-    moved = judge(root, base, ancestry or decide, live_pins, live_tree)
+    def evidenced_first_deploy(old: tuple[str, str, str], new: tuple[str, str, str]) -> bool:
+        # compare() has already protected the full new pin against repinning. The old full pin must
+        # match live main's independent evidence exactly; the new source must be on that same main.
+        return ref is not None and old in (live_placeholders() or set()) and decide(new[0], ref) == OK
+
+    moved = judge(root, base, ancestry or decide, live_pins, live_tree, evidenced_first_deploy)
     bad = [m for m in moved if m[4] != OK]
     for path, image, old, new, verdict in moved:
         print(f"{verdict:9s} {image}: live {old[:8]} -> {new[:8]}  ({path})")
@@ -575,7 +604,7 @@ def self_test() -> int:
             args = dict(root=root, base=base, repo="o/r", number="7", head_ref="chore/x", event="pull_request",
                         labels_of=no_labels, live_pins=live_from("main"), live_tree=lambda: tree_pins(root, "main"),
                         fetch_pr=lambda _r, _n: None,
-                        fetch_record=lambda _r, _s: "")
+                        fetch_record=lambda _r, _s: "", live_main_sha=g("rev-parse", "main"))
             args.update(kw)
             return run_gate(**args)
 
@@ -593,6 +622,30 @@ def self_test() -> int:
         g("checkout", "-q", "main"); g("reset", "-q", "--hard", base)   # main back at c2 pins for the remaining cases
         pr(c1[:8]);   check("DOWNGRADE (c2 -> c1) fails", gate() == 1)
         pr(side[:8]); check("DIVERGED (c2 -> side) fails", gate() == 1)
+        # A first-deploy placeholder has no source commit to order. Only its exact full pin, evidenced
+        # on live main, may be replaced by a source commit that is itself on live main.
+        g("checkout", "-q", "main")
+        placeholder_ref = "registry.example/openbank-svc-a:sandbox-ac656ace"
+        write_pins(c2[:8], raw_a=f"      image: {placeholder_ref}\n")
+        g("add", "-A"); g("commit", "-q", "-m", "first-deploy placeholder")
+        placeholder = ("ac656ace", "", "registry.example/openbank-svc-a")
+        allowlist = pathlib.Path(root, FIRST_DEPLOY_PLACEHOLDERS)
+        allowlist.parent.mkdir(parents=True, exist_ok=True)
+        allowlist.write_text("# exact production allowlist shape: a bare image reference\n" + placeholder_ref + "\n")
+        g("add", "-A"); g("commit", "-q", "-m", "first-deploy placeholder evidence")
+        check("placeholder parser reads a bare image reference from the live-main allowlist",
+              placeholder_pins_at(root, "main") == {placeholder}, str(placeholder_pins_at(root, "main")))
+        pr(c3[:8]); check("evidenced first-deploy placeholder advances to a commit on live main", gate() == 0)
+        pr(side[:8]); check("evidenced placeholder still rejects a source divergent from live main", gate() == 1)
+        altered_placeholder = ("ac656ace", "@sha256:" + "1" * 64, "registry.example/openbank-svc-a")
+        pr(c3[:8]); check("an allowlist entry does not cover a different old digest",
+                           gate(live_placeholders=lambda: {altered_placeholder}) == 1)
+        pr(c3[:8]); check("an unevidenced first-deploy placeholder remains blocked",
+                           gate(live_placeholders=lambda: set()) == 1)
+        pr(c3[:8]); check("an unreadable live main does not admit an evidenced placeholder",
+                           gate(live_placeholders=lambda: {placeholder}, live_main_sha="") == 1)
+        check("an unreadable placeholder allowlist fails closed", placeholder_pins_at(root, base) is None)
+        g("checkout", "-q", "main"); g("reset", "-q", "--hard", base)
         pr(c2[:12]);  check("same commit, longer abbreviation, is not a move", gate() == 0)
         # BYPASS 2a: same sha, different digest — a different image under an unchanged source sha.
         pr(c2[:8], digest="1" * 64); check("digest-only change fails closed", gate() == 1)
@@ -781,7 +834,7 @@ def self_test() -> int:
         hydrate_once = Mock(return_value=False)
         compare = Mock(return_value=UNKNOWN)
 
-        def judge_fixture(_root, _base, decide, _live_pins, _live_tree):
+        def judge_fixture(_root, _base, decide, _live_pins, _live_tree, _first_deploy):
             check("both unresolved pin decisions remain UNKNOWN",
                   decide(c1, c2) == UNKNOWN and decide(c2, c3) == UNKNOWN)
             return []

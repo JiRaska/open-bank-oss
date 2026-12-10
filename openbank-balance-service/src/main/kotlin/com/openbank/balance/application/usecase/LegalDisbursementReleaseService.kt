@@ -51,7 +51,9 @@ class LegalDisbursementReleaseService(
             return VoidOutcome.NOT_ELIGIBLE
         }
         val outcome = release.approveVoid(transactionId, operator, Instant.now(clock))
-        if (outcome == VoidOutcome.VOIDED) balances.releaseHold(ReleaseHoldCommand(hold.id))
+        if (outcome == VoidOutcome.VOIDED) {
+            balances.releaseHold(ReleaseHoldCommand(hold.id, legalWorkflow = true))
+        }
         return outcome
     }
 }

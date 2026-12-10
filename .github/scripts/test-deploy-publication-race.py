@@ -334,6 +334,42 @@ class PublicationTest(unittest.TestCase):
                 self.assertIn('sandbox-' + changed[:8] + '@sha256:' + 'c' * 64,
                               Path(self.manifest).read_text())
 
+    def test_actual_workflow_ignores_immutable_workers_in_initial_identity(self):
+        self.git('reset', '--hard', self.tip)
+        old = 'a' * 64
+        candidate = 'b' * 64
+
+        def worker(tag, digest):
+            return (
+                '---\n'
+                'kind: Deployment\n'
+                'spec:\n'
+                '  template:\n'
+                '    metadata:\n'
+                '      annotations:\n'
+                f'        openbank.tech/worker-image-digest: sha256:{digest}\n'
+                '    spec:\n'
+                '      containers:\n'
+                '      - name: worker\n'
+                f'        image: registry.example/openbank-example:{tag}@sha256:{digest}\n'
+            )
+
+        workers = worker('sandbox-legacy', old) + worker('sandbox-candidate', candidate)
+        source_contents = (
+            'image: registry.example/openbank-example:sandbox-11111111\n' + workers
+        )
+        self.write(self.manifest, source_contents)
+        source = self.commit()
+        self.write(self.manifest, source_contents)
+        result = self.rewrite_workflow(source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rewritten = Path(self.manifest).read_text()
+        self.assertIn(
+            f'image: registry.example/openbank-example:sandbox-{source[:8]}@sha256:' + 'c' * 64,
+            rewritten,
+        )
+        self.assertIn(workers, rewritten)
+
     def test_actual_writer_failure_does_not_partially_publish(self):
         first = 'openbank-infra/gitops/components/first/service.yaml'
         self.write(first, 'image: registry.example/openbank-first:sandbox-11111111\n')
