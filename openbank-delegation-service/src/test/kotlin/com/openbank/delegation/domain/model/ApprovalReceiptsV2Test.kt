@@ -153,6 +153,24 @@ class ApprovalReceiptsV2Test {
         )
             .isTrue()
         assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(legacy))).isTrue()
+        val reusedAttackerKey = keys.first().copy(kid = "legacy-reused", receiptVersion = null)
+        val downgradedUnderLegacyKid = downgraded - "kid" + ("kid" to "legacy-reused")
+        assertThat(
+            ApprovalReceiptsV2.verify(downgradedUnderLegacyKid, listOf(reusedAttackerKey, keys.first())),
+        ).isFalse()
+        val reusedVectorKey = keys.first().copy(kid = "legacy-reused", receiptVersion = null)
+        assertThat(ApprovalReceiptsV2.verify(json("receipt.json"), listOf(reusedVectorKey) + keySet())).isFalse()
+    }
+
+    @Test
+    fun `malformed JCS values return false instead of escaping the Boolean verifier`() {
+        val v2 = json("receipt.json") + ("mcpClientId" to listOf("not-a-jcs-receipt-value"))
+        assertThat(ApprovalReceiptsV2.verify(v2, keySet())).isFalse()
+        assertThat(ApprovalReceiptsV2.verify(v2, esKey(), mlKey())).isFalse()
+        val v1 = mapper.readValue<Map<String, Any>>(
+            File("../openbank-contracts/openbank-delegation-service/receipt-test-vector/receipt.json"),
+        ) + ("mcpClientId" to listOf("not-a-jcs-receipt-value"))
+        assertThat(ApprovalReceiptsV2.verify(v1, keySet(receiptVersion = null))).isFalse()
     }
 
     @Test

@@ -18,6 +18,7 @@ What VERIFIED means, exactly (ADR-0401 D1/D2):
 Receipt format v2 (ADR-0403 D2/D3; the KDoc of ApprovalReceiptsV2 states the same, verbatim):
   * the signed body keeps every v1 field, with `v` = 2, `alg` = "ES256" and `kid` naming a FRESH
     ES256 key, and adds `mlDsaAlg` = "ML-DSA-87" and `mlDsaKid` (!= `kid`) naming the ML-DSA key;
+    distinct kids MUST NOT carry the same EC public key, because that would bypass the downgrade guard;
   * the envelope keeps `signature` and adds `mlDsaSignature`;
   * signing input = b"openbank.mcp.proposal.receipt.v2" + b"\\x00" + JCS(receipt without
     "signature" and without "mlDsaSignature"); BOTH signatures are over these same bytes, and the
@@ -303,11 +304,22 @@ def _key_in_window(keys: dict, kid: str, approved: object) -> dict:
     if not isinstance(key_entries, list):
         raise Outcome(UNVERIFIABLE, "key set must contain a keys array")
     by_kid = {}
+    seen_ec_keys = {}
     for entry in key_entries:
         entry_kid = entry.get("kid") if isinstance(entry, dict) else None
         if not isinstance(entry_kid, str) or not entry_kid or entry_kid in by_kid:
             raise Outcome(UNVERIFIABLE, "key set contains a missing, invalid or duplicate kid")
         by_kid[entry_kid] = entry
+        # A fresh kid is not a fresh key. Reusing ES256 material under a legacy kid would let an
+        # ES256 forger rename a stripped v2 receipt back to that legacy kid and bypass the cutover.
+        if entry.get("kty") == "EC" and entry.get("crv") == "P-256":
+            try:
+                ec_identity = _public_key(entry)
+            except Outcome:
+                continue  # The selected key is checked strictly below; unrelated bad entries stay inert.
+            if ec_identity in seen_ec_keys:
+                raise Outcome(UNVERIFIABLE, "key set reuses one EC public key under distinct kids")
+            seen_ec_keys[ec_identity] = entry_kid
     jwk = by_kid.get(kid)
     if jwk is None:
         raise Outcome(UNVERIFIABLE, f"kid {kid!r} is not in the key set")
@@ -472,7 +484,7 @@ def self_test() -> int:
         ("v2: mlDsaAlg other than ML-DSA-87 is REJECTED", receipt2 | {"mlDsaAlg": "ML-DSA-65"}, keys2, REJECTED),
         ("v2: mlDsaKid equal to kid is REJECTED", receipt2 | {"mlDsaKid": receipt2["kid"]}, keys2, REJECTED),
         ("v2: the EC entry resolved for the ML-DSA check is REJECTED", receipt2 | {"mlDsaKid": es2["kid"], "kid": "x"},
-         {"keys": [es2, ml2, es2 | {"kid": "x"}]}, REJECTED),
+         {"keys": [es2, ml2, own_keys["keys"][0] | {"kid": "x", "receiptVersion": 2}]}, REJECTED),
         ("v2: the ML-DSA entry resolved for the ES256 check is REJECTED", receipt2 | {"kid": ml2["kid"], "mlDsaKid": "y"},
          {"keys": [ml2, ml2 | {"kid": "y"}]}, REJECTED),
         ("v2: an ML-DSA entry declaring ML-DSA-65 is REJECTED", receipt2, {"keys": [es2, ml2 | {"alg": "ML-DSA-65"}]},
@@ -498,6 +510,11 @@ def self_test() -> int:
          REJECTED),
         ("v1: the committed v1 vector still verifies next to v2 keys", receipt, {"keys": keys["keys"] + keys2["keys"]},
          VERIFIED),
+        ("downgrade: the same EC key under legacy and v2 kids is UNVERIFIABLE", downgraded | {"kid": "legacy"},
+         {"keys": [own_keys["keys"][0] | {"kid": "legacy"}, own_keys["keys"][0] | {"kid": es2["kid"],
+          "receiptVersion": 2}, ml2]}, UNVERIFIABLE),
+        ("v2: duplicate EC key material under distinct kids is UNVERIFIABLE", es_forged2,
+         {"keys": [own_keys["keys"][0] | {"kid": "legacy"}, *forged_keys2["keys"]]}, UNVERIFIABLE),
     ]
     global _mldsa_provider
     failures = 0
@@ -516,7 +533,7 @@ def self_test() -> int:
             provider = _mldsa_provider
             if isinstance(rec, tuple):
                 rec, (_, simulated) = rec
-                _mldsa_provider = lambda: simulated  # noqa: E731 - the simulated absence
+                _mldsa_provider = lambda simulated=simulated: simulated  # noqa: E731 - the simulated absence
             try:
                 verify(rec, ks)
                 code = VERIFIED

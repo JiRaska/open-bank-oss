@@ -11,8 +11,11 @@
     `mlDsaSignature`, relabel the body v1 and re-sign it under the same kid. Cutover is by key:
     v2 is signed under a fresh ES256 key marked `receiptVersion: 2`, and a v1 receipt under such
     a key, or under any key valid past the published `v2CutoverAt`, is REJECTED, in the Python
-    verifier and in the Kotlin helper alike. An unmarked legacy key still verifies v1. Tests run
-    the downgrade and expect REJECTED, and fail when the guard is removed.
+    verifier and in the Kotlin helper alike. An unmarked legacy key still verifies v1. Reusing the
+    same EC public key under distinct kids is refused, so renaming a v2 key to a legacy kid cannot
+    bypass that guard. Tests run both downgrade forms and expect rejection or an unverifiable key
+    set, and fail when the guards are removed. Kotlin verification returns false on malformed JCS
+    rather than throwing through the Boolean decision boundary.
   - *Algorithm confusion:* `alg` and `mlDsaAlg` are pinned, `mlDsaKid` must differ from `kid`,
     each key entry must match the role it is resolved for (an EC entry never serves the ML-DSA
     check and vice versa), and signature and key lengths are fixed.
