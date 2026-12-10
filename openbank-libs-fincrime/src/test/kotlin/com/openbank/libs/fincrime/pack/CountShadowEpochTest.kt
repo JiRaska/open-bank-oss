@@ -16,6 +16,8 @@ import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.security.KeyPairGenerator
+import java.security.PrivateKey
+import java.security.PublicKey
 import java.security.Signature
 import java.time.Instant
 import java.util.Base64
@@ -98,6 +100,169 @@ class CountShadowEpochTest {
                 proposal.proposalId == epoch.proposalId && proposal.replay == replay && domain == candidate.domain
             }
         }
+    }
+
+    @Test
+    fun `a dual-signed epoch verifies and a legacy Ed25519-only epoch still verifies`() {
+        val (baseline, candidate) = fixtures(PackDomain.AML)
+        val replay = CountShadowReplay.evidence(baseline, candidate, cases)
+        val epoch = epoch(replay)
+        val mlDsa = signMlDsa(epoch)
+        assertThat(mlDsa).hasSize(4627)
+        val dual = verifyDual(epoch, candidate, replay, mlDsa)
+        assertThat(dual.mlDsaVerified).isTrue()
+        assertThat(dual.evaluate(at, listOf(input)).epoch).isEqualTo(1)
+        val legacy = verify(epoch, candidate, replay)
+        assertThat(legacy.mlDsaVerified).isFalse()
+        assertThat(legacy.evaluate(at, listOf(input)).epoch).isEqualTo(1)
+        // Verifiers that know ML-DSA keys still accept an envelope that carries only Ed25519 (D3 step 1).
+        assertThat(verifyDual(epoch, candidate, replay, null).mlDsaVerified).isFalse()
+        val encoded = Base64.getEncoder().encodeToString(mlDsa)
+        val envelope = SignedCountShadowEpoch(epoch, Base64.getEncoder().encodeToString(sign(epoch)), encoded)
+        assertThat(envelope.mlDsaSignatureBytes()).isEqualTo(mlDsa)
+        assertThat(envelope.copy(mlDsaSignature = null).digest).isNotEqualTo(envelope.digest)
+        assertThatIllegalArgumentException().isThrownBy { envelope.copy(mlDsaSignature = encoded.dropLast(4) + "AAAA") }
+            .withMessage("invalid encoded shadow publisher ML-DSA signature")
+        assertThatIllegalArgumentException().isThrownBy { envelope.copy(mlDsaSignature = "AAAA") }
+            .withMessage("invalid encoded shadow publisher ML-DSA signature")
+    }
+
+    @Test
+    fun `the legacy v1 envelope digest is pinned byte for byte`() {
+        val fixed = CountShadowEpoch(
+            7,
+            at,
+            KEY_ID,
+            UUID(1, 2),
+            UUID(3, 4),
+            at.minusSeconds(2),
+            UUID(5, 6),
+            at.minusSeconds(1),
+            CountShadowReplayEvidence(
+                PackRef("fixture-aml", 1, "a".repeat(64)),
+                PackRef("fixture-aml", 2, "b".repeat(64)),
+                "c".repeat(64),
+                2,
+                1,
+            ),
+        )
+        val legacy = SignedCountShadowEpoch(fixed, Base64.getEncoder().encodeToString(ByteArray(64) { it.toByte() }))
+        assertThat(legacy.digest).isEqualTo(LEGACY_V1_DIGEST)
+    }
+
+    @Test
+    fun `a present but invalid ML-DSA half is rejected even when Ed25519 is valid`() {
+        val (baseline, candidate) = fixtures(PackDomain.FRAUD)
+        val replay = CountShadowReplay.evidence(baseline, candidate, cases)
+        val epoch = epoch(replay)
+        val good = signMlDsa(epoch)
+        val tampered = good.clone().also { it[0] = (it[0].toInt() xor 1).toByte() }
+        val otherKey = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair()
+        val bad = listOf(
+            tampered,
+            signMlDsa(epoch, otherKey.private),
+            signMlDsa(epoch.copy(number = 2)),
+            ByteArray(4627),
+            good.copyOf(100),
+        )
+        for (signature in bad) {
+            assertThatIllegalArgumentException().isThrownBy { verifyDual(epoch, candidate, replay, signature) }
+                .withMessage("invalid shadow epoch ML-DSA signature")
+        }
+        // Present with no trusted ML-DSA key for the signer fails closed rather than being skipped.
+        assertThatIllegalArgumentException().isThrownBy { verifyDual(epoch, candidate, replay, good, emptyMap()) }
+            .withMessage("unknown shadow ML-DSA signer key")
+        // The ML-DSA half never rescues an invalid Ed25519 half.
+        assertThatIllegalArgumentException().isThrownBy {
+            PinnedCountShadowEpoch.verify(
+                epoch,
+                ByteArray(64),
+                candidate,
+                replay,
+                keys(),
+                at,
+                good,
+                mapOf(KEY_ID to pqSigner.public),
+            ) { _, _ -> true }
+        }.withMessage("invalid shadow epoch signature")
+    }
+
+    @Test
+    fun `a stripped ML-DSA half passes only until the signer is marked as requiring it`() {
+        val (baseline, candidate) = fixtures(PackDomain.AML)
+        val replay = CountShadowReplay.evidence(baseline, candidate, cases)
+        val epoch = epoch(replay)
+        val stripped = verifyDual(epoch, candidate, replay, null)
+        assertThat(stripped.mlDsaVerified).isFalse()
+        assertThatIllegalArgumentException().isThrownBy {
+            verifyDual(epoch, candidate, replay, null, required = true)
+        }.withMessage("shadow epoch requires its ML-DSA signature")
+        assertThat(verifyDual(epoch, candidate, replay, signMlDsa(epoch), required = true).mlDsaVerified).isTrue()
+    }
+
+    @Test
+    fun `only ML-DSA-87 keys are accepted so a mis-provisioned parameter set fails`() {
+        val (baseline, candidate) = fixtures(PackDomain.AML)
+        val replay = CountShadowReplay.evidence(baseline, candidate, cases)
+        val epoch = epoch(replay)
+        for (set in listOf("ML-DSA-44", "ML-DSA-65")) {
+            val weaker = KeyPairGenerator.getInstance(set).generateKeyPair()
+            val signature = Signature.getInstance(set).run {
+                initSign(weaker.private)
+                update(epoch.signingInput())
+                sign()
+            }
+            val message = "shadow ML-DSA key '$KEY_ID' must be ML-DSA-87"
+            assertThatIllegalArgumentException().isThrownBy {
+                verifyDual(epoch, candidate, replay, signature, mapOf(KEY_ID to weaker.public))
+            }.withMessage(message)
+            // Even a legacy Ed25519-only envelope refuses to load a mis-provisioned map.
+            assertThatIllegalArgumentException().isThrownBy {
+                verifyDual(epoch, candidate, replay, null, mapOf(KEY_ID to weaker.public))
+            }.withMessage(message)
+            assertThatIllegalArgumentException().isThrownBy {
+                PinnedCountShadowEpoch.requireMlDsa87Keys(mapOf(KEY_ID to weaker.public))
+            }.withMessage(message)
+        }
+        assertThat(PinnedCountShadowEpoch.requireMlDsa87Keys(mapOf(KEY_ID to pqSigner.public))).hasSize(1)
+    }
+
+    @Test
+    fun `the ledger publishes and pins a dual envelope and refuses a forged half or an empty key map`() = immediate {
+        val domain = PackDomain.AML
+        val (baseline, candidate) = fixtures(domain)
+        val publishAt = at.minusMillis(500)
+        val epoch = epoch(CountShadowReplay.evidence(baseline, candidate, cases))
+        val dual = signed(epoch, signMlDsa(epoch))
+        val store = MemoryEpochStore()
+        val ledger = CountShadowEpochLedger(store, trusted(baseline, candidate, dual, mlDsa = true))
+        assertThat(ledger.publish(domain, dual, null, publishAt)).isEqualTo(CountShadowAppendOutcome.APPENDED)
+        assertThat(requireNotNull(ledger.pin(domain, at)).mlDsaVerified).isTrue()
+
+        val forged = signed(epoch, signMlDsa(epoch.copy(number = 2)))
+        assertThatIllegalArgumentException().isThrownBy {
+            immediate {
+                CountShadowEpochLedger(
+                    MemoryEpochStore(),
+                    trusted(baseline, candidate, forged, mlDsa = true),
+                ).publish(domain, forged, null, publishAt)
+            }
+        }.withMessage("invalid shadow epoch ML-DSA signature")
+        // A replica with no ML-DSA keys fails closed on a dual row instead of pinning it.
+        assertThatIllegalArgumentException().isThrownBy {
+            immediate { CountShadowEpochLedger(store, trusted(baseline, candidate, dual)).pin(domain, at) }
+        }.withMessage("unknown shadow ML-DSA signer key")
+        // Once the signer is marked as requiring ML-DSA, a stripped legacy row stops pinning.
+        val legacy = signed(epoch)
+        val required =
+            CountShadowEpochLedger(
+                MemoryEpochStore(),
+                trusted(baseline, candidate, legacy, mlDsa = true, required = true),
+            )
+        assertThatIllegalArgumentException().isThrownBy {
+            immediate { required.publish(domain, legacy, null, publishAt) }
+        }.withMessage("shadow epoch requires its ML-DSA signature")
+        Unit
     }
 
     @Test
@@ -226,15 +391,24 @@ class CountShadowEpochTest {
         }
     }
 
-    private fun signed(epoch: CountShadowEpoch) =
-        SignedCountShadowEpoch(epoch, Base64.getEncoder().encodeToString(sign(epoch)))
+    private fun signed(epoch: CountShadowEpoch, mlDsa: ByteArray? = null) = SignedCountShadowEpoch(
+        epoch,
+        Base64.getEncoder().encodeToString(sign(epoch)),
+        mlDsa?.let { Base64.getEncoder().encodeToString(it) },
+    )
 
     private fun trusted(
         baseline: CompiledCountPack,
         candidate: CompiledCountPack,
         vararg approved: SignedCountShadowEpoch,
+        mlDsa: Boolean = false,
+        required: Boolean = false,
     ): CountShadowTrust = object : CountShadowTrust {
         override fun keys() = this@CountShadowEpochTest.keys()
+
+        override fun mlDsaKeys() = if (mlDsa) mapOf(KEY_ID to pqSigner.public) else emptyMap()
+
+        override fun requiresMlDsa(keyId: String) = required
 
         override suspend fun compiledPack(domain: PackDomain, reference: PackRef) =
             listOf(baseline, candidate).singleOrNull { it.domain == domain && it.reference == reference }
@@ -302,6 +476,34 @@ class CountShadowEpochTest {
 
     private fun keys() = mapOf(KEY_ID to signer.public)
 
+    private val pqSigner = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair()
+
+    private fun signMlDsa(epoch: CountShadowEpoch, key: PrivateKey = pqSigner.private): ByteArray =
+        Signature.getInstance("ML-DSA-87").run {
+            initSign(key)
+            update(epoch.signingInput())
+            sign()
+        }
+
+    private fun verifyDual(
+        epoch: CountShadowEpoch,
+        candidate: CompiledCountPack,
+        replay: CountShadowReplayEvidence,
+        mlDsa: ByteArray?,
+        pqKeys: Map<String, PublicKey> = mapOf(KEY_ID to pqSigner.public),
+        required: Boolean = false,
+    ) = PinnedCountShadowEpoch.verify(
+        epoch,
+        sign(epoch),
+        candidate,
+        replay,
+        keys(),
+        at,
+        mlDsa,
+        pqKeys,
+        required,
+    ) { approval, domain -> approval.approvedBy == reviewer && approval.replay == replay && domain == candidate.domain }
+
     private fun sign(epoch: CountShadowEpoch): ByteArray = Signature.getInstance("Ed25519").run {
         initSign(signer.private)
         update(epoch.signingInput())
@@ -310,5 +512,6 @@ class CountShadowEpochTest {
 
     private companion object {
         const val KEY_ID = "synthetic-publisher"
+        const val LEGACY_V1_DIGEST = "edbea385c1a10204a6f65824f39e54526989733225bb89f00d1df725860bcfdf"
     }
 }

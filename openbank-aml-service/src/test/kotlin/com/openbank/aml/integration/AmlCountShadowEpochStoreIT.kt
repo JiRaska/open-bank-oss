@@ -65,6 +65,14 @@ class AmlCountShadowEpochStoreIT {
         assertThat(epochs.effectiveAt(PackDomain.AML, at)).isEqualTo(winner)
         assertThat(epochs.effectiveAt(PackDomain.AML, at.plusSeconds(1))).isEqualTo(rollback)
         assertThat(epochs.recorded(PackDomain.AML, 1)).isEqualTo(winner)
+        // ADR-0403: a dual-signed envelope round-trips with its ML-DSA half and exact digest.
+        val dual = signedRecord(3, baseline, candidate, dual = true)
+        assertThat(epochs.append(dual)).isEqualTo(CountShadowAppendOutcome.APPENDED)
+        val stored = requireNotNull(epochs.recorded(PackDomain.AML, 3))
+        assertThat(stored).isEqualTo(dual)
+        assertThat(stored.envelope.mlDsaSignature).isNotNull().isEqualTo(dual.envelope.mlDsaSignature)
+        assertThat(stored.envelope.digest).isEqualTo(dual.envelope.digest)
+        assertThat(epochs.recorded(PackDomain.AML, 2)?.envelope?.mlDsaSignature).isNull()
         val mutation = runCatching {
             pool.query("UPDATE aml_count_shadow_epoch SET envelope_json = '{}' WHERE epoch_number = 1")
                 .execute().awaitSuspending()
@@ -72,7 +80,20 @@ class AmlCountShadowEpochStoreIT {
         assertThat(mutation.exceptionOrNull()).hasMessageContaining("AML shadow epoch evidence is immutable")
     }
 
-    private fun signedRecord(number: Long, from: PackRef, to: PackRef): RecordedCountShadowEpoch {
+    private val pqKey = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair().private
+
+    private fun mlDsa(epoch: CountShadowEpoch): String = Signature.getInstance("ML-DSA-87").run {
+        initSign(pqKey)
+        update(epoch.signingInput())
+        Base64.getEncoder().encodeToString(sign())
+    }
+
+    private fun signedRecord(
+        number: Long,
+        from: PackRef,
+        to: PackRef,
+        dual: Boolean = false,
+    ): RecordedCountShadowEpoch {
         val epoch = CountShadowEpoch(
             number = number,
             effectiveAt = at.plusSeconds(number - 1),
@@ -92,7 +113,7 @@ class AmlCountShadowEpochStoreIT {
         return RecordedCountShadowEpoch(
             PackDomain.AML,
             (number - 1).takeIf { it > 0 },
-            SignedCountShadowEpoch(epoch, signature),
+            SignedCountShadowEpoch(epoch, signature, if (dual) mlDsa(epoch) else null),
             at.minusSeconds(2),
         )
     }

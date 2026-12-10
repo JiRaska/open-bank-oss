@@ -899,6 +899,13 @@ public abstract interface class com/openbank/libs/fincrime/pack/CountShadowTrust
 	public abstract fun approvedReplay (Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;Lcom/openbank/libs/fincrime/pack/PackDomain;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun compiledPack (Lcom/openbank/libs/fincrime/pack/PackDomain;Lcom/openbank/libs/fincrime/pack/PackRef;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun keys ()Ljava/util/Map;
+	public fun mlDsaKeys ()Ljava/util/Map;
+	public fun requiresMlDsa (Ljava/lang/String;)Z
+}
+
+public final class com/openbank/libs/fincrime/pack/CountShadowTrust$DefaultImpls {
+	public static fun mlDsaKeys (Lcom/openbank/libs/fincrime/pack/CountShadowTrust;)Ljava/util/Map;
+	public static fun requiresMlDsa (Lcom/openbank/libs/fincrime/pack/CountShadowTrust;Ljava/lang/String;)Z
 }
 
 public final class com/openbank/libs/fincrime/pack/PackDomain : java/lang/Enum {
@@ -928,10 +935,13 @@ public final class com/openbank/libs/fincrime/pack/PinnedCountShadowEpoch {
 	public static final field Companion Lcom/openbank/libs/fincrime/pack/PinnedCountShadowEpoch$Companion;
 	public final fun decisionRecord (Ljava/util/UUID;Ljava/lang/String;Ljava/time/Instant;Ljava/util/List;Z)Ljava/util/Map;
 	public final fun evaluate (Ljava/time/Instant;Ljava/util/List;)Lcom/openbank/libs/fincrime/pack/CountShadowEvaluation;
+	public final fun getMlDsaVerified ()Z
 }
 
 public final class com/openbank/libs/fincrime/pack/PinnedCountShadowEpoch$Companion {
-	public final fun verify (Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;[BLcom/openbank/libs/fincrime/pack/CompiledCountPack;Lcom/openbank/libs/fincrime/pack/CountShadowReplayEvidence;Ljava/util/Map;Ljava/time/Instant;Lkotlin/jvm/functions/Function2;)Lcom/openbank/libs/fincrime/pack/PinnedCountShadowEpoch;
+	public final fun requireMlDsa87Keys (Ljava/util/Map;)Ljava/util/Map;
+	public final fun verify (Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;[BLcom/openbank/libs/fincrime/pack/CompiledCountPack;Lcom/openbank/libs/fincrime/pack/CountShadowReplayEvidence;Ljava/util/Map;Ljava/time/Instant;[BLjava/util/Map;ZLkotlin/jvm/functions/Function2;)Lcom/openbank/libs/fincrime/pack/PinnedCountShadowEpoch;
+	public static synthetic fun verify$default (Lcom/openbank/libs/fincrime/pack/PinnedCountShadowEpoch$Companion;Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;[BLcom/openbank/libs/fincrime/pack/CompiledCountPack;Lcom/openbank/libs/fincrime/pack/CountShadowReplayEvidence;Ljava/util/Map;Ljava/time/Instant;[BLjava/util/Map;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/openbank/libs/fincrime/pack/PinnedCountShadowEpoch;
 }
 
 public final class com/openbank/libs/fincrime/pack/RecordedCountShadowEpoch {
@@ -952,16 +962,20 @@ public final class com/openbank/libs/fincrime/pack/RecordedCountShadowEpoch {
 }
 
 public final class com/openbank/libs/fincrime/pack/SignedCountShadowEpoch {
-	public fun <init> (Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;Ljava/lang/String;)V
+	public fun <init> (Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;Ljava/lang/String;)Lcom/openbank/libs/fincrime/pack/SignedCountShadowEpoch;
-	public static synthetic fun copy$default (Lcom/openbank/libs/fincrime/pack/SignedCountShadowEpoch;Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/fincrime/pack/SignedCountShadowEpoch;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/fincrime/pack/SignedCountShadowEpoch;
+	public static synthetic fun copy$default (Lcom/openbank/libs/fincrime/pack/SignedCountShadowEpoch;Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/fincrime/pack/SignedCountShadowEpoch;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDigest ()Ljava/lang/String;
 	public final fun getEpoch ()Lcom/openbank/libs/fincrime/pack/CountShadowEpoch;
+	public final fun getMlDsaSignature ()Ljava/lang/String;
 	public final fun getSignature ()Ljava/lang/String;
 	public fun hashCode ()I
+	public final fun mlDsaSignatureBytes ()[B
 	public final fun signatureBytes ()[B
 	public fun toString ()Ljava/lang/String;
 }

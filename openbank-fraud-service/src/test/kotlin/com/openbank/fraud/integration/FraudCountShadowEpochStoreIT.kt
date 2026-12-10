@@ -82,10 +82,34 @@ class FraudCountShadowEpochStoreIT {
             .isEqualTo(rollback)
         assertThat(onVertx { epochs.recorded(PackDomain.FRAUD, 1) }.get(20, TimeUnit.SECONDS))
             .isEqualTo(winner)
+        // ADR-0403: a dual-signed envelope round-trips with its ML-DSA half and exact digest.
+        val dual = record(3, 2, baseline, candidate, dual = true)
+        assertThat(onVertx { epochs.append(dual) }.get(20, TimeUnit.SECONDS))
+            .isEqualTo(CountShadowAppendOutcome.APPENDED)
+        val stored = onVertx { epochs.recorded(PackDomain.FRAUD, 3) }.get(20, TimeUnit.SECONDS)
+        assertThat(stored).isEqualTo(dual)
+        assertThat(stored!!.envelope.mlDsaSignature).isNotNull().isEqualTo(dual.envelope.mlDsaSignature)
+        assertThat(stored.envelope.digest).isEqualTo(dual.envelope.digest)
+        assertThat(onVertx { epochs.recorded(PackDomain.FRAUD, 2) }.get(20, TimeUnit.SECONDS)!!.envelope.mlDsaSignature)
+            .isNull()
         assertThatThrownBy(::modifyEpoch).isInstanceOf(SQLException::class.java)
     }
 
-    private fun record(number: Long, previous: Long?, from: PackRef, to: PackRef): RecordedCountShadowEpoch {
+    private val pqKey = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair().private
+
+    private fun mlDsa(epoch: CountShadowEpoch): String = Signature.getInstance("ML-DSA-87").run {
+        initSign(pqKey)
+        update(epoch.signingInput())
+        Base64.getEncoder().encodeToString(sign())
+    }
+
+    private fun record(
+        number: Long,
+        previous: Long?,
+        from: PackRef,
+        to: PackRef,
+        dual: Boolean = false,
+    ): RecordedCountShadowEpoch {
         val epoch = CountShadowEpoch(
             number = number,
             effectiveAt = start.plusSeconds(number - 1),
@@ -102,7 +126,12 @@ class FraudCountShadowEpochStoreIT {
             update(epoch.signingInput())
             sign()
         }
-        val envelope = SignedCountShadowEpoch(epoch, Base64.getEncoder().encodeToString(signature))
+        val envelope =
+            SignedCountShadowEpoch(
+                epoch,
+                Base64.getEncoder().encodeToString(signature),
+                if (dual) mlDsa(epoch) else null,
+            )
         return RecordedCountShadowEpoch(PackDomain.FRAUD, previous, envelope, start.minusSeconds(2))
     }
 

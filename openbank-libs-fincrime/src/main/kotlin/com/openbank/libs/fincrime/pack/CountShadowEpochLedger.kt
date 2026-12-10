@@ -11,8 +11,21 @@ import java.time.Instant
 import java.util.Base64
 
 /** A serializable, content-addressed publisher envelope. */
-data class SignedCountShadowEpoch(val epoch: CountShadowEpoch, val signature: String) {
+data class SignedCountShadowEpoch(
+    val epoch: CountShadowEpoch,
+    val signature: String,
+    /** Optional ML-DSA-87 half over the same signing input (ADR-0403 D2); absent on legacy envelopes. */
+    val mlDsaSignature: String? = null,
+) {
     init {
+        if (mlDsaSignature != null) {
+            require(mlDsaSignature.length == ML_DSA_BASE64_LENGTH && PQ_SIGNATURE.matches(mlDsaSignature)) {
+                "invalid encoded shadow publisher ML-DSA signature"
+            }
+            require(Base64.getEncoder().encodeToString(mlDsaSignatureBytes()!!) == mlDsaSignature) {
+                "shadow publisher ML-DSA signature must use canonical base64"
+            }
+        }
         require(signature.length == ED25519_BASE64_LENGTH && SIGNATURE.matches(signature)) {
             "invalid encoded shadow publisher signature"
         }
@@ -23,19 +36,27 @@ data class SignedCountShadowEpoch(val epoch: CountShadowEpoch, val signature: St
 
     fun signatureBytes(): ByteArray = Base64.getDecoder().decode(signature)
 
+    fun mlDsaSignatureBytes(): ByteArray? = mlDsaSignature?.let { Base64.getDecoder().decode(it) }
+
+    // A legacy envelope keeps its exact v1 digest; the ML-DSA half joins the digest only when present.
     val digest: String get() = AuditChain.sha256Hex(
         CanonicalJson.write(
-            mapOf(
-                "kind" to "openbank.fincrime.signed-count-shadow-epoch.v1",
-                "epoch" to Base64.getEncoder().encodeToString(epoch.signingInput()),
-                "signature" to signature,
-            ),
+            buildMap {
+                put("kind", "openbank.fincrime.signed-count-shadow-epoch.v1")
+                put("epoch", Base64.getEncoder().encodeToString(epoch.signingInput()))
+                put("signature", signature)
+                if (mlDsaSignature != null) put("mlDsaSignature", mlDsaSignature)
+            },
         ),
     )
 
     private companion object {
         const val ED25519_BASE64_LENGTH = 88
         val SIGNATURE = Regex("[A-Za-z0-9+/]{86}==")
+
+        // ML-DSA-87 signatures are 4627 bytes: 1542 full base64 groups plus a final byte padded with '=='.
+        const val ML_DSA_BASE64_LENGTH = 6172
+        val PQ_SIGNATURE = Regex("[A-Za-z0-9+/]{6169}[AQgw]==")
     }
 }
 
@@ -72,9 +93,26 @@ interface CountShadowEpochStore {
     suspend fun append(record: RecordedCountShadowEpoch): CountShadowAppendOutcome
 }
 
-/** Source artifacts and current independent approvals are resolved outside the publisher. */
+/**
+ * Source artifacts and current independent approvals are resolved outside the publisher.
+ *
+ * ML-DSA rollout (ADR-0403 D3), in this order:
+ * 1. Every replica must run a version that knows [mlDsaKeys] BEFORE any publisher dual-signs. A replica
+ *    without it cannot construct a dual envelope at all, so an early dual-signed row would break it.
+ * 2. An empty [mlDsaKeys] fails CLOSED on dual envelopes: a present ML-DSA half with no trusted key is
+ *    rejected, never skipped.
+ * 3. Rotating a key out of [mlDsaKeys] stops historical dual rows from pinning, because every pin
+ *    re-verifies. Keep retired keys in the map for as long as their rows must stay readable.
+ * 4. Only after every publisher dual-signs, return true from [requiresMlDsa] to make the half mandatory.
+ */
 interface CountShadowTrust {
     fun keys(): Map<String, PublicKey>
+
+    /** Trusted ML-DSA-87 publisher keys by signer key id (ADR-0403). Empty until a deployment supplies them. */
+    fun mlDsaKeys(): Map<String, PublicKey> = emptyMap()
+
+    /** When true for [keyId], an envelope without an ML-DSA half is rejected (D3 step 3). */
+    fun requiresMlDsa(keyId: String): Boolean = false
 
     suspend fun compiledPack(domain: PackDomain, reference: PackRef): CompiledCountPack?
 
@@ -137,10 +175,17 @@ class CountShadowEpochLedger(private val store: CountShadowEpochStore, private v
         val replay = requireNotNull(trust.approvedReplay(epoch, domain)) {
             "the exact shadow proposal approval is unavailable"
         }
-        return PinnedCountShadowEpoch.verify(epoch, signed.signatureBytes(), pack, replay, trust.keys(), at) {
-                approved,
-                approvedDomain,
-            ->
+        return PinnedCountShadowEpoch.verify(
+            epoch = epoch,
+            signature = signed.signatureBytes(),
+            pack = pack,
+            replay = replay,
+            trustedKeys = trust.keys(),
+            at = at,
+            mlDsaSignature = signed.mlDsaSignatureBytes(),
+            trustedMlDsaKeys = trust.mlDsaKeys(),
+            mlDsaRequired = trust.requiresMlDsa(epoch.signerKeyId),
+        ) { approved, approvedDomain ->
             approved == epoch && approvedDomain == domain
         }
     }
