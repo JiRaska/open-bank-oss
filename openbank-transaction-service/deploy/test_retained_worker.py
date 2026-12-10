@@ -81,6 +81,21 @@ class RetainedWorkerTest(unittest.TestCase):
             raise AssertionError(f"expected one {kind}, found {len(matches)}")
         return matches[0]
 
+    def test_recovery_token_changes_only_the_candidate_pod_template(self):
+        default_resources = renderer.render(self.source, self.image)
+        recovered_resources = renderer.render(
+            self.source, self.image, recovery_token="2026-12-10T16:45:23Z",
+        )
+        default_annotations = default_resources[0]["spec"]["template"]["metadata"]["annotations"]
+        recovered_annotations = recovered_resources[0]["spec"]["template"]["metadata"]["annotations"]
+        self.assertNotIn("openbank.tech/worker-recovery-token", default_annotations)
+        self.assertEqual(
+            recovered_annotations["openbank.tech/worker-recovery-token"],
+            "2026-12-10T16:45:23Z",
+        )
+        del recovered_annotations["openbank.tech/worker-recovery-token"]
+        self.assertEqual(recovered_resources, default_resources)
+
     def test_candidate_does_not_receive_legacy_runtime_overrides(self):
         resources = renderer.render(self.source, self.image)
         pod = resources[0]["spec"]["template"]["spec"]
@@ -124,6 +139,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
     legacy_digest = "4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1"
     candidate_digest = "b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae"
     registry = "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service"
+    candidate_recovery_token = "2026-12-10T16:45:23Z"
 
     def setUp(self):
         payments = self.repo / "openbank-infra/gitops/components/payments"
@@ -229,7 +245,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                                      "payment-execution")
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)
 
-        # Compatible-v1 advances only the API; retained worker Deployments stay immutable.
+        # Compatible-v1 advances only the API; recovery changes no worker image pin.
         self.assertEqual(self.container(self.rollout)["image"],
                          f"{self.registry}:sandbox-cb1141ed@sha256:{self.candidate_digest}")
         api_env = self.env(self.rollout)
@@ -248,6 +264,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 copy.deepcopy(self.rollout),
                 f"{self.registry}@sha256:{digest}",
                 legacy=legacy,
+                recovery_token=None if legacy else self.candidate_recovery_token,
             ))
         self.assertEqual(self.worker_documents, expected)
 
