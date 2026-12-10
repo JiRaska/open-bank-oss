@@ -1,5 +1,6 @@
 # Hash-pinned ML-DSA backend for the approval-receipt-offline-verifier gate (ADR-0403 D4).
-# cryptography >= 48 wheels bundle an OpenSSL with ML-DSA; the verifier probes the backend itself.
+# ML-DSA needs cryptography 47 on AWS-LC/BoringSSL builds, or 48+ on OpenSSL >= 3.5 (PyPI wheels);
+# the verifier's capability probe is authoritative, not this version.
 # Regenerate from PyPI's JSON API (every wheel + sdist hash) when bumping.
 cryptography==51.0.1 \
     --hash=sha256:bd30acaa76c9f3a0037cb2a9250558bf207b98b9fc97dc1322654986f8a789c2 \
@@ -165,7 +166,6 @@ cffi==2.1.1 \
     --hash=sha256:e6e8cff14d6fb0be70a09c0bdc58096f501952d04624ebf867e0e56da2df8960 \
     --hash=sha256:27350daa11d4f10c540e6e89dada4c54feb7256ad03e9a4dc075ebad7ba360d1 \
     --hash=sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be
-    # cffi deps: ['pycparser; implementation_name != "PyPy"']
 pycparser==3.12 \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6

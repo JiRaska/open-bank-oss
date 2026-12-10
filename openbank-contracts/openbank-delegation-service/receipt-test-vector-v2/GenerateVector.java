@@ -101,7 +101,9 @@ public class GenerateVector {
             + "      \"notBefore\": \"2026-12-01T00:00:00Z\",\n      \"notAfter\": \"2027-12-01T00:00:00Z\"\n    },\n"
             + "    {\n      \"kid\": \"" + ML_KID + "\",\n      \"alg\": \"ML-DSA-87\",\n"
             + "      \"use\": \"sig\",\n      \"publicKey\": \"" + b64u(pqPub) + "\",\n"
-            + "      \"notBefore\": \"2026-12-01T00:00:00Z\",\n      \"notAfter\": \"2027-12-01T00:00:00Z\"\n    }\n  ]\n}\n";
+            + "      \"notBefore\": \"2026-12-01T00:00:00Z\",\n      \"notAfter\": \"2027-12-01T00:00:00Z\"\n    }\n  ],\n"
+            // v1 receipts verify only under unmarked keys ending at or before this instant (ADR-0403 D2).
+            + "  \"v2CutoverAt\": \"2027-12-01T00:00:00Z\"\n}\n";
         Files.writeString(dir.resolve("receipt-keys.json"), keys);
         Files.writeString(dir.resolve("receipt.json"), published(esSig, pqSig));
         Files.writeString(dir.resolve("receipt.ml-dsa-tampered.json"), published(esSig, badPq));

@@ -32,15 +32,19 @@ Receipt format v2 (ADR-0403 D2/D3; the KDoc of ApprovalReceiptsV2 states the sam
     `mlDsaSignature`; another alg or mlDsaAlg; `mlDsaKid` == `kid`; a key entry whose alg does
     not match the role it is resolved for; an ES256 entry without receiptVersion 2; a wrong
     signature or key length; a signing input over 4096 bytes.
-  Cutover is by KEY, never by approvedAt: a v1 receipt is REJECTED under a key marked
-  receiptVersion 2, under a key whose alg is not ES256, and, when the key set publishes
-  `v2CutoverAt`, under a key whose notAfter lies after it. A v1 check never accepts a v2 body
-  (`v` and the algorithms are signed), and a v2 body is never checked as v1 (the domain differs).
+  Cutover is by KEY: the key set publishes a top-level `v2CutoverAt`, REQUIRED as soon as any
+  entry carries receiptVersion 2. A v1 receipt verifies only under an unmarked ES256 key whose
+  notAfter <= v2CutoverAt, and only if its approvedAt < v2CutoverAt. A key set with a
+  receiptVersion-2 key and no v2CutoverAt REJECTS every v1 receipt (fail closed). A v1 check
+  never accepts a v2 body (`v` and the algorithms are signed), and a v2 body is never checked
+  as v1 (the domain differs).
 
 ES256 is checked with the standard library alone, always. ML-DSA-87 is checked only when the
-`cryptography` package with ML-DSA support is importable (first released in cryptography 47.0.0
-on AWS-LC/BoringSSL builds, OpenSSL >= 3.5 builds from 48.0.0; the import below probes the
-backend, so an older or ML-DSA-less build counts as absent). FIPS 204 is NOT implemented here.
+`cryptography` package has a working ML-DSA-87 backend (ADR-0403 D4): 47.0.0 provides it only on
+AWS-LC/BoringSSL builds, 48.0.0 or newer also on OpenSSL >= 3.5. The capability probe below is
+authoritative, not the version number. FIPS 204 is NOT implemented here, so without a backend
+nothing about the ML-DSA key or signature beyond its length is checked: even an all-zero
+2592-byte public key then yields PARTIALLY VERIFIED (exit 3), never VERIFIED.
 
 Every other result is a distinct, non-zero outcome (never the same exit as success):
   exit 0 VERIFIED | 1 REJECTED (bad signature, tampered, wrong encoding, outside key window,
@@ -242,14 +246,24 @@ def verify(receipt: dict, keys: dict) -> str:
     # can forge ES256 alone strips mlDsaSignature, relabels the body v1 and re-signs it.
     if "receiptVersion" in jwk:
         raise Outcome(REJECTED, f"key {kid} is marked receiptVersion {jwk['receiptVersion']!r}: it never signs v1")
+    marked = any(isinstance(e, dict) and "receiptVersion" in e for e in keys["keys"])
     cutover = keys.get("v2CutoverAt")
-    if cutover is not None:
+    if cutover is None:
+        if marked:
+            # Fail closed: the set publishes v2 keys but no instant bounding ES256-only evidence,
+            # so no v1 receipt from it can be told apart from a post-cutover downgrade. REJECTED
+            # (not UNVERIFIABLE) because the published set itself says v1 is no longer trustworthy.
+            raise Outcome(REJECTED, "key set has a receiptVersion-2 key but publishes no v2CutoverAt")
+    else:
         try:
-            ends_after = _timestamp_key(jwk.get("notAfter")) > _timestamp_key(cutover)
+            cut = _timestamp_key(cutover)
+            ends_after = _timestamp_key(jwk.get("notAfter")) > cut
         except ValueError as error:
             raise Outcome(UNVERIFIABLE, "key set v2CutoverAt is not a valid UTC timestamp") from error
         if ends_after:
             raise Outcome(REJECTED, f"key {kid} is valid past the v2 cutover: it cannot sign v1")
+        if _timestamp_key(body.get("approvedAt")) >= cut:
+            raise Outcome(REJECTED, "a v1 receipt approved at or after v2CutoverAt is not accepted")
     _check_es256(receipt["signature"], jwk, PREFIX + jcs(body).encode("utf-8"))
     return f"VERIFIED receipt {body.get('receiptId')} for proposal {body.get('proposalId')} (kid {jwk['kid']})"
 
@@ -287,7 +301,7 @@ def _verify_v2(receipt: dict, keys: dict) -> str:
     mldsa = _mldsa_provider()
     if mldsa is None:
         raise Outcome(PARTIALLY_VERIFIED, f"ES256 verifies for {who}; ML-DSA-87 NOT checked: no ML-DSA "
-                                          "backend here (cryptography >= 48 with an ML-DSA-capable OpenSSL)")
+                                          "backend here (see ADR-0403 D4: cryptography 47 on AWS-LC/BoringSSL, 48+ on OpenSSL 3.5+)")
     public_key_class, invalid_signature = mldsa
     try:
         public_key_class.from_public_bytes(ml_pub).verify(ml_sig, message)
@@ -414,9 +428,14 @@ def self_test() -> int:
     es_forged2 = resign2(body2)
     # Downgrade: drop the ML-DSA half, relabel v1, re-sign under the SAME v2 kid.
     downgraded = _sign_receipt({k: v for k, v in body2.items() if k not in ("mlDsaAlg", "mlDsaKid")} | {"v": 1}, d)
-    legacy_keys = {"keys": [own_keys["keys"][0] | {"kid": es2["kid"]}]}
+    legacy = own_keys["keys"][0] | {"kid": es2["kid"]}            # unmarked, notAfter 2027-01-01
+    legacy_keys = {"keys": [legacy], "v2CutoverAt": "2027-01-01T00:00:00Z"}
+    v2_es = own_keys["keys"][0] | {"kid": "v2-es", "receiptVersion": 2}
+    mixed_no_cutover = {"keys": [legacy | {"notAfter": "2027-12-01T00:00:00Z"}, v2_es, ml2]}
+    # 4096 / 4097-byte signing-input boundary: pad mcpClientId to land exactly on each.
+    pad = 4096 - len(PREFIX_V2 + jcs(body2).encode()) + len(body2["mcpClientId"])
+    at_cap, over_cap = (resign2(body2 | {"mcpClientId": "x" * n}) for n in (pad, pad + 1))
     no_mldsa = ("simulate: ML-DSA backend hidden", None)
-    big = resign2(body2 | {"mcpClientId": "x" * 4000})
 
     cases = [
         ("the committed ADR-0401 vector verifies", receipt, keys, VERIFIED),
@@ -483,21 +502,30 @@ def self_test() -> int:
          receipt2 | {"mlDsaSignature": receipt2["mlDsaSignature"][:-4]}, keys2, REJECTED),
         ("v2: a truncated ML-DSA public key (not 2592 bytes) is REJECTED", receipt2,
          {"keys": [es2, ml2 | {"publicKey": ml2["publicKey"][:-4]}]}, REJECTED),
-        ("v2: a signing input over 4096 bytes is REJECTED (backend hidden, so only the cap decides)",
-         (big, no_mldsa), forged_keys2, REJECTED),
+        ("v2: a signing input of exactly 4096 bytes passes the cap (backend hidden => exit 3)",
+         (at_cap, no_mldsa), forged_keys2, PARTIALLY_VERIFIED),
+        ("v2: a signing input of 4097 bytes is REJECTED (backend hidden, so only the cap decides)",
+         (over_cap, no_mldsa), forged_keys2, REJECTED),
         ("v2: approvedAt outside the ML-DSA key's own window is REJECTED", receipt2,
          {"keys": [es2, ml2 | {"notBefore": "2026-12-03T00:00:00Z"}]}, REJECTED),
         ("v2: an unknown mlDsaKid is UNVERIFIABLE", receipt2 | {"mlDsaKid": "nobody"}, keys2, UNVERIFIABLE),
         ("v2: a v2 body relabelled v1 is REJECTED", _drop(receipt2 | {"v": 1}, "mlDsaSignature"), keys2, REJECTED),
         ("downgrade: v2 re-signed as v1 under the receiptVersion-2 kid is REJECTED", downgraded, forged_keys2,
          REJECTED),
-        ("downgrade: v1 under a key valid past v2CutoverAt is REJECTED", downgraded,
+        ("downgrade: v1 under an unmarked key with notAfter beyond v2CutoverAt is REJECTED", downgraded,
          legacy_keys | {"v2CutoverAt": "2026-12-15T00:00:00Z"}, REJECTED),
-        ("downgrade control: the same v1 bytes under an unmarked legacy key verify", downgraded, legacy_keys, VERIFIED),
+        ("downgrade: a receiptVersion-2 key present and NO v2CutoverAt rejects every v1 receipt", downgraded,
+         mixed_no_cutover, REJECTED),
+        ("downgrade: v1 approved at or after v2CutoverAt is REJECTED",
+         _sign_receipt({k: v for k, v in downgraded.items() if k != "signature"}
+                       | {"approvedAt": "2026-12-20T00:00:00Z"}, d),
+         {"keys": [legacy | {"notAfter": "2026-12-31T00:00:00Z"}], "v2CutoverAt": "2026-12-20T00:00:00Z"}, REJECTED),
+        ("v1 control: an unmarked key ending at v2CutoverAt, approvedAt before it, verifies",
+         downgraded, legacy_keys | {"keys": [legacy, v2_es, ml2]}, VERIFIED),
         ("v1: a key whose alg is not ES256 is REJECTED", receipt, {"keys": [keys["keys"][0] | {"alg": "ML-DSA-87"}]},
          REJECTED),
-        ("v1: the committed v1 vector still verifies next to v2 keys", receipt, {"keys": keys["keys"] + keys2["keys"]},
-         VERIFIED),
+        ("v1: the committed v1 vector still verifies next to v2 keys and the published cutover", receipt,
+         keys2 | {"keys": keys["keys"] + keys2["keys"]}, VERIFIED),
     ]
     global _mldsa_provider
     failures = 0

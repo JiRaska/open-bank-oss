@@ -3,10 +3,14 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.domain.model
 
+import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.Signature
 import java.security.SignatureException
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
 import java.security.spec.NamedParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.time.Instant
@@ -37,10 +41,12 @@ import java.util.HexFormat
  *     `mlDsaSignature`; another alg or mlDsaAlg; `mlDsaKid` == `kid`; a key entry whose alg does
  *     not match the role it is resolved for; an ES256 entry without receiptVersion 2; a wrong
  *     signature or key length; a signing input over 4096 bytes.
- *   Cutover is by KEY, never by approvedAt: a v1 receipt is REJECTED under a key marked
- *   receiptVersion 2, under a key whose alg is not ES256, and, when the key set publishes
- *   `v2CutoverAt`, under a key whose notAfter lies after it. A v1 check never accepts a v2 body
- *   (`v` and the algorithms are signed), and a v2 body is never checked as v1 (the domain differs).
+ *   Cutover is by KEY: the key set publishes a top-level `v2CutoverAt`, REQUIRED as soon as any
+ *   entry carries receiptVersion 2. A v1 receipt verifies only under an unmarked ES256 key whose
+ *   notAfter <= v2CutoverAt, and only if its approvedAt < v2CutoverAt. A key set with a
+ *   receiptVersion-2 key and no v2CutoverAt REJECTS every v1 receipt (fail closed). A v1 check
+ *   never accepts a v2 body (`v` and the algorithms are signed), and a v2 body is never checked
+ *   as v1 (the domain differs).
  */
 object ApprovalReceiptsV2 {
     const val VERSION = 2
@@ -96,7 +102,8 @@ object ApprovalReceiptsV2 {
         val es = byKid[receipt["kid"] as? String] ?: return false
         if (!es.servesEs256()) return false
         return when (receipt["v"]) {
-            ApprovalReceipts.VERSION -> v1MaySign(es, v2CutoverAt) && verifyV1(receipt, es.publicKey)
+            ApprovalReceipts.VERSION ->
+                v1MaySign(es, keys, v2CutoverAt, receipt["approvedAt"] as? String) && verifyV1(receipt, es.publicKey)
             VERSION -> {
                 val ml = byKid[receipt["mlDsaKid"] as? String] ?: return false
                 es.receiptVersion == VERSION && ml.servesMlDsa87() && verify(receipt, es.publicKey, ml.publicKey)
@@ -105,9 +112,17 @@ object ApprovalReceiptsV2 {
         }
     }
 
-    /** The downgrade guard: false for a key published for v2 or valid past the cutover. */
-    fun v1MaySign(es: ReceiptKey, v2CutoverAt: Instant?): Boolean =
-        es.receiptVersion == null && (v2CutoverAt == null || (es.notAfter != null && !es.notAfter.isAfter(v2CutoverAt)))
+    /**
+     * The downgrade guard, fail closed. A set holding any receiptVersion-2 key must publish
+     * [v2CutoverAt], or no v1 receipt verifies; with a cutover, a v1 receipt needs an unmarked key
+     * whose notAfter is at or before it and an approvedAt strictly before it.
+     */
+    fun v1MaySign(es: ReceiptKey, keys: List<ReceiptKey>, v2CutoverAt: Instant?, approvedAt: String?): Boolean {
+        if (es.receiptVersion != null) return false
+        if (v2CutoverAt == null) return keys.none { it.receiptVersion != null }
+        val approved = approvedAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
+        return es.notAfter != null && !es.notAfter.isAfter(v2CutoverAt) && approved.isBefore(v2CutoverAt)
+    }
 
     private fun verifyV1(receipt: Map<String, Any>, es256Key: PublicKey): Boolean {
         val es = receipt[SIGNATURE_FIELD] as? String ?: return false
@@ -185,7 +200,20 @@ data class ReceiptKey(
     val notAfter: Instant? = null,
 ) {
     /** An EC key declared ES256: the only entry that may serve the ES256 check. */
-    fun servesEs256(): Boolean = alg == ApprovalReceipts.ALG && publicKey.algorithm == "EC"
+    fun servesEs256(): Boolean = alg == ApprovalReceipts.ALG &&
+        (publicKey as? ECPublicKey)?.params?.let {
+            it.curve == P256.curve &&
+                it.order == P256.order &&
+                it.generator == P256.generator
+        } ==
+        true
+
+    private companion object {
+        /** NIST P-256 (secp256r1), the only curve ES256 names. */
+        val P256: ECParameterSpec = AlgorithmParameters.getInstance("EC")
+            .apply { init(ECGenParameterSpec("secp256r1")) }
+            .getParameterSpec(ECParameterSpec::class.java)
+    }
 
     /** An ML-DSA key declared ML-DSA-87: the only entry that may serve the ML-DSA check. */
     fun servesMlDsa87(): Boolean = alg == ApprovalReceiptsV2.ML_DSA_ALG &&

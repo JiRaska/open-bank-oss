@@ -122,37 +122,52 @@ class ApprovalReceiptsV2Test {
             ApprovalReceiptsV2.verify(receipt, listOf(es, ml.copy(publicKey = mlDsa65.generateKeyPair().public))),
         )
             .isFalse()
-        assertThatThrownBy { ApprovalReceiptsV2.signingInput(mapOf("x" to "y".repeat(4100))) }
+    }
+
+    @Test
+    fun `DOWNGRADE - v1 re-signing is REJECTED unless an unmarked key ends by the published cutover`() {
+        // The attacker who can forge ES256 is simulated by owning the ES256 key the kid names.
+        val attacker = ec()
+        val body = json("receipt.json") - "signature" - "mlDsaSignature" - "mlDsaAlg" - "mlDsaKid" + ("v" to 1)
+        val input = ApprovalReceipts.signingInput(body)
+        val downgraded =
+            body + ("signature" to ApprovalReceipts.derToJose(sign("SHA256withECDSA", attacker.private, input)))
+        val cutover = Instant.parse("2027-01-01T00:00:00Z")
+        val marked = keySet(esKey = attacker.public)
+        val legacy = marked.first().copy(receiptVersion = null, notAfter = Instant.parse("2027-12-01T00:00:00Z"))
+        val v2Es = marked.first().copy(kid = "v2-es", publicKey = ec().public)
+        // Under the receiptVersion-2 kid itself.
+        assertThat(ApprovalReceiptsV2.verify(downgraded, marked, cutover)).isFalse()
+        // A marked key is present and the set publishes no cutover: fail closed.
+        assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(legacy, v2Es, marked.last()))).isFalse()
+        // An unmarked key whose window reaches past the cutover.
+        assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(legacy, v2Es, marked.last()), cutover)).isFalse()
+        // approvedAt at or after the cutover, even under a key that ends by it.
+        val ended = legacy.copy(notAfter = cutover)
+        // (Kotlin leaves windows to the loader, so this isolates the approvedAt rule: notAfter <= cutover.)
+        val early = legacy.copy(notAfter = Instant.parse("2026-12-01T00:00:00Z"))
+        assertThat(
+            ApprovalReceiptsV2.verify(downgraded, listOf(early), Instant.parse("2026-12-02T10:15:30Z")),
+        ).isFalse()
+        // Control: an unmarked key ending at the cutover, approvedAt before it, next to v2 keys, verifies.
+        assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(ended, v2Es, marked.last()), cutover)).isTrue()
+    }
+
+    @Test
+    fun `the signing input cap is 4096 bytes inclusive`() {
+        // prefix (33) + {"x":" (6) + n + "} (2) = 41 + n
+        assertThat(ApprovalReceiptsV2.signingInput(mapOf("x" to "y".repeat(4055)))).hasSize(4096)
+        assertThatThrownBy { ApprovalReceiptsV2.signingInput(mapOf("x" to "y".repeat(4056))) }
             .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test
-    fun `DOWNGRADE - a v2 body re-signed as v1 under the v2 kid is REJECTED, cutover by key`() {
-        // The attacker who can forge ES256 is simulated by owning the ES256 key the kid names.
-        val attacker = ec()
-        val body = json("receipt.json") - "signature" - "mlDsaSignature" - "mlDsaAlg" - "mlDsaKid" + ("v" to 1)
-        val downgraded = body +
-            (
-                "signature" to
-                    ApprovalReceipts.derToJose(
-                        sign("SHA256withECDSA", attacker.private, ApprovalReceipts.signingInput(body)),
-                    )
-                )
-        val keys = keySet(esKey = attacker.public)
-        assertThat(ApprovalReceiptsV2.verify(downgraded, keys)).isFalse()
-        val legacy = keys.first().copy(receiptVersion = null, notAfter = Instant.parse("2027-12-01T00:00:00Z"))
-        assertThat(
-            ApprovalReceiptsV2.verify(downgraded, listOf(legacy), v2CutoverAt = Instant.parse("2027-01-01T00:00:00Z")),
-        )
-            .isFalse()
-        // Control: the same bytes under an unmarked legacy key ending before the cutover verify,
-        // so the guards above are what rejects.
-        val ended = legacy.copy(notAfter = Instant.parse("2026-12-31T00:00:00Z"))
-        assertThat(
-            ApprovalReceiptsV2.verify(downgraded, listOf(ended), v2CutoverAt = Instant.parse("2027-01-01T00:00:00Z")),
-        )
-            .isTrue()
-        assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(legacy))).isTrue()
+    fun `an EC key on another curve never serves the ES256 check`() {
+        val p384 = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp384r1"))
+        }.generateKeyPair()
+        assertThat(ReceiptKey("k", "ES256", p384.public).servesEs256()).isFalse()
+        assertThat(ReceiptKey("k", "ES256", ec().public).servesEs256()).isTrue()
     }
 
     @Test

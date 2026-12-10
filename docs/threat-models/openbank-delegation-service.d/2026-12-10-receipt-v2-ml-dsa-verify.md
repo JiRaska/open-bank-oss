@@ -8,11 +8,12 @@
     `PARTIALLY VERIFIED (classical only)` with exit 3, never VERIFIED. A v2 receipt missing any
     ML-DSA field is REJECTED, not partial.
   - *Tampering by downgrade (mitigated):* an attacker who can forge ES256 could strip
-    `mlDsaSignature`, relabel the body v1 and re-sign it under the same kid. Cutover is by key:
-    v2 is signed under a fresh ES256 key marked `receiptVersion: 2`, and a v1 receipt under such
-    a key, or under any key valid past the published `v2CutoverAt`, is REJECTED, in the Python
-    verifier and in the Kotlin helper alike. An unmarked legacy key still verifies v1. Tests run
-    the downgrade and expect REJECTED, and fail when the guard is removed.
+    `mlDsaSignature`, relabel the body v1 and re-sign it. Cutover is by key: v2 is signed under a
+    fresh ES256 key marked `receiptVersion: 2`, and the key set's `v2CutoverAt` is published,
+    required when any v2 key exists. A v1 receipt verifies only under an unmarked ES256 key whose
+    `notAfter` is at or before `v2CutoverAt`, with `approvedAt` before it; a set with a v2 key and
+    no cutover rejects every v1 receipt (fail closed). Same rule in the Python verifier and the
+    Kotlin helper; tests run the downgrade, expect REJECTED, and fail when the guard is removed.
   - *Algorithm confusion:* `alg` and `mlDsaAlg` are pinned, `mlDsaKid` must differ from `kid`,
     each key entry must match the role it is resolved for (an EC entry never serves the ML-DSA
     check and vice versa), and signature and key lengths are fixed.
