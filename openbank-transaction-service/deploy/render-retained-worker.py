@@ -76,7 +76,8 @@ def render(source, image, legacy=False):
         })
     env = container.setdefault("env", [])
     prefix = "OPENBANK_TRANSACTION_WORKER_VERSIONING_"
-    env[:] = [e for e in env if e["name"] not in values and not e["name"].startswith(prefix)]
+    env[:] = [e for e in env if e["name"] not in values and not e["name"].startswith(prefix)
+              and e["name"] != "QUARKUS_FLYWAY_MIGRATE_AT_START"]
     env.extend({"name": key, "value": value} for key, value in values.items())
     template["spec"]["terminationGracePeriodSeconds"] = max(
         60, template["spec"].get("terminationGracePeriodSeconds", 0),
