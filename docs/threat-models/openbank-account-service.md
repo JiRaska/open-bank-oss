@@ -4,7 +4,7 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 -->
 # Threat model — account-service
 
-- **Date:** 2026-10-29
+- **Date:** 2026-12-10
 - **Status:** Lightweight STRIDE/DFD (ADR-0030 D2). Money-path bounded context.
 - **Service ADR:** see `docs/adr/` (account lifecycle); platform controls per ADR-0029/0030/0034.
 
@@ -28,11 +28,24 @@ that is balance-service).
 [Kafka party events] --in--> [account-service PartyEventConsumer] --activate--> [account-service]
                                                                 |
                                                                 +--M2M client_credentials (ROLE_OPERATOR)--> [transaction-service POST /api/v1/transactions]   (welcome bonus, sandbox-only)
+[Legal operations] --publish--> [Kafka openbank.restriction.snapshots]
+                                                                |
+                                                                v
+                                      [account-service AccountRestrictionConsumer]
+                                                                |
+                                      +-------------------------+-------------------------+
+                                      |                                                   |
+                                      v                                                   v
+             [(Postgres: account_restriction_projection,      [(Postgres: account_restriction_source_failure)]
+                         account_restriction_watermark)]                    |
+                                      |                                     +--conflict/retry-exhausted NACK-->
+                                      v                                     [Kafka openbank.dlq.account.restriction-snapshots-in]
+                         [fail-closed AccountStanding read model]
 ```
 
-- **External entities:** operators/admins (human, OIDC via Keycloak), downstream consumers of account events, party-service (event source).
-- **Trust boundaries:** UI↔service (mTLS + OIDC + OPA authz, ADR-0034); service↔Postgres; service↔Kafka (outbox + party-events-in); **analytics-sink↔account-service (INBOUND M2M read, new — the ADR-0143 fleet sweep `GET /api/v1/accounts/active`)**; **service↔transaction-service (outbound M2M, new — welcome-bonus grant)**; **account-service↔sanctions-service** (new, OIDC M2M, ADR-0032 §C); **account-service↔product-catalog** (OIDC M2M read, ADR-0158 — fail-**open**, a deliberately different posture from the sanctions gate: an unreachable product catalogue is reference-data unavailability, not a compliance risk, and must never block account opening).
-- **Assets:** account identity, IBAN, freeze/closure state, ownership linkage, **the oidc-client M2M secret** (grants ROLE_OPERATOR on the money path).
+- **External entities:** operators/admins (human, OIDC via Keycloak), downstream consumers of account events, party-service (event source), legal-operations snapshot publishers and separately authorized DLQ/forensic operators.
+- **Trust boundaries:** UI↔service (mTLS + OIDC + OPA authz, ADR-0034); service↔Postgres; service↔Kafka (outbox + party-events-in); **legal-operations↔Kafka `openbank.restriction.snapshots`↔account-service** (external compacted read-model input; Kafka mTLS and topic ACLs authenticate transport/publisher but do not make payload content trustworthy); **account-service↔Kafka `openbank.dlq.account.restriction-snapshots-in`↔authorized forensic tooling** (sensitive failed records leave the normal consumer path; DLQ Read/Write ACLs and the two-person recovery procedure govern re-entry); **analytics-sink↔account-service (INBOUND M2M read, new — the ADR-0143 fleet sweep `GET /api/v1/accounts/active`)**; **service↔transaction-service (outbound M2M, new — welcome-bonus grant)**; **account-service↔sanctions-service** (new, OIDC M2M, ADR-0032 §C); **account-service↔product-catalog** (OIDC M2M read, ADR-0158 — fail-**open**, a deliberately different posture from the sanctions gate: an unreachable product catalogue is reference-data unavailability, not a compliance risk, and must never block account opening).
+- **Assets:** account identity, IBAN, freeze/closure state, ownership linkage, **the oidc-client M2M secret** (grants ROLE_OPERATOR on the money path); **restriction scope, disposition, legal kind, representation reference and tipping-off classification**; **projection revision/content hash and proof-of-absence watermark integrity**; **exact source-failure barriers and DLQ payloads**, whose unauthorized deletion or replay could convert an unproven restriction state into an unrestricted money-path answer.
 
 ## 3. Authn/Authz
 
@@ -69,6 +82,11 @@ holder facts remain separate data sources for the GSFT completeness checks.
 | **I**nfo disclosure | Domain metrics leak PII / enable per-customer inference via high-cardinality labels | `DomainMetrics` low-cardinality contract (ADR-0077): `openbank.accounts.created` tagged only by `product_type` (closed `AccountType` enum) + `currency`; `openbank.accounts.closed` adds a `reason` **normalized to a closed set** (`customer_request`/`regulatory`/`fraud`/`inactivity`/`unspecified`/`other`) — the operator-supplied free-text reason never becomes a label; outbox-backlog gauge tagged only by `service`. Never an account id, IBAN, party id, or balance. Counters increment only after the commit + publish. `/q/metrics` is cluster-internal |
 | **I**nfo disclosure | Authorization-id enumeration via the revoke route: `DELETE /api/v1/accounts/{accountId}/authorizations/{authorizationId}` distinguishing "this id exists on another account" from "this id does not exist" | `AuthorizationNotFoundExceptionMapper` and `AuthorizationNotOnAccountExceptionMapper` both answer 404 with a byte-identical `AUTHORIZATION_NOT_FOUND` body, so an operator scoped to one account gets no existence oracle over ids on accounts they do not hold. The distinction is kept in a WARN log, not on the wire. Same posture as the `X-Customer-Party-Id` row above. |
 | **S**poofing / **E**oP | Forged or replayed `PARTY_CREATED`, or a party-ACTIVE event (`KYC_STATUS_CHANGED` / `PARTY_UPDATED`), for a COMPANY / SOLE_TRADER causes an unreviewed automatic business account | Only party-service publishes `openbank.party.events` (Kafka mTLS + KafkaUser ACLs); opening is **flag-gated default-OFF** (`openbank.account.onboarding.open-business-accounts`, sandbox only) so production keeps operator opening; the account opens `PENDING_ACTIVATION` (no debit/credit) and activates only when party-service's KYC+AML two-key gate flips the party ACTIVE; idempotent per party (`onboarding-business-account-<partyId>` + existing-CURRENT check) so a replay opens nothing; TRUST and unknown types are never opened; no savings account and no welcome bonus for business accounts |
+| **S**poofing / **T**ampering | A publisher or broker-side attacker injects a forged, malformed or undeclared restriction snapshot to alter debit standing or permanently deny proof of absence | Only the legal-operations publisher has source-topic Write and account-service has Read via Kafka mTLS/KafkaUser ACLs. Transport identity is not payload validation: strict schema version 1 rejects unknown fields, missing/invalid required values and unsupported enums. Exact broker `(topic, partition, offset)` is durably barriered before malformed settlement or conflict DLQ; the read model stays UNKNOWN rather than inferring UNRESTRICTED. Source repair and replay require legal-operations authorization and forensic comparison with the authoritative restriction. |
+| **T**ampering / **R**epudiation | Conflicting content reuses a restriction identity/revision, stale data overwrites a release, or an operator silently edits the projection/watermark | Per-restriction advisory locking plus `RevisionGuard` atomically distinguishes APPLY, DUPLICATE, STALE and CONFLICT; duplicate/stale records cannot move restriction content backward, and conflicting content creates a durable source-failure barrier before DLQ. Snapshot and watermark updates share one transaction. Direct projection/watermark edits are prohibited by the recovery runbook; source-owner correction, revision/content-hash comparison and two-person closure provide the audit trail. |
+| **I**nfo disclosure | Restriction scopes, legal process metadata, tipping-off class or DLQ payloads leak through standing reads, logs or broad forensic access | Standing exposes only the minimum restriction outcome/IDs required by the API; payload parse failures log exception class, not payload or legal reason. PostgreSQL, source/DLQ Kafka ACLs and authorized forensic tooling restrict stored snapshots and failed records. Tipping-off-classified material stays out of ordinary tickets, chat and logs; recovery records identities, evidence references and approvals without copying sensitive payloads. |
+| **D**oS | Failure-store outage prevents durable barrier writes, or one permanent malformed/conflicting offset leaves all restriction standing UNKNOWN indefinitely | Before the barrier exists the consumer neither ACKs nor NACKs and retries with capped exponential backoff while preserving cancellation. After a durable failure, any barrier row intentionally blocks global proof of absence even when every partition is caught up. Alert as a fail-closed availability incident; use the authorized DLQ inspection → source repair → controlled replay → all-partition verification → exact-row closure procedure. No automatic expiry, global clear or manual offset commit is permitted. |
+| **E**oP / **T**ampering | An operator deletes failure rows or replays DLQ data without proving reconciliation, manufacturing an unrestricted answer | No runtime unbarrier endpoint exists. Kafka Admin/DLQ and database access are separately authorized; money-path recovery requires two independent approvers and immutable audit evidence. The only permitted closure is a transactional SQL `DELETE ... RETURNING` for the exact reconciled `(topic, partition, offset)`, after source repair, normal-path replay and stable all-partition coverage. `TRUNCATE`, blanket deletion and premature global unbarriering are explicitly prohibited. |
 | **D**oS | Mass open/close churn | Gateway rate limits; outbox decouples event load |
 | **E**oP | Viewer escalates to freeze/close | Distinct roles; OPA enforce; deny-by-default |
 | **S**poofing / **E**oP (M2M) | Compromise of the `oidc-client` secret → mint a ROLE_OPERATOR token → inject arbitrary transactions via transaction-service `POST /api/v1/transactions` | Secret held only in a K8s Secret (ExternalSecret from Vault), never in image/git; rotatable; least-privilege client (`openbank-services`); welcome-bonus call is **flag-gated default-OFF** and **sandbox-only**. Residual: transaction-service does not currently distinguish caller identity beyond the role — accepted residual risk in sandbox (see §5) |
@@ -101,6 +119,19 @@ not change any existing request's outcome until explicitly flipped.
 ## 5. Residual risks / assumptions
 
 - Relies on Keycloak realm integrity and OPA policy correctness.
+- **Restriction recovery depends on controls outside this service:** legal-operations retains an
+  authoritative, auditable source from which a complete corrected revision can be issued; source and
+  DLQ topics, KafkaUser ACLs and retention preserve forensic evidence; authorized operators can
+  enumerate every source partition and compare committed/end offsets. A successful projection retry
+  does not close a durable failure row. Recovery remains fail-closed until the source is repaired,
+  normal-path replay and all-partition coverage are proven, and two independently authorized people
+  approve deletion of exactly the reconciled barrier. There is deliberately no automatic/global
+  unbarrier operation.
+- **Restriction rollback is not recovery:** stop snapshot consumers and standing projection readers
+  before reverting the image, and preserve projection, watermark, failure and DLQ records for
+  reconciliation. V41/V42 are additive; dropping them is a separate authorized action, never an
+  emergency rollback shortcut. Restoring an old image neither removes a permanent UNKNOWN barrier
+  nor proves absence; unrestricted reads must not be re-enabled until reconciliation completes.
 - Freeze now has the four-eyes *mechanism* wired (§4a) but not enforced (`authz.four-eyes.enforce=false`);
   close remains single-actor — a candidate for a follow-up rollout under issue #413.
 - **`closeAccount`'s balance guard (2026-08-16 entry below) is best-effort, not a guarantee:**
@@ -114,6 +145,19 @@ not change any existing request's outcome until explicitly flipped.
 
 ## 6. Change log
 
+- **2026-12-10** — **External legal-restriction read model and permanent source-failure barrier
+  (#18548, ADR-0397 D2).** `restriction-snapshots-in` consumes the external compacted
+  `openbank.restriction.snapshots` topic into V41 projection/watermark tables; malformed,
+  conflicting and retry-exhausted records add V42 exact-offset barriers and, where applicable, enter
+  `openbank.dlq.account.restriction-snapshots-in`. The new trust boundaries, sensitive
+  projection/failure/DLQ assets and spoofing, tampering, disclosure, repudiation, availability and
+  privilege-escalation risks are modeled above. Strict schema/unknown-field checks, revision and
+  content-conflict handling, durable-before-settlement barriers, stable all-partition coverage and
+  permanent UNKNOWN prevent an unproven absence from becoming UNRESTRICTED. Recovery requires
+  authorized forensics, source-owner repair, controlled normal-path replay, all-partition proof and
+  two-person closure of only the processed barrier. Rollback stops consumers/readers and preserves
+  evidence; it is not a barrier-clearing operation. The concrete manual SQL and audit procedure is
+  in `openbank-account-service/src/main/resources/docs/07-resilience-bounds.en.md`.
 - **2026-10-29** — **Party identity is separate from the per-attempt screening key (#11694).**
   Account opening now sends `partyId` as `subjectId` while retaining
   `account-open:<partyId>:<idempotencyKey>` only as the attempt's replay key. This lets a new
