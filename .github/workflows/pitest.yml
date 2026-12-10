@@ -132,8 +132,8 @@ jobs:
           # domains stay thin (0-1 measured branch sites), which is exactly why the exclusion
           # existed; the Test Intelligence evidence-gap closure wires them like the rest of the
           # fleet so EXCLUDED is empty and the check is a true partition again. billing's real
-          # fee-waiver math (ADR-0143) lives in application/usecase, outside domain.* targets —
-          # widening the target is the recorded follow-up, in its build.gradle.kts.
+          # fee-waiver math (ADR-0143) lives in application/usecase, so its targetClasses include
+          # FeeAssessmentService* alongside the thin domain models in its build.gradle.kts.
           - openbank-billing-service
           - openbank-clearing-service
           - openbank-psd2-service

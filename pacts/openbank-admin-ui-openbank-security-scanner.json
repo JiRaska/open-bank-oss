@@ -17,21 +17,12 @@
         },
         "matchingRules": {
           "header": {
-            "Accept": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "application/json"
-                }
-              ]
-            },
             "Authorization": {
               "combine": "AND",
               "matchers": [
                 {
                   "match": "regex",
-                  "regex": "Bearer [A-Za-z0-9._-]+"
+                  "regex": "^Bearer [A-Za-z0-9._-]+$"
                 }
               ]
             }
@@ -51,12 +42,21 @@
           "generatedAt": "2026-12-10T09:00:00Z",
           "highFindings": 0,
           "owaspCoverage": {
-            "A05_SECURITY_MISCONFIGURATION": 1
+            "A01_BROKEN_ACCESS_CONTROL": 0,
+            "A02_CRYPTOGRAPHIC_FAILURES": 0,
+            "A03_INJECTION": 0,
+            "A04_INSECURE_DESIGN": 0,
+            "A05_SECURITY_MISCONFIGURATION": 1,
+            "A06_VULNERABLE_COMPONENTS": 0,
+            "A07_AUTH_FAILURES": 0,
+            "A08_SOFTWARE_INTEGRITY_FAILURES": 0,
+            "A09_LOGGING_MONITORING_FAILURES": 0,
+            "A10_SSRF": 0
           },
-          "platformGrade": "A",
+          "platformGrade": "B",
           "platformScore": 87,
           "reachableServices": 1,
-          "reportId": "pact-report-2026-12-10",
+          "reportId": "4c0ee5de-5c72-4f5f-a2fc-0fd6e367a513",
           "serviceResults": [
             {
               "criticalCount": 0,
@@ -75,7 +75,7 @@
                   "title": "Content-Security-Policy header missing"
                 }
               ],
-              "grade": "A",
+              "grade": "B",
               "headersPresent": {
                 "content-security-policy": false,
                 "strict-transport-security": true
@@ -114,21 +114,12 @@
         },
         "matchingRules": {
           "header": {
-            "Accept": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "application/json"
-                }
-              ]
-            },
             "Authorization": {
               "combine": "AND",
               "matchers": [
                 {
                   "match": "regex",
-                  "regex": "Bearer [A-Za-z0-9._-]+"
+                  "regex": "^Bearer [A-Za-z0-9._-]+$"
                 }
               ]
             }
@@ -161,21 +152,12 @@
         },
         "matchingRules": {
           "header": {
-            "Accept": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "application/json"
-                }
-              ]
-            },
             "Authorization": {
               "combine": "AND",
               "matchers": [
                 {
                   "match": "regex",
-                  "regex": "Bearer [A-Za-z0-9._-]+"
+                  "regex": "^Bearer [A-Za-z0-9._-]+$"
                 }
               ]
             }
@@ -227,8 +209,12 @@
     }
   ],
   "metadata": {
-    "pact-jvm": {
-      "version": "4.7.7"
+    "pact-js": {
+      "version": "17.1.4"
+    },
+    "pactRust": {
+      "ffi": "0.5.7",
+      "models": "1.3.15"
     },
     "pactSpecification": {
       "version": "3.0.0"

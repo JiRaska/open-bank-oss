@@ -22,12 +22,10 @@ import java.util.UUID
 /**
  * Shared fixtures for the Admin UI consumer pact and its provider replay.
  *
- * Both sides of the contract MUST see byte-identical JSON: the consumer test embeds
- * [MAPPER]'s serialization of these objects in the committed pact, and the provider replay
- * returns the same objects from the mocked services, so the app serializes with the same
- * Quarkus-default Jackson config the fixture mapper mirrors (ISO-8601 instants, nulls included,
- * declaration order). A private copy on either side would let the pact and the replay drift
- * apart silently.
+ * Both sides of the contract MUST see equivalent JSON: the Admin UI PactJS test drives the real
+ * BFF handlers and declares these values, while the provider replay returns the same objects from
+ * mocked services. [MAPPER] mirrors the Quarkus Jackson configuration for the supplementary JVM
+ * fixtures (ISO-8601 instants, nulls included, declaration order).
  */
 object SecurityScannerPactFixtures {
 
@@ -40,7 +38,7 @@ object SecurityScannerPactFixtures {
     val INCIDENT_ID: UUID = UUID.fromString("2f6c9a1e-7b3d-4e5a-9c8f-1a2b3c4d5e6f")
 
     val REPORT = PlatformSecurityReport(
-        reportId = "pact-report-2026-12-10",
+        reportId = "4c0ee5de-5c72-4f5f-a2fc-0fd6e367a513",
         generatedAt = GENERATED_AT,
         totalServices = 1,
         reachableServices = 1,
@@ -66,7 +64,7 @@ object SecurityScannerPactFixtures {
                     ),
                 ),
                 score = 87,
-                grade = "A",
+                grade = "B",
                 tlsVersion = "TLSv1.3",
                 headersPresent = linkedMapOf(
                     "strict-transport-security" to true,
@@ -77,10 +75,12 @@ object SecurityScannerPactFixtures {
             ),
         ),
         platformScore = 87,
-        platformGrade = "A",
+        platformGrade = "B",
         criticalFindings = 0,
         highFindings = 0,
-        owaspCoverage = linkedMapOf(OwaspCategory.A05_SECURITY_MISCONFIGURATION to 1),
+        owaspCoverage = linkedMapOf(*OwaspCategory.entries.map {
+            it to if (it == OwaspCategory.A05_SECURITY_MISCONFIGURATION) 1 else 0
+        }.toTypedArray()),
         complianceStatus = linkedMapOf("PSD2" to true, "EBA" to true, "GDPR" to true),
     )
 
