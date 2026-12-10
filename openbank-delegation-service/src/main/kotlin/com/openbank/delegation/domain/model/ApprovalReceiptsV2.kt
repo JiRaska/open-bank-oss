@@ -55,7 +55,9 @@ object ApprovalReceiptsV2 {
     private val PREFIX: ByteArray = "openbank.mcp.proposal.receipt.v2".toByteArray(Charsets.US_ASCII) + byteArrayOf(0)
 
     /** DER SubjectPublicKeyInfo header for a raw ML-DSA-87 key (OID 2.16.840.1.101.3.4.3.19). */
-    private val ML_DSA_87_SPKI_HEADER: ByteArray = HexFormat.of().parseHex("30820a32300b060960864801650304031303820a2100")
+    private val ML_DSA_87_SPKI_HEADER: ByteArray = HexFormat.of().parseHex(
+        "30820a32300b060960864801650304031303820a2100",
+    )
 
     /** The v2 body for ES256 key [kid] and ML-DSA-87 key [mlDsaKid]: every field, both signatures excluded. */
     fun body(statement: ApprovalReceiptStatement, kid: String, mlDsaKid: String): Map<String, Any> {
@@ -65,7 +67,9 @@ object ApprovalReceiptsV2 {
 
     /** The one byte string both signatures cover; over [MAX_SIGNING_INPUT_BYTES] is refused (RAW only). */
     fun signingInput(body: Map<String, Any>): ByteArray {
-        require(SIGNATURE_FIELD !in body && ML_DSA_SIGNATURE_FIELD !in body) { "signing input excludes both signatures" }
+        require(SIGNATURE_FIELD !in body && ML_DSA_SIGNATURE_FIELD !in body) {
+            "signing input excludes both signatures"
+        }
         val input = PREFIX + Jcs.canonicalize(body).toByteArray(Charsets.UTF_8)
         require(input.size <= MAX_SIGNING_INPUT_BYTES) { "v2 signing input over $MAX_SIGNING_INPUT_BYTES bytes" }
         return input
@@ -73,7 +77,9 @@ object ApprovalReceiptsV2 {
 
     /** A raw 2592-byte ML-DSA-87 public key (the key set's `publicKey`) as a JCA key. */
     fun mlDsa87PublicKey(raw: ByteArray): PublicKey {
-        require(raw.size == ML_DSA_87_PUBLIC_KEY_BYTES) { "ML-DSA-87 public key must be $ML_DSA_87_PUBLIC_KEY_BYTES bytes" }
+        require(raw.size == ML_DSA_87_PUBLIC_KEY_BYTES) {
+            "ML-DSA-87 public key must be $ML_DSA_87_PUBLIC_KEY_BYTES bytes"
+        }
         return KeyFactory.getInstance("ML-DSA").generatePublic(X509EncodedKeySpec(ML_DSA_87_SPKI_HEADER + raw))
     }
 
@@ -106,9 +112,12 @@ object ApprovalReceiptsV2 {
     private fun verifyV1(receipt: Map<String, Any>, es256Key: PublicKey): Boolean {
         val es = receipt[SIGNATURE_FIELD] as? String ?: return false
         val body = receipt - SIGNATURE_FIELD
-        val ok = body["type"] == ApprovalReceipts.TYPE && body["alg"] == ApprovalReceipts.ALG &&
-            body.keys.none { it.startsWith("mlDsa") } && decode(es)?.size == ES256_SIGNATURE_BYTES
-        return ok && check("SHA256withECDSA", es256Key, ApprovalReceipts.signingInput(body), ApprovalReceipts.joseToDer(es))
+        val ok = body["type"] == ApprovalReceipts.TYPE &&
+            body["alg"] == ApprovalReceipts.ALG &&
+            body.keys.none { it.startsWith("mlDsa") } &&
+            decode(es)?.size == ES256_SIGNATURE_BYTES
+        return ok &&
+            check("SHA256withECDSA", es256Key, ApprovalReceipts.signingInput(body), ApprovalReceipts.joseToDer(es))
     }
 
     /**
@@ -134,8 +143,13 @@ object ApprovalReceiptsV2 {
     private fun isV2Body(body: Map<String, Any>): Boolean {
         val kid = body["kid"] as? String
         val mlDsaKid = body["mlDsaKid"] as? String
-        return body["type"] == ApprovalReceipts.TYPE && body["v"] == VERSION && body["alg"] == ApprovalReceipts.ALG &&
-            body["mlDsaAlg"] == ML_DSA_ALG && !kid.isNullOrEmpty() && !mlDsaKid.isNullOrEmpty() && kid != mlDsaKid
+        return body["type"] == ApprovalReceipts.TYPE &&
+            body["v"] == VERSION &&
+            body["alg"] == ApprovalReceipts.ALG &&
+            body["mlDsaAlg"] == ML_DSA_ALG &&
+            !kid.isNullOrEmpty() &&
+            !mlDsaKid.isNullOrEmpty() &&
+            kid != mlDsaKid
     }
 
     private fun check(alg: String, key: PublicKey, input: ByteArray, signature: ByteArray): Boolean = try {
@@ -150,13 +164,12 @@ object ApprovalReceiptsV2 {
         false
     }
 
-    private fun decode(text: String): ByteArray? =
-        if (Regex("[A-Za-z0-9_-]+").matches(text)) {
-            runCatching { Base64.getUrlDecoder().decode(text) }.getOrNull()
-                ?.takeIf { Base64.getUrlEncoder().withoutPadding().encodeToString(it) == text }
-        } else {
-            null
-        }
+    private fun decode(text: String): ByteArray? = if (Regex("[A-Za-z0-9_-]+").matches(text)) {
+        runCatching { Base64.getUrlDecoder().decode(text) }.getOrNull()
+            ?.takeIf { Base64.getUrlEncoder().withoutPadding().encodeToString(it) == text }
+    } else {
+        null
+    }
 }
 
 /**

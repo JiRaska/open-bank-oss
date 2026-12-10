@@ -62,12 +62,11 @@ class ApprovalReceiptsV2Test {
     private fun ec(): KeyPair =
         KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
 
-    private fun sign(alg: String, key: PrivateKey, input: ByteArray): ByteArray =
-        Signature.getInstance(alg).run {
-            initSign(key)
-            update(input)
-            sign()
-        }
+    private fun sign(alg: String, key: PrivateKey, input: ByteArray): ByteArray = Signature.getInstance(alg).run {
+        initSign(key)
+        update(input)
+        sign()
+    }
 
     @Test
     fun `the committed dual-signed vector verifies and its signing input matches byte for byte`() {
@@ -119,7 +118,9 @@ class ApprovalReceiptsV2Test {
         assertThat(ApprovalReceiptsV2.verify(receipt, listOf(es, ml.copy(alg = "ML-DSA-87", publicKey = es.publicKey))))
             .isFalse()
         val mlDsa65 = KeyPairGenerator.getInstance("ML-DSA").apply { initialize(NamedParameterSpec.ML_DSA_65) }
-        assertThat(ApprovalReceiptsV2.verify(receipt, listOf(es, ml.copy(publicKey = mlDsa65.generateKeyPair().public))))
+        assertThat(
+            ApprovalReceiptsV2.verify(receipt, listOf(es, ml.copy(publicKey = mlDsa65.generateKeyPair().public))),
+        )
             .isFalse()
         assertThatThrownBy { ApprovalReceiptsV2.signingInput(mapOf("x" to "y".repeat(4100))) }
             .isInstanceOf(IllegalArgumentException::class.java)
@@ -131,16 +132,25 @@ class ApprovalReceiptsV2Test {
         val attacker = ec()
         val body = json("receipt.json") - "signature" - "mlDsaSignature" - "mlDsaAlg" - "mlDsaKid" + ("v" to 1)
         val downgraded = body +
-            ("signature" to ApprovalReceipts.derToJose(sign("SHA256withECDSA", attacker.private, ApprovalReceipts.signingInput(body))))
+            (
+                "signature" to
+                    ApprovalReceipts.derToJose(
+                        sign("SHA256withECDSA", attacker.private, ApprovalReceipts.signingInput(body)),
+                    )
+                )
         val keys = keySet(esKey = attacker.public)
         assertThat(ApprovalReceiptsV2.verify(downgraded, keys)).isFalse()
         val legacy = keys.first().copy(receiptVersion = null, notAfter = Instant.parse("2027-12-01T00:00:00Z"))
-        assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(legacy), v2CutoverAt = Instant.parse("2027-01-01T00:00:00Z")))
+        assertThat(
+            ApprovalReceiptsV2.verify(downgraded, listOf(legacy), v2CutoverAt = Instant.parse("2027-01-01T00:00:00Z")),
+        )
             .isFalse()
         // Control: the same bytes under an unmarked legacy key ending before the cutover verify,
         // so the guards above are what rejects.
         val ended = legacy.copy(notAfter = Instant.parse("2026-12-31T00:00:00Z"))
-        assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(ended), v2CutoverAt = Instant.parse("2027-01-01T00:00:00Z")))
+        assertThat(
+            ApprovalReceiptsV2.verify(downgraded, listOf(ended), v2CutoverAt = Instant.parse("2027-01-01T00:00:00Z")),
+        )
             .isTrue()
         assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(legacy))).isTrue()
     }
@@ -166,9 +176,13 @@ class ApprovalReceiptsV2Test {
         val input = ApprovalReceiptsV2.signingInput(body)
         val receipt = body + mapOf(
             "signature" to ApprovalReceipts.derToJose(sign("SHA256withECDSA", es.private, input)),
-            "mlDsaSignature" to Base64.getUrlEncoder().withoutPadding().encodeToString(sign("ML-DSA", pq.private, input)),
+            "mlDsaSignature" to
+                Base64.getUrlEncoder().withoutPadding().encodeToString(sign("ML-DSA", pq.private, input)),
         )
-        val raw = pq.public.encoded.copyOfRange(pq.public.encoded.size - ApprovalReceiptsV2.ML_DSA_87_PUBLIC_KEY_BYTES, pq.public.encoded.size)
+        val raw = pq.public.encoded.copyOfRange(
+            pq.public.encoded.size - ApprovalReceiptsV2.ML_DSA_87_PUBLIC_KEY_BYTES,
+            pq.public.encoded.size,
+        )
         assertThat(ApprovalReceiptsV2.mlDsa87PublicKey(raw)).isEqualTo(pq.public)
         assertThat(ApprovalReceiptsV2.verify(receipt, es.public, pq.public)).isTrue()
         assertThat(ApprovalReceiptsV2.verify(receipt, ec().public, pq.public)).isFalse()
