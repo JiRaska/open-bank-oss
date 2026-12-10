@@ -6,7 +6,7 @@
 // node:fs, so a 'use client' component must import runtime VALUES from here, never from it — the
 // client bundle cannot resolve node:fs (UnhandledSchemeError in `next build`).
 
-export type Family = 'EC' | 'RSA' | 'HMAC' | 'unpinned' | 'other'
+export type Family = 'EC' | 'RSA' | 'EdDSA' | 'ML-DSA' | 'HMAC' | 'unpinned' | 'other'
 
 /** Families that stand without a declared exception; anything else needs one (the CI gate's rule). */
 export const COMPLIANT_FAMILIES: ReadonlySet<Family> = new Set<Family>(['EC', 'HMAC'])

@@ -1,6 +1,6 @@
 {
   "generatedBy": ".github/scripts/gen-signing-algorithm-inventory.py",
-  "adr": "ADR-0391",
+  "adr": "ADR-0391, ADR-0403",
   "source": "declared",
   "exposureRule": "realm openbank-customers => external; staff realm and in-cluster verifiers => internal",
   "entries": [
@@ -19,7 +19,9 @@
         "reason": "The third-party client signs its own client_assertion with RS256; the bank only VERIFIES it with the client's public key and signs nothing with RSA for it.",
         "owner": "platform-security",
         "issue": "#17863"
-      }
+      },
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -32,7 +34,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -45,7 +49,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -58,7 +64,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -71,7 +79,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -84,7 +94,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -97,7 +109,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -110,7 +124,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -123,7 +139,9 @@
       "algorithm": "HS512",
       "implicit": false,
       "family": "HMAC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -136,7 +154,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank-customers",
@@ -149,7 +169,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-balance-service%2Fsrc%2Fmain%2Fresources%2Fapplication.yaml:quarkus.oidc:mcp-customer",
@@ -162,7 +184,9 @@
       "algorithm": "ES256",
       "implicit": true,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fcopilot%2Fcopilot-service.yaml:Deployment%2Fcopilot-service%20%2F%20copilot-service:default",
@@ -175,7 +199,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fcustomer-edge%2Fcustomer-edge.yaml:Rollout%2Fcustomer-edge%20%2F%20customer-edge:default",
@@ -188,7 +214,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fsandbox-overlays%2Fmcp-customer-edge-private-oidc%2Fcustomer-edge-oidc-env.patch.yaml:Rollout%2Fcustomer-edge%20%2F%20customer-edge:default",
@@ -205,7 +233,9 @@
         "reason": "Sandbox overlay only: points customer-edge at the private sandbox issuer, which the ES256 realm cutover does not touch, so the base ES256 pin is deliberately unset (empty value).",
         "owner": "platform-security",
         "issue": "#17700"
-      }
+      },
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-mcp-service%2Fsrc%2Fmain%2Fresources%2Fapplication.yaml:quarkus.oidc:customers",
@@ -218,7 +248,9 @@
       "algorithm": "ES256",
       "implicit": true,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-mcp-service%2Fsrc%2Fmain%2Fresources%2Fapplication.yaml:quarkus.oidc:customers-hosted",
@@ -231,7 +263,9 @@
       "algorithm": "ES256",
       "implicit": true,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -248,7 +282,9 @@
         "reason": "GoAlert's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256.",
         "owner": "platform-security",
         "issue": "#17863"
-      }
+      },
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -265,7 +301,9 @@
         "reason": "GlitchTip's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256.",
         "owner": "platform-security",
         "issue": "#17863"
-      }
+      },
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -282,6 +320,844 @@
         "reason": "OpenBao's OIDC auth method verifies ID tokens with RS256 only; pinned per client so the realm default stays ES256.",
         "owner": "platform-security",
         "issue": "#17863"
+      },
+      "pqStatus": "pending-issuer",
+      "pq": null
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-agent-service/src/main/kotlin/com/openbank/agent/application/AgentSvidVerifier.kt",
+      "id": "code-signer:openbank-agent-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fagent%2Fapplication%2FAgentSvidVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-agent-service: AgentSvidVerifier.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "SPIFFE/SPIRE SVID issuer (agent identity)",
+        "reviewDate": "2027-06-30",
+        "reason": "Verifies agent SVIDs signed by the SPIFFE issuer; the issuer fixes the algorithm.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-ap2-service/src/main/kotlin/com/openbank/ap2/application/Ap2MandateVerifier.kt",
+      "id": "code-signer:openbank-ap2-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fap2%2Fapplication%2FAp2MandateVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-ap2-service: Ap2MandateVerifier.kt",
+      "algorithm": "unresolved",
+      "implicit": false,
+      "family": "other",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "AP2 protocol (mandate signers)",
+        "reviewDate": "2027-06-30",
+        "reason": "Computes the mandate digest and delegates signature verification to JcaSignatureVerifier; the counterparty signs in the algorithm AP2 names and the bank only verifies.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-ap2-service/src/main/kotlin/com/openbank/ap2/infrastructure/crypto/JcaSignatureVerifier.kt",
+      "id": "code-signer:openbank-ap2-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fap2%2Finfrastructure%2Fcrypto%2FJcaSignatureVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-ap2-service: JcaSignatureVerifier.kt",
+      "algorithm": "ECDSA+EdDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "AP2 protocol (mandate signers)",
+        "reviewDate": "2027-06-30",
+        "reason": "AP2 mandates are signed by the counterparty's key in the algorithm the protocol names; the bank only verifies.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/AuditAnchorService.kt",
+      "id": "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Fapplication%2FAuditAnchorService.kt",
+      "kind": "code-signer",
+      "subject": "openbank-audit-service: AuditAnchorService.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: audit chain anchors gain an ML-DSA-87 signature next to ECDSA_SHA_256.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AnchorSignerProducer.kt",
+      "id": "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAnchorSignerProducer.kt",
+      "kind": "code-signer",
+      "subject": "openbank-audit-service: AnchorSignerProducer.kt",
+      "algorithm": "unresolved",
+      "implicit": false,
+      "family": "other",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "Wires the audit anchor signer; follows the ADR-0403 D5 audit-anchor ML-DSA-87 rollout.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AwsKmsAnchorSigner.kt",
+      "id": "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAwsKmsAnchorSigner.kt",
+      "kind": "code-signer",
+      "subject": "openbank-audit-service: AwsKmsAnchorSigner.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: the anchor signer adds an ML-DSA-87 KMS key next to its ECDSA_SHA_256 key.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/LocalHmacAnchorSigner.kt",
+      "id": "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FLocalHmacAnchorSigner.kt",
+      "kind": "code-signer",
+      "subject": "openbank-audit-service: LocalHmacAnchorSigner.kt",
+      "algorithm": "HMAC",
+      "implicit": false,
+      "family": "HMAC",
+      "exception": null,
+      "pqStatus": "symmetric",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "HMAC-SHA256 with a symmetric key (non-production anchor fallback); Grover halves the strength, so HMAC-SHA256 keeps 128 bits and there is nothing to dual-sign.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheme/MastercardOAuthSigner.kt",
+      "id": "code-signer:openbank-card-processing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardprocessing%2Finfrastructure%2Fscheme%2FMastercardOAuthSigner.kt",
+      "kind": "code-signer",
+      "subject": "openbank-card-processing-service: MastercardOAuthSigner.kt",
+      "algorithm": "RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "Mastercard (card scheme)",
+        "reviewDate": "2027-06-30",
+        "reason": "Scheme OAuth 1.0a request signing is RSA-SHA256 by scheme specification.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheme/MastercardSignerProducer.kt",
+      "id": "code-signer:openbank-card-processing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardprocessing%2Finfrastructure%2Fscheme%2FMastercardSignerProducer.kt",
+      "kind": "code-signer",
+      "subject": "openbank-card-processing-service: MastercardSignerProducer.kt",
+      "algorithm": "unresolved",
+      "implicit": false,
+      "family": "other",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "Mastercard (card scheme)",
+        "reviewDate": "2027-06-30",
+        "reason": "Wires the scheme OAuth signer whose RSA-SHA256 algorithm the card scheme fixes.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt",
+      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Fdomain%2Fmodel%2FApprovalReceipt.kt",
+      "kind": "code-signer",
+      "subject": "openbank-delegation-service: ApprovalReceipt.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: the receipt signing input names its algorithms; moves to v2 with ES256 + ML-DSA-87.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt",
+      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt",
+      "kind": "code-signer",
+      "subject": "openbank-delegation-service: ReceiptSigners.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: the receipt signer emits ES256 only until the ML-DSA-87 KMS signer lands.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt",
+      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigning.kt",
+      "kind": "code-signer",
+      "subject": "openbank-delegation-service: ReceiptSigning.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: the receipt verifier checks ES256 only until the ML-DSA half lands.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-document-service/src/main/kotlin/com/openbank/document/infrastructure/render/PadesSigning.kt",
+      "id": "code-signer:openbank-document-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdocument%2Finfrastructure%2Frender%2FPadesSigning.kt",
+      "kind": "code-signer",
+      "subject": "openbank-document-service: PadesSigning.kt",
+      "algorithm": "ECDSA+RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "eIDAS qualified trust service provider (PAdES seal certificate)",
+        "reviewDate": "2027-06-30",
+        "reason": "The PAdES seal algorithm is fixed by the qualified certificate and ETSI profile.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-infra/docker/keycloak/extension/src/main/java/com/openbank/keycloak/mcp/McpChatGptCimdDiscoveryFactory.java",
+      "id": "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpChatGptCimdDiscoveryFactory.java",
+      "kind": "code-signer",
+      "subject": "keycloak-extension: McpChatGptCimdDiscoveryFactory.java",
+      "algorithm": "RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "ChatGPT CIMD client (client signs its assertion)",
+        "reviewDate": "2027-06-30",
+        "reason": "Keycloak extension accepts the client's RS256 client assertion; the client signs, the bank only verifies.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-infra/docker/keycloak/extension/src/main/java/com/openbank/keycloak/mcp/McpConnectPolicy.java",
+      "id": "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpConnectPolicy.java",
+      "kind": "code-signer",
+      "subject": "keycloak-extension: McpConnectPolicy.java",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "MCP connect clients (client signs its assertion)",
+        "reviewDate": "2027-06-30",
+        "reason": "Keycloak extension requires ES256 client assertions; the client signs, the bank only verifies.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-infra/docker/keycloak/extension/src/main/java/com/openbank/keycloak/mcp/McpReadDelegationEvidence.java",
+      "id": "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpReadDelegationEvidence.java",
+      "kind": "code-signer",
+      "subject": "keycloak-extension: McpReadDelegationEvidence.java",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-06-30",
+        "reason": "Verifies the ES256 subject token the realm issued; moves when the issuer signs ML-DSA.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/isds/IsdsSignatureVerifier.kt",
+      "id": "code-signer:openbank-legal-process-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flegalprocess%2Fisds%2FIsdsSignatureVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-legal-process-service: IsdsSignatureVerifier.kt",
+      "algorithm": "unresolved",
+      "implicit": false,
+      "family": "other",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "Czech data-box information system (ISDS), which signs the messages",
+        "reviewDate": "2027-06-30",
+        "reason": "Verifies CMS signatures made by the state data-box system; the algorithm is fixed by that issuer, the bank only verifies.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-libs-domain/src/main/kotlin/com/openbank/libs/security/DpopProofVerifier.kt",
+      "id": "code-signer:openbank-libs-domain%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FDpopProofVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-libs-domain: DpopProofVerifier.kt",
+      "algorithm": "ECDSA+EdDSA+RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "DPoP clients, RFC 9449",
+        "reviewDate": "2027-06-30",
+        "reason": "DPoP proofs are signed by the client's own key; the bank only verifies the algorithms the client offers.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpoch.kt",
+      "id": "code-signer:openbank-libs-fincrime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Ffincrime%2Fpack%2FCountShadowEpoch.kt",
+      "kind": "code-signer",
+      "subject": "openbank-libs-fincrime: CountShadowEpoch.kt",
+      "algorithm": "EdDSA",
+      "implicit": false,
+      "family": "EdDSA",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: Ed25519 evidence from a trusted publisher gains an ML-DSA half.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/IrSigning.kt",
+      "id": "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FIrSigning.kt",
+      "kind": "code-signer",
+      "subject": "openbank-libs-runtime: IrSigning.kt",
+      "algorithm": "HMAC",
+      "implicit": false,
+      "family": "HMAC",
+      "exception": null,
+      "pqStatus": "symmetric",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "HmacIrSigner is HMAC-SHA256 with a shared secret (development and tests); Grover halves the strength, so HMAC-SHA256 keeps 128 bits. The asymmetric production signer is OpenBaoTransitIrSigner, in D5.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt",
+      "id": "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt",
+      "kind": "code-signer",
+      "subject": "openbank-libs-runtime: OpenBaoTransitIrSigner.kt",
+      "algorithm": "unresolved",
+      "implicit": false,
+      "family": "other",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-03-31",
+        "reason": "ADR-0403 D5: IR revision signatures (OpenBao Transit, ADR-0352) gain an ML-DSA-87 signature next to the classical one.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/security/Jose4jDpopProofParser.kt",
+      "id": "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FJose4jDpopProofParser.kt",
+      "kind": "code-signer",
+      "subject": "openbank-libs-runtime: Jose4jDpopProofParser.kt",
+      "algorithm": "ECDSA+EdDSA+RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "DPoP clients, RFC 9449",
+        "reviewDate": "2027-06-30",
+        "reason": "DPoP proofs are signed by the client's own key; the bank only verifies the algorithms the client offers.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/oauth/HostedBankCustody.kt",
+      "id": "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FHostedBankCustody.kt",
+      "kind": "code-signer",
+      "subject": "openbank-mcp-service: HostedBankCustody.kt",
+      "algorithm": "ECDSA+RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-06-30",
+        "reason": "Verifies tokens issued by the bank-owned openbank-customers Keycloak realm; moves when that issuer signs ML-DSA and the verifier supports it.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/oauth/HostedBankTransitProof.kt",
+      "id": "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FHostedBankTransitProof.kt",
+      "kind": "code-signer",
+      "subject": "openbank-mcp-service: HostedBankTransitProof.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-06-30",
+        "reason": "short-lived client assertion/DPoP to the bank's own Keycloak; waits for Keycloak + OpenBao Transit ML-DSA (ADR-0403 D7)",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/oauth/PinnedHostedVendorAuthentication.kt",
+      "id": "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FPinnedHostedVendorAuthentication.kt",
+      "kind": "code-signer",
+      "subject": "openbank-mcp-service: PinnedHostedVendorAuthentication.kt",
+      "algorithm": "RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "hosted-bank vendor authorization server",
+        "reviewDate": "2027-06-30",
+        "reason": "The vendor signs with RS256; the bank only verifies against a pinned key.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/ApnsPushSender.kt",
+      "id": "code-signer:openbank-notification-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fnotification%2Finfrastructure%2Fpush%2FApnsPushSender.kt",
+      "kind": "code-signer",
+      "subject": "openbank-notification-service: ApnsPushSender.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "Apple (APNs)",
+        "reviewDate": "2027-06-30",
+        "reason": "APNs provider tokens must be ES256.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/FcmPushSender.kt",
+      "id": "code-signer:openbank-notification-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fnotification%2Finfrastructure%2Fpush%2FFcmPushSender.kt",
+      "kind": "code-signer",
+      "subject": "openbank-notification-service: FcmPushSender.kt",
+      "algorithm": "RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "Google (FCM)",
+        "reviewDate": "2027-06-30",
+        "reason": "Google service-account OAuth assertions are RS256.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/PushCrypto.kt",
+      "id": "code-signer:openbank-notification-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fnotification%2Finfrastructure%2Fpush%2FPushCrypto.kt",
+      "kind": "code-signer",
+      "subject": "openbank-notification-service: PushCrypto.kt",
+      "algorithm": "ECDSA+RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "Apple (APNs) and Google (FCM)",
+        "reviewDate": "2027-06-30",
+        "reason": "Push provider authentication JWTs: ES256 for APNs, RS256 for FCM; the provider fixes both.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/crypto/EudiPresentationVerifierImpl.kt",
+      "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FEudiPresentationVerifierImpl.kt",
+      "kind": "code-signer",
+      "subject": "openbank-pid-service: EudiPresentationVerifierImpl.kt",
+      "algorithm": "ECDSA+EdDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "EUDI wallet issuers (ISO 18013-5 / SD-JWT VC)",
+        "reviewDate": "2027-06-30",
+        "reason": "Verifies wallet credentials in the algorithms the EUDI profile permits.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/crypto/MdocVerifier.kt",
+      "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FMdocVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-pid-service: MdocVerifier.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "ISO 18013-5 mdoc issuers",
+        "reviewDate": "2027-06-30",
+        "reason": "mdoc issuer authentication is ECDSA by the standard.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/crypto/TrustedListService.kt",
+      "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FTrustedListService.kt",
+      "kind": "code-signer",
+      "subject": "openbank-pid-service: TrustedListService.kt",
+      "algorithm": "ECDSA+EdDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "EU trusted list publishers (eIDAS)",
+        "reviewDate": "2027-06-30",
+        "reason": "Verifies EU trusted-list signatures in the algorithms the publishers use.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/openid4vci/EudiIssuerKey.kt",
+      "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fopenid4vci%2FEudiIssuerKey.kt",
+      "kind": "code-signer",
+      "subject": "openbank-pid-service: EudiIssuerKey.kt",
+      "algorithm": "ECDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "EUDI wallet ecosystem (OpenID4VCI)",
+        "reviewDate": "2027-06-30",
+        "reason": "The credential issuer signs ES256, the algorithm wallets are required to accept.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/openid4vp/AuthorizationRequestFactory.kt",
+      "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fopenid4vp%2FAuthorizationRequestFactory.kt",
+      "kind": "code-signer",
+      "subject": "openbank-pid-service: AuthorizationRequestFactory.kt",
+      "algorithm": "ECDSA+EdDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "EUDI wallets (OpenID4VP)",
+        "reviewDate": "2027-06-30",
+        "reason": "The advertised SD-JWT algorithms are what the wallet ecosystem supports.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/rest/EudiCredentialIssuerResource.kt",
+      "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Frest%2FEudiCredentialIssuerResource.kt",
+      "kind": "code-signer",
+      "subject": "openbank-pid-service: EudiCredentialIssuerResource.kt",
+      "algorithm": "ECDSA+EdDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "EUDI wallets (OpenID4VCI)",
+        "reviewDate": "2027-06-30",
+        "reason": "Proof-of-possession algorithms are those wallets can produce.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/rest/EudiIssuerMetadataResource.kt",
+      "id": "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Frest%2FEudiIssuerMetadataResource.kt",
+      "kind": "code-signer",
+      "subject": "openbank-pid-service: EudiIssuerMetadataResource.kt",
+      "algorithm": "ECDSA+EdDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "EUDI wallets (OpenID4VCI)",
+        "reviewDate": "2027-06-30",
+        "reason": "Issuer metadata advertises the algorithms wallets support.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-products/src/main/kotlin/com/openbank/products/cli/Obp.kt",
+      "id": "code-signer:openbank-products%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproducts%2Fcli%2FObp.kt",
+      "kind": "code-signer",
+      "subject": "openbank-products: Obp.kt",
+      "algorithm": "HMAC",
+      "implicit": false,
+      "family": "HMAC",
+      "exception": null,
+      "pqStatus": "symmetric",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "Signs IR revisions only through HmacIrSigner (HMAC-SHA256, offline test secret); it never calls the OpenBao Transit signer, so there is no asymmetric signature to dual-sign.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-psd2-service/src/main/kotlin/com/openbank/psd2/infrastructure/security/QsealVerifier.kt",
+      "id": "code-signer:openbank-psd2-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpsd2%2Finfrastructure%2Fsecurity%2FQsealVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-psd2-service: QsealVerifier.kt",
+      "algorithm": "ECDSA+RSA",
+      "implicit": false,
+      "family": "RSA",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "eIDAS qualified certificate holders (PSD2 QSeal)",
+        "reviewDate": "2027-06-30",
+        "reason": "TPP QSeal algorithms are fixed by the qualified certificate.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-sca-service/src/main/kotlin/com/openbank/sca/infrastructure/JcaDeviceAssertionVerifier.kt",
+      "id": "code-signer:openbank-sca-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fsca%2Finfrastructure%2FJcaDeviceAssertionVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-sca-service: JcaDeviceAssertionVerifier.kt",
+      "algorithm": "ECDSA+EdDSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "classical-exception",
+      "pq": {
+        "counterparty": "device authenticators (WebAuthn / platform keys)",
+        "reviewDate": "2027-06-30",
+        "reason": "The device signs with its own key; the bank verifies the algorithm the authenticator offers.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
       }
     },
     {
@@ -299,7 +1175,9 @@
         "reason": "Workload identity (ADR-0177): Kubernetes signs ServiceAccount tokens with RS256 and the realm only VERIFIES them as JWT authorization-grant assertions; the bank signs nothing with RSA here. Moves when the cluster issuer offers ES256.",
         "owner": "platform-security",
         "issue": "#17863"
-      }
+      },
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -312,7 +1190,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -325,7 +1205,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -338,7 +1220,9 @@
       "algorithm": "HS512",
       "implicit": false,
       "family": "HMAC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -355,7 +1239,9 @@
         "reason": "The staff realm must keep an RS256 signing key for the three RS256-pinned ID-token clients above. Removable only when all three accept ES256.",
         "owner": "platform-security",
         "issue": "#17863"
-      }
+      },
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -368,7 +1254,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "realm": "openbank",
@@ -385,7 +1273,9 @@
         "reason": "Staff passkeys: some platform authenticators (e.g. Windows Hello) only sign with RS256. The authenticator signs, the realm verifies; ES256 stays first in the list.",
         "owner": "platform-security",
         "issue": "#17863"
-      }
+      },
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Faccounts%2Faccount-service.yaml:Rollout%2Faccount-service%20%2F%20account-service:default",
@@ -398,7 +1288,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Faccounts%2Fproduct-catalog.yaml:Deployment%2Fproduct-catalog%20%2F%20product-catalog:default",
@@ -411,7 +1303,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fagent%2Fagent-service.yaml:Deployment%2Fagent-service%20%2F%20agent-service:default",
@@ -424,7 +1318,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Faml%2Faml-service.yaml:Deployment%2Faml-service%20%2F%20aml-service:default",
@@ -437,7 +1333,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fanacredit%2Fanacredit-service.yaml:Deployment%2Fanacredit-service%20%2F%20anacredit-service:default",
@@ -450,7 +1348,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fanalytics%2Fanalytics-sink.yaml:Deployment%2Fanalytics-sink%20%2F%20analytics-sink:default",
@@ -463,7 +1363,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fap2%2Fap2-service.yaml:Deployment%2Fap2-service%20%2F%20ap2-service:default",
@@ -476,7 +1378,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fapicurio%2Fregistry.yaml:Deployment%2Fapicurio-registry%20%2F%20registry:default",
@@ -489,7 +1393,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Faudit%2Faudit-service.yaml:Deployment%2Faudit-service%20%2F%20audit-service:default",
@@ -502,7 +1408,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fauthz-policy-auditor%2Fauthz-policy-auditor.yaml:Deployment%2Fauthz-policy-auditor%20%2F%20authz-policy-auditor:default",
@@ -515,7 +1423,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fbalances%2Fbalance-service.yaml:Rollout%2Fbalance-service%20%2F%20balance-service:default",
@@ -528,7 +1438,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fbilling%2Fbilling-service.yaml:Deployment%2Fbilling-service%20%2F%20billing-service:default",
@@ -541,7 +1453,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fcampaign%2Fcampaign-service.yaml:Deployment%2Fcampaign-service%20%2F%20campaign-service:default",
@@ -554,7 +1468,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fcase-coordinator%2Fcase-coordinator-service.yaml:Deployment%2Fcase-coordinator-agent%20%2F%20case-coordinator-agent:default",
@@ -567,7 +1483,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fcommunication%2Fcommunication-service.yaml:Deployment%2Fcommunication-service%20%2F%20communication-service:default",
@@ -580,7 +1498,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fconsent%2Fconsent-service.yaml:Rollout%2Fconsent-service%20%2F%20consent-service:default",
@@ -593,7 +1513,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fcontext%2Fcontext-service.yaml:Deployment%2Fcontext-service%20%2F%20context-service:default",
@@ -606,7 +1528,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fcontrol-liveness-sentinel%2Fcontrol-liveness-sentinel.yaml:Deployment%2Fcontrol-liveness-sentinel%20%2F%20control-liveness-sentinel:default",
@@ -619,7 +1543,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fdelegation%2Fdelegation-service.yaml:Deployment%2Fdelegation-service%20%2F%20delegation-service:default",
@@ -632,7 +1558,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fdevops-agent%2Fdevops-agent.yaml:Deployment%2Fdevops-agent%20%2F%20devops-agent:default",
@@ -645,7 +1573,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fdispute-service%2Fdispute-service.yaml:Deployment%2Fdispute-service%20%2F%20dispute-service:default",
@@ -658,7 +1588,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fdocs-truth-agent%2Fdocs-truth-agent.yaml:Deployment%2Fdocs-truth-agent%20%2F%20docs-truth-agent:default",
@@ -671,7 +1603,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fdocument-service%2Fdocument-service-service.yaml:Deployment%2Fdocument-service%20%2F%20document-service:default",
@@ -684,7 +1618,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fengagement%2Fengagement-service.yaml:Deployment%2Fengagement-service%20%2F%20engagement-service:default",
@@ -697,7 +1633,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ffinops-agent%2Ffinops-agent.yaml:Deployment%2Ffinops-agent%20%2F%20finops-agent:default",
@@ -710,7 +1648,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ffinrep%2Ffinrep-service.yaml:Deployment%2Ffinrep-service%20%2F%20finrep-service:default",
@@ -723,7 +1663,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fflaky-test-hunter%2Fflaky-test-hunter.yaml:Deployment%2Fflaky-test-hunter%20%2F%20flaky-test-hunter:default",
@@ -736,7 +1678,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ffraud-service%2Ffraud-service.yaml:Rollout%2Ffraud-service%20%2F%20fraud-service:default",
@@ -749,7 +1693,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ffx-service%2Ffx-service.yaml:Rollout%2Ffx-service%20%2F%20fx-service:default",
@@ -762,7 +1708,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fgovernance-auditor%2Fgovernance-auditor.yaml:Deployment%2Fgovernance-auditor%20%2F%20governance-auditor:default",
@@ -775,7 +1723,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fincentive%2Fincentive-service.yaml:Deployment%2Fincentive-service%20%2F%20incentive-service:default",
@@ -788,7 +1738,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Finterest-service%2Finterest-service.yaml:Deployment%2Finterest-service%20%2F%20interest-service:default",
@@ -801,7 +1753,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fkyb%2Fkyb-service.yaml:Deployment%2Fkyb-service%20%2F%20kyb-service:default",
@@ -814,7 +1768,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fkyc%2Fkyc-service.yaml:Rollout%2Fkyc-service%20%2F%20kyc-service:default",
@@ -827,7 +1783,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fledger%2Fledger-service.yaml:Rollout%2Fledger-service%20%2F%20ledger-service:default",
@@ -840,7 +1798,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fledger-pension-co%2Fledger-service.yaml:Rollout%2Fledger-service%20%2F%20ledger-service:default",
@@ -853,7 +1813,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Flegal-process%2Flegal-process-service.yaml:Deployment%2Flegal-process-service%20%2F%20legal-process-service:default",
@@ -866,7 +1828,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Flending%2Flending-service.yaml:Rollout%2Flending-service%20%2F%20lending-service:default",
@@ -879,7 +1843,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Floyalty%2Floyalty-service.yaml:Deployment%2Floyalty-service%20%2F%20loyalty-service:default",
@@ -892,7 +1858,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fmcp%2Fmcp-service.yaml:Deployment%2Fmcp-service%20%2F%20mcp-service:default",
@@ -905,7 +1873,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fnotifications%2Fnotification-service.yaml:Deployment%2Fnotification-service%20%2F%20notification-service:default",
@@ -918,7 +1888,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fonboarding%2Fonboarding-service.yaml:Rollout%2Fonboarding-service%20%2F%20onboarding-service:default",
@@ -931,7 +1903,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fopenbank-fetch-broker%2Ffetch-broker.yaml:Deployment%2Fopenbank-fetch-broker%20%2F%20openbank-fetch-broker:default",
@@ -944,7 +1918,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fparty%2Fparty-service.yaml:Rollout%2Fparty-service%20%2F%20party-service:default",
@@ -957,7 +1933,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Deployment%2Fcard-issuance-service%20%2F%20card-issuance-service:default",
@@ -970,7 +1948,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Deployment%2Fcard-processing-service%20%2F%20card-processing-service:default",
@@ -983,7 +1963,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Deployment%2Fclearing-simulator%20%2F%20clearing-simulator:default",
@@ -996,7 +1978,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Deployment%2Fstanding-order-service%20%2F%20standing-order-service:default",
@@ -1009,7 +1993,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Rollout%2Fclearing-service%20%2F%20clearing-service:default",
@@ -1022,7 +2008,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Rollout%2Fdomestic-payment%20%2F%20domestic-payment:default",
@@ -1035,7 +2023,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Rollout%2Fsepa-instant%20%2F%20sepa-instant:default",
@@ -1048,7 +2038,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Rollout%2Fsepa-payment%20%2F%20sepa-payment:default",
@@ -1061,7 +2053,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Rollout%2Fsettlement-service%20%2F%20settlement-service:default",
@@ -1074,7 +2068,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Rollout%2Fswift-service%20%2F%20swift-service:default",
@@ -1087,7 +2083,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Rollout%2Ftransaction-service%20%2F%20transaction-service:default",
@@ -1100,7 +2098,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Fpayments-services.yaml:Rollout%2Fvop-service%20%2F%20vop-service:default",
@@ -1113,7 +2113,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Ftransaction-temporal-workers.yaml:Deployment%2Ftransaction-worker-b776da75fb77%20%2F%20transaction-service:default",
@@ -1126,7 +2128,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpayments%2Ftransaction-temporal-workers.yaml:Deployment%2Ftransaction-worker-legacy-4098cd84fd6c%20%2F%20transaction-service:default",
@@ -1139,7 +2143,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpension%2Fpension-service.yaml:Deployment%2Fpension-service%20%2F%20pension-service:default",
@@ -1152,7 +2158,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpension-fund%2Fpension-fund-service.yaml:Deployment%2Fpension-fund-service%20%2F%20pension-fund-service:default",
@@ -1165,7 +2173,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpid%2Fpid-service.yaml:Deployment%2Fpid-service%20%2F%20pid-service:default",
@@ -1178,7 +2188,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fpsd2-service%2Fpsd2-service.yaml:Deployment%2Fpsd2-service%20%2F%20psd2-service:default",
@@ -1191,7 +2203,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Freferral%2Freferral-service.yaml:Deployment%2Freferral-service%20%2F%20referral-service:default",
@@ -1204,7 +2218,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fregulatory-obligations-watcher%2Fregulatory-obligations-watcher.yaml:Deployment%2Fregulatory-obligations-watcher%20%2F%20regulatory-obligations-watcher:default",
@@ -1217,7 +2233,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Frelease-steward%2Frelease-steward.yaml:Deployment%2Frelease-steward%20%2F%20release-steward:default",
@@ -1230,7 +2248,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Frisk%2Frisk-engine.yaml:Deployment%2Frisk-engine%20%2F%20risk-engine:default",
@@ -1243,7 +2263,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fsanctions-service%2Fsanctions-service.yaml:Rollout%2Fsanctions-service%20%2F%20sanctions-service:default",
@@ -1256,7 +2278,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fsca%2Fsca-service.yaml:Rollout%2Fsca-service%20%2F%20sca-service:default",
@@ -1269,7 +2293,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fsdd%2Fsdd-service.yaml:Deployment%2Fsdd-service%20%2F%20sdd-service:default",
@@ -1282,7 +2308,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fsecurity-scanner%2Fsecurity-scanner-service.yaml:Deployment%2Fsecurity-scanner-service%20%2F%20security-scanner-service:default",
@@ -1295,7 +2323,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fstatements%2Fstatement-service.yaml:Deployment%2Fstatement-service%20%2F%20statement-service:default",
@@ -1308,7 +2338,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ftax-reporting%2Ftax-reporting-service.yaml:Deployment%2Ftax-reporting-service%20%2F%20tax-reporting-service:default",
@@ -1321,7 +2353,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ftpp-registry%2Ftpp-registry-service.yaml:Deployment%2Ftpp-registry-service%20%2F%20tpp-registry-service:default",
@@ -1334,7 +2368,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Ftreasury%2Ftreasury-service.yaml:Deployment%2Ftreasury-service%20%2F%20treasury-service:default",
@@ -1347,7 +2383,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     },
     {
       "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fwealth%2Fwealth-service.yaml:Deployment%2Fwealth-service%20%2F%20wealth-service:default",
@@ -1360,7 +2398,9 @@
       "algorithm": "ES256",
       "implicit": false,
       "family": "EC",
-      "exception": null
+      "exception": null,
+      "pqStatus": "pending-issuer",
+      "pq": null
     }
   ]
 }
