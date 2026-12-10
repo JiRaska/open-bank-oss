@@ -261,8 +261,34 @@ resource "aws_eks_addon" "vpc_cni" {
   #
   # Harvest and the comparison procedure:
   #   docs/runbooks/0010-networkpolicy-default-deny-measurement.md
+  #
+  # Prefix delegation: assign pod IPs in /28 blocks (16 per ENI slot) instead of
+  # one secondary IP per slot. Without it a c6gd.2xlarge holds 4 ENIs x 14 IPs =
+  # 56 pod IPs while Karpenter advertises 58 pods, and a single ENI the CNI
+  # attaches but then loses track of (IMDS did not report it in time:
+  # "waitForENIAndIPsAttached: giving up") leaves the node with half its IPs and
+  # every further pod stuck in ContainerCreating on
+  # "AttachmentLimitExceeded". Prefixes decouple pod capacity from that secondary-
+  # IP ceiling. Existing secondary IPs remain allocated; new prefixes can be
+  # assigned to free slots on existing as well as newly attached ENIs. This creates
+  # immediate mixed-mode demand on existing nodes, not only on replacements.
+  # maxPods on the default EC2NodeClass (sandbox-platform/main.tf) must be raised
+  # afterwards, or Karpenter keeps the ENI-derived pod count.
+  #
+  # BEFORE substrate and again immediately before platform, run the read-only
+  # scripts/check-vpc-cni-prefix-capacity.py against the Karpenter discovery tag.
+  # Every subnet must retain 8 free /28 blocks per existing node (7 for 110 pods +
+  # 1 warm), plus 16 for two independently budgeted default/stateful replacements.
+  # A pre-platform PASS covers the entire remaining drift even without old-block
+  # release: after k replacements, free >= 8 * (N-k) + 16. Later checks are optional
+  # conservative observations, not a pause hook in Karpenter's automatic drift.
+  # Live capacity is deliberately not asserted in this file.
   configuration_values = jsonencode({
     enableNetworkPolicy = "true"
+    env = {
+      ENABLE_PREFIX_DELEGATION = "true"
+      WARM_PREFIX_TARGET       = "1"
+    }
     nodeAgent = {
       enablePolicyEventLogs = "true"
       enableCloudWatchLogs  = "false"
