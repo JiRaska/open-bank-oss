@@ -57,6 +57,12 @@ class RetainedWorkerTest(unittest.TestCase):
         env = {e["name"]: e for e in resources[0]["spec"]["template"]["spec"]["containers"][0]["env"]}
         self.assertEqual(env["OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED"]["value"], "false")
         self.assertNotIn("OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID", env)
+        self.assertEqual(env["MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED"]["value"], "false")
+
+    def test_candidate_does_not_receive_the_legacy_channel_override(self):
+        resources = renderer.render(self.source, self.image)
+        env = {e["name"]: e for e in resources[0]["spec"]["template"]["spec"]["containers"][0]["env"]}
+        self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", env)
 
     def test_different_images_have_separate_retained_deployments(self):
         a = renderer.render(self.source, self.image)[0]

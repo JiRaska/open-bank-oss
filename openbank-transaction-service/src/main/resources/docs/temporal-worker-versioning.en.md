@@ -59,7 +59,9 @@ workloads directly, or execute a V22/application rollback as a substitute.
    --source ENVIRONMENT_ROLLOUT --image LEGACY_IMAGE_AT_DIGEST`.
 2. Review and deploy the rendered Deployment and NetworkPolicy through the existing
    private environment/GitOps process. Confirm legacy workflow and activity pollers.
-   Retain the original API deployment during this preparation.
+   Retain the original API deployment during this preparation. The renderer disables the old
+   image's removed `payment-scheme-accepted` consumer (ADR-0108); its topic and ACL must not be
+   recreated for a retained worker.
 3. Render a second worker from the new SDK 1.40 image, omitting `--legacy`. Confirm
    its deployment version and both task-queue pollers in Temporal before routing.
    This worker has no API Service, disables scheduled/outbox work and uses the
