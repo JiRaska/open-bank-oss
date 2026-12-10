@@ -287,7 +287,10 @@ markers. Entries recorded before this section adopted fragments follow the block
   verifier now accepts receipt format v2: the v1 body with `v: 2`, `alg: ES256`, a fresh `kid`,
   `mlDsaAlg: ML-DSA-87` and `mlDsaKid`, plus an `mlDsaSignature` over the same domain-separated
   JCS bytes as the ES256 `signature` (domain `openbank.mcp.proposal.receipt.v2`, at most 4096
-  bytes, RAW ML-DSA only). The signer still emits v1; nothing on the signing path changes.
+  bytes, RAW ML-DSA only). The signer still emits v1. The shared v1 JCS helper now also refuses lone
+  surrogates, nesting beyond 64 levels and output above its caller-supplied bound (65,536 chars by
+  default); this is intentional compatibility hardening for direct callers and unusually large or
+  malformed statements, while the committed v1 signing vector remains byte-identical.
   - *Spoofing (quantum forgery of ES256):* a v2 receipt needs both halves. The offline verifier
     checks ML-DSA-87 through an ML-DSA-capable `cryptography` backend; without one it reports
     `PARTIALLY VERIFIED (classical only)` with exit 3, never VERIFIED. A v2 receipt missing any
