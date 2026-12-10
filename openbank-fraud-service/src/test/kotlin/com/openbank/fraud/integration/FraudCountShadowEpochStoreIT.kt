@@ -68,7 +68,7 @@ class FraudCountShadowEpochStoreIT {
     private val candidate = PackRef("fixture-fraud", 2, "b".repeat(64))
 
     @Test
-    fun `one writer per epoch is admitted and preserves replay and rollback history`() {
+    fun `one writer preserves replay and rollback history`() {
         val first = record(1, null, baseline, candidate)
         val rival = record(1, null, baseline, candidate)
         val attempts = listOf(first, rival).map { row -> onVertx { epochs.append(row) } }
@@ -93,7 +93,13 @@ class FraudCountShadowEpochStoreIT {
             .isEqualTo(rollback)
         assertThat(onVertx { epochs.recorded(PackDomain.FRAUD, 1) }.get(20, TimeUnit.SECONDS))
             .isEqualTo(winner)
-        // ADR-0403: a dual-signed envelope round-trips with its ML-DSA half and exact digest.
+        assertDualRoundTrip()
+        assertRawHistoricalJsonRestored()
+        assertThatThrownBy(::modifyEpoch).isInstanceOf(SQLException::class.java)
+    }
+
+    // ADR-0403: a dual-signed envelope round-trips with its ML-DSA half and exact digest.
+    private fun assertDualRoundTrip() {
         val dual = record(3, 2, baseline, candidate, dual = true)
         assertThat(onVertx { epochs.append(dual) }.get(20, TimeUnit.SECONDS))
             .isEqualTo(CountShadowAppendOutcome.APPENDED)
@@ -103,6 +109,9 @@ class FraudCountShadowEpochStoreIT {
         assertThat(stored.envelope.digest).isEqualTo(dual.envelope.digest)
         assertThat(onVertx { epochs.recorded(PackDomain.FRAUD, 2) }.get(20, TimeUnit.SECONDS)!!.envelope.mlDsaSignature)
             .isNull()
+    }
+
+    private fun assertRawHistoricalJsonRestored() {
         val historical = record(4, 3, candidate, baseline)
         val historicalJson = mapper.valueToTree<ObjectNode>(
             mapOf("epoch" to historical.envelope.epoch, "signature" to historical.envelope.signature),
@@ -132,7 +141,6 @@ class FraudCountShadowEpochStoreIT {
         assertThat(restored.envelope.digest).isEqualTo(historical.envelope.digest)
         assertThat(onVertx { epochs.append(historical) }.get(20, TimeUnit.SECONDS))
             .isEqualTo(CountShadowAppendOutcome.REPLAYED)
-        assertThatThrownBy(::modifyEpoch).isInstanceOf(SQLException::class.java)
     }
 
     private val pqKey = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair().private
