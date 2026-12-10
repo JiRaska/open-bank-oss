@@ -19,6 +19,7 @@ repositories {
 }
 
 dependencies {
+    api(project(":openbank-libs-domain"))
     testImplementation(enforcedPlatform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
