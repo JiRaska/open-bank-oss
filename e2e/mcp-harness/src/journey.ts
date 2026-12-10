@@ -19,7 +19,7 @@ import type { AuthorizationParams } from './oauth.ts'
 import { pkcePair, randomState } from './pkce.ts'
 import type { ScaApprover } from './sca-device.ts'
 import { ManualApprover, SoftwareScaDevice } from './sca-device.ts'
-import { assertBalanceRead, assertPendingProposal } from './proposal-receipt.ts'
+import { assertBalanceRead, assertPendingProposal, assertPendingProposalStatus } from './proposal-receipt.ts'
 import { observeApproval, verifyPendingOwnerProposal } from './proposal-observation.ts'
 import { assertScaTarget } from './guard.ts'
 import { signInSandboxApp } from './app-sign-in.ts'
@@ -268,9 +268,20 @@ export async function exerciseTools(
   }
   if (cfg.readOnly) return
 
-  return step('tools/call propose_payment (proposal only, never a debit)', async () => {
+  const proposalId = await step('tools/call propose_payment (proposal only, never a debit)', async () => {
     const r = await client.callTool({ name: 'propose_payment', arguments: cfg.proposeArgs })
     if (r.isError) throw new Error('propose_payment returned a tool error')
     return assertPendingProposal(r.content, cfg.proposeArgs)
   })
+  if (cfg.verifyProposal) {
+    if (!listed('get_payment_proposal_status')) {
+      throw new Error('get_payment_proposal_status not listed for the selected V2 account')
+    }
+    await step('tools/call get_payment_proposal_status (same grant and connection)', async () => {
+      const r = await client.callTool({ name: 'get_payment_proposal_status', arguments: { proposalId } })
+      if (r.isError) throw new Error('get_payment_proposal_status returned a tool error')
+      assertPendingProposalStatus(r.content, proposalId)
+    })
+  }
+  return proposalId
 }

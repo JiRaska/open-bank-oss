@@ -30,6 +30,9 @@ data:
     kafka.ssl.truststore.password=${KAFKA_SSL_TRUSTSTORE_PASSWORD}
     mp.messaging.incoming.analytics-events-in.group.id=analytics-sink
     mp.messaging.incoming.analytics-events-in.auto.offset.reset=earliest
+    # ADR-0384: mcp-channel-in group.id/auto.offset.reset land in a FOLLOW-UP only after an image
+    # containing that channel has deployed. Naming an unknown channel here boots the old image with
+    # SRMSG00071. Until then its ACL-covered fallback group is openbank-analytics-sink.
 ---
 apiVersion: apps/v1
 kind: Deployment

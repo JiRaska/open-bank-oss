@@ -4,6 +4,7 @@
 
 package com.openbank.fraud.application.port.`in`
 
+import com.openbank.fraud.application.port.out.McpShadowSummary
 import com.openbank.fraud.application.port.out.ScoredRecord
 import com.openbank.fraud.domain.model.FraudScore
 import com.openbank.fraud.domain.model.ScoreRequest
@@ -18,4 +19,7 @@ interface ScoreFraudUseCase {
 
     /** REVIEW-queue read (ADR-0230 D1): newest rows with the given verdict for the analyst console. */
     suspend fun reviewQueue(verdict: String, limit: Int): List<ScoredRecord>
+
+    /** Aggregate MCP channel evidence for staff; no proposal or payment identifiers. */
+    suspend fun mcpShadowSummary(windowHours: Int): McpShadowSummary
 }

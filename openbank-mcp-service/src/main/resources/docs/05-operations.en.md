@@ -785,6 +785,20 @@ is ready on V9, check the chain head, outbox, claim indexes and Kafka credential
 through GitOps and confirm that a new audited request reaches central audit with the same event ID
 and chain hash. A pause stops delivery while the writer continues to commit records.
 
+The V10 rollout follows `docs/runbooks/mcp-service-outbox-v2-cutover.md`. First verify the
+compatibility artifact and the literal `OPENBANK_OUTBOX_DISPATCH_ENABLED=false` on every serving
+pod, then wait out the two-minute claim lease and confirm that no active dispatch claim remains.
+Keep `MCP_TOOL_CALL_FACTS_ENABLED=false` while V10 creates `mcp_tool_call_outbox`: the migration
+must neither persist raw party identifiers nor emit the raw party Kafka key. Enabling shared
+dispatch and the customer fact stream is a separate reviewed change after the #17766 release
+conditions and the #18438 consumer, pseudonymisation, erasure and warehouse-retention controls
+are ready.
+
+The test scheduler remains disabled. Dispatcher integration tests opt in to dispatch through their
+own `QuarkusTestProfile`; there is no profile-wide `openbank.outbox.dispatch-enabled` override.
+This keeps the application default and the GitOps pause unambiguous without running a dispatcher
+in unrelated tests.
+
 The envelope identifies the tool, decision and outcome. Actor, delegation and session references
 use a keyed digest in an audit-specific domain. Discovery can include counts. Tool arguments,
 results, device or network identifiers and free-text refusal reasons are excluded. Configure the
@@ -792,18 +806,58 @@ shared account reference key for stable pseudonyms across replicas and restarts.
 synthetic request carries its classification from the outbox row to the Kafka header. The same
 audit controls and delivery path apply to synthetic and ordinary requests.
 
-### Independent hosted balance consent
+### Customer tool-call telemetry facts
 
-The optional balance-only lifecycle records one 90-day deadline on activation after
-mobile SCA. It uses a separate bank-only refresh grant and does not depend on the
-ordinary customer session. Connect and refresh verify the same signed bank identity,
-connection, proof key and deadline. Revocation in OpenBank ends access immediately.
+For each admitted customer-channel `tools/call` that reaches a decision, the request offers a
+bounded `mcp.customer.tool-call.v1` fact (ADR-0384 D2) to a 2,000-entry in-memory queue. A scheduled
+worker writes at most 100 per second to `mcp_tool_call_outbox` (Flyway V10). This telemetry is not
+sampled. A full queue or a failed database batch drops facts without delaying the response. The
+separate hash-linked audit event remains the record of the action. The fact holds the client id,
+party id, registered tool or unmapped marker, capability, outcome and reason enums, latency,
+response text size in bytes and the synthetic flag. It never holds arguments or response text.
 
-Keep the MCP, Delegation and Keycloak switches off until compatible services and the
-mobile consent disclosure have been verified. Existing connections retain the lifetime
-they were issued with. A new mobile approval is needed to obtain the independent
-lifetime. For rollback, revoke independent grant families through the existing
-connection revocation path before restoring older service code.
+The code default for `openbank.mcp.tool-call-facts.enabled` is `true`, so GitOps explicitly pins
+`MCP_TOOL_CALL_FACTS_ENABLED=false`. Do not enable the stream in this producer rollout. Activation
+is a separate reviewed change only after the #18438 consumer is deployed with its Read ACL, nested
+DLQ topic, per-party keyed reference and erasure controls verified. Those GDPR controls and the
+bounded fact schema are activation prerequisites, not optional follow-up work.
+
+- A separate relay publishes to `openbank.mcp.customer.tool-calls`. The party key routes each party
+  to the same partition. Consumers that need call time use `occurredAt`. The topic and producer's
+  Write ACL are in GitOps. The consumer provides its own Read ACL and dead-letter topic.
+- `openbank_outbox_oldest_age_seconds{service="mcp-tool-call"}` tracks the relay backlog. A row
+  becomes DEAD after the kernel's bounded attempts. The telemetry-only retention sweep expires
+  undelivered and DEAD rows after seven days in bounded batches, skipping live claims. Published
+  rows follow fleet SENT retention, and the topic also retains records for seven days.
+- `openbank_mcp_tool_call_fact_dropped_total{reason}` reports `queue_full`, `write_failed`,
+  `retention_expired` or `disabled`. On shutdown the in-memory queue is discarded; rely on the
+  audit chain for evidence. Grant lookup refusals after admission are included. Admission
+  denials are covered by the existing bounded audit and metrics paths.
+
+### Independent hosted consent
+
+With independent consent enabled, a customer can share balances or share balances and
+allow payment drafts on selected accounts for up to 90 days from approval in OpenBank.
+Each payment still requires its own review and signature in the app. A bank-only refresh
+credential keeps the assistant connection separate from the customer's mobile sign-in.
+New independent credentials require use within 30 days of issuance or the last refresh.
+Every refresh keeps the original approval deadline. Revoking a connection in OpenBank
+ends access immediately.
+
+The bank issues different signed lifecycle claims for read-only access and access with
+drafts. The facade verifies the claim against the profile sent to the bank when the
+customer began connecting. It also checks the same bank identity, connection, proof key
+and approved scope at renewal. Existing connections retain the terms issued to them.
+A new mobile approval is required to change the scope or obtain an independent lifetime.
+
+Verify the compatible Delegation and Keycloak issuers and the mobile disclosure before
+enabling independent consent for new requests. The facade uses
+`MCP_HOSTED_OAUTH_ABSOLUTE_LIFETIME_ENABLED` for balance-only requests and
+`MCP_HOSTED_OAUTH_PROPOSAL_ABSOLUTE_LIFETIME_ENABLED` for combined requests.
+The combined profile also requires `MCP_HOSTED_OAUTH_PROPOSALS_ENABLED`.
+Turning off a facade switch stops it requesting the corresponding profile. Keep the
+compatible issuer available for already approved connections, or revoke those
+connections in OpenBank before rolling back the issuer.
 
 ## Schema management
 

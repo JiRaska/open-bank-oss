@@ -1,0 +1,23 @@
+# Legal protected funds
+
+Balance owns the protected amounts and allocation for CZK legal attachments. The Ledger remains responsible for deciding whether an exact posting may proceed; this service requests a restriction permit bound to that posting rather than bypassing the Ledger fence.
+
+## Processing model
+
+- `PUT /api/v1/balances/legal/proceedings/{proceedingsId}` applies a revisioned proceedings snapshot for one debtor and its attached accounts.
+- `POST /api/v1/balances/legal/debits` allocates delivery-priority claims, protects the applicable allowance, reserves an authorised disbursement, and requests the corresponding Ledger permit. Its `Idempotency-Key` must equal `transactionId`.
+- Overlapping proceedings share the statutory allowance. Same-day claims are allocated pro rata and protected remittance dates are preserved.
+- Effective-dated pack values must be verified. If no verified period covers the delivery date, the nearest verified value is used provisionally, the condition is metered and logged, and settlement is upward-only when verified data arrives.
+- Proceedings, decisions, canonical posting hashes, reservations, and release evidence are retained by Flyway V18. Rollback preserves this evidence rather than destructively rewriting legal history.
+
+## Release safety
+
+A permitted debit that was not booked is not released automatically. `ROLE_LEGAL_SUPERVISOR` creates a void request and a different `ROLE_LEGAL_APPROVER` approves it. Both routes require an idempotency key equal to the transaction id. Approval releases the Balance hold only after the Ledger reports the permit as `REVOKED` or `NONE`; the expiry scheduler reports overdue permits but never releases money.
+
+## Activation and operations
+
+The runtime Ledger restriction-permit API from PR #18401 must be deployed before these Balance calls are enabled. The integration actions `balance.legal.apply` and `balance.legal.authorize` deliberately have no production OPA grant in this change, and this change adds no Ledger grant. The intended machine identities and their dedicated grants are a separate activation step.
+
+Human release actions are granted separately with machine principals explicitly denied. Both remain in shadow step-up mode, not enforcement. Operators must monitor the provisional-parameter and overdue-unbooked-permit alerts before enabling integration traffic.
+
+See `openapi.yaml`, migration `V18__legal_protected_funds.sql`, and `docs/threat-models/openbank-balance-service.md` for the API contract, storage guarantees, and abuse cases.

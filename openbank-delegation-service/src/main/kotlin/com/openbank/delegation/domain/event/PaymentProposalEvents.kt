@@ -7,6 +7,7 @@ package com.openbank.delegation.domain.event
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalFraudEvidence
 import com.openbank.libs.domain.event.DomainEvent
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -56,6 +57,7 @@ object PaymentProposalEvents {
         expiresAt = proposal.expiresAt,
         executedPaymentId = proposal.executedPaymentId,
         occurredAt = at,
+        fraudEvidence = proposal.fraudEvidence,
     )
 
     @Suppress("LongParameterList", "LongMethod") // one flat field list, one branch per state
@@ -73,6 +75,7 @@ object PaymentProposalEvents {
         expiresAt: OffsetDateTime,
         executedPaymentId: UUID?,
         occurredAt: Instant,
+        fraudEvidence: ProposalFraudEvidence? = null,
     ): DomainEvent = when (status) {
         PaymentProposalStatus.PENDING -> PaymentProposalCreated(
             aggregateId,
@@ -89,6 +92,7 @@ object PaymentProposalEvents {
             executedPaymentId,
             occurredAt,
         )
+
         PaymentProposalStatus.APPROVED -> PaymentProposalApproved(
             aggregateId,
             partyId,
@@ -103,7 +107,9 @@ object PaymentProposalEvents {
             expiresAt,
             executedPaymentId,
             occurredAt,
+            ProposalFraudEvidenceWire.of(fraudEvidence),
         )
+
         PaymentProposalStatus.REJECTED -> PaymentProposalRejected(
             aggregateId,
             partyId,
@@ -119,6 +125,7 @@ object PaymentProposalEvents {
             executedPaymentId,
             occurredAt,
         )
+
         PaymentProposalStatus.EXPIRED -> PaymentProposalExpired(
             aggregateId,
             partyId,
@@ -134,6 +141,7 @@ object PaymentProposalEvents {
             executedPaymentId,
             occurredAt,
         )
+
         PaymentProposalStatus.EXECUTED -> PaymentProposalExecuted(
             aggregateId,
             partyId,
@@ -149,6 +157,7 @@ object PaymentProposalEvents {
             executedPaymentId,
             occurredAt,
         )
+
         PaymentProposalStatus.EXECUTION_FAILED -> PaymentProposalExecutionFailed(
             aggregateId,
             partyId,
@@ -191,6 +200,38 @@ data class PaymentProposalCreated(
     }
 }
 
+data class ProposalFraudEvidenceWire(
+    val status: String,
+    val verdict: String? = null,
+    val ruleVersion: String? = null,
+    val shadowVerdict: String? = null,
+    val shadowScore: Int? = null,
+    val shadowReasons: List<String>? = null,
+    val shadowModelVersion: String? = null,
+    val unavailableCause: String? = null,
+) {
+    companion object {
+        fun of(evidence: ProposalFraudEvidence?): ProposalFraudEvidenceWire? = when (evidence) {
+            is ProposalFraudEvidence.Assessed -> ProposalFraudEvidenceWire(
+                status = "ASSESSED",
+                verdict = evidence.verdict.name,
+                ruleVersion = evidence.ruleVersion,
+                shadowVerdict = evidence.shadowVerdict.name,
+                shadowScore = evidence.shadowScore,
+                shadowReasons = evidence.shadowReasons,
+                shadowModelVersion = evidence.shadowModelVersion,
+            )
+
+            is ProposalFraudEvidence.Unavailable -> ProposalFraudEvidenceWire(
+                status = "VERDICT_UNAVAILABLE",
+                unavailableCause = evidence.cause.name,
+            )
+
+            null -> null
+        }
+    }
+}
+
 data class PaymentProposalApproved(
     override val aggregateId: UUID,
     val partyId: UUID,
@@ -205,6 +246,7 @@ data class PaymentProposalApproved(
     val expiresAt: OffsetDateTime,
     val executedPaymentId: UUID? = null,
     override val occurredAt: Instant,
+    val fraudEvidence: ProposalFraudEvidenceWire? = null,
 ) : DomainEvent(occurredAt) {
     override val aggregateType = PaymentProposalEvents.AGGREGATE_TYPE
     override val eventType = EVENT_TYPE

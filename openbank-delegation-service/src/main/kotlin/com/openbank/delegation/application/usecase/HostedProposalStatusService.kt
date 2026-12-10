@@ -20,8 +20,18 @@ class HostedProposalStatusService(
     private val proposals: PaymentProposalRepository,
     private val mcpGrants: ResolveMcpClientGrantUseCase,
 ) {
-    suspend fun get(id: UUID, partyId: UUID, clientId: String, connectionId: UUID): HostedProposalStatus {
-        val grants = mcpGrants.resolveHostedConnection(partyId, clientId, connectionId)
+    suspend fun get(
+        id: UUID,
+        partyId: UUID,
+        clientId: String,
+        connectionId: UUID,
+        keyThumbprint: String? = null,
+    ): HostedProposalStatus {
+        val grants = if (keyThumbprint == null) {
+            mcpGrants.resolveHostedConnection(partyId, clientId, connectionId)
+        } else {
+            mcpGrants.resolveForConnection(partyId, clientId, keyThumbprint, connectionId)
+        }
             .filter {
                 it.resourceType == DelegationResourceType.ACCOUNT &&
                     it.hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT)

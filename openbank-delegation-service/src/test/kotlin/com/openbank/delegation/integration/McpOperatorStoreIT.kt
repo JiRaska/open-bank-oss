@@ -374,7 +374,7 @@ class McpOperatorStoreIT {
         val client = "mcp-bank-hosted-claude"
         val staged = stage(client, key = "H".repeat(43), scopes = setOf("openid", "mcp:hosted:read:90d"))
         val family = reference()
-        val initial = McpConnectRequestStore.HostedRefreshBinding(UUID.randomUUID().toString(), reference())
+        val initial = hostedRefreshBinding()
         requireNotNull(requests.activate(staged, family, initial))
         val stopped = service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE).changed
         try {
@@ -390,7 +390,7 @@ class McpOperatorStoreIT {
     fun `a hosted refresh rotation racing a suspension never lands after the stop`() {
         val client = "mcp-bank-hosted-chatgpt"
         val family = reference()
-        val initial = McpConnectRequestStore.HostedRefreshBinding(UUID.randomUUID().toString(), reference())
+        val initial = hostedRefreshBinding()
         val staged = onEventLoop {
             stage(client, key = "R".repeat(43), scopes = setOf("openid", "mcp:hosted:read:90d")).also {
                 requireNotNull(requests.activate(it, family, initial))
@@ -420,6 +420,12 @@ class McpOperatorStoreIT {
             setSuspension(client, "ACTIVE")
         }
     }
+
+    private fun hostedRefreshBinding() = McpConnectRequestStore.HostedRefreshBinding(
+        UUID.randomUUID().toString(),
+        reference(),
+        idleTimeoutSeconds = 2_592_000,
+    )
 
     private suspend fun refuseAuditFor(client: String, block: suspend () -> Unit) {
         jdbc().use { c ->
