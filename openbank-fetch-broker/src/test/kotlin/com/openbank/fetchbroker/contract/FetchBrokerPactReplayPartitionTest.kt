@@ -47,7 +47,11 @@ class FetchBrokerPactReplayPartitionTest {
 
     @Test
     fun `every interaction carries a provider state`() {
-        interactions.forEach { assertThat(states(it)).describedAs("states of %s", it["description"].asText()).isNotEmpty() }
+        interactions.forEach {
+            assertThat(states(it))
+                .describedAs("states of %s", it["description"].asText())
+                .isNotEmpty()
+        }
     }
 
     @Test
