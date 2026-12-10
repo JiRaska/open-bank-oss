@@ -312,9 +312,9 @@ change_requirements:
     target_enforce_date: "2027-06-02"   # ADR-0394: enforce at the gate's review_after; the baseline only shrinks
     ci_producer: ".github/scripts/check-no-hardcoded-market-constraint.py"
   pocket_posting_record_only:
-    detect: ["modules whose src/main has a REST client on /api/v1/journals with a @POST (derived from code) vs rules.yaml pocket_posting_modules vs RecordOnlyTransactionClient use in src/main"]
+    detect: ["modules whose src/main has a REST client on /api/v1/journals with a @POST (derived from code) vs rules.yaml pocket_posting_modules vs a syntactic method call on a RecordOnlyTransactionClient-typed instance in src/main"]
     require:
-      - "every module that posts ledger journals declares customer_pocket true|false; a `true` module calls RecordOnlyTransactionClient (or owns the transaction), and a `false` module builds no customer-pocket leg (ADR-0392, #17826)"
+      - "every module that posts ledger journals declares customer_pocket true|false; a `true` client module calls RecordOnlyTransactionClient (declaration/injection alone is insufficient), `record_only: owner` is exclusive to openbank-transaction-service, and a `false` module builds no customer-pocket leg (ADR-0392, #17826)"
     gate: pocket-posting-record-only
     enforced: advisory
     target_enforce_date: "2027-02-15"   # release condition: the StatementPostingWithoutTransaction alert (#17819) is routed to on-call by 2027-01-31, because the gate cannot see a wrongly-declared `false` that avoids every token it looks for
