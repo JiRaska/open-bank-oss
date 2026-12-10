@@ -44,11 +44,12 @@ from the external legal-operations boundary. The nested `auto.offset.reset: earl
 projection. Do not move this channel into `account-service-msg-override`: GitOps would declare it
 to the previously deployed image, which has no connector and would fail boot with SRMSG00071.
 
-Before applying a record, the consumer durably writes its exact `(topic, partition, offset)`
-source barrier. Barrier-write outages are retried with bounded exponential backoff; cancellation
-is preserved. A record is never ACKed, NACKed or sent to the DLQ before that barrier exists.
-Missing broker metadata and unresolved/conflicting records remain unsettled. The connector's
-configured DLQ applies only after the durable barrier and processing outcome exist.
+Before applying a record that cannot be processed, the consumer durably writes its exact
+`(topic, partition, offset)` source barrier. Barrier-write outages are retried without a retry-count
+limit, using exponential backoff capped at 10 seconds; cancellation is preserved. Such a record is
+never ACKed, NACKed or sent to the DLQ before that barrier exists. Missing broker metadata remains
+unsettled. After the barrier is durable, a conflicting record is NACKed so the connector's configured
+DLQ applies.
 
 Standing reads fail closed when projection storage or exact partition coverage cannot be proven:
 callers receive UNKNOWN (`standing=null`, no active restriction IDs and `fresh=false`), never an

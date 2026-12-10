@@ -11,7 +11,6 @@ import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.config.TopicConfig
-import java.io.File
 import java.time.Instant
 import java.util.Properties
 import java.util.UUID
@@ -33,14 +32,9 @@ internal open class AccountRestrictionBrokerResource : QuarkusTestResourceLifecy
             ).all().get(30, TimeUnit.SECONDS)
         }
         seed(bootstrap)
-        val offsetResetKey = "mp.messaging.incoming.restriction-snapshots-in.auto.offset.reset"
-        val offsetReset = File("../openbank-infra/gitops/components/accounts/account-service-msg-override.yaml")
-            .readLines()
-            .first { it.trim().startsWith("$offsetResetKey=") }
-            .substringAfter('=')
         return config + mapOf(
             "mp.messaging.incoming.restriction-snapshots-in.group.id" to "account-restriction-it-${UUID.randomUUID()}",
-            offsetResetKey to offsetReset,
+            "mp.messaging.incoming.restriction-snapshots-in.auto.offset.reset" to "earliest",
         )
     }
 

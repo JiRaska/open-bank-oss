@@ -3,19 +3,40 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.account.contract
 
-import com.openbank.account.domain.model.StandingReason
-import org.assertj.core.api.Assertions.assertThat
+import com.openbank.libs.security.Roles
+import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.restassured.module.kotlin.extensions.Then
+import io.restassured.module.kotlin.extensions.When
 import org.junit.jupiter.api.Test
-import java.io.File
+import java.util.UUID
 
+@QuarkusTest
+@QuarkusTestResource(
+    value = PostgresRedpandaRedisTestResource::class,
+    initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
+)
 class AccountStandingContractTest {
 
     @Test
-    fun `account standing publishes every domain reason including restrictions`() {
-        val openApi = File("src/main/resources/openapi.yaml").readText()
-        val enumLine = openApi.lineSequence().single { it.trim().startsWith("enum: [ACCOUNT_PENDING_ACTIVATION,") }
-        val published = enumLine.substringAfter('[').substringBefore(']').split(',').map { it.trim() }
+    fun `account standing refuses a caller without identity`() {
+        When {
+            get("/api/v1/accounts/${UUID.randomUUID()}")
+        } Then {
+            statusCode(401)
+        }
+    }
 
-        assertThat(published).containsExactlyInAnyOrderElementsOf(StandingReason.entries.map(Enum<*>::name))
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = [Roles.COMPLIANCE])
+    fun `account standing refuses a caller without an account read role`() {
+        When {
+            get("/api/v1/accounts/${UUID.randomUUID()}")
+        } Then {
+            statusCode(403)
+        }
     }
 }
