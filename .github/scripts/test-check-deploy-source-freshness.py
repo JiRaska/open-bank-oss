@@ -70,6 +70,8 @@ class DeploySourceFreshnessTest(unittest.TestCase):
         self.write("settings.gradle.kts", "rootProject.name = \"fixture\"\n")
         self.write("openbank-infra/gitops/components/example/deployment.yaml",
                    self.manifest("sandbox-00000000"))
+        self.write(".github/scripts/fleet-attestation-placeholders.txt",
+                   "ghcr.io/openbank-example-service:sandbox-00000000\n")
         self.source = self.commit("source image")
 
     def tearDown(self) -> None:
@@ -90,7 +92,7 @@ class DeploySourceFreshnessTest(unittest.TestCase):
 
     @staticmethod
     def manifest(tag: str) -> str:
-        return ("image: ghcr.io/openbank/openbank-example-service:" + pinned(tag) + "\n")
+        return ("image: ghcr.io/openbank-example-service:" + pinned(tag) + "\n")
 
     def commit(self, message: str) -> str:
         self.git("add", "-A")
@@ -98,13 +100,15 @@ class DeploySourceFreshnessTest(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def candidate(self, pin: str | None = None, extra_path: str | None = None,
-                  raw: bool = False) -> tuple[str, str]:
+                  raw: bool = False, placeholders: str | None = None) -> tuple[str, str]:
         base = self.git("rev-parse", "HEAD")
         self.write("openbank-infra/gitops/components/example/deployment.yaml",
-                   f"image: ghcr.io/openbank/openbank-example-service:{pin}\n" if raw
+                   f"image: ghcr.io/openbank-example-service:{pin}\n" if raw
                    else self.manifest(pin or "sandbox-11111111"))
         if extra_path:
             self.write(extra_path, "candidate change\n")
+        if placeholders is not None:
+            self.write(".github/scripts/fleet-attestation-placeholders.txt", placeholders)
         head = self.commit("deploy candidate")
         self.git("checkout", "--detach", base)
         return base, head
@@ -124,7 +128,7 @@ class DeploySourceFreshnessTest(unittest.TestCase):
     def test_pin_without_a_digest_fails(self) -> None:
         # From a pin that never had one: the retag rule cannot fire, only require_digest can.
         self.write("openbank-infra/gitops/components/example/deployment.yaml",
-                   "image: ghcr.io/openbank/openbank-example-service:sandbox-00000000\n")
+                   "image: ghcr.io/openbank-example-service:sandbox-00000000\n")
         self.commit("tag-only pin")
         base, head = self.candidate(f"sandbox-{self.source[:8]}", raw=True)
         failures = CHECKER.verify(self.root, base, head, fresh=lambda image, tag: True)
@@ -234,6 +238,26 @@ class DeploySourceFreshnessTest(unittest.TestCase):
 
     def test_non_gitops_change_fails_closed(self) -> None:
         base, head = self.candidate(f"sandbox-{self.source[:8]}", "README.md")
+        self.assertTrue(CHECKER.verify(self.root, base, head))
+
+    def test_replaced_pin_allows_its_placeholder_removal(self) -> None:
+        base, head = self.candidate(f"sandbox-{self.source[:8]}", placeholders="")
+        self.assertEqual([], CHECKER.verify(self.root, base, head))
+
+    def test_unrelated_placeholder_removal_fails_closed(self) -> None:
+        self.write(".github/scripts/fleet-attestation-placeholders.txt",
+                   "ghcr.io/openbank/openbank-other-service:sandbox-00000000\n")
+        self.commit("unrelated placeholder")
+        base, head = self.candidate(f"sandbox-{self.source[:8]}", placeholders="")
+        self.assertTrue(CHECKER.verify(self.root, base, head))
+
+    def test_placeholder_addition_fails_closed(self) -> None:
+        self.write(".github/scripts/fleet-attestation-placeholders.txt", "")
+        self.commit("no placeholders")
+        base, head = self.candidate(
+            f"sandbox-{self.source[:8]}",
+            placeholders="ghcr.io/openbank-example-service:sandbox-00000000\n",
+        )
         self.assertTrue(CHECKER.verify(self.root, base, head))
 
 
