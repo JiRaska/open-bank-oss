@@ -59,6 +59,11 @@ tasks.test {
 }
 
 kover {
+    currentProject {
+        instrumentation {
+            includedClasses.add("com.openbank.sca.*")
+        }
+    }
     reports {
         filters {
             excludes {
