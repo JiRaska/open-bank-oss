@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.2](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.4.1...transaction-service-v2.4.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **transaction:** keep original API compatible with migrated schema ([#18542](https://github.com/JiRaska/open-bank-oss/issues/18542)) ([50d5452](https://github.com/JiRaska/open-bank-oss/commit/50d5452412efedfa78a14c0fe4cee432b91598a4))
+
 ## [2.4.1](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.4.0...transaction-service-v2.4.1) (2026-12-09)
 
 

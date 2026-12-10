@@ -148,9 +148,8 @@ class DeployHoldPreparationTest(unittest.TestCase):
 
 
 class RendererPreparationContractTest(unittest.TestCase):
-    def test_rendered_workers_exactly_match_preparation_images_without_api_change(self):
-        rules = yaml.safe_load((ROOT / "openbank-libs/governance/rules.yaml").read_text())
-        preparation = rules["deploy_holds"]["services"][SERVICE]["worker_preparation"]
+    def test_rendered_workers_exactly_match_retained_images_without_api_change(self):
+        retained_images = [f"{REGISTRY}@sha256:{LEGACY}", f"{REGISTRY}@sha256:{CANDIDATE}"]
         renderer = load_script(
             "retained_worker_renderer",
             ROOT / "openbank-transaction-service/deploy/render-retained-worker.py",
@@ -161,7 +160,7 @@ class RendererPreparationContractTest(unittest.TestCase):
                        and d.get("metadata", {}).get("name") == "transaction-service")
         original = copy.deepcopy(rollout)
         rendered = []
-        for image in preparation["images"]:
+        for image in retained_images:
             rendered.extend(renderer.render(rollout, image, legacy=image.endswith(LEGACY)))
         actual = [
             container["image"]
@@ -169,12 +168,26 @@ class RendererPreparationContractTest(unittest.TestCase):
             for container in resource["spec"]["template"]["spec"]["containers"]
             if container["name"] == "transaction-service"
         ]
-        self.assertEqual(actual, preparation["images"])
+        self.assertEqual(actual, retained_images)
         self.assertEqual(rollout, original)
         self.assertEqual(
             {resource["kind"] for resource in rendered},
             {"ConfigMap", "Deployment", "NetworkPolicy"},
         )
+
+
+class CandidateApiBootContractTest(unittest.TestCase):
+    def test_compatible_v1_api_owns_the_current_migration_history(self):
+        payments = ROOT / "openbank-infra/gitops/components/payments/payments-services.yaml"
+        documents = list(yaml.safe_load_all(payments.read_text()))
+        rollout = next(d for d in documents if d and d.get("kind") == "Rollout"
+                       and d.get("metadata", {}).get("name") == "transaction-service")
+        container = next(c for c in rollout["spec"]["template"]["spec"]["containers"]
+                         if c["name"] == "transaction-service")
+        self.assertIn(f":sandbox-cb1141ed@sha256:{CANDIDATE}", container["image"])
+        flyway = [entry for entry in container.get("env", [])
+                  if entry.get("name") == "QUARKUS_FLYWAY_MIGRATE_AT_START"]
+        self.assertEqual(flyway, [])
 
 
 if __name__ == "__main__":
