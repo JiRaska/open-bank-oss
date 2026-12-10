@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.2.0...legal-process-service-v0.2.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **account:** revalidate protected-account court evidence ([#18440](https://github.com/JiRaska/open-bank-oss/issues/18440)) ([9cb57f5](https://github.com/JiRaska/open-bank-oss/commit/9cb57f5eb2ae954785791aec36f88b55428d0338))
+
 ## [0.2.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.1.0...legal-process-service-v0.2.0) (2026-12-05)
 
 
