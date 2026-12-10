@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.4](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.3...account-service-v0.41.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **account:** revalidate protected-account court evidence ([#18440](https://github.com/JiRaska/open-bank-oss/issues/18440)) ([9cb57f5](https://github.com/JiRaska/open-bank-oss/commit/9cb57f5eb2ae954785791aec36f88b55428d0338))
+
 ## [0.41.3](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.2...account-service-v0.41.3) (2026-12-08)
 
 
