@@ -1063,6 +1063,20 @@ def load_measurements(root=None):
         return {}
 
 
+def dispatch_order(selected, measurements, jobs):
+    """Prioritize expensive gates without changing the report's manifest order."""
+    if jobs <= 1:
+        return selected
+
+    def predicted_seconds(gate):
+        measured = measurements.get(gate["id"])
+        if type(measured) in (int, float) and 0 < measured < float("inf"):
+            return measured
+        return (gate.get("budget_seconds") or 0) / 1.5
+
+    return sorted(selected, key=predicted_seconds, reverse=True)
+
+
 def headroom_findings(r, p95=None):
     """Reasons a passing gate is within HEADROOM_WARN of its budget or hard timeout, as text.
     Advisory only: callers print a ::warning::, never a failure. A gate that already failed, was
@@ -1254,6 +1268,8 @@ def main(argv=None):
     ap.add_argument("--all", action="store_true", help="run every gate")
     ap.add_argument("--list", action="store_true", help="print the manifest and exit")
     ap.add_argument("--jobs", type=int, default=0, help="concurrency (default: cpu count)")
+    ap.add_argument("--dispatch-measured-first", action="store_true",
+                    help="experimental task submission order; does not change the report")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
                     help="per-gate seconds (a gate's own `timeout_seconds` overrides it)")
     ap.add_argument("--json", metavar="PATH", help="write a structured per-gate JSON summary "
@@ -1299,6 +1315,12 @@ def main(argv=None):
         sys.stderr.write("::error::selection matched no gates — refusing to report success\n")
         return 2
 
+    jobs = args.jobs or min(8, (os.cpu_count() or 2))
+    submissions = dispatch_order(sel, load_measurements(root), jobs) if args.dispatch_measured_first else sel
+    if submissions is not sel:
+        print("[run-gates] measured-first submission: " +
+              ", ".join(gate["id"] for gate in submissions[:jobs]))
+
     mult, mult_warn = parse_budget_multiplier(os.environ.get(BUDGET_MULTIPLIER_ENV))
     if mult_warn:
         print(mult_warn)
@@ -1314,7 +1336,6 @@ def main(argv=None):
             sys.stderr.write(f"::warning::run-gates: could not write the job summary: {exc}\n")
 
     is_pr = os.environ.get("GITHUB_EVENT_NAME", "pull_request") == "pull_request"
-    jobs = args.jobs or min(8, (os.cpu_count() or 2))
     print(f"[run-gates] {len(sel)} gates, {jobs} concurrent, event="
           f"{os.environ.get('GITHUB_EVENT_NAME', '(local)')}")
 
@@ -1337,7 +1358,7 @@ def main(argv=None):
     os.environ[PARSE_CACHE_ENV] = cache
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
-            futs = {ex.submit(execute, g, root, is_pr, args.timeout, index, changed): g["id"] for g in sel}
+            futs = {ex.submit(execute, g, root, is_pr, args.timeout, index, changed): g["id"] for g in submissions}
             done = {}
             # Emit a line PER GATE as it finishes, rather than nothing until the end
             # (#6068). Combined with unbuffer() this is what makes a run that is killed
@@ -1562,6 +1583,17 @@ def self_test():
         os.environ["CI"] = "true"  # budgets are enforced on the runner only
         results = [execute(g, tmp, is_pr=False, timeout=2) for g in gates]
         bad = []
+        dispatch_fixture = [
+            {"id": "unknown", "budget_seconds": None},
+            {"id": "budget", "budget_seconds": 30},
+            {"id": "measured", "budget_seconds": 15},
+        ]
+        prior = {"measured": 25}
+        if [g["id"] for g in dispatch_order(dispatch_fixture, prior, 2)] != ["measured", "budget", "unknown"]:
+            bad.append("dispatch order did not prioritize measured/budget gates or accept a null budget")
+        if dispatch_order(dispatch_fixture, prior, 1) != dispatch_fixture:
+            bad.append("single-worker dispatch order changed")
+
         for r in results:
             want = EXPECTED[r.id]
             mark = "ok " if r.status == want else "BAD"

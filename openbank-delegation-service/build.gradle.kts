@@ -15,6 +15,10 @@ tasks.test {
     // making the interactions misleadingly appear as missing. Keep this service aligned with the
     // account/lending money-path suites, which carry the same measured 2 GiB override.
     maxHeapSize = "2g"
+    // Recycle workers to bound retained Quarkus classloaders. A fresh worker for every
+    // class exhausted the hosted build timeout, so reuse workers for small serial batches.
+    maxParallelForks = 1
+    forkEvery = 8
     // The @PactFolder provider replays read ../pacts at test time, but Gradle did not know it:
     // a PR that changed ONLY a committed pact got this task FROM-CACHE with main's results, so
     // the new interactions were never replayed (#16650, measured on #18013). Declaring the
@@ -30,6 +34,8 @@ kotlin.sourceSets.named("consumerPactTest") {
 
 dependencies {
     implementation(libs.quarkus.rest.client.reactive)
+    // ADR-0401 D2: receipts are signed by a managed, non-exportable P-256 key (signer=kms).
+    implementation(libs.aws.sdk.kms)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.hibernate.reactive.panache)
     implementation(libs.quarkus.hibernate.reactive.panache.base)
@@ -54,6 +60,7 @@ dependencies {
     implementation(libs.quarkus.smallrye.fault.tolerance)
     implementation(libs.quarkus.scheduler)
     implementation(project(":openbank-libs-domain"))
+    implementation(project(":openbank-libs-fincrime"))
     implementation(project(":openbank-libs-runtime"))
 
     testImplementation(libs.quarkus.test.security)

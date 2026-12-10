@@ -10,6 +10,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountResponse
+import com.openbank.clients.account.read.AccountReadApi
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
@@ -39,13 +40,20 @@ import java.util.UUID
  * **Versioning.** The artifact version is the provider's API-contract version (ADR-0319 D2, ADR-0048); this
  * module has no `version.txt`, and consumers are `project()` dependencies inside the monorepo.
  */
-class AccountClient(private val api: AccountsApi) {
+class AccountClient private constructor(
+    private val byId: (UUID) -> Uni<Response>,
+    private val byIban: (String) -> Uni<Response>,
+) {
+    constructor(api: AccountsApi) : this(api::getAccount, api::getAccountByIban)
+
+    /** A read-only consumer (#16600): its client never declares the tag's write operations. */
+    constructor(api: AccountReadApi) : this(api::getAccount, api::getAccountByIban)
 
     /** `GET /api/v1/accounts/{accountId}`. */
-    fun getAccount(accountId: UUID): Uni<AccountLookup> = classify(api.getAccount(accountId))
+    fun getAccount(accountId: UUID): Uni<AccountLookup> = classify(byId(accountId))
 
     /** `GET /api/v1/accounts/iban/{iban}`. */
-    fun getAccountByIban(iban: String): Uni<AccountLookup> = classify(api.getAccountByIban(iban))
+    fun getAccountByIban(iban: String): Uni<AccountLookup> = classify(byIban(iban))
 
     internal companion object {
         private const val HTTP_OK = 200

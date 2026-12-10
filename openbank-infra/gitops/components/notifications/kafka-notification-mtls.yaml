@@ -149,6 +149,13 @@ spec:
           patternType: literal
         operations: [Read, Describe]
         host: "*"
+      # ADR-0384 D2: the bank revoked a customer's MCP connection (kill switch / bulk revoke).
+      - resource:
+          type: topic
+          name: openbank.delegation.mcp-client-events
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
       - resource:
           type: topic
           name: openbank.dlq.notification.mcp-payment-proposal-events-in
@@ -156,8 +163,20 @@ spec:
         operations: [Write, Describe]
         host: "*"
       - resource:
+          type: topic
+          name: openbank.dlq.notification.mcp-assistant-events-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      - resource:
           type: group
           name: notification-service-mcp-payment-proposal
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      - resource:
+          type: group
+          name: notification-service-mcp-assistant
           patternType: literal
         operations: [Read]
         host: "*"

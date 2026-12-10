@@ -44,6 +44,18 @@ quarkus:
       secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
     grant:
       type: client
+    # The sanctions screens and the party register read use this NAMED client, selected by
+    # @OidcClientFilter("m2m"), so their bearer identifies service-account-openbank-kyc
+    # (ROLE_API only), not the shared openbank-services principal. The case-coordinator client
+    # stays on the default shared client above: case-open requires ROLE_OPERATOR, which this
+    # dedicated identity deliberately does not hold.
+    m2m:
+      auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-kyc
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+      grant:
+        type: client
   rest-client:
     sanctions-service:
       url: ${SANCTIONS_SERVICE_URL:http://localhost:8123}

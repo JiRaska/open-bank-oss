@@ -22,6 +22,16 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    'aa03a3ca048fe282375857cd6edcadc5ec2f8a53',
+    'cfe5f98d721d6b8272a94d5ce49b9c7a571ecd15',
+    '51c36c418771c188e66d7dc46d6e76cb66b6b6e6',
+    '4ac13bb7fab6ccae71a559ebd75abd7b0b6ce740',
+    'da91225093435e4b3c22e1f7174ac7666ce90d3a',
+    '82d8c40319e2998ace280d3f162ff80cd142e5f9',
+    'e45e53760946b1fdc1fecc337e713c927ad4fae1',
+    'e9027533e5cf07b4654491a5b82d354a870e871b',
+    '7e62e934e54b1b6effa230c234b22fa73e8846ab',
+    '7f62d9b4954dc776aa7f832ba308cf2924fffac6',
     '1cb6da5c76d3503d4361507a965dc17d28856d9c',
     '0943c6749913e153f4687df42b7e2a53592cf064',
     '0d0616110f79ec217cba1709a0a3908ae3c8e933',
@@ -166,6 +176,12 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'fe8935b2c51667dbc4da58a843e5928cba25f1fd',
     # merge-train.py of #17281 (expedited builds plan once), reviewed with that PR.
     'ec5a74a7ca4f3b40647827f74a132bc53fdbef59',
+    # Controller for the drops-only publish optimization, with an exact source-chain fixture.
+    'f67ef355bad8409b9347a416571fc84bf508afc6',
+    # Combined controller with numeric merge PUT refusal diagnostics.
+    'fceebbed33078141050882f402e7418a974bf5e5',
+    # Combined controller with candidate-scoped planner prefetch.
+    'cacd90ba1f9b6c58cacc851a9cfb4f964451a572',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
@@ -193,7 +209,15 @@ def requires_exact_head(source, branch, expected_context):
         module = ast.parse(source)
     except (SyntaxError, RecursionError, ValueError) as error:
         raise ValueError('unreadable owner-prefix policy') from error
-    functions = [n for n in ast.walk(module) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'owner_approval_valid']
+    nodes = [(module, None)]
+    functions = []
+    dynamic_calls = {}
+    for node, parent in nodes:
+        nodes.extend((child, node) for child in ast.iter_child_nodes(node))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == 'owner_approval_valid':
+            functions.append(node)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'globals':
+            dynamic_calls[node] = parent
     if len(functions) != 1 or functions[0] not in module.body or _check_shape(functions[0]) != _check_shape(ast.parse(_SUPPORTED_CHECK).body[0]):
         raise ValueError('unsupported owner-prefix policy function')
     bindings = {}
@@ -211,8 +235,7 @@ def requires_exact_head(source, branch, expected_context):
                 approved_targets.add(id(statement.targets[0]))
     if bindings != {'EXCLUDED_BRANCH_PREFIXES': ('codex/',), 'OWNER_APPROVAL_CONTEXT': expected_context}:
         raise ValueError('unsupported owner-prefix policy constants')
-    parents = {id(child): parent for parent in ast.walk(module) for child in ast.iter_child_nodes(parent)}
-    for node in ast.walk(module):
+    for node, parent in nodes:
         if isinstance(node, ast.Name) and node.id in _PROTECTED and isinstance(node.ctx, (ast.Store, ast.Del)) and id(node) not in approved_targets:
             raise ValueError('owner-prefix policy is rebound')
         if isinstance(node, ast.Global) and set(node.names) & _PROTECTED:
@@ -222,8 +245,8 @@ def requires_exact_head(source, branch, expected_context):
         if isinstance(node, ast.Name) and node.id in {'globals', 'locals', 'exec', 'eval'}:
             # Existing self-tests temporarily replace unrelated API/clock fixtures through
             # globals()['literal']. Do not mistake these for changes to the owner rule.
-            call = parents.get(id(node))
-            access = parents.get(id(call))
+            call = parent
+            access = dynamic_calls.get(call)
             if not (node.id == 'globals' and isinstance(call, ast.Call) and call.func is node
                     and not call.args and not call.keywords and isinstance(access, ast.Subscript)
                     and access.value is call and isinstance(access.slice, ast.Constant)

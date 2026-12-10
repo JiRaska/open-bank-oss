@@ -20,7 +20,11 @@ writes, into customers-realm-template.json:
     PAR-held request facts the authenticator recomputes the connect context from;
   * the `openbank-mcp-oauth-hardening` (pkce-enforcer, reject-implicit-grant, reject-ropc-grant)
     and `openbank-mcp-dpop` (dpop-bind-enforcer) Keycloak built-in profiles, bound by the
-    `openbank-mcp-tier-h` / `openbank-mcp-tier-l` policies on the `openbank.mcp.tier` attribute.
+    `openbank-mcp-tier-h` / `openbank-mcp-tier-l` policies on the `openbank.mcp.tier` attribute;
+  * the realm's client-registration policies (#16665, ADR-0385 "no dynamic client registration"):
+    for BOTH the anonymous and the authenticated registration endpoint, a `max-clients` limit of
+    0 and an empty `trusted-hosts` list. The allowlist is the only admission path, so every DCR
+    create is refused whoever asks — a bearer holding `manage-clients` included.
 
 Both providers ship in the bank's Keycloak image (openbank-infra/docker/keycloak/extension).
 
@@ -54,6 +58,7 @@ HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
 HOSTED_PROPOSAL_CLIENT = "mcp-bank-hosted-chatgpt"
 HOSTED_PROPOSAL_ATTR = "openbank.mcp.hosted-proposal"
 HOSTED_READ_SCOPE = "mcp:hosted:read:90d"
+HOSTED_COMBINED_SCOPE = "mcp:hosted:read-propose:90d"
 RESOURCE_ATTR = "openbank.mcp.resource"
 WITHHELD_CODE_AUTHENTICATOR = "openbank-mcp-withheld-code"
 GUARD_EXECUTOR = "openbank-mcp-client-guard"
@@ -136,7 +141,10 @@ def build_client(decl: dict, c: dict, base: Path) -> dict:
     hosted = c.get("profile") == "bank-hosted-v2"
     optional_scopes = ["offline_access"]
     if hosted:
-        optional_scopes = [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE] if c["client_id"] in HOSTED_CLIENTS else []
+        optional_scopes = (
+            [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE, HOSTED_COMBINED_SCOPE]
+            if c["client_id"] in HOSTED_CLIENTS else []
+        )
     attrs = {
         TIER_ATTR: tier,
         RESOURCE_ATTR: decl["resource"],
@@ -385,6 +393,25 @@ def build_hardening() -> tuple[list[dict], list[dict]]:
     return profiles, policies
 
 
+DCR_POLICY_TYPE = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy"
+DCR_PREFIX = "openbank-no-dcr-"
+
+
+def build_registration_lockdown() -> list[dict]:
+    """Deny-all client-registration policies (#16665). Keycloak evaluates every policy of the
+    request's subtype and refuses on the first that objects, so one `max-clients: 0` per subtype
+    is sufficient; `trusted-hosts` with no host is kept as a second, independent refusal."""
+    out = []
+    for sub in ("anonymous", "authenticated"):
+        out.append({"name": f"{DCR_PREFIX}{sub}-max-clients", "providerId": "max-clients", "subType": sub,
+                    "subComponents": {}, "config": {"max-clients": ["0"]}})
+        out.append({"name": f"{DCR_PREFIX}{sub}-trusted-hosts", "providerId": "trusted-hosts", "subType": sub,
+                    "subComponents": {}, "config": {"trusted-hosts": [],
+                                                    "host-sending-registration-request-must-match": ["true"],
+                                                    "client-uris-must-match": ["true"]}})
+    return out
+
+
 def build_policy() -> dict:
     # any-client, not a client-id list: the executor decides by the client's own tier attribute,
     # so a newly declared client is covered without touching the policy, and the grant-type
@@ -429,27 +456,29 @@ def render(template: dict, decl: dict, base: Path) -> dict:
     out["clients"] = kept + wanted + ex_clients
     hosted_scopes = []
     if any(c.get("profile") == "bank-hosted-v2" for c in decl["clients"]):
-        hosted_scopes.extend([
-            {
-                "name": HOSTED_PROPOSAL_SCOPE,
-                "description": "Allow an approved hosted assistant to create a payment proposal for app approval",
-                "protocol": "openid-connect",
-                "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"},
-            },
-            {
-                "name": HOSTED_READ_SCOPE,
-                "description": "Internal immutable 90-day hosted balance consent",
+        hosted_scopes.append({
+            "name": HOSTED_PROPOSAL_SCOPE,
+            "description": "Allow an approved hosted assistant to create a payment proposal for app approval",
+            "protocol": "openid-connect",
+            "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"},
+        })
+        for scope, description in (
+            (HOSTED_READ_SCOPE, "Internal immutable 90-day hosted balance consent"),
+            (HOSTED_COMBINED_SCOPE, "Internal immutable 90-day hosted balance and payment proposal consent"),
+        ):
+            hosted_scopes.append({
+                "name": scope,
+                "description": description,
                 "protocol": "openid-connect",
                 "attributes": {
                     "include.in.token.scope": "false",
                     "include.in.openid.provider.metadata": "false",
                     "display.on.consent.screen": "false",
                 },
-            },
-        ])
+            })
     out["clientScopes"] = [
         s for s in out.get("clientScopes", [])
-        if not _owned(s) and s.get("name") not in {HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE}
+        if not _owned(s) and s.get("name") not in {HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE, HOSTED_COMBINED_SCOPE}
     ] + hosted_scopes + ex_scopes
     # fullScopeAllowed=false, and the offline_access client scope's own role mapping does NOT make
     # the role reachable (measured on Keycloak 26.8.1: "Offline tokens not allowed for the user or
@@ -476,6 +505,11 @@ def render(template: dict, decl: dict, base: Path) -> dict:
     policies["policies"] = [p for p in policies.get("policies") or [] if p.get("name") not in owned_policies] + [
         *hardening_policies, build_policy()]
     out["clientPolicies"] = policies
+    # Replace the WHOLE registration-policy list: any policy Keycloak would add by default on a cold
+    # import (it does so only when the type is absent) or one added by hand is not ours to keep.
+    components = out.get("components") or {}
+    components[DCR_POLICY_TYPE] = build_registration_lockdown()
+    out["components"] = components
     return out
 
 

@@ -4,9 +4,14 @@
 
 package com.openbank.delegation.infrastructure.persistence.repository
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
+import com.openbank.delegation.domain.event.McpClientGrantActivated
+import com.openbank.delegation.domain.event.McpClientGrantRevoked
+import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.MandatePayeePolicy
+import com.openbank.delegation.domain.model.McpClientLock
 import com.openbank.delegation.domain.model.McpSpendingMandate
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
@@ -16,14 +21,19 @@ import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.hibernate.reactive.mutiny.Mutiny
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 
 internal const val HOSTED_PAYMENT_PROPOSAL_SCOPE = "mcp:payment:propose"
 internal const val HOSTED_MCP_GRANT_LIFECYCLE = "hosted_read_90d"
+internal const val HOSTED_PROPOSAL_LIFECYCLE = "hosted_read_propose_90d"
+internal const val HOSTED_IDLE_SECONDS = 2_592_000L
 
 /** A PAR reference identifies one connect request for its entire lifetime. */
 
@@ -32,8 +42,18 @@ internal const val HOSTED_MCP_GRANT_LIFECYCLE = "hosted_read_90d"
 class McpConnectRequestStore(
     private val pool: Pool,
     private val proposals: PaymentProposalRepository,
+    private val lifecycle: McpLifecycleOutbox,
     private val clientNames: McpClientDisplayNames,
+    private val clock: Clock,
 ) {
+    @Inject
+    constructor(
+        pool: Pool,
+        proposals: PaymentProposalRepository,
+        lifecycle: McpLifecycleOutbox,
+        clientNames: McpClientDisplayNames,
+    ) : this(pool, proposals, lifecycle, clientNames, Clock.systemUTC())
+
     /**
      * ADR-0400 D4/D6: while mandates are required, activation also creates the DEFAULT spending
      * mandate for every propose-capable grant it creates, in the same transaction and under the
@@ -106,22 +126,44 @@ class McpConnectRequestStore(
         .map { rows -> rows.firstOrNull()?.review(rows.mapNotNull { it.accountSelection() }) }
         .awaitSuspending()
 
-    data class GrantLifetime(val lifecycle: String, val activatedAtEpochSecond: Long, val expiresAtEpochSecond: Long)
+    data class GrantLifetime(
+        val lifecycle: String,
+        val activatedAtEpochSecond: Long,
+        val expiresAtEpochSecond: Long,
+        @get:JsonInclude(JsonInclude.Include.NON_NULL)
+        val idleTimeoutSeconds: Long?,
+        // The wire `lifecycle` enum stays [hosted_read_90d] (ADR-0048: a new response enum value is
+        // breaking); the approved scope profile travels in this additive field instead.
+        val consentProfile: String,
+    )
 
     data class ActivationReceipt(
         val connectionId: UUID,
         val activatedAtEpochSecond: Long,
         val expiresAtEpochSecond: Long,
+        val lifecycle: String?,
+        val hasIdleTimeout: Boolean,
     ) {
         fun grantLifetime(): GrantLifetime? =
-            if (expiresAtEpochSecond - activatedAtEpochSecond == HOSTED_LIFETIME_SECONDS) {
-                GrantLifetime(HOSTED_MCP_GRANT_LIFECYCLE, activatedAtEpochSecond, expiresAtEpochSecond)
+            if (lifecycle != null && expiresAtEpochSecond - activatedAtEpochSecond == HOSTED_LIFETIME_SECONDS) {
+                GrantLifetime(
+                    HOSTED_MCP_GRANT_LIFECYCLE,
+                    activatedAtEpochSecond,
+                    expiresAtEpochSecond,
+                    if (hasIdleTimeout) HOSTED_IDLE_SECONDS else null,
+                    lifecycle,
+                )
             } else {
                 null
             }
     }
 
-    data class HostedRefreshBinding(val subject: String, val digest: String)
+    data class HostedRefreshBinding(
+        val subject: String,
+        val digest: String,
+        val lifecycle: String = HOSTED_MCP_GRANT_LIFECYCLE,
+        val idleTimeoutSeconds: Long? = null,
+    )
 
     /**
      * The activation receipt, account grants and their connection links commit together. The
@@ -132,23 +174,50 @@ class McpConnectRequestStore(
         refreshFamilyRef: String,
         hosted: HostedRefreshBinding?,
     ): ActivationReceipt? = pool.withTransaction { connection ->
-        val args = stage.parameters().addString(refreshFamilyRef)
         val grantee = DelegationGrant.mcpClientGranteeId(stage.binding.clientId)
-        connection.preparedQuery(
-            ACTIVATE,
-        ).execute(
-            args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest)
-                .addString(clientNames.of(stage.binding.clientId)),
-        ).flatMap { activated -> defaultMandates(connection, stage, activated.rowCount()) }
+        fun activationParameters(): Tuple = stage.parameters().addString(refreshFamilyRef)
+            .addUUID(grantee)
+            .addString(hosted?.subject)
+            .addString(hosted?.digest)
+            .addString(clientNames.of(stage.binding.clientId))
+            .addString(hosted?.lifecycle)
+            .addLong(hosted?.idleTimeoutSeconds)
+
+        fun receiptParameters(): Tuple = stage.parameters().addString(refreshFamilyRef)
+            .addString(hosted?.subject)
+            .addString(hosted?.digest)
+            .addString(hosted?.lifecycle)
+            .addLong(hosted?.idleTimeoutSeconds)
+
+        // Serialize activation with operator suspend and bulk revoke on the same client.
+        connection.preparedQuery(LOCK_CLIENT).execute(Tuple.of(McpClientLock.key(stage.binding.clientId)))
             .flatMap {
-                connection.preparedQuery(ACTIVATION_RECEIPT)
-                    .execute(
-                        stage.parameters().addString(
-                            refreshFamilyRef,
-                        ).addString(hosted?.subject).addString(hosted?.digest),
-                    )
+                connection.preparedQuery(ACTIVATE).execute(activationParameters())
+            }
+            .flatMap { activated ->
+                val activatedCount = activated.rowCount()
+                defaultMandates(connection, stage, activatedCount).flatMap {
+                    // A replay can still read the receipt, but only a new activation emits events.
+                    if (activatedCount == 0) {
+                        Uni.createFrom().voidItem()
+                    } else {
+                        emitActivated(connection, stage.requestRef)
+                    }
+                }
+            }
+            .flatMap {
+                connection.preparedQuery(ACTIVATION_RECEIPT).execute(receiptParameters())
             }.map { rows -> rows.firstOrNull()?.activationReceipt() }
     }.awaitSuspending()
+
+    private fun emitActivated(connection: SqlConnection, requestRef: String): Uni<Void> =
+        connection.preparedQuery(REQUEST_SYNTHETIC).execute(Tuple.of(requestRef)).flatMap { rows ->
+            val synthetic = rows.firstOrNull()?.getBoolean("synthetic") == true
+            lifecycle.factsForRequest(connection, requestRef).flatMap { facts ->
+                val at = clock.instant()
+                lifecycle.persist(connection, facts.map { McpClientGrantActivated(it, at) }, synthetic)
+            }
+        }
 
     /** Only when this call activated the request (a replayed activation inserts nothing). */
     private fun defaultMandates(connection: SqlConnection, stage: StageBinding, activatedRows: Int): Uni<Unit> {
@@ -182,25 +251,38 @@ class McpConnectRequestStore(
         family: String,
         current: HostedRefreshBinding,
         nextDigest: String,
-    ): ActivationReceipt? = pool.preparedQuery(ROTATE_HOSTED_REFRESH)
-        .execute(
-            Tuple.of(
-                binding.partyId,
-                binding.clientId,
-                binding.parJkt,
-                family,
-                current.subject,
-                current.digest,
-            ).addString(nextDigest),
-        )
-        .map { rows -> rows.firstOrNull()?.activationReceipt() }
-        .awaitSuspending()
+    ): ActivationReceipt? = underClientShared(binding.clientId) { connection ->
+        connection.preparedQuery(ROTATE_HOSTED_REFRESH)
+            .execute(
+                Tuple.of(
+                    binding.partyId,
+                    binding.clientId,
+                    binding.parJkt,
+                    family,
+                    current.subject,
+                    current.digest,
+                ).addString(nextDigest).addString(current.lifecycle),
+            )
+            .map { rows -> rows.firstOrNull()?.activationReceipt() }
+    }.awaitSuspending()
 
     suspend fun activeFamily(binding: Binding, refreshFamilyRef: String): ActivationReceipt? =
-        pool.preparedQuery(ACTIVE_FAMILY)
-            .execute(Tuple.of(binding.partyId, binding.clientId, binding.parJkt, refreshFamilyRef))
-            .map { rows -> rows.firstOrNull()?.activationReceipt() }
-            .awaitSuspending()
+        underClientShared(binding.clientId) { connection ->
+            connection.preparedQuery(ACTIVE_FAMILY)
+                .execute(Tuple.of(binding.partyId, binding.clientId, binding.parJkt, refreshFamilyRef))
+                .map { rows -> rows.firstOrNull()?.activationReceipt() }
+        }.awaitSuspending()
+
+    /**
+     * ADR-0384 D4: runs [block] in one transaction that first takes [clientId]'s advisory lock SHARED.
+     * suspendClient takes the same key EXCLUSIVE, so a read or rotation either finishes before a
+     * suspension commits or waits and then sees it. None of them can land after suspendClient returns.
+     */
+    private fun <T> underClientShared(clientId: String, block: (SqlConnection) -> Uni<T>): Uni<T> =
+        pool.withTransaction { connection ->
+            connection.preparedQuery(LOCK_CLIENT_SHARED).execute(Tuple.of(McpClientLock.key(clientId)))
+                .flatMap { block(connection) }
+        }
 
     suspend fun revoke(partyId: UUID, connectionId: UUID): Boolean = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
@@ -208,11 +290,25 @@ class McpConnectRequestStore(
                 .setParameter("party", partyId)
                 .setParameter("connection", connectionId)
                 .resultList
-                .flatMap { rows -> rejectPending(rows) }
+                .flatMap { rows ->
+                    rejectPending(rows).flatMap { found ->
+                        emitRevoked(session, rows, McpRevocationReason.CUSTOMER).replaceWith(found)
+                    }
+                }
         }
     }.awaitSuspending()
 
-    private fun rejectPending(rows: List<Array<Any?>>): Uni<Boolean> {
+    /** Rows are `(newly revoked grant id or null, revokedAt text)`; only newly revoked grants emit. */
+    internal fun emitRevoked(session: Mutiny.Session, rows: List<Array<Any?>>, reason: McpRevocationReason): Uni<Void> {
+        val ids = rows.mapNotNull { it[0] as? UUID }
+        if (ids.isEmpty()) return Uni.createFrom().voidItem()
+        val at = OffsetDateTime.parse(rows.first()[1] as String).toInstant()
+        return lifecycle.facts(session, ids).flatMap { facts ->
+            lifecycle.persist(session, facts.map { McpClientGrantRevoked(it, reason, at) })
+        }
+    }
+
+    internal fun rejectPending(rows: List<Array<Any?>>): Uni<Boolean> {
         if (rows.isEmpty()) return Uni.createFrom().item(false)
         // One set-based call: every grant's rows are locked before the first chain-head write.
         // All rows carry the same connection revocation time.
@@ -251,10 +347,32 @@ class McpConnectRequestStore(
         val lastUsedAtEpochSecond: Long? = null,
     )
 
-    suspend fun allowsHostedPaymentProposal(party: UUID, client: String, connection: UUID): Boolean =
-        pool.preparedQuery(HOSTED_PAYMENT_PROPOSAL_CONNECTION)
-            .execute(Tuple.of(party, client, connection, HOSTED_PAYMENT_PROPOSAL_SCOPE))
-            .awaitSuspending().rowCount() == 1
+    /** What a hosted connection may do with payment proposals right now. */
+    enum class HostedProposalAccess { ALLOWED, DENIED, CLIENT_SUSPENDED }
+
+    /**
+     * DENIED unless [connection] is [party]'s live connection for [client] holding the proposal
+     * scope and exactly matching [keyThumbprint] (null for bearer hosted, non-null for combined DPoP).
+     * A matching connection of a suspended client is CLIENT_SUSPENDED (ADR-0384 D4), so callers
+     * can answer it distinctly from a missing scope. Read under the shared client lock.
+     */
+    suspend fun hostedPaymentProposalAccess(
+        party: UUID,
+        client: String,
+        connection: UUID,
+        keyThumbprint: String? = null,
+    ): HostedProposalAccess = underClientShared(client) { sql ->
+        sql.preparedQuery(HOSTED_PAYMENT_PROPOSAL_CONNECTION)
+            .execute(Tuple.of(party, client, connection, keyThumbprint, HOSTED_PAYMENT_PROPOSAL_SCOPE))
+            .map { rows ->
+                val row = rows.firstOrNull()
+                when {
+                    row == null -> HostedProposalAccess.DENIED
+                    row.getBoolean("suspended") -> HostedProposalAccess.CLIENT_SUSPENDED
+                    else -> HostedProposalAccess.ALLOWED
+                }
+            }
+    }.awaitSuspending()
 
     suspend fun listConnections(partyId: UUID): List<Connection> = pool.preparedQuery(LIST_CONNECTIONS)
         .execute(Tuple.of(partyId))
@@ -333,6 +451,8 @@ class McpConnectRequestStore(
         getUUID("connection_id"),
         getOffsetDateTime("activated_at").toEpochSecond(),
         getOffsetDateTime("grant_valid_until").toEpochSecond(),
+        getString("lifecycle"),
+        getBoolean("has_idle_timeout"),
     )
 
     private fun Row.accountSelection(): AccountSelection? = getUUID("account_id")?.let {
@@ -389,16 +509,32 @@ class McpConnectRequestStore(
 
     private companion object {
         private const val HOSTED_LIFETIME_SECONDS = 7_776_000L
+
+        // A pre-upgrade independent family was always read-only. Ordinary grants have no hosted credential.
+        private const val RECEIPT_LIFECYCLE = """CASE WHEN hosted_refresh_sha256 IS NOT NULL
+            THEN coalesce(hosted_grant_lifecycle, '$HOSTED_MCP_GRANT_LIFECYCLE') END"""
+        private const val WITHIN_IDLE = """(hosted_refresh_last_used_at IS NULL
+            OR hosted_refresh_last_used_at > statement_timestamp() - interval '720 hours')"""
         private const val HOSTED_LIFETIME_ELIGIBLE = """
-            client_id IN ('mcp-bank-hosted-chatgpt', 'mcp-bank-hosted-claude')
-            AND par_jkt IS NOT NULL
-            AND 'mcp:hosted:read:90d' = ANY(scopes)
-            AND scopes <@ ARRAY['openid', 'mcp:hosted:read:90d']::text[]
-            AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
+            client_id IN ('mcp-bank-hosted-chatgpt', 'mcp-bank-hosted-claude') AND par_jkt IS NOT NULL
+            AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts a
                         WHERE a.request_ref = mcp_connect_requests.request_ref)
-            AND NOT EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
-                            WHERE a.request_ref = mcp_connect_requests.request_ref
-                              AND a.capabilities <> ARRAY['ACCOUNT_READ_BALANCES']::text[])
+            AND (
+                ($13 = '$HOSTED_MCP_GRANT_LIFECYCLE' AND scopes = ARRAY['mcp:hosted:read:90d', 'openid']::text[]
+                 AND NOT EXISTS (SELECT 1 FROM mcp_connect_selected_accounts a
+                     WHERE a.request_ref = mcp_connect_requests.request_ref
+                       AND a.capabilities <> ARRAY['ACCOUNT_READ_BALANCES']::text[]))
+                OR
+                ($13 = '$HOSTED_PROPOSAL_LIFECYCLE'
+                 AND scopes = ARRAY['mcp:hosted:read-propose:90d', '$HOSTED_PAYMENT_PROPOSAL_SCOPE', 'openid']::text[]
+                 AND NOT EXISTS (SELECT 1 FROM mcp_connect_selected_accounts a
+                     WHERE a.request_ref = mcp_connect_requests.request_ref
+                       AND (NOT ('ACCOUNT_READ_BALANCES' = ANY(a.capabilities)) OR NOT a.capabilities
+                           <@ ARRAY['ACCOUNT_READ_BALANCES','ACCOUNT_VIEW_DETAILS','ACCOUNT_PROPOSE_PAYMENT']::text[]))
+                 AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts a
+                     WHERE a.request_ref = mcp_connect_requests.request_ref
+                       AND 'ACCOUNT_PROPOSE_PAYMENT' = ANY(a.capabilities)))
+            )
         """
 
         const val BIND_CHALLENGE = """
@@ -431,13 +567,20 @@ class McpConnectRequestStore(
                 SET refresh_family_ref = $8, connection_id = gen_random_uuid(),
                     activated_at = statement_timestamp(),
                     hosted_refresh_subject = $10, hosted_refresh_sha256 = $11, client_name = $12,
+                    hosted_grant_lifecycle = CASE WHEN $14::bigint IS NOT NULL THEN $13::text END,
+                    hosted_refresh_last_used_at = CASE WHEN $14::bigint IS NOT NULL THEN statement_timestamp() END,
                     grant_valid_until = statement_timestamp() +
                         CASE WHEN $11::text IS NOT NULL THEN interval '2160 hours' ELSE interval '180 days' END
                 WHERE request_ref = $1 AND party_id = $2 AND client_id = $3 AND par_jkt IS NOT DISTINCT FROM $4
                   AND challenge_id = $5 AND context_sha256 = $6 AND code_binding_ref = $7
                   AND expires_at > statement_timestamp() AND connection_id IS NULL
-                  AND ($11::text IS NOT NULL) = ('mcp:hosted:read:90d' = ANY(scopes))
+                  AND ($11::text IS NOT NULL) =
+                      (scopes && ARRAY['mcp:hosted:read:90d','mcp:hosted:read-propose:90d']::text[])
+                  AND ($11::text IS NULL OR $14 = $HOSTED_IDLE_SECONDS)
                   AND ($11::text IS NULL OR ($HOSTED_LIFETIME_ELIGIBLE))
+                  -- ADR-0384 D4: a suspended client gets no new connection until the stop is lifted.
+                  AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                                  WHERE s.client_id = $3 AND s.state = 'SUSPENDED')
                 RETURNING *
             ), selection AS MATERIALIZED (
                 SELECT r.*, a.account_id, a.capabilities, gen_random_uuid() AS grant_id
@@ -506,32 +649,54 @@ class McpConnectRequestStore(
         """
 
         const val ACTIVATION_RECEIPT = """
-            SELECT r.connection_id, r.activated_at, r.grant_valid_until FROM mcp_connect_requests AS r
+            SELECT r.connection_id, r.activated_at, r.grant_valid_until, $RECEIPT_LIFECYCLE AS lifecycle,
+                   (hosted_grant_lifecycle IS NOT NULL) AS has_idle_timeout FROM mcp_connect_requests AS r
             WHERE r.request_ref = $1 AND r.party_id = $2 AND r.client_id = $3 AND r.par_jkt IS NOT DISTINCT FROM $4
               AND r.challenge_id = $5 AND r.context_sha256 = $6 AND r.code_binding_ref = $7
               AND r.refresh_family_ref = $8 AND r.revoked_at IS NULL AND r.grant_valid_until > statement_timestamp()
+              AND $WITHIN_IDLE
               AND r.hosted_refresh_subject IS NOT DISTINCT FROM $9
               AND r.hosted_refresh_sha256 IS NOT DISTINCT FROM $10
+              AND ($RECEIPT_LIFECYCLE) IS NOT DISTINCT FROM $11::text
+              AND (r.hosted_grant_lifecycle IS NOT NULL) = ($12::bigint IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                              WHERE s.client_id = r.client_id AND s.state = 'SUSPENDED')
               AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
                           WHERE a.request_ref = r.request_ref AND a.grant_id IS NOT NULL)
         """
         const val ACTIVE_FAMILY = """
-            SELECT connection_id, activated_at, grant_valid_until FROM mcp_connect_requests
+            SELECT connection_id, activated_at, grant_valid_until, $RECEIPT_LIFECYCLE AS lifecycle,
+                   (hosted_grant_lifecycle IS NOT NULL) AS has_idle_timeout FROM mcp_connect_requests
             WHERE party_id = $1 AND client_id = $2 AND par_jkt IS NOT DISTINCT FROM $3 AND refresh_family_ref = $4
-              AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
+              AND revoked_at IS NULL AND grant_valid_until > statement_timestamp() AND $WITHIN_IDLE
+              -- ADR-0384 D4: the kill switch also stops live sessions: no family is active and no
+              -- refresh token rotates while the client is suspended.
+              AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                              WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED')
         """
         const val ROTATE_HOSTED_REFRESH = """
             UPDATE mcp_connect_requests
-            SET hosted_refresh_sha256 = $7
+            SET hosted_refresh_sha256 = $7, hosted_refresh_last_used_at = CASE WHEN hosted_grant_lifecycle IS NOT NULL
+                THEN statement_timestamp() END
             WHERE party_id = $1 AND client_id = $2 AND par_jkt = $3 AND refresh_family_ref = $4
               AND hosted_refresh_subject = $5 AND hosted_refresh_sha256 = $6 AND $6 <> $7
-              AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
-            RETURNING connection_id, activated_at, grant_valid_until
+              AND ($RECEIPT_LIFECYCLE) = $8
+              AND revoked_at IS NULL AND grant_valid_until > statement_timestamp() AND $WITHIN_IDLE
+              -- ADR-0384 D4: the kill switch also stops live sessions: no family is active and no
+              -- refresh token rotates while the client is suspended.
+              AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                              WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED')
+            RETURNING connection_id, activated_at, grant_valid_until, $RECEIPT_LIFECYCLE AS lifecycle,
+                      (hosted_grant_lifecycle IS NOT NULL) AS has_idle_timeout
         """
+
+        // Newly revoked grants only (RETURNING), so a repeated revoke is a no-op that emits nothing.
         const val REVOKE = """
             WITH revoked AS (
                 UPDATE mcp_connect_requests
-                SET revoked_at = coalesce(revoked_at, statement_timestamp())
+                SET revoked_at = coalesce(revoked_at, statement_timestamp()),
+                    revoked_reason_code = coalesce(revoked_reason_code, 'customer'),
+                    revoked_by_kind = coalesce(revoked_by_kind, 'CUSTOMER')
                 WHERE party_id = :party AND connection_id = :connection
                 RETURNING connection_id, revoked_at
             ), grants AS (
@@ -540,23 +705,35 @@ class McpConnectRequestStore(
                     closed_by = :party, closed_reason = 'MCP connection revoked'
                 FROM revoked AS r
                 WHERE g.mcp_connection_id = r.connection_id AND g.status IN ('ACTIVE', 'SUSPENDED')
+                RETURNING g.id
             )
             SELECT g.id, to_char(r.revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
             FROM revoked AS r
-            LEFT JOIN delegation_grants AS g ON g.mcp_connection_id = r.connection_id
+            LEFT JOIN grants AS g ON TRUE
+        """
+        const val LOCK_CLIENT = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
+        const val LOCK_CLIENT_SHARED = "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))"
+        const val REQUEST_SYNTHETIC = """
+            SELECT coalesce(bool_or(a.synthetic), FALSE) AS synthetic
+            FROM mcp_connect_selected_accounts AS a WHERE a.request_ref = $1
         """
         const val HOSTED_PAYMENT_PROPOSAL_CONNECTION = """
-            SELECT 1 FROM mcp_connect_requests
-            WHERE party_id = $1 AND client_id = $2 AND connection_id = $3 AND par_jkt IS NULL
-              AND activated_at IS NOT NULL AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
-              AND $4 = ANY(scopes)
+            -- ADR-0384 D4: a suspended client's hosted connection admits no new payment proposal;
+            -- the caller turns suspended = true into CLIENT_SUSPENDED.
+            SELECT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                           WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED') AS suspended
+            FROM mcp_connect_requests
+            WHERE party_id = $1 AND client_id = $2 AND connection_id = $3 AND par_jkt IS NOT DISTINCT FROM $4
+              AND activated_at IS NOT NULL AND revoked_at IS NULL
+              AND grant_valid_until > statement_timestamp() AND $WITHIN_IDLE
+              AND $5 = ANY(scopes)
         """
         const val LIST_CONNECTIONS = """
             SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, r.client_name, r.last_used_at,
                 a.account_id, a.capabilities,
                 CASE
                     WHEN r.revoked_at IS NOT NULL THEN 'REVOKED'
-                    WHEN r.grant_valid_until <= statement_timestamp() THEN 'EXPIRED'
+                    WHEN r.grant_valid_until <= statement_timestamp() OR NOT $WITHIN_IDLE THEN 'EXPIRED'
                     ELSE 'ACTIVE'
                 END AS connection_status
             FROM (

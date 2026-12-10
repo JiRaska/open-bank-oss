@@ -12,8 +12,8 @@
 set -euo pipefail
 
 # amd64 manifest of the matching Playwright image; the tag is mutable, the digest is not.
-PLAYWRIGHT_VERSION="1.65.1"
-IMAGE="mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+PLAYWRIGHT_VERSION="1.65.2"
+IMAGE="mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c"
 ui_dir="$(cd "$(dirname "$0")/.." && pwd)"
 repo_root="$(cd "${ui_dir}/.." && pwd)"
 

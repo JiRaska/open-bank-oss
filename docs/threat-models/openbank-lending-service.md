@@ -1171,6 +1171,11 @@ Until B2 routes the loan and cash entries to branch books, normal runtime refuse
 and branch commitment execution, including replay. Synthetic integration tests exercise the shared
 recovery path, the revocation race and refusal before any loan or borrower credit is created.
 
+Branch disbursement derives its book from the immutable catalogue route and checks the matching
+posted receipt before releasing the borrower credit. The recovery scheduler uses the original
+journal key and borrower credit key after an unknown outcome. Bank-wide cash settlement continues
+to use the Transaction service idempotency fence.
+
 Residual (durable signature recovery): a `lending_signature_intent` row whose application has left
 `AWAITING_SIGNATURE` without the intent's signature being applied (withdrawn, expired or declined)
 stays pending. `finishSignatureIntent` refuses it on every claim, and `SignatureRecoveryScheduler`

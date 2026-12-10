@@ -32,7 +32,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-tpp-registry-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "cb54110091ee4392"
+        openbank.tech/policy-checksum: "22aa512fb8ddb4e7"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: tpp-registry-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-1f053b42@sha256:60bec7371fc3ed6f61d928034f9086093548f5675a46244291eac0435eceb10f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-6b4aab2d@sha256:dc3d0a09900b11f3a45c618939f086725b414435ea985266a7a2bc73c660b5a7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -41,6 +41,14 @@ deploy_holds:
         reason: "Temporal SDK 1.40 requires retained versioned workers and an API-only rollout; the existing mixed worker image substitution is unsafe."
         release_condition: "Retain the original immutable SDK 1.25 worker, verify old-history migration and versioned workflow/activity pollers on the deployed server, prepare API replicas with their worker disabled, and approve routing rollback with both worker versions retained. Remove only this condition in a separately reviewed change after recording environment evidence."
       approved_image: 'openbank-transaction-service:sandbox-9e765663@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1'
+      # Preparation is not a release: only this worker-only file may introduce these two
+      # immutable images, and only after this exact rule is already on the PR base.
+      worker_preparation:
+        issue: "#13888"
+        path: openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml
+        images:
+          - '265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1'
+          - '265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae'
     openbank-card-processing-service:
       issue: "#13231"
       reason: "Automatic ledger posting re-drive must wait for verified provider-wide idempotency protection."
@@ -338,6 +346,54 @@ change_requirements:
     enforced: enforce                   # ADR-0344 D9: the Kotlin replay test consumes the fixtures
     enforced_since: "2026-10-22"
     ci_producer: ".github/scripts/check-treasury-parity-fixtures.py"
+  security_libs_rollout_lag:
+    # A money-path service whose DEPLOYED GitOps image pin provably predates a registered
+    # SECURITY fix to a shared runtime library it links. The fix is correct and on main, and
+    # every service rebuilt from main picks it up automatically through project(":openbank-libs-*");
+    # a service NOT rebuilt since the fix is still running the vulnerable bytes in its pod, and
+    # nothing says so. Live on 2026-12-01: fc348c7585 (#17755, openbank-libs-runtime
+    # MalformedAcceptHeaderSanitizer) closed a pre-auth 500 fleet-wide, yet
+    # openbank-transaction-service was pinned at sandbox-9e765663 (release #12989, 2026-10-16,
+    # pre-fix) and still 500'd on a malformed Accept header.
+    #
+    # NOT redundant with reconcile. auto-deploy.yml's reconcile DOES detect libs-induced
+    # staleness (pact-version-tree-equivalent.sh walks shared-lib compile inputs since #11597),
+    # but it is a best-effort runtime self-heal with no PR-visible signal: it EXCLUDES
+    # deploy-held services (a held service cannot consume a slot), caps 12/tick, rotates, and
+    # silently re-defers a service the can-i-deploy gate keeps blocking. So a money-path pod can
+    # run a known security-fixed library's OLD bytes indefinitely with nothing making it legible.
+    #
+    # Advisory by design: a fleet DEPLOY-STATE condition is not something a PR author caused or
+    # can fix in their PR, so enforcing it would block the whole queue for a change unrelated to
+    # the lag. The pin tag sandbox-<shortsha> ENCODES the build source commit, so the verdict is
+    # a pure function of the git tree (git rev-parse + merge-base --is-ancestor) — no registry
+    # lookup. A LAG under a deploy_hold is EXPECTED (the hold is the dated, owner-reviewed
+    # accounting) and reported, never failed; a LAG on a NOT-held service is the actionable find.
+    detect: ["each money_path_services GitOps sandbox-<sha> pin vs security_fixes[] touching a shared lib the service's build.gradle.kts links via project(\":<lib>\")"]
+    require:
+      - "every registered security fix to a shared library a money-path service links is an ancestor-or-equal of its deployed pin, OR the service is under a deploy_hold that accounts for the lag"
+      - "the fix is only flagged once it has been on main longer than sla_hours (reconcile's grace window), and only when the pin resolves to a real commit"
+      - "a security_fixes[] entry whose commit is not on main, or does not touch a lib it declares, fails the gate — so the FACT list can only be wrong by OMISSION"
+    gate: security-libs-rollout-lag
+    enforced: advisory                  # ADR-0398
+    target_enforce_date: "2027-06-02"   # ADR-0398: revisit once the held money-path services (transaction #13231/#13888) have had their gated maintenance rollouts and the backlog is provably empty
+    ci_producer: ".github/scripts/check-security-libs-rollout-lag.py"
+    # Shared runtime libraries whose security fixes every linking service must pick up.
+    shared_libs:
+      - openbank-libs-runtime
+      - openbank-libs-domain
+    # Grace window: reconcile (every 3h) closes a non-held lag on its own; only flag a pin that
+    # still predates the fix this many hours after the fix landed on main.
+    sla_hours: 48
+    # Registered security-relevant shared-library fixes — each a FACT (a commit that shipped a
+    # security fix to a shared lib), appended when the advisory/fix lands. `libs` names the
+    # shared modules the fix touches; the gate fails on a stale entry (commit not on main, or not
+    # touching a declared lib).
+    security_fixes:
+      - commit: fc348c7585f3d65702a63fdfdfbafc8c68ac8608
+        issue: "#17755"
+        libs: [openbank-libs-runtime]
+        summary: "sanitize malformed Accept at the Vert.x layer so pre-auth error paths stop 500ing"
   outbox_conformance_it_present:
     detect: ["openbank-*/src/main/**/*.kt extending AbstractOutboxDispatcher (supertype, comments stripped)"]
     require:
@@ -821,6 +877,10 @@ change_requirements:
       That is what produced this issue's own 'finds nothing, can graduate free' premise."
     ci_producer: ".github/scripts/check-governance-lineage.py"
     allowlist:
+      - edge: "openbank-fetch-broker->openbank-regulatory-obligations-watcher:api"
+        reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0387 S4)."
+      - edge: "openbank-regulatory-obligations-watcher->github:api"
+        reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
         reason: "Reached only through CustomerEdgeRestClient (configKey=customer-edge), a shared BFF client with no per-target configKey — GET /customer/v1/balances/{accountId}."
       - edge: "openbank-copilot-service->openbank-fx-service:api"
@@ -829,8 +889,6 @@ change_requirements:
         reason: "Same shared CustomerEdgeRestClient (configKey=customer-edge) — GET /customer/v1/statements/{accountId}."
       - edge: "openbank-copilot-service->openbank-transaction-service:api"
         reason: "Same shared CustomerEdgeRestClient (configKey=customer-edge) — listTransactions()."
-      - edge: "openbank-transaction-service->openbank-account-service:api"
-        reason: "Validation is implemented via BalanceCoverClient (configKey=balance-service) placing/releasing holds, a sibling of account-service — never a direct account-service call."
       - edge: "openbank-customer-edge->openbank-account-service:api"
         reason: "customer-edge is a BFF with ZERO @RegisterRestClient interfaces — every hop is a Vert.x WebClient built from openbank.edge.account-service-url (CustomerEdgeResource); the Deployment env's ACCOUNT_SERVICE_URL is the independent witness."
       - edge: "openbank-customer-edge->openbank-party-service:api"
@@ -865,7 +923,7 @@ change_requirements:
     gate: mcp-redteam-model-verdict
     enforced: advisory
     ci_producer: ".github/scripts/run-mcp-redteam-evals.py"
-    target_enforce_date: "2026-12-15"   # ADR-0144
+    target_enforce_date: "2027-03-15"   # ADR-0144; recording remains pending during development.
     blocked_on: "first owner live recording committed via evals/mcp-redteam/live.sh"
   adr_delivery_scripts:
     # An ADR's `## Delivery check` is the falsifier of its own `delivery-status`, and as prose
@@ -1842,29 +1900,30 @@ four_eyes:
 #   - an entry without `expires` + `reason`, or `expires` more than 120 days out (a far-future
 #     date is a permanent waiver spelled as a temporary one).
 # Expiry is STAGGERED in three waves by how hard a service is to bring under enforcement, so no
-# single date reddens every open PR: 2026-12-15 (flag flip + ApprovalStore wired; needs the admin-ui
-# checker workbench / maker retry), 2027-01-29 (no ApprovalStore wired yet), 2027-03-10 (machine or
-# customer callers that need `four_eyes.exemptions` or a policy split first). An entry within 14 days
-# of expiry prints a `::warning::` (never fails); a lapsed one fails.
+# single date reddens every open PR: 2027-01-29 (no ApprovalStore wired yet), 2027-03-10 (machine or
+# customer callers that need `four_eyes.exemptions` or a policy split first), and 2027-03-15
+# (ApprovalStore wired; the admin-ui checker workbench and maker retry are still in development).
+# The owner extended the original workbench deadline by three calendar months on 2026-12-07.
+# An entry within 14 days of expiry prints a warning; a lapsed one fails.
 # `reason` is the concrete blocker found by the #15748 readiness analysis. Clear the blocker,
 # flip the env, delete the entry — in one PR, which the stale-entry check forces.
 four_eyes_enforcement:
   tracking_issue: 15748
   allowlist:
     openbank-account-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "account.freeze is human-only, but admin-ui has no checker workbench for the account approval queue (inbox lists it read-only) and the freeze UI does not retry with X-Approval-Id."
     openbank-balance-service:
       expires: "2027-03-10"
       reason: "balance.credit/debit are granted to machines (service-balance-m2m, service-settlement-balance-move); enforcing would park settlement's balance moves. Needs four_eyes.exemptions for those identities or a distinct operator-only adjustment action."
     openbank-billing-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "billing.post/reverse: no admin-ui checker workbench for the billing approval queue and no maker retry with X-Approval-Id."
     openbank-campaign-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "campaign.activate (CampaignResource + AudienceResource): admin-ui activation does not retry with X-Approval-Id, so an activation parked at 202 could be approved but never executed from the UI."
     openbank-clearing-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "clearingBatch.settle: no admin-ui checker workbench for the clearing approval queue and no maker retry with X-Approval-Id."
     openbank-consent-service:
       expires: "2027-03-10"
@@ -1873,10 +1932,10 @@ four_eyes_enforcement:
       expires: "2027-03-10"
       reason: "delegation.revoke/disclosure.release/reserve.release are granted to the edge M2M identity (edge-service-delegation) and the service wires no shared ApprovalStore; enforcing would 503 or park customer self-service."
     openbank-domestic-payment:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "domestic-payment.transitionStatus: no admin-ui checker workbench for the domestic-payment approval queue and no maker retry with X-Approval-Id."
     openbank-fx-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "fx.convert is human-only, but admin-ui has no checker workbench for the fx approval queue and no maker retry with X-Approval-Id."
     openbank-interest-service:
       expires: "2027-01-29"
@@ -1885,10 +1944,10 @@ four_eyes_enforcement:
       expires: "2027-03-10"
       reason: "ledger.reverse is called by transaction-service's payment saga compensation (service-transaction-ledger-write, service-ledger-reverse); enforcing would park compensation at 202. Policy fix first: four_eyes.exemptions for the per-service transaction identity (retire the shared-client reverse grant), plus an admin-ui ledger checker workbench."
     openbank-lending-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "lending.disburse/collateralRegister: no admin-ui checker workbench for the lending approval queue and no maker retry with X-Approval-Id."
     openbank-party-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "party.merge is human-only, but admin-ui has no merge flow that retries with X-Approval-Id and no checker workbench for the party approval queue."
     openbank-pension-service:
       expires: "2027-01-29"
@@ -1903,13 +1962,13 @@ four_eyes_enforcement:
       expires: "2027-01-29"
       reason: "sdd.approve: the service wires no ApprovalStore, so enforcing answers 503 on every mandate confirmation."
     openbank-sepa-instant:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "sctInstPayment.recall: no admin-ui checker workbench for the sepa-instant approval queue and no maker retry with X-Approval-Id."
     openbank-sepa-payment:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "sepaPayment.transitionStatus: no admin-ui checker workbench for the sepa-payment approval queue and no maker retry with X-Approval-Id."
     openbank-swift-service:
-      expires: "2026-12-15"
+      expires: "2027-03-15"
       reason: "swift.send: no admin-ui checker workbench for the swift approval queue and no maker retry with X-Approval-Id."
     openbank-transaction-service:
       expires: "2027-03-10"
@@ -1917,6 +1976,31 @@ four_eyes_enforcement:
     openbank-treasury-service:
       expires: "2027-01-29"
       reason: "treasury.deal.settle/reverse: no shared ApprovalStore wired (deal approval is its own in-service four-eyes); enforcing answers 503 on settle and reverse."
+
+# ---------------------------------------------------------------------------------------
+# Staff step-up authentication (ADR-0399, proposed; #16327). A listed action is allowed only when
+# the caller's access token carries `acr == step_up.acr` and an `auth_time` no older than
+# `max_age_seconds`; a machine principal never satisfies it. rest.rego reads this block
+# (data.rules.step_up) and AuthorizeInterceptor supplies `token_acr` / `token_auth_time`.
+#
+# SHADOW MODE: while `enforce` is false the decision is computed and surfaced on the allow
+# object (`attributes.step_up_shadow_violation`, so the OPA decision log and AuthzDecision carry
+# it) but nothing is denied. `enforce: true` turns the same computation into a deny with reason
+# `step_up_required`. Flip it only after the admin-ui re-authentication path exists and the
+# shadow signal shows staff are reaching the acr. Every entry must be covered by the rego rule
+# and must not appear in shared_m2m_matrix_write_grants (check-step-up-actions.py).
+step_up:
+  gate: step-up-actions
+  enforced: advisory
+  target_enforce_date: "2027-03-31"   # ADR-0399; enforce the checker with the policy flip, after the admin-ui re-auth slice
+  ci_producer: ".github/scripts/check-step-up-actions.py"
+  enforce: false
+  max_age_seconds: 300
+  acr: passkey-stepup
+  actions:
+    - catalog.publish-ir               # ADR-0352 §7 / ADR-0399 D1. Market activation joins when it exists.
+    - balance.legal.release.request    # ADR-0397 maker; shadow only until staff re-authentication is ready.
+    - balance.legal.release.approve    # ADR-0397 checker; shadow only until staff re-authentication is ready.
 
 # ---------------------------------------------------------------------------------------
 # Feature-flag flip governance (ADR-0067 follow-up, issue #419). The OPA PEP (rest.rego)
@@ -2191,6 +2275,7 @@ dependencies:
         - openbank-mcp-service/
         - openbank-communication-service/
         - openbank-fetch-broker/
+        - openbank-regulatory-obligations-watcher/
       reason: "open-core: AGPL-3.0-only + commercial dual-licensing of the AI agent services"
       adr: ADR-0136
   license_boundary_exceptions:
@@ -2220,7 +2305,8 @@ dependencies:
                                              # itself, but the ADR's own binding decision places it
                                              # "under ADR-0197 like the rest of that plane"
         - openbank-fetch-broker             # ADR-0387 D9 -- agent-plane public-web fetch broker
-      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker') as a dependency"
+        - openbank-regulatory-obligations-watcher  # ADR-0367 D6 / ADR-0387 S4 -- register-source watcher agent
+      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker'|':openbank-regulatory-obligations-watcher') as a dependency"
       license: "AGPL-3.0-only"
       adr: ADR-0136
   block_on_cve_severity: [CRITICAL, HIGH]
@@ -2295,7 +2381,7 @@ dependencies:
     # Review date moved to 2026-11-15 in #12980; strict activation remains separate (#11686).
     # Daily drift does not prove strict CodeQL/SBOM resolution or an executed Dependabot
     # refresh. Verify those lane proofs before the independently reviewed strict flip.
-    target_enforce_date: "2026-12-15"   # ADR-0144; moved 2026-11-01: strict-lane proofs in #11686 still open (#14442)
+    target_enforce_date: "2027-03-15"   # ADR-0144; strict-lane proofs remain pending (#11686, #14442).
     ci_producer: "gradle.properties org.gradle.dependency.verification=lenient + .github/workflows/dependabot-verification-metadata.yml"
 
 # ---------------------------------------------------------------------------------------
@@ -2308,7 +2394,8 @@ architecture:
   # baseline-ratcheted — grandfathered violations burn down as touched, any NEW
   # framework reference fails CI. Scope is every per-service */domain/* package PLUS
   # the whole openbank-libs-domain module and its ADR-0317 context modules
-  # (openbank-libs-lending, openbank-libs-iso20022, openbank-libs-finance, openbank-libs-fincrime); openbank-libs-runtime is module-exempt
+  # (openbank-libs-lending, openbank-libs-iso20022, openbank-libs-finance, openbank-libs-fincrime,
+  # openbank-libs-legal); openbank-libs-runtime is module-exempt
   # (shares the domain package string for its JPA converters but IS the framework
   # side of the ADR-0122 split). Both an `import` and a fully-qualified reference
   # count — #3670 hid `jakarta.interceptor.InterceptorBinding` in the second form,
@@ -3613,6 +3700,12 @@ delegation_exposure_delivery:
       role: refusal
     - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/dto/DelegationDtos.kt
       role: historical_audit
+    # Statutory co-signature terms (#15682) carry the draft's exposure only so that
+    # DelegationService.prepareStatutoryOffer can refuse it with EXPOSURE_UNSUPPORTED.
+    - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/application/usecase/StatutoryDelegationTerms.kt
+      role: model
+    - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/StatutoryDelegationResource.kt
+      role: refusal
 
 delegation_capability_enforcement:
   principle: >
@@ -4100,6 +4193,16 @@ authz:
     ROLE_SUPERVISOR:
       grant:
         - balance.overdraftLimit
+    # ADR-0397: maker/checker release of a permitted legal debit that never booked. These are the
+    # only legal grants: integration apply/authorize and Ledger inspection/permit/revocation stay
+    # ungranted until their verified callers are provisioned. Base rest.rego excludes machines
+    # from matrix grants and balance_rest_ext.rego adds an explicit machine veto.
+    ROLE_LEGAL_SUPERVISOR:
+      grant:
+        - balance.legal.release.request
+    ROLE_LEGAL_APPROVER:
+      grant:
+        - balance.legal.release.approve
     ROLE_LENDING_OFFICER:
       grant:
         - lending.create
@@ -4936,6 +5039,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*LedgerClient*.kt"
       - "src/main/kotlin/**/*PaymentService*.kt"
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
+      - "src/main/kotlin/com/openbank/transaction/infrastructure/client/AccountBookingClient.kt"
       - "src/main/kotlin/com/openbank/transaction/infrastructure/client/BalanceCoverClient.kt"
       - "src/main/kotlin/com/openbank/transaction/infrastructure/client/FxRateClient.kt"
       - "src/main/kotlin/com/openbank/transaction/infrastructure/client/LedgerRestClient.kt"
@@ -4955,8 +5059,11 @@ security_sensitive_paths:
       - "src/main/kotlin/**/authz/**"
       - "src/main/kotlin/**/*Signer*.kt"
       - "src/main/kotlin/**/*Signature*.kt"
+      - "src/main/kotlin/**/receipt/**"   # ADR-0401 approval-receipt signing, key set and signer selection
+      - "src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"   # ADR-0401 signing input, JCS, DER/JOSE codec
       - "src/main/kotlin/**/*Jwt*.kt"
       - "src/main/kotlin/**/*Mtls*.kt"
+      - "src/main/kotlin/**/*TransportGuard*.kt"  # ADR-0383 D3: mTLS identity pin for MCP-only routes
       - "src/main/kotlin/**/*Idempoten*.kt"
       - "src/main/kotlin/**/*Reservation*.kt"
       - "src/main/kotlin/**/*Grant*.kt"
@@ -4964,8 +5071,28 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/delegation/infrastructure/messaging/DomesticPaymentOutcomeConsumer.kt"
       - "src/main/kotlin/com/openbank/delegation/domain/model/PaymentOutcomeSettlement.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/ApprovalGroupService.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/StatutoryDelegationRuleClient.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/StatutoryDelegationScaClient.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/BusinessSigningService.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/DelegationLifecycleApprovalService.kt"
+      - "src/main/kotlin/com/openbank/delegation/application/usecase/McpJktRefHasher.kt"
+      - "src/main/kotlin/com/openbank/delegation/application/usecase/McpOperatorService.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpOperatorResource.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/persistence/repository/McpOperatorStoreImpl.kt"
+      - "src/main/kotlin/com/openbank/delegation/application/usecase/McpClientGrantResolver.kt"
+      - "src/main/kotlin/com/openbank/delegation/application/usecase/McpBalanceReadGrantCheck.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/persistence/repository/McpConnectRequestStore.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/persistence/repository/McpLifecycleOutbox.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/DelegationExpirationJob.kt"
+      - "src/main/kotlin/com/openbank/delegation/domain/event/McpClientLifecycleEvents.kt"
+      - "src/main/kotlin/com/openbank/delegation/application/usecase/PaymentProposalService.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/persistence/repository/PaymentProposalRepositoryImpl.kt"
+      - "src/main/kotlin/com/openbank/delegation/application/port/out/PaymentProposalRepository.kt"
+      - "src/main/kotlin/com/openbank/delegation/application/port/out/McpOperatorStore.kt"
+      - "src/main/kotlin/com/openbank/delegation/domain/model/McpClientOperatorControls.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/PaymentProposalExpirySweepJob.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/persistence/repository/DelegationRepositoryImpl.kt"
+      - "src/main/resources/db/migration/V64__mcp_client_operator_controls.sql"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/DelegationService.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/ExternalDisclosureService.kt"
       - "src/main/kotlin/com/openbank/delegation/domain/model/ExternalDisclosure.kt"
@@ -4974,6 +5101,7 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/McpConnectScaReceiptClient.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/PartyEligibilityClient.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/ResourceOwnershipClient.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/FraudProposalAssessmentAdapter.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/ScaChallengeClient.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/KybStatutoryRuleRestClient.kt"
       - "src/main/kotlin/com/openbank/delegation/domain/model/PaymentProposal.kt"
@@ -5055,6 +5183,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
       - "src/main/kotlin/com/openbank/account/application/usecase/SavingsProposalService.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/BalanceServiceClient.kt"
+      - "src/main/kotlin/com/openbank/account/infrastructure/client/LegalProcessCourtNoticeAdapter.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/PartyDirectoryClient.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/PassportCommitmentAdapter.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/ProductCatalogClient.kt"
@@ -5071,6 +5200,8 @@ security_sensitive_paths:
     cardholder: []
   openbank-balance-service:
     auth_crypto_payment:
+      - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerBranchBooksClient.kt"
+      - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerRestrictionPermitClient.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5242,6 +5373,10 @@ security_sensitive_paths:
     cardholder: []
   openbank-ledger-service:
     auth_crypto_payment:
+      # Authenticated transaction-workload identity gates attributed posting.
+      - "src/main/kotlin/**/LedgerResource.kt"
+      - "src/main/kotlin/**/BranchPaymentPlan.kt"
+      - "src/main/kotlin/**/BranchPaymentResource.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       # ADR-0365: own-book posting, payload identity, startup binding and four-eyes controls.
       - "src/main/kotlin/**/Pension*.kt"

@@ -47,7 +47,7 @@ data class ConsentValidationResponse(
     val reason: String?,
     val code: String?,
     val scopes: Set<String>? = null,
-    /** Accounts the consent covers; null (when valid) = all of the party's accounts. */
+    /** Accounts the consent covers; null = no account (consent-service contract, #16877). */
     val grantedAccounts: List<String>? = null,
     val frequencyPerDay: Int? = null,
 )

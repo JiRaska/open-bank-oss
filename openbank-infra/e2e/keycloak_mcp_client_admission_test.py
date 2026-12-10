@@ -54,6 +54,11 @@ KC = ROOT / "openbank-infra/gitops/components/keycloak"
 ALLOWLIST = ROOT / "openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml"
 H, L = "mcp-hosted-reference", "mcp-local-reference"
 HOSTED_SCOPE = "mcp:hosted:read:90d"
+HOSTED_PROFILE_SCOPES = {
+    "hosted_read_90d": [HOSTED_SCOPE, "openid"],
+    "hosted_read_propose_90d": ["mcp:hosted:read-propose:90d", "mcp:payment:propose", "openid"],
+}
+HOSTED_IDLE_SECONDS = 30 * 24 * 60 * 60
 HOSTED_REFRESH_GRANT = "urn:openbank:oauth:grant-type:hosted-mcp-refresh"
 BANK, BANK_CB = "mcp-bank-hosted-chatgpt", "https://mcp.open-bank.tech/oauth/hosted/callback"
 WEB_ENROLLMENT = "webauthn-register-passwordless"
@@ -338,6 +343,9 @@ class ConnectAuthority:
     NATIVE_PATH = "/api/v1/delegations/mcp-connect/native-handoffs/issuer/"
 
     def __init__(self):
+        self.reset_connection()
+
+    def reset_connection(self):
         self.connection = str(uuid.uuid4())
         self.request = None
         self.challenge = None
@@ -365,8 +373,11 @@ class ConnectAuthority:
         key_field = {"/staged": "codeBindingRef", "/family-status": "refreshFamilyRef", "/rotate-hosted-refresh": "refreshFamilyRef"}.get(operation)
         assert idempotency_key == (body[key_field] if key_field else ref)
         if operation == f"/{ref}/selection":
+            capabilities = ["ACCOUNT_READ_BALANCES"]
+            if self.request["scopes"] == HOSTED_PROFILE_SCOPES["hosted_read_propose_90d"]:
+                capabilities.append("ACCOUNT_PROPOSE_PAYMENT")
             return 200, {**self.request, "status": "SELECTED", "accounts": [
-                {"accountId": self.ACCOUNT, "capabilities": ["ACCOUNT_READ_BALANCES"]}]}
+                {"accountId": self.ACCOUNT, "capabilities": capabilities}]}
         if operation == f"/{ref}/challenge":
             assert body["approvalRequestId"] == "mcp-connect:" + ref
             assert re.fullmatch(r"[0-9a-f]{64}", body["contextSha256"])
@@ -384,13 +395,18 @@ class ConnectAuthority:
                 assert re.fullmatch(r"[0-9a-f]{64}", body["refreshFamilyRef"])
                 self.family = body["refreshFamilyRef"]
                 active = {**state, "status": "ACTIVE", "refreshFamilyRef": self.family, "connectionId": self.connection}
-                if body.get("lifecycle") == "hosted_read_90d":
-                    assert self.request["scopes"] == [HOSTED_SCOPE, "openid"]
+                if body.get("lifecycle") in HOSTED_PROFILE_SCOPES:
+                    assert self.request["scopes"] == HOSTED_PROFILE_SCOPES[body["lifecycle"]]
+                    assert body["idleTimeoutSeconds"] == HOSTED_IDLE_SECONDS
                     assert body["hostedRefresh"]["subject"] == USER_ID
                     self.credential_digest = body["hostedRefresh"]["digest"]
                     assert re.fullmatch(r"[0-9a-f]{64}", self.credential_digest)
                     now = int(time.time())
-                    self.lifetime = {"lifecycle": "hosted_read_90d", "activatedAtEpochSecond": now,
+                    # Delegation's GrantLifetime: `lifecycle` is the fixed lifetime class, the approved
+                    # profile travels as `consentProfile` (delegation openapi.yaml, grantLifetime).
+                    self.lifetime = {"lifecycle": "hosted_read_90d", "consentProfile": body["lifecycle"],
+                                     "idleTimeoutSeconds": HOSTED_IDLE_SECONDS,
+                                     "activatedAtEpochSecond": now,
                                      "expiresAtEpochSecond": now + 7_776_000}
                     active["grantLifetime"] = self.lifetime
                 return 200, active
@@ -403,6 +419,7 @@ class ConnectAuthority:
             return 200, {**body, "status": "ACTIVE", "connectionId": self.connection}
         if operation == "/rotate-hosted-refresh":
             assert body["refreshFamilyRef"] == self.family and body["subject"] == USER_ID
+            assert body["lifecycle"] == self.lifetime["consentProfile"]
             if self.revoked or self.credential_digest != body["currentDigest"]:
                 return 404, {}
             assert re.fullmatch(r"[0-9a-f]{64}", body["nextDigest"])
@@ -417,7 +434,7 @@ class ConnectAuthority:
         binding = body["binding"]
         assert binding["clientId"] == BANK and binding["redirectUri"] == BANK_CB
         assert binding["resource"] == RESOURCE and binding["kind"] == "DPOP"
-        assert binding["scopes"] in (["openid"], [HOSTED_SCOPE, "openid"])
+        assert binding["scopes"] == ["openid"] or binding["scopes"] in HOSTED_PROFILE_SCOPES.values()
         if operation == "issue":
             self.handoff = body
             self.request = {"partyId": PARTY, "clientId": BANK, "parJkt": binding["parJkt"],
@@ -593,7 +610,8 @@ class McpClientAdmission(unittest.TestCase):
             "start-dev", "--import-realm", f"--features={features}",
             *test_mode,
             f"{spi}sca-url={sca}", f"{spi}token-url={sca}/token", f"{spi}client-id=openbank-keycloak-mcp",
-            f"{spi}client-secret={secrets.token_urlsafe(16)}", f"{spi}session-lifespan-seconds={SESSION_LIFESPAN_S}")
+            f"{spi}client-secret={secrets.token_urlsafe(16)}", f"{spi}session-lifespan-seconds={SESSION_LIFESPAN_S}",
+            f"--spi-events-listener--openbank-mcp-family-revocation--subject-key={secrets.token_urlsafe(32)}")
         port = run("docker", "port", cls.container, f"{container_port}/tcp").decode().strip().splitlines()[0].rsplit(":", 1)[1]
         cls.origin = f"{'https' if cls.NATIVE else 'http'}://127.0.0.1:{port}"
         cls.iss = f"{cls.origin}/realms/openbank-customers"
@@ -614,9 +632,9 @@ class McpClientAdmission(unittest.TestCase):
     def post(self, url, data, headers=None):
         return Browser(self.origin, self.browser_tls).request("POST", url, data, headers)
 
-    def client_auth(self, client=H):
+    def client_auth(self, client=H, key=None, kid="it-1"):
         now = int(time.time())
-        assertion = self.hkey.jws({"alg": "ES256", "typ": "JWT", "kid": "it-1"},
+        assertion = (key or self.hkey).jws({"alg": "ES256", "typ": "JWT", "kid": kid},
                                   {"iss": client, "sub": client, "aud": self.iss, "jti": str(uuid.uuid4()), "iat": now, "exp": now + 60})
         return {"client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", "client_assertion": assertion}
 
@@ -634,7 +652,11 @@ class McpClientAdmission(unittest.TestCase):
             data["code_challenge_method"] = method
         if client in (H, BANK) and authenticate:
             data.update(self.client_auth(client))
+        # RFC 8707: every MCP PAR names its bound resource (#16665 refuses an absent one).
+        # resource=None omits it, for the test that proves the refusal.
+        data["resource"] = RESOURCE
         data.update(extra)
+        data = {k: v for k, v in data.items() if v is not None}
         headers = {"DPoP": self.proof(htu=self.par_url)} if self.V2 else None
         return self.post(self.par_url, data, headers), verifier
 
@@ -791,6 +813,61 @@ class McpClientAdmission(unittest.TestCase):
                 self.assertIn("invalid_target", resp.text)
         self.assertEqual(self.par(L, L_CB, resource=RESOURCE)[0].status, 201, "the bound resource is accepted")
 
+    def test_absent_resource_is_invalid_target(self):
+        # #16665: ADR-0385 D7.4 — the client must NAME the resource; absence is not a wildcard.
+        for client, redirect in ((L, L_CB), (H, H_CB)):
+            with self.subTest(client=client):
+                resp, _ = self.par(client, redirect, resource=None)
+                self.assertEqual(resp.status, 400, resp.text[:200])
+                self.assertIn("invalid_target", resp.text)
+
+    def test_prompt_create_refused_at_par(self):
+        # #16665: registration is refused for MCP clients before any page renders.
+        for prompt in ("create", "login create"):
+            with self.subTest(prompt=prompt):
+                resp, _ = self.par(L, L_CB, prompt=prompt)
+                self.assertEqual(resp.status, 400, resp.text[:200])
+                self.assertIn("invalid_request", resp.text)
+
+    # ---- #16665: no dynamic client registration, whoever asks -------------------------------
+    def dcr(self, token=None):
+        url = f"{self.iss}/clients-registrations/openid-connect"
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        body = json.dumps({"client_name": "it-dcr", "redirect_uris": ["https://client.test/cb"],
+                           "token_endpoint_auth_method": "none"}).encode()
+        req = urllib.request.Request(url, data=body, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=self.browser_tls) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    def realm_client_ids(self):
+        req = urllib.request.Request(f"{self.origin}/admin/realms/openbank-customers/clients?max=500",
+                                     headers={"Authorization": f"Bearer {self.admin_token()}"})
+        with urllib.request.urlopen(req, timeout=30, context=self.browser_tls) as r:
+            return {c["clientId"] for c in json.loads(r.read())}
+
+    def test_anonymous_dcr_refused(self):
+        before = self.realm_client_ids()
+        status, text = self.dcr()
+        self.assertIn(status, (401, 403), text[:200])
+        self.assertEqual(self.realm_client_ids(), before, "no client may be created")
+
+    def test_authenticated_dcr_refused_even_with_initial_access_token(self):
+        req = urllib.request.Request(
+            f"{self.origin}/admin/realms/openbank-customers/clients-initial-access", method="POST",
+            data=json.dumps({"expiration": 60, "count": 1}).encode(),
+            headers={"Authorization": f"Bearer {self.admin_token()}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30, context=self.browser_tls) as r:
+            iat = json.loads(r.read())["token"]
+        before = self.realm_client_ids()
+        status, text = self.dcr(iat)
+        self.assertEqual(status, 403, text[:200])
+        self.assertEqual(self.realm_client_ids(), before, "no client may be created")
+
     # ---- D2.2 fresh passkey: an SSO cookie never skips it -------------------------------------
     def test_sso_cookie_does_not_skip_the_passkey(self):
         browser = self.sso_browser()
@@ -807,14 +884,25 @@ class McpClientAdmission(unittest.TestCase):
         self.assertNotIn("code", query)
 
     def test_sso_cookie_prompt_create_reaches_no_registration(self):
-        # Keycloak answers 500 here today: the realm's registration form flow carries
-        # `webauthn-register-passwordless` (a required action, not a FormAction). The assertion is
-        # the security property only — no registration form, no code — not the status code.
+        # #16665: prompt=create is refused at PAR (test_prompt_create_refused_at_par); a front-channel
+        # prompt=create added to a valid request_uri is refused cleanly too — never a 500, never a form.
         browser = self.sso_browser()
-        uri, _ = self.request_uri(L, L_CB, prompt="create")
-        resp = self.authorize(browser, L, uri)
+        uri, _ = self.request_uri(L, L_CB)
+        resp = self.authorize(browser, L, uri, prompt="create")
+        self.assertLess(resp.status, 500, resp.text[:200])
         self.assertNotIn("kc-register-form", resp.text)
         self.assertNotIn("code", resp.query())
+
+    def test_registration_endpoint_answers_cleanly_for_a_non_mcp_client(self):
+        # #16665 root cause: the registration form flow carried `webauthn-register-passwordless`
+        # (a required action, not a FormAction) and every registration request was a 500.
+        # Self-registration is OFF (ADR-0069: customers are provisioned by onboarding, user.id == partyId).
+        browser = Browser(self.origin, self.browser_tls)
+        resp = browser.follow(browser.request("GET", self.registrations_url + "?" + urllib.parse.urlencode(
+            {"client_id": "local-cookie-seeder", "response_type": "code", "redirect_uri": "https://client.test/x",
+             "scope": "openid"})))
+        self.assertLess(resp.status, 500, resp.text[:200])
+        self.assertNotIn("kc-register-form", resp.text)
 
     def test_sso_cookie_kc_action_and_hints_do_not_skip(self):
         browser = self.sso_browser()
@@ -882,6 +970,7 @@ class McpClientAdmission(unittest.TestCase):
 
     # ---- D1 / D7.2 Tier H: private_key_jwt at token AND refresh --------------------------------
     def test_tier_h_client_authentication_at_refresh(self):
+        revocations_before = len(self.family_revocation_lines())
         query, verifier = self.code_for(H, H_CB)
         resp = self.post(self.token_url, {"grant_type": "authorization_code", "client_id": H, "code": query["code"][0],
                                           "redirect_uri": H_CB, "code_verifier": verifier, **self.client_auth()})
@@ -897,13 +986,74 @@ class McpClientAdmission(unittest.TestCase):
         rotated = self.post(self.token_url, {"grant_type": "refresh_token", "client_id": H, "refresh_token": refresh,
                                              **self.client_auth()})
         self.assertEqual(rotated.status, 200, rotated.text[:200])
+        successor_token = rotated.json()["refresh_token"]
         reuse = self.post(self.token_url, {"grant_type": "refresh_token", "client_id": H, "refresh_token": refresh,
                                            **self.client_auth()})
         self.assertEqual(reuse.status, 400)
         successor = self.post(self.token_url, {"grant_type": "refresh_token", "client_id": H,
-                                               "refresh_token": rotated.json()["refresh_token"], **self.client_auth()})
+                                               "refresh_token": successor_token, **self.client_auth()})
         self.assertEqual(successor.status, 400, "reuse must revoke the family (confidential client too)")
+        # #16608: exactly one minimised line for the replay; the successor's refusal has another
+        # reason and must not count. The fixture supplies a subject key, so no degraded WARN is due.
+        self.assertNotIn("no subject-key configured", self.container_logs())
+        lines = self.family_revocation_lines()
+        self.assertEqual(len(lines) - revocations_before, 1, lines)
+        line = lines[-1]
+        self.assertRegex(line, r"event=mcp_refresh_family_revoked client_id=mcp-hosted-reference subject_ref=[0-9a-f]{32}$")
+        for raw in (USER_ID, refresh, successor_token, access.get("sid"), "127.0.0.1"):
+            if raw:
+                self.assertNotIn(raw, line, "the minimised line must not contain a raw event field")
 
+    def container_logs(self):
+        logs = subprocess.run(["docker", "logs", self.container], capture_output=True, timeout=60)
+        return (logs.stdout + logs.stderr).decode(errors="replace")
+
+    def family_revocation_lines(self):
+        return [line for line in self.container_logs().splitlines() if "event=mcp_refresh_family_revoked" in line]
+
+    # ---- D1 amendment (#16666): two-key JWKS rotation keeps existing grants ---------------------
+    def set_client_keys(self, client_id, *keys):
+        """Replace a confidential client's INLINE key set, as a reviewed re-pin deploys it."""
+        admin = {"Authorization": f"Bearer {self.admin_token()}", "Content-Type": "application/json"}
+        base = f"{self.origin}/admin/realms/openbank-customers/clients"
+        found = Browser(self.origin, self.browser_tls).request("GET", f"{base}?clientId={client_id}", headers=admin)
+        client = found.json()[0]
+        client["attributes"]["jwks.string"] = json.dumps(
+            {"keys": [{**key.jwk(), "alg": "ES256", "use": "sig", "kid": kid} for key, kid in keys]})
+        put = urllib.request.Request(f"{base}/{client['id']}", data=json.dumps(client).encode(), method="PUT",
+                                     headers=admin)
+        with urllib.request.urlopen(put, timeout=30, context=self.browser_tls) as resp:
+            self.assertEqual(resp.status, 204)
+
+    def set_tier_h_keys(self, *keys):
+        self.set_client_keys(H, *keys)
+
+    def refresh_h(self, refresh, key, kid):
+        return self.post(self.token_url, {"grant_type": "refresh_token", "client_id": H, "refresh_token": refresh,
+                                          **self.client_auth(key=key, kid=kid)})
+
+    def test_tier_h_key_rotation_keeps_grants(self):
+        """ADR-0385 D1 amendment: add the new key, platform switches, remove the old key — the
+        grant issued under the old key keeps refreshing throughout, and the removed key is refused."""
+        new_key = EcKey(pathlib.Path(self.tmp.name) / "h-rotated.pem")
+        self.addCleanup(self.set_tier_h_keys, (self.hkey, "it-1"))
+        query, verifier = self.code_for(H, H_CB)
+        issued = self.post(self.token_url, {"grant_type": "authorization_code", "client_id": H, "code": query["code"][0],
+                                            "redirect_uri": H_CB, "code_verifier": verifier, **self.client_auth()})
+        self.assertEqual(issued.status, 200, issued.text[:200])
+        refresh = issued.json()["refresh_token"]
+
+        self.set_tier_h_keys((self.hkey, "it-1"), (new_key, "it-2"))  # 1. both keys pinned
+        switched = self.refresh_h(refresh, new_key, "it-2")  # 2. the platform signs with the new key
+        self.assertEqual(switched.status, 200, f"the old grant must refresh under the new key: {switched.text[:200]}")
+
+        self.set_tier_h_keys((new_key, "it-2"))  # 3. the old key is removed
+        refresh = switched.json()["refresh_token"]
+        stale = self.refresh_h(refresh, self.hkey, "it-1")
+        self.assertIn(stale.status, (400, 401), "a removed key must no longer authenticate the client")
+        self.assertEqual(stale.json().get("error"), "invalid_client")
+        after = self.refresh_h(refresh, new_key, "it-2")
+        self.assertEqual(after.status, 200, f"the grant must survive the old key's removal: {after.text[:200]}")
 
     # ---- D1: no token exchange for an MCP client ----------------------------------------------
     def test_token_exchange_refused_for_mcp_client(self):
@@ -1352,16 +1502,30 @@ class McpNativeEnrollmentAdmission(McpV2Admission):
 class McpAbsoluteHostedAdmission(McpNativeEnrollmentAdmission):
     ABSOLUTE = True
 
-    def test_hosted_refresh_survives_logout_and_has_absolute_expiry(self):
+    def test_hosted_refresh_survives_logout_and_key_rotation(self):
+        self.check_hosted_lifetime("hosted_read_90d")
+
+    def test_hosted_proposals_survive_logout_and_key_rotation(self):
+        self.check_hosted_lifetime("hosted_read_propose_90d")
+
+    def check_hosted_lifetime(self, lifecycle):
+        self.authority.reset_connection()
         discovery = Browser(self.origin, self.browser_tls).request("GET", self.iss + "/.well-known/openid-configuration")
         self.assertEqual(discovery.status, 200)
         self.assertNotIn(HOSTED_SCOPE, discovery.json()["scopes_supported"])
-        _, tokens = self.native_approval(f"openid {HOSTED_SCOPE}")
+        scopes = HOSTED_PROFILE_SCOPES[lifecycle]
+        self.assertNotIn(scopes[0], discovery.json()["scopes_supported"])
+        _, tokens = self.native_approval(" ".join(scopes))
         access = claims(tokens["access_token"])
         refresh = tokens["refresh_token"]
         self.assertEqual(claims(refresh)["typ"], "OpenBankHostedMcpRefresh")
         self.assertEqual(access["sid"], access["openbank_mcp_connection_id"])
-        self.assertEqual(access["openbank_mcp_grant_lifecycle"], "hosted_read_90d")
+        self.assertEqual(access["openbank_mcp_grant_lifecycle"], lifecycle)
+        self.assertEqual(access["scope"].split(), scopes)
+        self.assertEqual(access["openbank_mcp_grant_idle_seconds"], HOSTED_IDLE_SECONDS)
+        self.assertEqual(claims(refresh)["openbank_mcp_grant_idle_seconds"], HOSTED_IDLE_SECONDS)
+        self.assertEqual(claims(refresh)["exp"] - claims(refresh)["iat"], HOSTED_IDLE_SECONDS)
+        self.assertLessEqual(access["exp"] - access["iat"], 300)
         self.assertEqual(access["openbank_mcp_grant_expires_at"] - access["openbank_mcp_grant_activated_at"], 7_776_000)
 
         logout = Browser(self.origin, self.browser_tls).request("POST",
@@ -1369,23 +1533,33 @@ class McpAbsoluteHostedAdmission(McpNativeEnrollmentAdmission):
             headers={"Authorization": f"Bearer {self.admin_token()}"})
         self.assertEqual(logout.status, 204)
 
-        def redeem(grant_type, credential):
+        new_key = EcKey(pathlib.Path(self.tmp.name) / f"{lifecycle}-rotated.pem")
+        self.addCleanup(self.set_client_keys, BANK, (self.hkey, "it-1"))
+
+        def redeem(grant_type, credential, key=None, kid="it-1"):
             return self.post(self.token_url, {
-                "grant_type": grant_type, "client_id": BANK, "refresh_token": credential, **self.client_auth(BANK),
+                "grant_type": grant_type, "client_id": BANK, "refresh_token": credential,
+                **self.client_auth(BANK, key=key, kid=kid),
             }, {"DPoP": self.proof()})
 
         self.assertEqual(redeem("refresh_token", refresh).status, 400)
-        rotated = redeem(HOSTED_REFRESH_GRANT, refresh)
+        self.set_client_keys(BANK, (self.hkey, "it-1"), (new_key, "it-2"))
+        rotated = redeem(HOSTED_REFRESH_GRANT, refresh, key=new_key, kid="it-2")
         self.assertEqual(rotated.status, 200, rotated.text if rotated.status != 200 else "")
         replacement = rotated.json()
         self.assertNotEqual(refresh, replacement["refresh_token"])
         next_access = claims(replacement["access_token"])
         for key in ("sub", "sid", "azp", "aud", "cnf", "party_id", "openbank_mcp_connection_id",
-                    "openbank_mcp_grant_lifecycle", "openbank_mcp_grant_activated_at", "openbank_mcp_grant_expires_at"):
+                    "openbank_mcp_grant_lifecycle", "openbank_mcp_grant_activated_at", "openbank_mcp_grant_expires_at",
+                    "scope", "openbank_mcp_grant_idle_seconds"):
             self.assertEqual(next_access[key], access[key], key)
-        self.assertEqual(redeem(HOSTED_REFRESH_GRANT, refresh).status, 400)
+        self.set_client_keys(BANK, (new_key, "it-2"))
+        stale = redeem(HOSTED_REFRESH_GRANT, replacement["refresh_token"])
+        self.assertIn(stale.status, (400, 401))
+        self.assertEqual(stale.json().get("error"), "invalid_client")
+        self.assertEqual(redeem(HOSTED_REFRESH_GRANT, refresh, key=new_key, kid="it-2").status, 400)
         self.authority.revoked = True
-        self.assertEqual(redeem(HOSTED_REFRESH_GRANT, replacement["refresh_token"]).status, 400)
+        self.assertEqual(redeem(HOSTED_REFRESH_GRANT, replacement["refresh_token"], key=new_key, kid="it-2").status, 400)
 
 
 def load_tests(loader, _suite, _pattern):
@@ -1394,7 +1568,8 @@ def load_tests(loader, _suite, _pattern):
         McpV2Admission("test_v2_code_and_refresh_family"),
         McpV2Admission("test_chatgpt_cimd_discovery_is_scoped"),
         McpNativeEnrollmentAdmission("test_native_sca_does_not_complete_browser_enrollment"),
-        McpAbsoluteHostedAdmission("test_hosted_refresh_survives_logout_and_has_absolute_expiry"),
+        McpAbsoluteHostedAdmission("test_hosted_refresh_survives_logout_and_key_rotation"),
+        McpAbsoluteHostedAdmission("test_hosted_proposals_survive_logout_and_key_rotation"),
     ))
 
 

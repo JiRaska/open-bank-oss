@@ -39,6 +39,47 @@ allowed_reasons contains "operator-account-write" if {
 	some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
 	role in input.principal.roles
 	startswith(input.action, "account.")
+
+	# Protected accounts (o.s.ř. §304c) have their own legal-operations duty split below; a
+	# generic operator must not designate funds out of enforcement.
+	not startswith(input.action, "account.protected.")
+}
+
+# Czech protected account (o.s.ř. §304c–§304e). Opening one creates an account outside general
+# enforcement, so it is maker-checker across the ADR-0397 legal roles: intake/counsel records the
+# court notice, a legal officer proposes the opening (account.protected.propose), a legal approver
+# approves or rejects it (account.protected.establish); the service additionally refuses any
+# identity holding two of those duties. Human-only:
+# no machine has a reason here, and the veto below keeps the matrix path shut too.
+# Not in rules.yaml role_action_matrix on purpose — a matrix line is a machine grant no policy vetoes.
+protected_account_grants := {
+	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+	"account.protected.read": {
+		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+	},
+	# The notice can unlock an enforcement exception, so it is recorded by intake or counsel,
+	# never by the officer who proposes (the service also refuses recorder == maker/checker).
+	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL"},
+	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
+	# approve AND reject: both are the checker's decision on a proposal.
+	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},
+	# the debtor's signed withdrawal is recorded by intake or an officer, and confirmed or
+	# declined by an approver — a second identity (the service refuses the same person).
+	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
+}
+
+allowed_reasons contains "legal-protected-account" if {
+	input.principal.type == "HUMAN"
+	not principal_is_machine
+	some role in protected_account_grants[input.action]
+	role in input.principal.roles
+}
+
+prohibited if {
+	principal_is_machine
+	startswith(input.action, "account.protected.")
 }
 
 # M2M callers (verified in-repo, ADR-0034 Phase 5 caller audit).
@@ -207,4 +248,11 @@ allowed_reasons contains "service-account-verify-ownership" if {
 	}
 	machine_named(caller)
 	input.action == "account.verifyOwnership"
+}
+
+# ADR-0380 B2: Transaction pins account-owned immutable booking context before persistence.
+allowed_reasons contains "service-transaction-account-read" if {
+    input.principal.type == "HUMAN"
+    machine_named("service-account-openbank-transaction")
+    input.action == "account.read"
 }

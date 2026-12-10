@@ -298,6 +298,15 @@ spec:
             namespace: observability
             cluster: glitchtip-pg
             reason: disposable-crash-events-1444
+        # legal-process-db is pre-publication and holds no production evidence yet. Remove this
+        # record with the Cluster annotation in the follow-up that enables barmanObjectStore only
+        # after the separately merged Pod Identity association has been applied.
+        - record: openbank:cnpg_backup_exempt
+          expr: vector(1)
+          labels:
+            namespace: legal-process
+            cluster: legal-process-db
+            reason: prepublication-pod-identity-not-applied
         # mcp-synthetic-keycloak-db: the private MCP synthetic sandbox's Keycloak store. The
         # realm is imported from OpenBao on cold start and the synthetic customer's passkey/SCA
         # fixture is re-enrolled from OpenBao, so the database holds nothing that cannot be
@@ -311,3 +320,11 @@ spec:
             namespace: mcp-synthetic-sandbox
             cluster: mcp-synthetic-keycloak-db
             reason: disposable-synthetic-sandbox-keycloak
+        # Temporary until the watcher backup is provisioned. Filed findings live in GitHub;
+        # the next run rebuilds baselines from sources.
+        - record: openbank:cnpg_backup_exempt
+          expr: vector(1)
+          labels:
+            namespace: regulatory-obligations-watcher
+            cluster: regwatcher-db
+            reason: rebuildable-watcher-state-pending-backup

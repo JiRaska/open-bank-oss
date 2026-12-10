@@ -1081,6 +1081,15 @@ public final class com/openbank/libs/domain/account/IbanCheckDigits {
 	public final fun compute (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 }
 
+public final class com/openbank/libs/domain/booking/BookingOperatingMode : java/lang/Enum {
+	public static final field BRANCH Lcom/openbank/libs/domain/booking/BookingOperatingMode;
+	public static final field DOMESTIC Lcom/openbank/libs/domain/booking/BookingOperatingMode;
+	public static final field FOS Lcom/openbank/libs/domain/booking/BookingOperatingMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/domain/booking/BookingOperatingMode;
+	public static fun values ()[Lcom/openbank/libs/domain/booking/BookingOperatingMode;
+}
+
 public final class com/openbank/libs/domain/calendar/AccountingClock {
 	public static final field Companion Lcom/openbank/libs/domain/calendar/AccountingClock$Companion;
 	public fun <init> (Ljava/time/Clock;Ljava/time/ZoneId;Ljava/time/LocalTime;)V

@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.31.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.30.2...mcp-service-v0.31.0) (2026-12-10)
+
+
+### Features
+
+* **mcp-service:** bind hosted payment drafts to signed consent profiles ([#18416](https://github.com/JiRaska/open-bank-oss/issues/18416)) ([3d1bd06](https://github.com/JiRaska/open-bank-oss/commit/3d1bd06273047ae68360b86580ee0a7b978484f2))
+
+## [0.30.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.30.1...mcp-service-v0.30.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mcp-service:** make outbox cutover pause provable ([#18427](https://github.com/JiRaska/open-bank-oss/issues/18427)) ([cb69bc7](https://github.com/JiRaska/open-bank-oss/commit/cb69bc77a802355fc95ebfc310cdda210a6ae396))
+
+## [0.30.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.30.0...mcp-service-v0.30.1) (2026-12-08)
+
+
+### Security
+
+* **delegation:** stage MCP transport guard in report mode ([#18398](https://github.com/JiRaska/open-bank-oss/issues/18398)) ([806afae](https://github.com/JiRaska/open-bank-oss/commit/806afae012e6e3e0f655863e7851789f5e937ba8))
+
+## [0.30.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.29.2...mcp-service-v0.30.0) (2026-12-08)
+
+
+### Features
+
+* **transaction:** clear inter-branch payments through Ledger branch books ([#17055](https://github.com/JiRaska/open-bank-oss/issues/17055)) ([51d7f28](https://github.com/JiRaska/open-bank-oss/commit/51d7f28236e54cc184032fd35d503a4a2871c867))
+
+## [0.29.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.29.1...mcp-service-v0.29.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **mcp:** fail closed when consent validation omits grantedAccounts ([#17971](https://github.com/JiRaska/open-bank-oss/issues/17971)) ([92fd753](https://github.com/JiRaska/open-bank-oss/commit/92fd753a2941a7086e80445b6df1c396439d13ca))
+* **mcp:** read-only account client surface and wholesale detail redaction ([#17983](https://github.com/JiRaska/open-bank-oss/issues/17983)) ([5481594](https://github.com/JiRaska/open-bank-oss/commit/54815942c57ffa5cef536fdb9aca6cfe791e6631))
+
+## [0.29.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.29.0...mcp-service-v0.29.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **mcp-service:** back every advertised capability and stop dev mode copying the repo ([#18022](https://github.com/JiRaska/open-bank-oss/issues/18022)) ([57e5478](https://github.com/JiRaska/open-bank-oss/commit/57e5478be36789a0b609e5e62cd1dfbb0a3f200f))
+
 ## [0.29.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.28.0...mcp-service-v0.29.0) (2026-12-06)
 
 

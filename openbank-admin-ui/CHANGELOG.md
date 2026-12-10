@@ -1,5 +1,45 @@
 # Changelog
 
+## [4.37.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.37.0...admin-ui-v4.37.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **account:** revalidate protected-account court evidence ([#18440](https://github.com/JiRaska/open-bank-oss/issues/18440)) ([9cb57f5](https://github.com/JiRaska/open-bank-oss/commit/9cb57f5eb2ae954785791aec36f88b55428d0338))
+
+## [4.37.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.36.0...admin-ui-v4.37.0) (2026-12-10)
+
+
+### Features
+
+* **analytics-sink:** consume customer MCP warehouse history ([#18438](https://github.com/JiRaska/open-bank-oss/issues/18438)) ([e04451d](https://github.com/JiRaska/open-bank-oss/commit/e04451dad67918afa29da0885d38d89667ccaf91))
+
+## [4.36.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.35.1...admin-ui-v4.36.0) (2026-12-09)
+
+
+### Features
+
+* **regulatory-watcher:** enable regulatory-obligations-watcher via the fetch broker (ADR-0387 S4) ([#16829](https://github.com/JiRaska/open-bank-oss/issues/16829)) ([cf830c4](https://github.com/JiRaska/open-bank-oss/commit/cf830c4cef1d83de524ce0c20567a276ca5fcfc2))
+
+## [4.35.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.35.0...admin-ui-v4.35.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **keycloak:** wire MCP family subject key ([#18430](https://github.com/JiRaska/open-bank-oss/issues/18430)) ([d16fdb4](https://github.com/JiRaska/open-bank-oss/commit/d16fdb4fe9dbdd77a69e9488656fcdb2a660d9ff))
+
+
+### Security
+
+* **kyc:** authenticate sanctions and party calls as kyc-service's own client ([#18404](https://github.com/JiRaska/open-bank-oss/issues/18404)) ([9eb5538](https://github.com/JiRaska/open-bank-oss/commit/9eb5538f7b1a7f6945145a343b4e80d5b57a99af))
+
+## [4.35.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.34.0...admin-ui-v4.35.0) (2026-12-08)
+
+
+### Features
+
+* **delegation:** customer MCP operator controls and connection lifecycle events ([#17995](https://github.com/JiRaska/open-bank-oss/issues/17995)) ([dd3d372](https://github.com/JiRaska/open-bank-oss/commit/dd3d372534a7c65e8b29091ba2f2cc08f0297c47))
+
 ## [4.34.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.33.0...admin-ui-v4.34.0) (2026-12-05)
 
 

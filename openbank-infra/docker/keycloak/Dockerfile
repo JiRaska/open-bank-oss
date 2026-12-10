@@ -39,7 +39,7 @@ FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@sha256:7e66a96e4739239070aeaf
 
 # The repo's pinned JDK (also standalone-service.Dockerfile). Bytecode is architecture-neutral, so
 # this stage runs on the build host's platform; --release 21 matches the image's Java 21 runtime.
-FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3 AS extension
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec AS extension
 COPY --from=keycloak-libs /opt/keycloak/lib/lib/main /kc/main
 COPY --from=keycloak-libs /opt/keycloak/lib/lib/boot /kc/boot
 COPY extension/src /src
@@ -54,6 +54,7 @@ RUN set -eu; cd /src; \
     java -cp '/out/test:/out/main:/kc/main/*:/kc/boot/*' com.openbank.keycloak.mcp.McpBalancePermitClientTests; \
     java -cp '/out/test:/out/main:/kc/main/*:/kc/boot/*' com.openbank.keycloak.mcp.McpReadDelegationFactoryTests; \
     java -cp '/out/test:/out/main:/kc/main/*:/kc/boot/*' com.openbank.keycloak.mcp.McpConnectAuthorityClientTests; \
+    java -cp '/out/test:/out/main:/kc/main/*:/kc/boot/*' com.openbank.keycloak.mcp.McpFamilyRevocationListenerTests; \
     jar --create --file /out/openbank-keycloak-mcp.jar -C /out/main .
 
 # The jar alone, for the live-Keycloak IT (`docker buildx build --target extension-jar -o ...`).

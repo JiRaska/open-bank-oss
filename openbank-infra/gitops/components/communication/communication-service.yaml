@@ -26,7 +26,7 @@ spec:
       annotations:
         # Rolls the Deployment when the OPA policy bundle changes (subPath mounts don't
         # hot-reload). Kept in sync by gen-communication-opa-bundle.sh.
-        openbank.tech/policy-checksum: "d299b7cfa6ee59cc"
+        openbank.tech/policy-checksum: "30baf5bd4dd24f35"
       labels:
         app.kubernetes.io/name: communication-service
         app.kubernetes.io/part-of: communication
@@ -41,7 +41,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: communication-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-communication-service:sandbox-1f053b42@sha256:7ad1b84c788c53b50b2d97ddbb1d86ba02e92139a855f71ae575d03250946713
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-communication-service:sandbox-40e48fb4@sha256:14ce198b088d16b27a136226d71e1124dbcd78db474b746ceb0ef23bee38cac3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -83,6 +83,10 @@ and require a human operator plus OPA; client applications do not receive a bank
    its M2M identity. OPA permits precisely `delegation.disclosure.verify` and
    `delegation.disclosure.release` for that identity, never the shared backend client. Every
    unavailable state is a uniform 404 and the only successful payload is a sealed PDF derivative.
+10. delegation-service → private KYB authority listener (#10247). KYB requires a trusted client
+    certificate and an OIDC bearer on 8443. The generated policy admits only the Delegation
+    workload on that port and preserves existing KYB HTTP peers on 8157. Statutory collection
+    remains disabled until the deployed KYB authority route and named bearer policy are verified.
 
 10. Keycloak, customer edge and balance-service → customer MCP consent and read-permit
     APIs (ADR-0383, ADR-0385). Keycloak's verified service account alone stages and activates
@@ -377,6 +381,44 @@ markers. Entries recorded before this section adopted fragments follow the block
   The activity cursor is unsigned and is not a guard; every page query is re-scoped by party and
   connection, and an out-of-range cursor is a 400.
 
+- **2026-12-02** — **Customer MCP operator controls and connection lifecycle events (ADR-0384 D2/D4)**
+  - *New surface:* `/api/v1/delegations/mcp-operator/*` for bank staff, reached through the admin BFF. It
+    lists per-client counts, shows one party's connections (by party id only), revokes one connection,
+    suspends a client, and runs a four-eyes queue for lifting a suspension and bulk-revoking a client.
+  - *Threat — a machine or a single insider loosens access:* every route sits behind `@RolesAllowed`, an
+    OPA rule that admits human operators only and vetoes every service account
+    (`delegation_rest_ext.rego`, tested by a negative case), and a refusal of `service-account-*` in code.
+    Lifting a suspension and bulk revoke need a second operator. The service refuses maker == checker,
+    the shared `Proposal` state machine refuses it, and so does a CHECK on the approval row.
+  - *Threat — the kill switch is abused or forgotten:* suspension is a single-actor break-glass act,
+    because halting must not wait. It opens a review due in 24 hours that only a different operator
+    can close. The `openbank_delegation_breakglass_review_overdue` gauge counts overdue reviews. An
+    unsuspend proposal is bound to the suspension revision it saw, so it cannot lift a newer stop.
+  - *Enforcement path:* a suspended client resolves to no grant in `McpClientGrantResolver` (every
+    mcp-service call) and in the per-read balance recheck. Connect activation refuses it. A failed
+    suspension read is a 5xx, which mcp-service already refuses on. Grants are not mutated, so lifting
+    the stop restores exactly what existed.
+  - *Data minimisation:* lifecycle events go to `openbank.delegation.mcp-client-events`, never to the
+    shared topic. They carry the DPoP key only as `jktRef`, an HMAC under
+    `openbank.delegation.mcp-jkt-ref-key`. With no key the field is null, never an unkeyed digest.
+    Operator reasons are a closed enum, and no free text reaches events, audit payloads or logs.
+  - *Defect fixed:* the expiry sweep built `DelegationExpired` for an expiring MCP grant. That
+    event's dormancy guard throws, so the first expiring MCP grant failed the whole hourly batch and
+    left party grants active past `validTo`. MCP grants now expire onto their own topic.
+  - *Review hardening:*
+    - `delegation.check` answers for PARTY grantees only. It is keyed by grantee, and every customer of a client shares that client's grantee id, so it could otherwise answer "covered" for a suspended client's grant and bypass the kill switch.
+    - Suspend, bulk revoke and connect activation take one per-client advisory lock, so an activation cannot commit after a concurrent suspension.
+    - A bulk revoke also closes in-flight connect ceremonies. It does not suspend: reconnecting with fresh consent stays possible.
+    - Every operator write commits `McpOperatorActionRecorded` in the same transaction as the change.
+    - The jktRef key is required in %prod (at least 32 UTF-8 bytes, from an ExternalSecret), so a deployed service without it refuses to boot.
+  - *Delta review:*
+    - The kill switch also stops live sessions: while a client is suspended, no refresh family is active (`activeFamily`) and no hosted refresh token rotates.
+    - An already-approved proposal's retry is checked under the shared client lock.
+    - Client-scoped events are tainted synthetic only when every selection the client ever had was synthetic; one real selection makes them real.
+    - A suspended client's hosted connection admits no new payment proposal and no hosted status read. Both answer 409 `CLIENT_SUSPENDED`, which is distinct from the 403/404 for a connection without the proposal scope.
+    - Hosted refresh rotation, the active-family read and the hosted proposal check take the client lock SHARED, the same key suspend takes EXCLUSIVE. None of them can land after `suspendClient` returns.
+    - A repeated suspend is audited with outcome `NOOP`.
+
 - **2026-12-02 — ADR-0400 customer spending mandates on MCP grants.** New asset: the customer's
   per-grant mandate (`mcp_spending_mandates`, listed payees in `mcp_spending_mandate_payees`).
   *Elevation (injected model proposes past what the customer allowed):* the BINDING check is at
@@ -402,6 +444,22 @@ markers. Entries recorded before this section adopted fragments follow the block
   carries no IBANs or amounts. Residual: `openbank.delegation.mcp-mandate.required` defaults to
   `false` until the app sets a mandate at connect (ADR-0400 D6).
 
+- **2026-12-02** — Delegation adds an mTLS identity guard for MCP-only operations (ADR-0383 D3).
+  The HTTPS listener requests a client certificate and verifies any certificate presented against
+  the fleet CA. In report mode it records potential refusals while preserving the original MCP
+  client route. In enforce mode it requires a verified certificate containing the pinned DNS SAN
+  for grant resolve, activity ingest, proposal create, hosted create and hosted proposal status.
+  API routes continue to authenticate with the existing bearer and service-account checks.
+  **Rollout:** the owner verifies the actual Keycloak authority certificate chain before the
+  listener change ships. Balance uses server-only TLS. After the listener and MCP ingress have
+  been verified and the new MCP client certificate is ready, the separate client-switch phase
+  mounts that identity and switches the MCP client to HTTPS. The guard stays in `report`; a full
+  day of successful traffic with no potential refusals gates the later enforcement change
+  (runbook `docs/runbooks/mcp-transport-mtls-cutover.md`).
+  **Residual:** shared-CA issuance leaves the SAN pin dependent on certificate issuer policy.
+  The bearer and service-account checks continue to enforce request identity. A dedicated issuer
+  restricted to the MCP client identity remains a follow-up.
+
 - **2026-12-02** — Payment-proposal expiry sweep (ADR-0383 D6). A scheduled job now persists
   PENDING → EXPIRED for proposals past `expires_at`, with `PaymentProposalExpired` in the same
   transaction, through the aggregate's `expire` and the existing revision compare-and-set. Before
@@ -414,6 +472,27 @@ markers. Entries recorded before this section adopted fragments follow the block
   transaction, so a row that cannot be expired rolls back alone and is parked (per pod, capped,
   one-hour TTL); a parked row is visible as a gauge with an alert rather than silently retried. Logs
   carry counts, proposal ids and exception class names only.
+
+- **2026-12-02: signed approval receipts (ADR-0401 D1 to D4).** An approval enqueues a `PENDING`
+  receipt in its own transaction (Flyway V62). A scheduled signer, leasing rows of that table (no outbox
+  table), signs it after commit with ES256 over a
+  domain-separated JCS body that binds the instruction hash and the approval's audit-chain
+  position.
+  - *Repudiation:* the bank's statement of what it approved is verifiable offline with the
+    published key.
+  - *Spoofing and tampering:* the domain prefix stops a signature being reused as any other
+    statement, and changing any field breaks verification. Tests cover both.
+  - *Denial of service:* signing never blocks or rolls back an approval. Retries are per row with
+    backoff, so one bad row cannot stall the rest, and backlog and stuck alerts make the lag
+    visible.
+  - *Information disclosure:* the receipt carries no payee, IBAN or amount.
+  - *Elevation:* production signs only with a managed, non-exportable key. Without one,
+    production leaves receipts `PENDING` and never falls back to a software key.
+  - *Repudiation of the evidence itself:* `delegation_approval_receipts` refuses DELETE and
+    TRUNCATE by trigger, like the proposals table, so a receipt cannot be removed quietly.
+    Receipts exist from the V62 deploy onward; earlier approvals have none. With no managed key
+    configured (`signer=none`), approvals still succeed and their receipts wait as
+    `signer_unconfigured`.
 
 <!-- changelog-fragments:end -->
 
@@ -823,9 +902,11 @@ execution boundaries.
 
 The hosted status read is machine-authenticated under a separate MCP-only OPA action.
 It checks the approved connection and the original active proposal grant, matching party,
-client, connection, grant ID and source account. Unknown proposals and out-of-scope
-proposals return the same response. One query checks that the original grant still covers
-the source account while reading lifecycle metadata. It does not load the payment instruction.
+client, connection, grant ID and source account. Bearer-hosted reads require a stored null
+DPoP thumbprint; combined DPoP reads require the exact non-null thumbprint, and neither form
+can substitute for the other. Unknown proposals and out-of-scope proposals return the same
+response. One query checks that the original grant still covers the source account while
+reading lifecycle metadata. It does not load the payment instruction.
 Only the proposal ID, effective lifecycle status and
 expiry are returned. The read never writes a transition or triggers payment execution.
 An EXECUTED status acknowledges execution and conveys no settlement guarantee.
@@ -838,7 +919,19 @@ An assistant may save a pending transfer only through the machine-authenticated 
 
 The resolver reads the account only when MCP explicitly requests its type or identifiers and the active grant includes account details. It verifies the account ID and owner and returns an allowlisted personal account type. When identifiers were requested, it validates the authoritative IBAN and derives its BBAN using the shared account-number model. It omits details for a mismatched or unavailable record. A malformed IBAN yields no identifiers. Labels, owners and other account fields are excluded.
 
-## Independent hosted MCP balance consent
+## Independent hosted MCP consent
+
+The authority binds the signed lifecycle to the exact bank client, DPoP key, original
+scope set and selection presented in the SCA challenge. The combined profile requires
+balance access on every selected account and proposal access on at least one. Only
+explicitly selected accounts grant proposal or account-detail access. Every proposal
+requires a separate payment SCA to move funds. Rotating a new credential updates the
+stored last-use timestamp atomically, retaining its original 90-day deadline. Every new
+activation of either hosted profile requires the explicit 30-day idle timeout. The no-idle
+exception applies only to independent read-only families already stored before V66; it is
+not an activation mode and cannot be used to create a new family. A family idle for 30 days
+cannot rotate. Earlier balance-only credentials retain their original lifetime and can never
+acquire proposals by refreshing.
 
 The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.
 
@@ -862,3 +955,42 @@ a customer rejection. Proposal IDs, parties, amounts and instructions never beco
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## Statutory co-signatures (#10247)
+
+Customer-edge supplies separately authenticated company and human identities. Delegation
+corroborates the exact Party rule, active mandates and KYB attestation, then records a bounded
+operation with frozen terms and, for acceptance, the offered grant revision. Different verified
+humans must fill the current quorum and office slots. Each receipt can commit only its company,
+actor, challenge and payload. PostgreSQL locks the operation and grant, and writes signatures,
+provenance and the lifecycle event in one transaction. Collection defaults to disabled.
+
+## 2026-12-09 — MCP client transport switch (ADR-0383 D3)
+
+The separate client-switch phase moves mcp-service's grant, activity and proposal calls to this
+service's HTTPS listener with the dedicated pinned client identity. Existing bearer authorization
+is unchanged and the guard remains in `report` mode. Other callers and the plaintext listener are
+unchanged. A missing client Secret, failed certificate verification or unavailable HTTPS endpoint
+fails the MCP call without a plaintext fallback. Enforcement remains a later change gated by a
+full day of successful guarded traffic and zero potential refusals; rollback first keeps `report`
+mode and then restores the previous client configuration.
+
+## 2026-12-08 — Proposal approval fraud evidence (ADR-0384)
+
+**Tampering, repudiation and information disclosure.** Wrong payload hashes and expired proposals
+are refused before the payee can leave the service on a fraud call. A live first approval calls the
+existing fraud scoring route under the dedicated `openbank-delegation` M2M client and relays only
+the authenticated synthetic taint. The call uses fraud-service's parallel private-CA mTLS listener
+on 8443 with TLS 1.3, hostname verification and delegation-service's existing mounted client
+certificate; the original HTTP listener remains for callers not yet migrated. Timeout, transport
+error and malformed response become explicit
+unavailable evidence, never an ALLOW or UNKNOWN verdict; caller cancellation is not swallowed.
+
+The checked mandate and minimised common/shadow evidence are written by the same one-shot
+PENDING-to-APPROVED update as the lifecycle outbox, hash-linked audit and receipt enqueue. V65 makes
+the flat evidence shape all-or-nothing and write-once while allowing legacy null evidence during a
+rolling deployment. The APPROVED retry returns stored evidence without another fraud call. The
+additive event contains no proposal, party, amount, IBAN or reference inside its evidence object.
+Neither observation changes approval, execution, grants or the ordinary verdict. Rollback: revert
+the caller and additive mapping; retain or archive the V65 approval evidence rather than rewriting
+an approved proposal's history.

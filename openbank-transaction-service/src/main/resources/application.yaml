@@ -27,6 +27,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
     locations: db/migration
+    # Keep the committed V22 bytes immutable; the callback scopes the timeout to that transaction.
+    callbacks: com.openbank.transaction.infrastructure.persistence.TransactionMigrationLockTimeoutCallback
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services
@@ -73,6 +75,10 @@ quarkus:
         service.name: openbank-transaction-service
 
   rest-client:
+    account-service:
+      url: ${ACCOUNT_SERVICE_URL:http://localhost:8100}
+      connect-timeout: 2000
+      read-timeout: 3000
     ledger-service:
       url: ${LEDGER_SERVICE_URL:http://localhost:8101}
       connect-timeout: 2000
@@ -104,6 +110,23 @@ mp:
         ssl.truststore.location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
         ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
         ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+    incoming:
+      account-booking-in:
+        enabled: ${ACCOUNT_BOOKING_PROJECTION_ENABLED:false}
+        connector: smallrye-kafka
+        topic: openbank.accounts.account.created
+        group:
+          id: transaction-account-booking
+        auto:
+          offset:
+            reset: earliest
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.transaction-service.account-booking-in
     outgoing:
       transaction-events-out:
         connector: smallrye-kafka
@@ -208,6 +231,8 @@ openbank:
       enabled: false
   openbank:
     transaction:
+      branch-recovery:
+        enabled: false
       worker:
         # The in-process TestWorkflowEnvironment registers its own deterministic no-op worker;
         # a second (real) worker on the same queue makes dispatch a lottery (#465).

@@ -80,6 +80,9 @@ Staff tool results and customer balance and transaction reads pass through `McpP
 For example, transaction categories use a single space between words, while numeric amounts retain
 their JSON type. Customer account discovery projects identifiers according to the account grant.
 Draft payment receipts keep the full instructions for reviewing and signing in OpenBank.
+The masker replaces the entire value of Transaction’s `sourceBookingContext` and
+`targetBookingContext` fields with `***` before returning tool results. The fields are used
+for ledger reconciliation, and MCP tools do not receive their nested identifiers or attributes.
 The sanitiser walks every string value and every object key in the result. A key the sanitiser had
 to change is dropped when its cleaned form names another entry, so it can never shadow one. It does not use a list
 of free-text field names, so a field a new tool adds is covered without an edit here. For each
@@ -336,6 +339,81 @@ evidence for ChatGPT only.
   revocation. A downstream 401 or 403 invalidates any diagnostic cache entry.
 - **Audit.** The durable record uses separate keyed references for the customer and the grant. An
   allowed account read includes the grant's consent reference.
+
+## Staff/agent rate limiter on Valkey (scaling)
+
+`McpRateLimiter` (per-caller minute/day windows, the anonymous bucket and the in-flight cap on the
+staff `/mcp` path) counts in `mcp-valkey` when `MCP_RATE_LIMIT_STORE=valkey`. Keys are
+HMAC'd with the customer-store key secret (`mcp:staff:rl:*`). The configured limits are therefore
+totals at any replica count in shared mode. The sandbox Deployment starts with two fixed replicas
+and the existing reduced per-pod limits: 30/minute, 500/day, 5/minute for the anonymous bucket and
+2 in-flight calls per caller. The application release adds Valkey support while keeping those settings.
+
+**Enable the shared limiter in a separate GitOps change.**
+
+1. Verify the pinned image includes shared-limiter support and every serving replica runs that image.
+   Keep two fixed replicas and the existing four overrides.
+2. Set `MCP_RATE_LIMIT_STORE=valkey` with those overrides still in place. During the roll, each
+   old in-process pod and the shared limiter use the reduced limits. Wait for rollout completion
+   and verify calls through both replicas consume the same window and use the same in-flight cap.
+   Monitor the store failure counters and the two staff limiter alerts below.
+3. After that verification, remove the four overrides to use the fleet totals of 60/minute,
+   1000/day, 10/minute anonymous and four in flight. Add any HPA in that follow-up or later. If an
+   HPA takes replica ownership, update both the password rotation drain procedure below and the
+   Argo replica ownership settings in the same change.
+
+**Rollback after adopting shared mode.** Remove any HPA and restore GitOps ownership of the fixed
+replica count. Restore and verify two replicas with the reduced overrides while the shared store
+is still selected. Then roll back to `memory` or to the previous image. Keep the reduced overrides
+throughout any rollout containing an in-process limiter.
+
+- **Store outage:** staff tool calls are refused ("rate limit store unavailable") rather than
+  admitted unthrottled. Same fail-closed rule as the customer channel. `McpCustomerReplayStoreDown`
+  fires for the same Valkey.
+- **In-flight slots are leases:** a sorted set per caller, scored by expiry (`mcp:staff:rl:f:*`). Each
+  slot is a token generated before the store call. It is renewed every 10 s while the call runs
+  (`openbank.mcp.rate-limit.in-flight-lease-ms`, 30 s), and released by token in `finally`, also when
+  the store's reply was lost after it acquired. A slot whose holder died stops being renewed and frees
+  at most 30 s later, regardless of other traffic on the same caller. If a renewal fails while the
+  store is down, a long call's slot can lapse, so the concurrency cap is briefly loose (never the rate
+  windows).
+- **Max hold** (`openbank.mcp.rate-limit.in-flight-max-hold-ms`, 120 s): past it a slot is no longer
+  renewed and is released, even if its call has not returned. Every tool call is bounded by its
+  downstream timeouts (seconds), so a call still holding a slot after 120 s is stuck by definition;
+  the max hold only stops such a call from pinning its caller's cap.
+- **Releases off the request path** (a lost acquire reply, a max-hold expiry) are queued and returned
+  in one batched call on the next renewal tick. The queue is bounded (1024): past it the oldest is
+  dropped and metered as `slot_release_dropped`; the slot is not leaked, it expires with its lease.
+  A renewal tick never stops: each stage is guarded, so a failing release cannot cancel renewals.
+- **Same Valkey client as the customer channel** (`quarkus.redis.*`, backed by Sentinel). The
+  limiter keys carry no replay epoch fence, deliberately. A failover can forget a window or a slot,
+  which loosens a rate limit for at most one window; it never admits a replayed credential.
+- **Bounded keys:** customer budgets are keyed by allowlisted client ids only (admission refuses an
+  unlisted `azp` before any budget), staff keys by the resolved agent id, all HMAC'd.
+- **`memory`** keeps the existing in-process limits. A production launch in this mode logs a WARN.
+- **Store failures** are refused (fail closed). On the staff path the refusal is a throttled tool
+  error; on the customer path it is `503` with `Retry-After: 5` (one breaker pause), never a `429`, so
+  a client does not read a store outage as "over budget". They are metered as
+  `openbank_mcp_rate_limit_store_unavailable_total{operation}` (window, slot_acquire, slot_renew,
+  slot_release, slot_release_dropped), not as `openbank_mcp_throttled`. Alerts: `McpRateLimitStoreUnavailable` (critical,
+  window/acquire failures for 5m) and `McpRateLimitLeaseRenewalFailing` (warning, 10m). The WARN log
+  is at most once a minute per operation.
+- **Brownout breaker:** after 3 consecutive failures of caller-facing calls (window, acquire) the
+  store is not called for 5 s, and every call is refused at once, so a slow Valkey cannot hold
+  JAX-RS workers for the 250 ms timeout each. Background work (releases, renewals) never counts toward
+  it and never takes the half-open probe; it is refused fast while the breaker is open. A release
+  refused that way leaves its slot held for at most one lease (30 s), after which it expires. An
+  acquire refused by the open breaker never touched the store, so it queues no release. One call
+  probes after the pause; a success closes the breaker (only the state that call observed).
+- **Windows use the store's clock** (server TIME inside the script), never a pod clock.
+- **Lease renewal is batched:** one Lua call per 500 held slots per tick (every 10 s), on one daemon
+  thread with a fixed delay.
+- **Keyspace sizing** (`mcp:staff:rl:*`). Each active staff/agent caller has up to 2 window counters
+  (minute, day) and one in-flight sorted set (at most `max-in-flight` members). The anonymous bucket
+  and each refusing subject's audit window add one short-lived counter (70 s). At roughly 150 B per
+  key, 10 000 active callers come to about 30 000 keys, around 5 MB against `maxmemory 128mb`.
+  The customer channel's own budgets were already in Valkey (`mcp:customer:rl:*`, #16791). This
+  limiter adds only the refusal audit-window counters on that path.
 
 ## Customer-channel Valkey (`mcp-valkey`)
 
@@ -707,6 +785,20 @@ is ready on V9, check the chain head, outbox, claim indexes and Kafka credential
 through GitOps and confirm that a new audited request reaches central audit with the same event ID
 and chain hash. A pause stops delivery while the writer continues to commit records.
 
+The V10 rollout follows `docs/runbooks/mcp-service-outbox-v2-cutover.md`. First verify the
+compatibility artifact and the literal `OPENBANK_OUTBOX_DISPATCH_ENABLED=false` on every serving
+pod, then wait out the two-minute claim lease and confirm that no active dispatch claim remains.
+Keep `MCP_TOOL_CALL_FACTS_ENABLED=false` while V10 creates `mcp_tool_call_outbox`: the migration
+must neither persist raw party identifiers nor emit the raw party Kafka key. Enabling shared
+dispatch and the customer fact stream is a separate reviewed change after the #17766 release
+conditions and the #18438 consumer, pseudonymisation, erasure and warehouse-retention controls
+are ready.
+
+The test scheduler remains disabled. Dispatcher integration tests opt in to dispatch through their
+own `QuarkusTestProfile`; there is no profile-wide `openbank.outbox.dispatch-enabled` override.
+This keeps the application default and the GitOps pause unambiguous without running a dispatcher
+in unrelated tests.
+
 The envelope identifies the tool, decision and outcome. Actor, delegation and session references
 use a keyed digest in an audit-specific domain. Discovery can include counts. Tool arguments,
 results, device or network identifiers and free-text refusal reasons are excluded. Configure the
@@ -714,18 +806,58 @@ shared account reference key for stable pseudonyms across replicas and restarts.
 synthetic request carries its classification from the outbox row to the Kafka header. The same
 audit controls and delivery path apply to synthetic and ordinary requests.
 
-### Independent hosted balance consent
+### Customer tool-call telemetry facts
 
-The optional balance-only lifecycle records one 90-day deadline on activation after
-mobile SCA. It uses a separate bank-only refresh grant and does not depend on the
-ordinary customer session. Connect and refresh verify the same signed bank identity,
-connection, proof key and deadline. Revocation in OpenBank ends access immediately.
+For each admitted customer-channel `tools/call` that reaches a decision, the request offers a
+bounded `mcp.customer.tool-call.v1` fact (ADR-0384 D2) to a 2,000-entry in-memory queue. A scheduled
+worker writes at most 100 per second to `mcp_tool_call_outbox` (Flyway V10). This telemetry is not
+sampled. A full queue or a failed database batch drops facts without delaying the response. The
+separate hash-linked audit event remains the record of the action. The fact holds the client id,
+party id, registered tool or unmapped marker, capability, outcome and reason enums, latency,
+response text size in bytes and the synthetic flag. It never holds arguments or response text.
 
-Keep the MCP, Delegation and Keycloak switches off until compatible services and the
-mobile consent disclosure have been verified. Existing connections retain the lifetime
-they were issued with. A new mobile approval is needed to obtain the independent
-lifetime. For rollback, revoke independent grant families through the existing
-connection revocation path before restoring older service code.
+The code default for `openbank.mcp.tool-call-facts.enabled` is `true`, so GitOps explicitly pins
+`MCP_TOOL_CALL_FACTS_ENABLED=false`. Do not enable the stream in this producer rollout. Activation
+is a separate reviewed change only after the #18438 consumer is deployed with its Read ACL, nested
+DLQ topic, per-party keyed reference and erasure controls verified. Those GDPR controls and the
+bounded fact schema are activation prerequisites, not optional follow-up work.
+
+- A separate relay publishes to `openbank.mcp.customer.tool-calls`. The party key routes each party
+  to the same partition. Consumers that need call time use `occurredAt`. The topic and producer's
+  Write ACL are in GitOps. The consumer provides its own Read ACL and dead-letter topic.
+- `openbank_outbox_oldest_age_seconds{service="mcp-tool-call"}` tracks the relay backlog. A row
+  becomes DEAD after the kernel's bounded attempts. The telemetry-only retention sweep expires
+  undelivered and DEAD rows after seven days in bounded batches, skipping live claims. Published
+  rows follow fleet SENT retention, and the topic also retains records for seven days.
+- `openbank_mcp_tool_call_fact_dropped_total{reason}` reports `queue_full`, `write_failed`,
+  `retention_expired` or `disabled`. On shutdown the in-memory queue is discarded; rely on the
+  audit chain for evidence. Grant lookup refusals after admission are included. Admission
+  denials are covered by the existing bounded audit and metrics paths.
+
+### Independent hosted consent
+
+With independent consent enabled, a customer can share balances or share balances and
+allow payment drafts on selected accounts for up to 90 days from approval in OpenBank.
+Each payment still requires its own review and signature in the app. A bank-only refresh
+credential keeps the assistant connection separate from the customer's mobile sign-in.
+New independent credentials require use within 30 days of issuance or the last refresh.
+Every refresh keeps the original approval deadline. Revoking a connection in OpenBank
+ends access immediately.
+
+The bank issues different signed lifecycle claims for read-only access and access with
+drafts. The facade verifies the claim against the profile sent to the bank when the
+customer began connecting. It also checks the same bank identity, connection, proof key
+and approved scope at renewal. Existing connections retain the terms issued to them.
+A new mobile approval is required to change the scope or obtain an independent lifetime.
+
+Verify the compatible Delegation and Keycloak issuers and the mobile disclosure before
+enabling independent consent for new requests. The facade uses
+`MCP_HOSTED_OAUTH_ABSOLUTE_LIFETIME_ENABLED` for balance-only requests and
+`MCP_HOSTED_OAUTH_PROPOSAL_ABSOLUTE_LIFETIME_ENABLED` for combined requests.
+The combined profile also requires `MCP_HOSTED_OAUTH_PROPOSALS_ENABLED`.
+Turning off a facade switch stops it requesting the corresponding profile. Keep the
+compatible issuer available for already approved connections, or revoke those
+connections in OpenBank before rolling back the issuer.
 
 ## Schema management
 
@@ -746,3 +878,30 @@ still valid — only this payment is outside the customer's mandate.
 A `503 MANDATE_CHECK_UNAVAILABLE` (the store could not read a fact the mandate needs; nothing was
 created) is relayed as "The bank could not check this payment against your limits right now; try
 again later." Every other 5xx from the store remains a transport failure.
+
+### Advertised capabilities and dev mode
+
+`initialize` advertises exactly the method families the server dispatches: `tools`
+(`tools/list`, `tools/call`) and `resources`, backed by a `resources/list` that returns an
+empty list because this server exposes no resources. `McpSpecConformanceTest` probes every
+known capability family both ways and fails if one is advertised without its method, or served
+without being advertised. The hosted vendor path keeps narrowing the bank's handshake to `tools`.
+
+The `business-domains/` resources (every module's `governance.yaml` and the domain taxonomy) are
+staged into a generated resource root by `stageBusinessDomains`, never added to
+`processResources` from the repository root: Quarkus treats the parent of every first-level
+`processResources` entry as a resource root, so a repository-root source made `quarkusDev` copy
+the whole repository, including this module's build output, and fail with a duplicate
+`HostedOAuthConfiguration` synthetic bean. `verifyQuarkusResourceRoots` (part of `check`) fails
+if any such root lies outside the module.
+
+## Delegation transport cutover (ADR-0383 D3)
+
+The first rollout provisions the delegation client certificate and TLS configuration and keeps the
+existing Delegation REST client URL. Switch the client in a separate GitOps change after verifying
+Delegation's HTTPS ingress for the MCP workload. That change mounts the certificate pair and
+`mcp-delegation-tls` ConfigMap, keeps the existing bound-read configuration mounted, and selects
+`delegation-mtls` for the HTTPS client on port 8443. The client trusts the fleet CA.
+
+After enforcement, a 403 with code `MCP_TRANSPORT_REFUSED` signals a transport identity mismatch.
+The rollout and verification steps are in `docs/runbooks/mcp-transport-mtls-cutover.md`.

@@ -22,7 +22,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-party-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "e6918bbd6c81a904"
+        openbank.tech/policy-checksum: "d773387fb753d318"
       labels:
         app.kubernetes.io/name: party-service
         app.kubernetes.io/part-of: party
@@ -37,7 +37,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: party-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-1f053b42@sha256:9d34c0c9753027418d37cd44a0d97ecd40bf718c53fccffdc6d5ab68e1968eaa
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-d1da93c3@sha256:909c0182abcfc1334b590729d5213d6e11150a69416443895eea121b770cdbfd
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

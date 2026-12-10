@@ -5,14 +5,19 @@
 package com.openbank.fraud.infrastructure.rest
 
 import com.openbank.fraud.application.port.`in`.ScoreFraudUseCase
+import com.openbank.fraud.domain.mcp.McpShadowAssessment
 import com.openbank.fraud.domain.model.FraudScore
 import com.openbank.fraud.domain.model.FraudVerdict
 import com.openbank.fraud.domain.model.ScoreRequest
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.fincrime.CounterpartyAccount
 import com.openbank.libs.fincrime.CounterpartyScheme
+import com.openbank.libs.fincrime.FraudRiskEvidence
 import com.openbank.libs.fincrime.InitiationChannel
 import com.openbank.libs.fincrime.InitiationMode
+import com.openbank.libs.fincrime.InstructionOrigin
+import com.openbank.libs.web.SyntheticTaintContext
+import com.openbank.libs.web.SyntheticTaintRelay
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
@@ -37,6 +42,8 @@ class FraudResource {
 
     @Inject lateinit var scoreFraud: ScoreFraudUseCase
 
+    @Inject lateinit var syntheticTaint: SyntheticTaintContext
+
     /**
      * Real-time scoring endpoint (ADR-0084 §1). Called — once wired — by the four payment surfaces
      * after SCA, alongside the ADR-0032 sanctions/AML gate. Phase 1 is inert: the stub rule set
@@ -47,10 +54,11 @@ class FraudResource {
     @Path("/score")
     @RolesAllowed("ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "fraud.score")
+    @SyntheticTaintRelay("openbank-delegation")
     @Operation(summary = "Score a payment intent and return a fraud verdict (ALLOW/CHALLENGE/REVIEW/DECLINE)")
     suspend fun score(req: ScoreFraudRequest): Response {
-        req.validate()
-        val result: FraudScore = scoreFraud.score(req.toDomain())
+        req.validated()
+        val result: FraudScore = scoreFraud.score(req.toDomain(syntheticTaint.tainted))
         return Response.ok(result.toResponse()).build()
     }
 
@@ -63,6 +71,14 @@ class FraudResource {
         val rows = scoreFraud.reviewQueue("REVIEW", limit)
         return Response.ok(rows).build()
     }
+
+    @GET
+    @Path("/mcp-proposals/shadow-summary")
+    @RolesAllowed("ROLE_COMPLIANCE", "ROLE_OPERATOR", "ROLE_ADMIN")
+    @Authorize(action = "fraud.review.read")
+    @Operation(summary = "Aggregate MCP proposal shadow observations; synthetic traffic excluded")
+    suspend fun mcpShadowSummary(@QueryParam("windowHours") @DefaultValue("24") windowHours: Int): Response =
+        Response.ok(scoreFraud.mcpShadowSummary(windowHours)).build()
 }
 
 data class ScoreFraudRequest(
@@ -76,9 +92,12 @@ data class ScoreFraudRequest(
     val counterparty: CounterpartyWire? = null,
     val initiationMode: String? = null,
     val channel: String? = null,
+    val origin: String? = null,
+    val originClientId: String? = null,
+    val proposalAgeSeconds: Long? = null,
 )
 
-/**
+/*
  * Reject a malformed scoring request at the HTTP boundary, as a 400.
  *
  * Nothing validated `currency` before this, and Jackson **coerces** a JSON scalar of the wrong type
@@ -97,12 +116,13 @@ data class ScoreFraudRequest(
  * The bound is the *storage* contract, so it cannot silently drift back: `currency` must be exactly
  * the three upper-case letters ISO 4217 defines and the column holds.
  */
+
 /** The payee account on the wire. Personal data: never logged; fraud-service keys it on arrival. */
 data class CounterpartyWire(val scheme: String? = null, val value: String? = null) {
     override fun toString(): String = "CounterpartyWire(scheme=$scheme, value=<redacted>)"
 }
 
-private fun ScoreFraudRequest.validate() {
+internal fun ScoreFraudRequest.validated() {
     require(currency.matches(ISO_4217)) { "currency must be a 3-letter ISO 4217 code" }
     require(rail.isNotBlank()) { "rail is required" }
     counterparty?.let { cp ->
@@ -120,15 +140,32 @@ private fun ScoreFraudRequest.validate() {
     require(channel == null || InitiationChannel.entries.any { it.name == channel }) {
         "channel must be one of ${InitiationChannel.entries}"
     }
+    require(origin == null || InstructionOrigin.entries.any { it.name == origin }) {
+        "origin must be one of ${InstructionOrigin.entries}"
+    }
+    FraudRiskEvidence(
+        channel = channel?.let(InitiationChannel::valueOf),
+        origin = origin?.let(InstructionOrigin::valueOf),
+        originClientId = originClientId,
+        proposalAgeSeconds = proposalAgeSeconds,
+    )
 }
 
 private val ISO_4217 = Regex("^[A-Z]{3}$")
 
 private const val MAX_COUNTERPARTY_LENGTH = 64
 
-data class ScoreFraudResponse(val verdict: String, val score: Int, val reasons: List<String>, val ruleVersion: String)
+data class ScoreFraudResponse(
+    val verdict: String,
+    val score: Int,
+    val reasons: List<String>,
+    val ruleVersion: String,
+    val mcpShadow: McpShadowResponse? = null,
+)
 
-private fun ScoreFraudRequest.toDomain() = ScoreRequest(
+data class McpShadowResponse(val verdict: String, val score: Int, val reasons: List<String>, val modelVersion: String)
+
+internal fun ScoreFraudRequest.toDomain(synthetic: Boolean) = ScoreRequest(
     amount = amount,
     currency = currency,
     rail = rail,
@@ -139,6 +176,13 @@ private fun ScoreFraudRequest.toDomain() = ScoreRequest(
     },
     initiationMode = initiationMode?.let(InitiationMode::valueOf),
     channel = channel?.let(InitiationChannel::valueOf),
+    evidence = FraudRiskEvidence(
+        channel = channel?.let(InitiationChannel::valueOf),
+        origin = origin?.let(InstructionOrigin::valueOf),
+        originClientId = originClientId,
+        proposalAgeSeconds = proposalAgeSeconds,
+    ),
+    synthetic = synthetic,
 )
 
 internal fun FraudScore.toResponse(): ScoreFraudResponse {
@@ -150,5 +194,13 @@ internal fun FraudScore.toResponse(): ScoreFraudResponse {
         score = score,
         reasons = reasons,
         ruleVersion = ruleVersion,
+        mcpShadow = mcpShadow?.toResponse(),
     )
 }
+
+private fun McpShadowAssessment.toResponse() = McpShadowResponse(
+    verdict = verdict.name,
+    score = score,
+    reasons = reasons.map { it.name },
+    modelVersion = modelVersion,
+)

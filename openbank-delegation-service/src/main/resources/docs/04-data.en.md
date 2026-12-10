@@ -173,16 +173,20 @@ MCP grant resolution can return the personal account type and, on a separate exp
 
 For bank-hosted ChatGPT and Claude connections, account selection accepts the payment proposal capability only when the OAuth request explicitly includes `mcp:payment:propose`. This also applies when the request is bound to a DPoP key.
 
-## Absolute hosted balance consent
+## Absolute hosted consent
 
-When explicitly enabled, the V2 issuer can activate a 90-day consent for either dedicated
-bank-hosted adapter after the same consumed SCA and verified account ownership checks.
-Delegation requires the dedicated scope in the approved request, its DPoP key and a selection
-containing only balance grants. The connection and its account grants commit with the same
-absolute deadline. The issuer reads back the activation and expiry timestamps in the
-`grantLifetime` receipt. Expired and revoked connections cannot attest an active family.
-Keep `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` off until the independent bank
-credential issuer and rotation path are available.
+With independent consent enabled, the issuer can activate either profile for a bank-hosted
+adapter after checking account ownership and consuming the native SCA challenge. The
+read-only profile grants balance access on the selected accounts. For the combined
+profile, every selected account must allow balance access and at least one must allow
+payment proposals. Access to account details and permission to propose a payment are
+granted individually on each account. Each payment needs a separate signature in the app.
+
+Delegation returns the signed profile's activation and fixed 90-day end in `grantLifetime`.
+New families expire after 30 days without a successful refresh. Each rotation preserves
+the original absolute end, including after logout from the mobile app. Existing independent
+balance-only families retain their original deadline and permissions. Revocation prevents
+renewal. Keep independent consent disabled until the issuer, adapter and app are ready.
 
 ## Active customer MCP grants
 
@@ -226,6 +230,38 @@ record, and a committed decision always has one.
   amount or reference, because the hash already binds them.
 - **Use.** A record's chain position (`producer`, `seq`, `hash`) is what an ADR-0401 approval
   receipt signs.
+
+## Signed approval receipts
+
+An approval also writes a `PENDING` row in `delegation_approval_receipts`, in the same
+transaction (Flyway V62, ADR-0401 D3). The row holds the statement to sign:
+
+- receipt id, proposal id and instruction hash
+- MCP client id and grant id
+- approval time
+- the approval's own audit-chain position (`audit_producer`, `audit_seq`, `audit_hash`)
+
+A scheduled signer signs each receipt after the approval commits and moves it to `SIGNED`. The
+receipts table is its own work queue: rows are leased with `FOR UPDATE SKIP LOCKED`, and each row
+has its own backoff, so there is no outbox table and no dispatcher cutover.
+
+- **Format.** The signature is ES256 over `openbank.mcp.proposal.receipt.v1`, a `0x00` byte, and
+  the RFC 8785 JCS form of the body. It is stored as JOSE `r || s`. The row stores the exact
+  signed body, and the signer emits `PaymentProposalReceiptSigned`. Before storing, the signer
+  verifies the new signature under the published key. Only a receipt whose proposal was approved
+  is ever signed. `signed_at` comes from the database clock and is operational metadata, not
+  evidence: it is not in the signed body.
+- **Failure.** A signing failure never affects the approval. Lag shows on
+  `openbank_delegation_receipt_oldest_pending_age_seconds` and
+  `openbank_delegation_receipt_stuck{reason}`.
+- **Signer.** `openbank.delegation.receipt.signer` selects it. `local` is a throwaway key for dev
+  and test only. `kms` is the managed key and needs only `kms-key-id`: the `kid` is derived from
+  the key's own public key and cannot be configured. `none`, the production default until a key
+  is configured, signs nothing, so receipts stay `PENDING` under reason `signer_unconfigured`.
+  Approvals are never blocked by it: the approval only writes the receipt row.
+- **Cutover.** Receipts exist from the V62 deploy onward. A proposal approved before V62 has no
+  receipt row, and none is created for it retroactively, so "every approval gets a receipt"
+  holds for approvals made after the deploy.
 
 ## MCP connection activity (V53, #16650)
 

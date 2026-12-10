@@ -22,6 +22,7 @@ import com.openbank.mcp.infrastructure.customer.CustomerGrantCache
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools
 import com.openbank.mcp.infrastructure.customer.GrantKey
 import com.openbank.mcp.infrastructure.customer.GrantLookupUnavailable
+import com.openbank.mcp.infrastructure.customer.SharedStoreUnavailableException
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
 import jakarta.json.JsonString
 import jakarta.ws.rs.core.Response
@@ -110,37 +111,25 @@ internal class McpCustomerBranch(
      */
     private val throttles = object : CustomerChannelAdmission.Throttles {
         // With a shared store configured the local limiter is never consulted, not even as a fallback:
-        // a shared-store failure throws (503), it does not degrade to per-pod budgets.
-        override suspend fun proofKey(thumbprint: String) = metered(
-            if (shared != null) {
-                shared.proofKey(thumbprint)
-            } else {
-                reason(deps.limiter.check(CustomerChannelAdmission.proofKeyThrottleKey(thumbprint)))
-            },
-        )
+        // a shared-store failure throws (503 + Retry-After), it does not degrade to per-pod budgets. A
+        // limiter-store failure on the local path throws the same way (see metered).
+        override suspend fun proofKey(thumbprint: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.proofKey(thumbprint))
+        } else {
+            deps.metrics.metered(deps.limiter.check(CustomerChannelAdmission.proofKeyThrottleKey(thumbprint)))
+        }
 
-        override suspend fun client(clientId: String) = metered(
-            if (shared != null) {
-                shared.client(clientId)
-            } else {
-                reason(deps.limiter.checkShared(CustomerChannelAdmission.clientThrottleKey(clientId)))
-            },
-        )
+        override suspend fun client(clientId: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.client(clientId))
+        } else {
+            deps.metrics.metered(deps.limiter.checkShared(CustomerChannelAdmission.clientThrottleKey(clientId)))
+        }
 
-        override suspend fun subject(subject: String, clientId: String) = metered(
-            if (shared != null) {
-                shared.subject(subject, clientId)
-            } else {
-                reason(deps.limiter.check(CustomerChannelAdmission.throttleKey(subject, clientId)))
-            },
-        )
-    }
-
-    private fun metered(reason: String?): String? = reason?.also {
-        deps.metrics.requestThrottled(
-            McpMetricsPort.ThrottleSurface.TOOLS_CALL,
-            McpMetricsPort.ThrottleCaller.AUTHENTICATED,
-        )
+        override suspend fun subject(subject: String, clientId: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.subject(subject, clientId))
+        } else {
+            deps.metrics.metered(deps.limiter.check(CustomerChannelAdmission.throttleKey(subject, clientId)))
+        }
     }
 
     /**
@@ -157,13 +146,15 @@ internal class McpCustomerBranch(
         val builder = Response.status(outcome.status)
         outcome.challenge?.let { builder.header(WWW_AUTHENTICATE, it) }
         outcome.resourceNonce?.let { builder.header("DPoP-Nonce", it) }
+        // A store outage is transient: tell the client when to come back (one breaker pause).
+        if (outcome.status == STATUS_UNAVAILABLE) builder.header("Retry-After", RETRY_AFTER_SECONDS)
         return builder.build()
     }
 
     private sealed interface Grants {
         data class Known(val key: GrantKey, val grants: List<CustomerGrant>) : Grants
 
-        data class Unknown(val reason: String, val decision: McpCallAuditor.Decision) : Grants
+        data class Unknown(val reason: String, val decision: McpCallAuditor.Decision, val party: UUID?) : Grants
     }
 
     /**
@@ -178,13 +169,13 @@ internal class McpCustomerBranch(
             else -> null
         }
         val party = claim?.takeIf { UUID_SHAPE.matches(it) }?.let(UUID::fromString)
-            ?: return Grants.Unknown("token carries no party_id", McpCallAuditor.Decision.DENY)
+            ?: return Grants.Unknown("token carries no party_id", McpCallAuditor.Decision.DENY, party = null)
         val key = GrantKey(party, outcome.client.clientId, outcome.keyThumbprint, outcome.connectionId)
         return try {
             Grants.Known(key, deps.grantCache.grants(key, includeAccountTypes))
         } catch (e: GrantLookupUnavailable) {
             log.warnf("customer grant lookup unavailable: %s", e.message)
-            Grants.Unknown(LOOKUP_UNAVAILABLE, UNAVAILABLE)
+            Grants.Unknown(LOOKUP_UNAVAILABLE, UNAVAILABLE, party)
         }
     }
 
@@ -213,7 +204,7 @@ internal class McpCustomerBranch(
         val args = params.path("arguments")
         val known = grants as? Grants.Known ?: run {
             val unknown = grants as Grants.Unknown
-            deps.recordToolCall(tool, unknown.decision, outcome.client.clientId, startedAt)
+            deps.recordUnresolvedCall(tool, unknown.decision, outcome.client.clientId, unknown.party, startedAt)
             audit(ctx.agentId, tool, params, unknown.reason, ctx.actChain, decision = unknown.decision)
             return toolError(id, AUTHZ_UNAVAILABLE)
         }
@@ -229,7 +220,14 @@ internal class McpCustomerBranch(
             resourceProof = resourceProof,
         )
         val result = deps.tools.call(tool, args, caller, known.grants)
-        deps.recordToolCall(tool, result.auditDecision(), outcome.client.clientId, startedAt)
+        deps.recordDecidedCall(
+            tool,
+            result,
+            result.auditDecision(),
+            outcome.client.clientId,
+            known.key.partyId,
+            startedAt,
+        )
         deps.recordActivity(known.key, tool, result)
         return respond(result, known.key, ctx, tool, params, id)
     }
@@ -282,7 +280,7 @@ internal class McpCustomerBranch(
 
     private fun list(ctx: ConsentContext, grants: Grants, id: JsonNode, observation: McpRequestObservation): Response {
         val offered = (grants as? Grants.Known)?.let {
-            deps.tools.list(it.grants, it.key.connectionId != null, it.key.keyThumbprint == null)
+            deps.tools.list(it.grants, it.key.connectionId != null)
         }.orEmpty()
         val reason = when {
             grants is Grants.Unknown -> grants.reason
@@ -347,6 +345,10 @@ internal class McpCustomerBranch(
     }
 
     private companion object {
+        const val STATUS_UNAVAILABLE = 503
+
+        /** One brownout-breaker pause ([com.openbank.mcp.infrastructure.ratelimit.ValkeyRateLimitWindows]). */
+        const val RETRY_AFTER_SECONDS = "5"
         const val WWW_AUTHENTICATE = "WWW-Authenticate"
         const val TOOLS_CALL = "tools/call"
         const val UNKNOWN = "unknown"
@@ -411,3 +413,25 @@ private fun sessionOf(jwt: JsonWebToken): String? {
     }
     return session?.takeIf(SESSION_SHAPE::matches)
 }
+
+/**
+ * Meters a local-limiter refusal by its [McpRateLimiter.Outcome], never by its text. A limiter-store
+ * failure ([McpRateLimiter.Outcome.UNAVAILABLE]) is NOT a caller over budget: it throws
+ * [SharedStoreUnavailableException], which admission answers 503 with `Retry-After` (never a 429 a
+ * client would read as "you are over budget"). The limiter meters it as `rate_limit_store_unavailable`.
+ */
+private fun McpMetricsPort.metered(outcome: McpRateLimiter.Outcome): String? {
+    if (outcome == McpRateLimiter.Outcome.UNAVAILABLE) {
+        throw SharedStoreUnavailableException("rate-limit store unavailable")
+    }
+    if (outcome != McpRateLimiter.Outcome.ALLOWED) meterThrottled()
+    return reason(outcome)
+}
+
+/** The customer shared store's refusals are always over budget: its failures throw (503) instead. */
+private fun McpMetricsPort.meteredRefusal(reason: String?): String? = reason?.also { meterThrottled() }
+
+private fun McpMetricsPort.meterThrottled() = requestThrottled(
+    McpMetricsPort.ThrottleSurface.TOOLS_CALL,
+    McpMetricsPort.ThrottleCaller.AUTHENTICATED,
+)

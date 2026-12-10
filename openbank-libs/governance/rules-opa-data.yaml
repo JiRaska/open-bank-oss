@@ -402,6 +402,19 @@ four_eyes:
       - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
       - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
 
+step_up:
+  gate: step-up-actions
+  enforced: advisory
+  target_enforce_date: "2027-03-31"   # ADR-0399; enforce the checker with the policy flip, after the admin-ui re-auth slice
+  ci_producer: ".github/scripts/check-step-up-actions.py"
+  enforce: false
+  max_age_seconds: 300
+  acr: passkey-stepup
+  actions:
+    - catalog.publish-ir               # ADR-0352 §7 / ADR-0399 D1. Market activation joins when it exists.
+    - balance.legal.release.request    # ADR-0397 maker; shadow only until staff re-authentication is ready.
+    - balance.legal.release.approve    # ADR-0397 checker; shadow only until staff re-authentication is ready.
+
 feature_flags:
   # Disabling any of these via a flag flip is never permitted — they guard SCA (ADR-0021),
   # sanctions/AML screening (ADR-0032) and the fail-closed payment gate.
@@ -635,6 +648,16 @@ authz:
     ROLE_SUPERVISOR:
       grant:
         - balance.overdraftLimit
+    # ADR-0397: maker/checker release of a permitted legal debit that never booked. These are the
+    # only legal grants: integration apply/authorize and Ledger inspection/permit/revocation stay
+    # ungranted until their verified callers are provisioned. Base rest.rego excludes machines
+    # from matrix grants and balance_rest_ext.rego adds an explicit machine veto.
+    ROLE_LEGAL_SUPERVISOR:
+      grant:
+        - balance.legal.release.request
+    ROLE_LEGAL_APPROVER:
+      grant:
+        - balance.legal.release.approve
     ROLE_LENDING_OFFICER:
       grant:
         - lending.create

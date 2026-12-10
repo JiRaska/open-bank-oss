@@ -101,8 +101,12 @@ class McpConnectDefaultMandateIT {
         family: String,
         connection: UUID,
     ) {
-        // A replayed activation activates nothing, so it creates no second mandate or event.
-        requests.activate(stage, family, null)
+        val activationEvents = "SELECT count(*) FROM delegation_outbox o JOIN delegation_grants g " +
+            "ON g.id = o.aggregate_id WHERE g.mcp_connection_id = $1 AND o.event_type = 'McpClientGrantActivated'"
+        assertThat(count(activationEvents, connection)).isEqualTo(2)
+        // The retry returns the original receipt and does not create any event.
+        assertThat(requests.activate(stage, family, null)?.connectionId).isEqualTo(connection)
+        assertThat(count(activationEvents, connection)).isEqualTo(2)
         assertThat(
             count(
                 "SELECT count(*) FROM mcp_spending_mandates m JOIN delegation_grants g ON g.id = m.grant_id " +

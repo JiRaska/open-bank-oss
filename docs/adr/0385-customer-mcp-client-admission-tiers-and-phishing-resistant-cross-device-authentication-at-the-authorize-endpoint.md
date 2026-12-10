@@ -145,7 +145,10 @@ confirm a context-linked SCA challenge in the bank app before a code is issued.
 **Tier H — hosted confidential client**
 - Admitted only with a fixed HTTPS redirect on an allowlisted host, and with client
   authentication at **both** the token and refresh endpoints.
-- **Default: `private_key_jwt`** against an allowlisted JWKS URL whose key-set hash is pinned.
+- **Default: `private_key_jwt`** against a key set pinned **by content** (amended 2026-12-02, #16666;
+  see "D1 amendment" below). The key set is committed under
+  `openbank-mcp-service/src/main/resources/mcp-clients/`, its sha256 is declared in
+  `mcp-client-allowlist.yaml`, and the realm receives it inline (`use.jwks.string`).
 - **mTLS (RFC 8705)** where the platform offers it. The token then carries `cnf.x5t#S256`. This
   depends on ADR-0320 P2 (unbuilt) and on the edge forwarding a verified client certificate.
   Until both exist, mTLS is not offered.
@@ -161,6 +164,39 @@ confirm a context-linked SCA challenge in the bank app before a code is issued.
 - **Grant key.** Tier H grants without a `jkt` are keyed `(party, azp)`.
 - **Rotation keeps grants.** Rotating the client key or secret does not invalidate existing
   grants. A rotation test proves it.
+
+**D1 amendment (2026-12-02, #16666): inline, content-pinned JWKS**
+- This amendment replaces the original wording, "an allowlisted JWKS URL whose key-set hash is
+  pinned". #16664 delivered an inline key set instead, and this records that as the decision.
+- **The default is an inline key set.** The authorization server never fetches client keys.
+  Changing a key set is a reviewed diff in this repository: the committed file, its declared
+  sha256 and the generated realm client move together.
+- **A JWKS URL fetch is not permitted for a Tier H client.** Two reasons:
+  - A fetched key set can change between two reviews, so a pin on a URL can only detect drift
+    after the fact; it cannot prevent it.
+  - A fetch adds an egress path from the authorization server, and the inline key set needs none.
+
+  A platform that publishes only a URL is handled by a person. They fetch the key set, review it
+  and commit it, and the pin is the content they reviewed.
+- **Rotation is a two-key swap**, and no grant is invalidated:
+  1. Commit a key set holding both the old and the new key, then deploy it to the realm.
+  2. The platform switches to signing with the new key.
+  3. Commit a key set holding only the new key, then deploy it.
+
+  Refresh tokens are bound to the client, not to the key that signed the assertion that obtained
+  them. A grant issued under the old key therefore still refreshes once the client authenticates
+  with the new key. The procedure, including the realm import and the live-realm update, is
+  `docs/runbooks/0037-mcp-client-key-rotation.md`.
+- **Alternatives:**
+  - *JWKS URL with the hash pinned at the authorization server.* Rejected. Keycloak has no native
+    pin on a fetched set, and an extension that pins one would refuse every rotation until a
+    re-pin, which is the inline model with an extra network dependency.
+  - *JWKS URL with no pin.* Rejected. A compromised vendor endpoint could then mint client
+    assertions.
+- **Enforcement:** the enforced `mcp-client-realm-parity` gate already refuses `use.jwks.url` and
+  a sha256 that does not match the committed file. The rotation property is
+  `test_tier_h_key_rotation_keeps_grants` in `openbank-infra/e2e/keycloak_mcp_client_admission_test.py`,
+  run by the `Keycloak MCP client admission` workflow.
 
 **Tier L — local public client**
 - DPoP is required. A Tier L `azp` presenting a token without `cnf.jkt`, or without a valid
@@ -209,9 +245,28 @@ confirm a context-linked SCA challenge in the bank app before a code is issued.
      advertises the adapter as its sole authorization server. The existing `/customer/mcp`
      resource continues to advertise the bank issuer and validate bank tokens. The adapter
      uses that existing resource for its internal DPoP-bound requests.
-   - The adapter's OAuth metadata (RFC 8414) advertises `mcp:balance:read` as the pilot
-     scope. On discovery and dispatch, the scope permits only `list_accounts` and
-     `get_balance` for accounts approved in the app. The internal Keycloak flow uses `openid`.
+   - **Hosted consent duration and permission profiles (proposed).** The external scopes are
+     `mcp:balance:read` and, when explicitly requested, `mcp:payment:propose`. The app shows
+     the requested permissions per account before the customer signs. With independent
+     consent enabled, the bank admits these exact DPoP-bound profiles for its named adapters:
+
+     | Bank-side scopes including `openid` | Signed lifecycle | Account selection |
+     | --- | --- | --- |
+     | `openid mcp:hosted:read:90d` | `hosted_read_90d` | Balance access on every selected account. |
+     | `openid mcp:hosted:read-propose:90d mcp:payment:propose` | `hosted_read_propose_90d` | Balance access on every selected account. Account details and payment proposals require explicit selection on each account. At least one account must allow proposals. |
+
+     Each new family has one absolute end, 90 days after activation following native SCA.
+     Signing out of the banking app does not end it. The bank issues access credentials for
+     at most five minutes and expires the refresh family after 30 days without a successful
+     rotation, or at the original 90-day end, whichever comes first. The signed
+     `openbank_mcp_grant_idle_seconds` claim identifies this policy on both credentials.
+     Revocation blocks renewal. The two-key client rotation in D1 leaves the signed profile and
+     account capabilities unchanged; both hosted E2E profiles exercise it after mobile logout.
+     Previously issued independent balance-only families without
+     the idle claim keep their original deadline and permissions. Adding proposal access
+     requires a new signed consent. Creating a proposal moves no money. Every payment still
+     requires its own transaction-bound SCA signature in the OpenBank app.
+     Rollout remains gated on issuer, authority, adapter and native disclosure verification.
 2. **A fresh passkey in the browser that started the flow.**
    - Every MCP client is bound per client to a dedicated authentication flow override with
      **no `auth-cookie` alternative**. That binding is the control.
@@ -458,6 +513,11 @@ the release checks.
 - Tier L `azp` without `cnf.jkt`, or without a proof → 401 (IT).
 - Bearer token on a grant that has a `jkt` → 401.
 - Tier H refresh without client authentication → `invalid_client`; with it → OK (local Keycloak).
+- Tier H two-key rotation (#16666): a grant issued under the old key refreshes with the new key,
+  and once the old key is removed an assertion signed with it is `invalid_client`
+  (`test_tier_h_key_rotation_keeps_grants`, local Keycloak).
+- `python3 .github/scripts/check-mcp-client-realm-parity.py` exits 0, and its self-test case
+  "Tier H jwks.url instead of pinned inline key set flagged" passes.
 - Rotated refresh token reused (confidential client) → the family is revoked.
 - Rotating the client key or secret → existing grants still refresh.
 - Realm assertion over `customers-realm-template.json`, for every MCP client: no direct grant,

@@ -975,9 +975,56 @@ caller, endpoint, data or privilege. Residual risk: a lock held longer than the 
 repeated failed passes; no success is recorded, so the existing liveness alert fires. Rollback:
 revert the change.
 
+### Branch lending journal
+
+Ledger resolves the optional establishment against its branch book register. Only the named Lending
+client can supply the dimension for a disbursement. The journal and both lines commit with the
+idempotency receipt. A replay with a different book or different financial terms conflicts, and a
+reversal retains the book. Uncategorized historical entries retain their original attribution.
+
+### ADR-0380 B2 projection evidence
+
+The branch dimension in emitted/replayed events is derived from the immutable journal, never the caller's next
+request or a mutable profile. The read-only branch snapshot uses the existing ledger.read authorization and
+refuses an ambiguous multi-bank legacy scope. Branch register identity is immutable. This control detects wrong
+allocation together with the independent account-context projection, including when the bank total balances.
+
+## ADR-0380 B2: attributed cash and inter-branch clearing
+
+The downstream Transaction writer (PR #17055) pins the authoritative account contexts before starting its payment workflow. A known branch cannot be paired with an unknown account or another bank. The new Account reader uses the named Transaction M2M client; its OPA grant is read-only and the adapter exposes only the id and booking context. Recovered activities use the stored route. Branch FX and transfers to unattributed legacy/home accounts fail closed pending their own route evidence.
+
+Only the named Transaction principal can call the Ledger branch-payment endpoint. A durable key binds the bank, both account/book legs, dates, currency, amount, actor and synthetic origin. A row lock serialises competing retries; both journals, booked events and receipt commit in one transaction. A failed second book leaves neither money nor receipt. Receipt bindings and final journal ids are immutable. Ledger book registration rejects another bank. Existing journal reversals preserve book provenance; a historical one-sided clearing reversal recorded below the protected API creates a detectable reconciliation break.
+
+Independent reconciliation checks every book and bank, native-currency clearing positions and each payment pair's elimination; opposite corrupt pairs cannot hide in the bank net. Synthetic journals are excluded from BUSINESS controls. Reader/schema deployment precedes writers, no historic attribution is inferred, existing projection and branch launch restrictions remain. Rollback stops new writers and retains contexts, receipts, journals and evidence.
+
+The downstream branch workflow (PR #17055) is a new Temporal type: dispatch is asynchronous and recoverable from a persisted pending row. Its holds do not expire during an uncertain posting; hold/post/complete retries remain durable. This deliberately retains the reservation while operational stuck-saga controls report an unresolved operation, rather than returning funds that Ledger may already have booked.
+
+Ledger accepts a synthetic-origin claim from the named Transaction client only on the dedicated `/api/v1/journals/branch-payments/synthetic` resource method. The matched-method grant requires a verified service-account JWT, and the handler rejects an absent trust decision. The service-wide ledger-seed allowlist stays unchanged. Ordinary journal routes continue to classify Transaction postings as business. HTTP tests cover both trusted carriers, ordinary journal classification and origin-bound replay. Rollback: remove the matched-method grant, which makes the dedicated Transaction synthetic path refuse the claim.
+
+ADR-0380 B2 clearing control traverses the full reversal chain of each receipt journal at the requested entry-date cutoff. It cannot net a broken payment against another operation. The generic journal reversal refuses either leg on the inter-branch clearing GL with HTTP 409 before any journal or outbox write. The downstream Transaction corrections (PR #17055) post both counterpayment legs through the original atomic receipt mechanism. PostgreSQL reconciliation tests seed historical one-sided reversals below the protected API to verify pair elimination and date cutoffs.
+
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## Reporting attribution rollout — #16356
+
+A forged or incorrect company, approved context version, operating mode or branch on a
+journal can produce a balanced report for the wrong accounting perimeter. The new
+attribution shape is all-or-none, requires a branch identifier exactly for BRANCH,
+and is retained on reversal and through journal persistence. V51 expands existing
+rows with unknown attribution and preserves the posted-row immutability guard.
+
+The initial rollout keeps attributed posting disabled. Source authorization and the
+trusted admission producer must be verified before enabling it. A structurally valid
+context alone does not establish approval or ownership of that context.
+
+A reporting replay can also exhaust operational CPU, storage or connection budgets.
+The pilot consumes a staged immutable export on an isolated worker with independent
+storage. The source producer checks the approved manifest digest, scope controls,
+sequence completeness and double-entry totals before publishing snapshots. The
+three-million-customer drills remain diagnostic evidence because customer failures
+persisted, including in a control without a reporting worker.
 
 ## 2026-12-02 — Restriction posting fence wired to a production enrolment path (ADR-0397 D2, #16324)
 
@@ -995,13 +1042,17 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
   revision, the transaction, the exact posting intent (both legs, dates, amounts; for a reversal,
   the original journal id) and is consumed once per transaction and direction. Any restriction
   change advances the account revision and invalidates open permits. The revocation-vs-posting race
-  is serialised by the shared lock (`LedgerRestrictionFenceIT`).
+  is serialised by a separate per-account revocation advisory lock: postings take it SHARED and
+  revocation EXCLUSIVE before taking the restriction lock (`LedgerPermitRevocationEnforcementOffIT`).
 - **Stricter wins.** A non-legal FULL or PENDING restriction refuses the debit even when a permit
   exists. Non-legal LIMITED holds are Balance encumbrances and are not enforced here; the ledger
   does no amount arithmetic.
-- **Fail closed, scoped.** Only enrolled accounts can be blocked. An unenrolled account costs one
-  primary-key lookup and takes no lock (proved by posting while the lock is held elsewhere). There
-  is no remote read, so an outage cannot freeze unrestricted customers.
+- **Fail closed, scoped.** Ordinary restriction state blocks only enrolled accounts. A revocation
+  tombstone is checked for every debited account/currency/transaction, irrespective of enrolment
+  or the legal-enforcement flag; a released forward posting is refused, while reversals remain
+  exempt. An unenrolled debit therefore costs revocation and enrolment lookups plus the SHARED
+  revocation advisory lock, but takes no restriction lock. There is no remote read, so an outage
+  cannot freeze unrestricted customers.
 - **Repudiation.** Restriction and account rows reject DELETE and non-advancing UPDATE by trigger;
   RELEASE rows are tombstones; permits keep verification, reservation and actor references.
 - **Information disclosure (tipping-off, need-to-know).** The ledger stores `source` (it decides
@@ -1029,10 +1080,59 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
   restriction acknowledgements; splitting the event onto its own topic is the follow-up if that
   becomes necessary.
 - **Protected funds (ADR-0397, §304b o.s.ř.).** `openbank.ledger.restriction.legal-enforcement-enabled`
-  ships `false`: a LEGAL restriction is projected but blocks nothing until Balance-funded permit
-  issuance exists, because without a production issuer it would also stop unseizable funds.
-  Non-legal FULL/PENDING blocks are enforced regardless. Proved both ways by
+  ships `false`: a LEGAL restriction is projected but the ordinary permit requirement stays off
+  until Balance's protected-funds arithmetic, maker/checker caller and dedicated machine identity
+  are delivered. Non-legal FULL/PENDING blocks are enforced regardless. Proved both ways by
   `LedgerRestrictionLegalEnforcementOffIT` (default) and `LedgerRestrictionFenceIT` (flag on).
-- **Residual.** The permit issuer has no production caller yet (Balance-funded issuance, PR 5);
-  the flag above must stay off until it does. The endpoint pushes into the ledger rather than reading ADR-0397's account-service compacted
-  projection; non-legal backstop sources must move to that topic with a freshness watermark.
+- **Residual.** The permit endpoints have no production OPA grants, and no Balance caller is in
+  this slice. The flag above must stay off until that follow-up is live. The endpoint pushes into
+  the ledger rather than reading ADR-0397's account-service compacted projection; non-legal
+  backstop sources must move to that topic with a freshness watermark.
+
+## 2026-12-08 — Restriction permit REST contract and revocation evidence (ADR-0397 D2, #16324)
+
+New default-denied inbound edges are `GET /api/v1/ledger/restrictions/accounts/{accountId}`
+(`ledger.restriction.inspect`), `POST /api/v1/ledger/restrictions/permits`
+(`ledger.restriction.permit`) and `POST /api/v1/ledger/restrictions/permits/{transactionId}/revocation`
+(`ledger.restriction.revoke`), all behind `ROLE_API`. None has a production OPA allow reason. The
+future grant must name a dedicated Balance identity, not the shared service client. These endpoints
+do not deliver Balance's protected-funds arithmetic or maker/checker caller, and legal enforcement
+remains `false`.
+
+- **Elevation.** Permit issuance accepts a reservation and verification reference but performs no
+  protected-funds arithmetic; it checks the current account revision, no PENDING restriction, one
+  net debited pocket and the exact amount and posting intent. Under the same restriction lock, a
+  forward permit also requires the absence of a revocation tombstone: neither a NONE nor a REVOKED
+  release can be reauthorized, even at a newer account revision. Reversal permits skip that
+  forward-release lookup. Idempotent replay compares the stored `valid_until` at PostgreSQL
+  microsecond precision; a changed expiry is refused and an expired permit cannot be revived by a
+  future-expiry replay. This is why an identity-scoped OPA grant is a prerequisite to activation,
+  not a substitute for the Balance follow-up.
+- **Tampering / repudiation (V55).** Revocation takes the account's EXCLUSIVE revocation advisory
+  lock, then its restriction lock, and answers BOOKED from the journal before changing a permit.
+  Otherwise it sets `revoked_at` only on expired, unconsumed forward permits. A CHECK and trigger
+  make claim and revoke mutually exclusive one-way transitions. REVOKED and NONE insert an
+  immutable `ledger_restriction_revocation` tombstone; UPDATE and DELETE are refused.
+- **Race and enforcement-off safety.** Every debited account takes the corresponding SHARED
+  revocation lock in sorted order before the tombstone lookup. Revocation therefore waits for an
+  in-flight posting before reading the journal, and every later forward posting sees the release.
+  The check runs even on never-enrolled accounts and with legal enforcement off; reversals are
+  exempt. `LedgerProtectedAmountPermitIT` and `LedgerPermitRevocationEnforcementOffIT` cover the
+  permit lifecycle, enforcement-off journal-first outcome, never-enrolled tombstone, lock race,
+  FX currency matching and stale/mismatched permits through real REST and PostgreSQL.
+- **Information disclosure.** Account inspection returns only enrolment and revision, never
+  restriction terms, source or reason. Permit and revocation responses carry the supplied ids,
+  issuance flag or closed outcome vocabulary, not customer balances or legal reasons.
+- **Rollback.** Stop calling the new endpoints but retain the revocation-aware posting fence and
+  V55's `revoked_at` column and tombstones as evidence. A pre-V55 application fence does not read
+  the tombstones and is not a supported rollback target after any tombstone exists. Dropping either
+  schema object while rows remain could allow a released debit to book again. A full application
+  rollback with tombstones requires a separately reviewed database-enforced compatibility control;
+  reverting only the application wiring is unsafe. No existing permit or restriction row is deleted.
+
+
+## 2026-12-08 — ADR-0355 transaction worker environment preparation
+
+Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For ledger-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied ledger references.
+
+The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.

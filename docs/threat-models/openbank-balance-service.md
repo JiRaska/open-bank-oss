@@ -557,6 +557,26 @@ traffic rather than widening it.
 
 The network policy now admits the `tax-reporting` namespace, and tax-reporting-service's manifest names `BALANCE_SERVICE_URL=http://balance-service.balances.svc:8103`. The read is the CRS/FATCA statement `asOf` balance under `service-account-openbank-tax-reporting` (ROLE_API), already admitted in `balance_rest_ext.rego`. **Residual risk, accepted and tracked:** balance-service has no private-CA mTLS listener, so this hop carries the bearer token in plaintext inside the cluster, like its five existing callers (customer-edge, agent, mcp, statements, payments). The new line is declared as V9.1 debt in `.github/asvs-l3-baseline.txt`. Retiring it means adding an 8443 client-auth-required, bearer-only listener (#16075). Mitigations in the meantime: the namespace-scoped ingress allow-list, an OPA decision pinned to the principal id, and a short-lived Keycloak token. A replayed token only reaches the reporting read it was issued for.
 
+### ADR-0380 B2 branch attribution
+
+Trust only AccountCreated's context from the existing ACL-protected account topic. A journal cannot select an
+account's branch. Validate context before dedup and cover release; reject changed replay facts. Database outages
+and missing cross-topic context retain the original unacknowledged record and retry; malformed or conflicting
+business facts go to the configured per-channel DLQ. Reconcile books independently so equal/opposite wrong-book
+postings cannot hide behind a balanced bank total. Unknown history and failed/freshness-lapsed captures do not
+establish readiness. Synthetic contexts are excluded from the BUSINESS control. Context is organizational data,
+with no national identifier or customer name in the new register or report.
+
+## ADR-0380 B2: attributed cash and inter-branch clearing
+
+Transaction pins the authoritative account contexts before starting its payment workflow. A known branch cannot be paired with an unknown account or another bank. The new Account reader uses the named Transaction M2M client; its OPA grant is read-only and the adapter exposes only the id and booking context. Recovered activities use the stored route. Branch FX and transfers to unattributed legacy/home accounts fail closed pending their own route evidence.
+
+Only the named Transaction principal can call the Ledger branch-payment endpoint. A durable key binds the bank, both account/book legs, dates, currency, amount, actor and synthetic origin. A row lock serialises competing retries; both journals, booked events and receipt commit in one transaction. A failed second book leaves neither money nor receipt. Receipt bindings and final journal ids are immutable. Ledger book registration rejects another bank. Existing journal reversals preserve book provenance; a generic reversal of just one clearing side creates a detectable reconciliation break and is not an approved inter-branch reversal workflow.
+
+Independent reconciliation checks every book and bank, native-currency clearing positions and each payment pair's elimination; opposite corrupt pairs cannot hide in the bank net. Synthetic journals are excluded from BUSINESS controls. Reader/schema deployment precedes writers, no historic attribution is inferred, existing projection and branch launch restrictions remain. Rollback stops new writers and retains contexts, receipts, journals and evidence.
+
+The branch workflow is a new Temporal type: dispatch is asynchronous and recoverable from a persisted pending row. Its holds do not expire during an uncertain posting; hold/post/complete retries remain durable. This deliberately retains the reservation while operational stuck-saga controls report an unresolved operation, rather than returning funds that Ledger may already have booked.
+
 ## 2026-11-25 - Private TLS transport for MCP balance reads
 
 The shared sandbox adds a TLS 1.3 listener on TCP 8443 for MCP balance reads. The dedicated
@@ -586,3 +606,72 @@ The Delegation HTTPS listener also admits the Customer Edge workload for native 
 **Information disclosure / elevation.** `GET /api/v1/balances/{accountId}/{currency}/movements` lists the dated ledger postings (signed delta, entry date, journal entry id, transaction id) behind a pocket's booked balance. It is a diagnostic, not a statement entry source: ADR-0035 keeps statement entries on transaction-service and the booked balance as the independent control, and this read lets a checker find postings with no customer-facing transaction. It has its own OPA action, `balance.movements.read`, not `balance.read`: `balance_rest_ext.rego` grants it only to statement-service's named machine client (`service-account-openbank-statement`, ROLE_API only) and to human operators/admins, and a prohibition at the allow head vetoes every other machine identity (customer-edge and the shared `openbank-services` client included) even against a role-matrix grant. `ROLE_API` remains in `@RolesAllowed` only so that the one ROLE_API-only machine passes RBAC; OPA is the identity control. Residual risk: while `AUTHZ_ENFORCE` is false somewhere, RBAC alone admits any ROLE_API caller. It is not a customer read: a request carrying `X-Customer-Party-Id` answers 404 outright and never reaches the database, instead of inheriting the "check ownership only when the header is present" rule of the existing reads (that inherited gap is tracked separately), and customer-edge composes explicit balance URLs, so it has no route here. **Denial of service:** bounded (`from`/`to` mandatory, page size coerced into 1..1000, total order on entry date then journal entry id, the row key within the filter). It cannot move money: the handler only reads `ledger_projection_event`. Rollback: remove the route.
 
 **Review follow-up (#17802).** The 404 for a missing balance row now carries the stable `code: BALANCE_ROW_ABSENT`. statement-service closes a pocket at zero only on that exact code, never on a bare 404, so a renamed route, an ownership 404 or a proxy cannot be read as "no balance". The movements read refuses `to >= today` (accounting day), so offset paging never runs over a day that is still receiving postings.
+
+## 2026-12-02 — Shared Delegation listener requests client certificates (ADR-0383 D3)
+
+The Delegation HTTPS listener balance-service calls for grant checks now *requests* a client
+certificate, and its ingress policy (`delegation-mcp-read-https-ingress`) also admits the
+mcp-service workload. Nothing changes for balance: requesting a certificate is not requiring
+one, balance's server-only TLS calls are admitted exactly as before, and the operations balance
+calls are outside the MCP-only operations covered by the pinned-certificate check.
+No new caller of balance, no new privilege, credential or event. Rollback: revert the Delegation
+change; this service needs no change in either direction.
+
+## 2026-12-08 — Protected funds and Balance-funded Ledger permits (ADR-0397)
+
+**What changed.** Balance owns legal-attachment amounts (CZ o.s.r. §§304b, 307, 309): the one-off
+protected allowance, effective-dated verified pack parameters, highest-balance account selection,
+delivery-day priority with same-day pro-rata shares, and remittance dates. The API accepts
+revisioned proceedings snapshots and authorises one exact Ledger posting. V18 retains protected
+allowances, proceedings, attached accounts and disbursements as guarded evidence rows.
+
+**Spoofing / elevation.** `balance.legal.apply` and `balance.legal.authorize` deliberately have no
+OPA grant: their legal-process and payment-initiator machine identities are not provisioned, and
+no Ledger inspection/permit/revocation grant is added here. With OPA enforced these integration
+routes stay unavailable until those identities and grants land separately. The authenticated
+principal, never a request-body field, is the recorded actor. Maker/checker release is different:
+a human `ROLE_LEGAL_SUPERVISOR` may request and a different human `ROLE_LEGAL_APPROVER` may approve.
+Those are their only new grants; base OPA excludes machines from matrix decisions and Balance also
+vetoes machines explicitly. ADR-0399 step-up remains shadow, not enforcement.
+
+**Tampering / repudiation.** Balance validates that the exact posting has the request transaction
+id, debits only the requested amount from the attached pocket, and—for a remittance—credits only
+the immutable creditor account. It stores the canonical SHA-256 and rejects changed transaction-id
+replays across pocket, currency, amount, kind, proceedings, posting or actor. Permits are rebuilt
+from stored evidence. Evidence rows cannot be deleted and status only advances.
+
+**Fail-closed concurrency and release.** Decisions run under a per-debtor advisory lock and recheck
+the balance version; RESERVING amounts close the decision/hold gap. A failed first permit request
+may void only its own new record, never a replay. A PERMITTED debit remains held after expiry until
+maker/checker approval. Ledger revocation answers from the journal first: BOOKED and OPEN leave
+the hold untouched. Only REVOKED or NONE permits release. Both outcomes leave an immutable Ledger
+revocation tombstone, so a later posting of the released transaction cannot book even if legal
+enforcement is subsequently disabled or the pocket is unenrolled. The scheduler never releases;
+it publishes `openbank_balance_legal_permit_overdue_unbooked` and logs overdue transactions.
+
+**Creditor priority and privacy.** Remittance entitlement uses the gross pocket pool (seizable now
+plus amounts already remitted), delivery-day rank and same-day pro-rata allocation, less what each
+proceedings already received here. Re-asking cannot increase a share and protected funds are never
+remitted. A second debtor on an attached pocket is refused so the per-debtor lock remains
+sufficient. Stored proceedings data is limited to ids, dates and amounts; no legal reason codes or
+creditor identities are stored.
+
+**Residual risks / activation constraints.**
+- A delivery date with no covering verified period uses the nearest verified value, including the
+  earliest verified value before the first period, and marks the allowance provisional. The gauge
+  and `BalanceLegalParameterProvisional` keep the gap visible. Once verified data arrives the sweep
+  settles upward only; V18 prevents lowering protection.
+- Highest balance is evaluated on the allowance's first use and fixed thereafter, with lowest
+  account id breaking ties. Whether statute instead fixes that choice at order delivery remains an
+  open legal question.
+- Remittance dates are calendar days, only CZK is supported, and remittance without an internal
+  creditor account is refused pending an outbound-payment design.
+- Rollback disables new Balance wiring and Ledger legal enforcement before removing callers. Keep
+  Balance evidence rows and Ledger journals, revocations and tombstones; do not rewrite history.
+
+
+## 2026-12-08 — ADR-0355 transaction worker environment preparation
+
+Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For balance-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied balance references.
+
+The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.

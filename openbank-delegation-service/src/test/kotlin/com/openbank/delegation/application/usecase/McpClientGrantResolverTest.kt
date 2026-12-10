@@ -5,6 +5,7 @@
 package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.McpClientSuspensionQuery
 import com.openbank.delegation.application.port.out.McpIssuerProofReplayStore
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
@@ -34,7 +35,11 @@ class McpClientGrantResolverTest {
     private val party: UUID = UUID.randomUUID()
     private val clientId = "mcp-local-reference"
     private val jkt = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
-    private val resolver = McpClientGrantResolver(repository, clock)
+    private val suspendedClients = mutableSetOf<String>()
+    private val suspensions = object : McpClientSuspensionQuery {
+        override suspend fun isSuspended(clientId: String): Boolean = clientId in suspendedClients
+    }
+    private val resolver = McpClientGrantResolver(repository, suspensions, clock)
 
     private fun grant(
         grantor: UUID = party,
@@ -180,7 +185,7 @@ class McpClientGrantResolverTest {
     fun `balance grant recheck denies changed bindings and immediate revocation`() {
         val currentTime = OffsetDateTime.now()
         val grant = grant().copy(validFrom = currentTime.minusMinutes(1), validTo = currentTime.plusDays(1))
-        val check = McpBalanceReadGrantCheck(repository)
+        val check = McpBalanceReadGrantCheck(repository, suspensions)
         val binding = McpBalanceReadGrantCheck.Binding(grant.id, party, clientId, grant.resourceId)
         coEvery { repository.findById(grant.id) } returns grant
         assertThat(runBlocking { check.isActive(binding) }).isTrue()
@@ -189,6 +194,36 @@ class McpClientGrantResolverTest {
         assertThat(runBlocking { check.isActive(binding.copy(clientId = "different-client")) }).isFalse()
 
         coEvery { repository.findById(grant.id) } returns grant.revoke(party, "customer revoked", currentTime)
+        assertThat(runBlocking { check.isActive(binding) }).isFalse()
+    }
+
+    @Test
+    fun `ADR-0384 kill switch - a suspended client resolves to no grant on every path`() {
+        val g = grant()
+        val connection = UUID.randomUUID()
+        val hosted = grant().copy(granteeKeyThumbprint = null, mcpConnectionId = connection)
+        coEvery { repository.findActiveMcpClientGrants(party, clientId, jkt) } returns listOf(g)
+        coEvery { repository.findActiveHostedMcpClientGrants(party, clientId, connection) } returns listOf(hosted)
+        assertThat(runBlocking { resolver.resolve(party, clientId, jkt) }).containsExactly(g)
+
+        suspendedClients += clientId
+
+        assertThat(runBlocking { resolver.resolve(party, clientId, jkt) }).isEmpty()
+        assertThat(runBlocking { resolver.resolveForConnection(party, clientId, jkt, connection) }).isEmpty()
+        assertThat(runBlocking { resolver.resolveHostedConnection(party, clientId, connection) }).isEmpty()
+    }
+
+    @Test
+    fun `ADR-0384 kill switch - the per-read balance recheck fails for a suspended client`() {
+        val currentTime = OffsetDateTime.now()
+        val grant = grant().copy(validFrom = currentTime.minusMinutes(1), validTo = currentTime.plusDays(1))
+        val check = McpBalanceReadGrantCheck(repository, suspensions)
+        val binding = McpBalanceReadGrantCheck.Binding(grant.id, party, clientId, grant.resourceId)
+        coEvery { repository.findById(grant.id) } returns grant
+        assertThat(runBlocking { check.isActive(binding) }).isTrue()
+
+        suspendedClients += clientId
+
         assertThat(runBlocking { check.isActive(binding) }).isFalse()
     }
 }

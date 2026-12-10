@@ -1215,6 +1215,9 @@ Rollback: revert the commit; nothing is migrated and nothing calls the route.
 
 The network policy now admits the `tax-reporting` namespace, and tax-reporting-service's manifest names `ACCOUNT_SERVICE_URL=https://account-service.accounts.svc:8443`. The caller and route are not new. The read is the CRS/FATCA `/active` roster under `service-account-openbank-tax-reporting` (ROLE_API), already admitted and tested in `account_rest_ext.rego`. Before this the client config never bound (it was nested under `kafka:`, #16056), so the edge existed only on paper. Transport is the private-CA mTLS listener: client cert `tax-reporting-internal-tls`, server hostname verified, bearer-only auth permission (#12511), so the certificate is transport auth and never an identity. Residual risk: none new. The ingress allow-list widens by one namespace, and authz still pins the principal id.
 
+## ADR-0380 B2: Transaction booking-context reader
+
+Transaction now reads Account by id with its named `openbank-transaction` M2M identity to pin the authoritative immutable bank/establishment/host/mode before payment persistence. The OPA grant allows account.read only, with no list or lifecycle writes. The existing Account response carries other account metadata, so compromise of that credential is a confidentiality risk; the adapter exposes only id and booking context and records no customer payload. Returned id must match the requested account. Unknown attribution blocks a branch pair, and reader failure blocks a new write. This grant does not approve a country or authorize a payment. Independent security/GDPR review remains required.
 
 ## Market restrictions on account commitment (ADR-0380)
 
@@ -1298,3 +1301,65 @@ data class or endpoint. Residual risk: none new. Rollback: revert.
   list/search for own, other and missing header, and
   the write routes (close, pockets, savings goal, rename) refusing other-party and missing-header
   calls with no mutating use-case call.
+
+## 2026-12-03 — Czech protected account (chráněný účet, o.s.ř. §304c–§304e)
+
+**Surface.** `/api/v1/protected-account-requests` (create, read, court-notice, proposal,
+proposal/approve, proposal/reject, withdrawal, withdrawal/confirm, withdrawal/decline), table `protected_account_requests` (V39), seven new
+outbox event types on the existing account channel, and `ProtectedAccountDeadlineSweep`.
+
+**Model.** The bank OPENS a new, dedicated, fee-free CZK account by contract (§304c(1)) under the
+configured `openbank.protected-account.product-id`, through the ordinary opening use case
+(sanctions screening, product pin, idempotency key `protected-account-<request id>`). No existing
+account is ever re-labelled and nobody designates one, so no account already under enforcement
+can be shielded. The court's §304d(3) notice records the payer's account and the debtor's
+enforced account — the inputs the follow-up funds-routing step needs.
+
+**Why it is money-path.** The opened account is outside general enforcement blocking
+(`ProtectedAccountEstablishedEvent.enforcementScope = EXCLUDED_FROM_GENERAL_ENFORCEMENT`). Opening
+one without a genuine court notice lets a debtor route money past creditors; refusing or delaying
+one breaches the bank's duty to the debtor.
+
+| Threat | Control |
+|---|---|
+| One insider opens a protected account alone | Three identities: `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL` records the notice, `ROLE_LEGAL_OFFICER` proposes (`account.protected.propose`), `ROLE_LEGAL_APPROVER` approves or rejects (`account.protected.establish`). The domain refuses any identity holding two of these (403 `FOUR_EYES_SAME_IDENTITY`) and V39's CHECKs refuse it again. Generic `ROLE_OPERATOR`/`ROLE_ADMIN` are excluded in `account_rest_ext.rego` (`operator-account-write` no longer covers `account.protected.*`) and by `@RolesAllowed`. |
+| A machine credential acts as legal staff | Every write requires `ServiceAccountIdentity.isHumanStaff`; `account_rest_ext.rego` vetoes `account.protected.*` for any machine (`prohibited`), shutting the `matrix-allows` and `operator-read-any` paths too. No `rules.yaml` matrix line grants these actions — a matrix line is a machine grant no policy vetoes. |
+| Self-attested or stale court notice | The notice stores `recordedBy` and `sourceMessageId` and is checked through `CourtNoticeVerificationPort`. The legal-process adapter returns VERIFIED only for one unambiguous ISDS receipt with a latest VERIFIED message signature, verified-extraction court reference, and a human legal-intake attestation binding that receipt to this debtor. Missing evidence, a wrong reference/debtor, duplicate message ids, HTTP errors and transport failures all remain UNVERIFIED. Approval stores the opaque evidence digest after a fresh VERIFIED check. Every OPENING resume re-queries immediately before account creation and completion and requires exact digest equality; stale, missing or malformed evidence returns 409 without completing. A transient outage is recoverable by repeating approval/resume after legal-process recovers. |
+| State changes between proposal and approval | Approval re-validates under the row lock (`FOR UPDATE` + `@Version`): status, four-eyes, notice verification. Debtor eligibility beyond that is re-checked by the opening use case itself (sanctions screening of the debtor's legal name). |
+| Two concurrent openings for one debtor miss each other | Completion reads the debtor's other established protected account under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
+| Account substitution through the global idempotency namespace | The opening key is bound to a fingerprint of (request, debtor, product) — the opening use case refuses a key reused with another fingerprint — and the returned account must belong to the debtor and carry the configured product, or nothing is recorded (`ProtectedAccountApiIT` pre-seeds the key with another party's account and requires 422). The returned id is persisted (`opened_account_id`) before completion; completion and resumption use only the stored id, and a CHECK ties `account_id` to it. |
+| A public caller pre-occupies the opening key | Openings use the reserved `protected-account:` key namespace; the public `POST /api/v1/accounts` refuses any Idempotency-Key with that prefix (400). |
+| Shielding the wrong source account (§304c(4)) | The debtor-named enforced account must be the debtor's own account at this bank (another party's answers 404); a debtor with several open accounts here must name one (400). Re-designation within 14 days is follow-up #18098. |
+| Screening a name the requester typed | The debtor is looked up in the party directory and must match the keyed name; screening runs on the directory's legal name. |
+| Replaying one court message onto another debtor | The verification port must confirm the message names this debtor; a unique index binds one inbound message to one request (422 on reuse). |
+| Unilateral withdrawal to kill a request | Withdrawal needs the debtor's signed document reference, is recorded by one identity and confirmed or declined by another, neither the proposer nor the notice recorder (domain + V39 CHECK); while pending the request cannot progress and is still escalated. |
+| Crash between opening the account and recording it | The request stays OPENING; the approver repeating the call resumes — from the stored account if it was recorded, otherwise through the fingerprinted idempotent opening and the same ownership/product verification. The sweep escalates an OPENING request past its date. |
+| Dead ends hide a statutory breach | Reject returns the request to READY for a new proposal; withdrawal is possible until OPENING; every unfinished state past its date is escalated once. An UNVERIFIED result caused by a legal-process outage does not become a permanent terminal state: after recovery, the operator repeats approval or OPENING resume and the fresh evidence check decides. |
+| Automated funds routing trusts an unsigned projection | No funds-routing consumer exists or is activated in this change. `payerAccount`, `enforcedAccount` and `receivedOn` are audit inputs only and MUST NOT authorize a transfer until a versioned contract binds them to the same signed evidence snapshot used for verification. |
+| Deadline silently missed | Statutory `dueBy` = request + 5 CZ working days (§304c(1)), never moved; the sweep selects only requests past their date, isolates each one (per-item failure counted on `openbank.protected_account.escalation.failures`), and records liveness only when every item succeeded. |
+
+**Documented choice — late court notice.** A notice received after `dueBy` does not reset the
+statutory deadline (kept as breach evidence, `courtNoticeLate=true`); `operationalDueBy` = next
+working day after receipt drives escalation.
+
+**Documented choice — duplicates.** The bank never refuses a second protected account
+(§304c(1), §304e(1)); it opens, records `duplicateOfAccountId` with `duplicateDiscoveredAt`, and
+sets `courtsNotifyBy = discovery + 7 calendar days`.
+
+**Out of scope — court notifications.** This service does not SEND the statutory notices (that a
+protected account was established, and the 7-day duplicate notice of §304c(1)); it records the
+obligation (`ProtectedAccountEstablished`, `ProtectedAccountDuplicateDetected` with
+`courtsNotifyBy`) for the legal-process outbound consumer, tracked in #18099. Until that lands a
+human must act on the events.
+
+**Residual / follow-ups.** Moving funds that arrive for the debtor into the protected account by
+end of that working day (§304c(3)/(4)) using the notice's payer and enforced accounts; the §304d
+crediting rule; fee exemption in billing; the enforcement-side exclusion in libs-restriction
+(#18037); sending the court notifications (#18099); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; deployment of legal-process with the account M2M audience/authorization and operator attestation workflow; a named statutory calendar (#18068); admin-ui.
+
+
+## 2026-12-08 — ADR-0355 transaction worker environment preparation
+
+Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For account-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied account references.
+
+The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.

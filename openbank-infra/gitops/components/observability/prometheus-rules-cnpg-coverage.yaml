@@ -235,6 +235,12 @@ spec:
         - record: openbank:cnpg_cluster_expected
           expr: vector(1)
           labels:
+            namespace: legal-process
+            cluster: legal-process-db
+            origin: manifest
+        - record: openbank:cnpg_cluster_expected
+          expr: vector(1)
+          labels:
             namespace: lending
             cluster: lending-db
             origin: manifest
@@ -417,6 +423,12 @@ spec:
           labels:
             namespace: referral
             cluster: referral-db
+            origin: manifest
+        - record: openbank:cnpg_cluster_expected
+          expr: vector(1)
+          labels:
+            namespace: regulatory-obligations-watcher
+            cluster: regwatcher-db
             origin: manifest
         - record: openbank:cnpg_cluster_expected
           expr: vector(1)
@@ -666,6 +678,11 @@ spec:
         - record: openbank:cnpg_cluster_instances_declared
           expr: vector(2)
           labels:
+            namespace: legal-process
+            cluster: legal-process-db
+        - record: openbank:cnpg_cluster_instances_declared
+          expr: vector(2)
+          labels:
             namespace: lending
             cluster: lending-db
         - record: openbank:cnpg_cluster_instances_declared
@@ -813,6 +830,11 @@ spec:
           labels:
             namespace: referral
             cluster: referral-db
+        - record: openbank:cnpg_cluster_instances_declared
+          expr: vector(2)
+          labels:
+            namespace: regulatory-obligations-watcher
+            cluster: regwatcher-db
         - record: openbank:cnpg_cluster_instances_declared
           expr: vector(2)
           labels:

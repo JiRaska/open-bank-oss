@@ -162,6 +162,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -284,6 +288,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="referral",pod="referral-db-2",job="referral-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-1",job="regwatcher-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-2",job="regwatcher-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-1",job="releasesteward-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-2",job="releasesteward-db"}'
@@ -396,6 +404,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="loyalty"}'
@@ -429,6 +439,8 @@ tests:
       - series: 'kube_namespace_created{namespace="psd2"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="referral"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="regulatory-obligations-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="release-steward"}'
         values: "1600000000+0x40"
@@ -630,6 +642,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -752,6 +768,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="referral",pod="referral-db-2",job="referral-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-1",job="regwatcher-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-2",job="regwatcher-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-1",job="releasesteward-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-2",job="releasesteward-db"}'
@@ -864,6 +884,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="loyalty"}'
@@ -897,6 +919,8 @@ tests:
       - series: 'kube_namespace_created{namespace="psd2"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="referral"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="regulatory-obligations-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="release-steward"}'
         values: "1600000000+0x40"
@@ -1075,6 +1099,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -1197,6 +1225,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="referral",pod="referral-db-2",job="referral-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-1",job="regwatcher-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-2",job="regwatcher-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-1",job="releasesteward-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-2",job="releasesteward-db"}'
@@ -1311,6 +1343,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="loyalty"}'
@@ -1344,6 +1378,8 @@ tests:
       - series: 'kube_namespace_created{namespace="psd2"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="referral"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="regulatory-obligations-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="release-steward"}'
         values: "1600000000+0x40"
@@ -1526,6 +1562,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -1648,6 +1688,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="referral",pod="referral-db-2",job="referral-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-1",job="regwatcher-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-2",job="regwatcher-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-1",job="releasesteward-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-2",job="releasesteward-db"}'
@@ -1760,6 +1804,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="loyalty"}'
@@ -1793,6 +1839,8 @@ tests:
       - series: 'kube_namespace_created{namespace="psd2"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="referral"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="regulatory-obligations-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="release-steward"}'
         values: "1600000000+0x40"
@@ -1980,6 +2028,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -2102,6 +2154,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="referral",pod="referral-db-2",job="referral-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-1",job="regwatcher-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-2",job="regwatcher-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-1",job="releasesteward-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-2",job="releasesteward-db"}'
@@ -2212,6 +2268,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="loyalty"}'
@@ -2245,6 +2303,8 @@ tests:
       - series: 'kube_namespace_created{namespace="psd2"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="referral"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="regulatory-obligations-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="release-steward"}'
         values: "1600000000+0x40"
@@ -2425,6 +2485,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="ledger",pod="ledger-db-3",job="ledger-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-1",job="legal-process-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="legal-process",pod="legal-process-db-2",job="legal-process-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-1",job="lending-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="lending",pod="lending-db-2",job="lending-db"}'
@@ -2547,6 +2611,10 @@ tests:
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="referral",pod="referral-db-2",job="referral-db"}'
         values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-1",job="regwatcher-db"}'
+        values: "1+0x40"
+      - series: 'up{container="postgres",namespace="regulatory-obligations-watcher",pod="regwatcher-db-2",job="regwatcher-db"}'
+        values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-1",job="releasesteward-db"}'
         values: "1+0x40"
       - series: 'up{container="postgres",namespace="release-steward",pod="releasesteward-db-2",job="releasesteward-db"}'
@@ -2657,6 +2725,8 @@ tests:
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="ledger-pension-co"}'
         values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="legal-process"}'
+        values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="lending"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="loyalty"}'
@@ -2690,6 +2760,8 @@ tests:
       - series: 'kube_namespace_created{namespace="psd2"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="referral"}'
+        values: "1600000000+0x40"
+      - series: 'kube_namespace_created{namespace="regulatory-obligations-watcher"}'
         values: "1600000000+0x40"
       - series: 'kube_namespace_created{namespace="release-steward"}'
         values: "1600000000+0x40"

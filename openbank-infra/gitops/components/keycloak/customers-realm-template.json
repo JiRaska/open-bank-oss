@@ -1,7 +1,9 @@
 {
   "realm": "openbank-customers",
   "eventsEnabled": true,
-  "eventsListeners": [],
+  "eventsListeners": [
+    "openbank-mcp-family-revocation"
+  ],
   "eventsExpiration": 2592000,
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": false,
@@ -11,7 +13,7 @@
   "loginTheme": "openbank",
   "sslRequired": "external",
   "defaultSignatureAlgorithm": "ES256",
-  "registrationAllowed": true,
+  "registrationAllowed": false,
   "registrationEmailAsUsername": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
@@ -656,7 +658,8 @@
       "defaultClientScopes": [],
       "optionalClientScopes": [
         "mcp:payment:propose",
-        "mcp:hosted:read:90d"
+        "mcp:hosted:read:90d",
+        "mcp:hosted:read-propose:90d"
       ],
       "protocolMappers": [
         {
@@ -749,7 +752,8 @@
       "defaultClientScopes": [],
       "optionalClientScopes": [
         "mcp:payment:propose",
-        "mcp:hosted:read:90d"
+        "mcp:hosted:read:90d",
+        "mcp:hosted:read-propose:90d"
       ],
       "protocolMappers": [
         {
@@ -1082,6 +1086,16 @@
       }
     },
     {
+      "name": "mcp:hosted:read-propose:90d",
+      "description": "Internal immutable 90-day hosted balance and payment proposal consent",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "include.in.openid.provider.metadata": "false",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
       "name": "mcp-customer-balance-read",
       "description": "ADR-0383 D4 customer read for openbank-balance-service. DERIVED - do not hand-edit.",
       "protocol": "openid-connect",
@@ -1330,14 +1344,6 @@
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 20,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "webauthn-register-passwordless",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 50,
           "autheticatorFlow": false,
           "userSetupAllowed": false
         }
@@ -1619,6 +1625,60 @@
         "config": {
           "kc.user.profile.config": [
             "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"multivalued\":false},{\"name\":\"party_id\",\"displayName\":\"Party id (bank-assigned)\",\"validations\":{\"pattern\":{\"pattern\":\"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\",\"error-message\":\"party_id must be a lower-case UUID\"}},\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"multivalued\":false}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ],
+    "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy": [
+      {
+        "name": "openbank-no-dcr-anonymous-max-clients",
+        "providerId": "max-clients",
+        "subType": "anonymous",
+        "subComponents": {},
+        "config": {
+          "max-clients": [
+            "0"
+          ]
+        }
+      },
+      {
+        "name": "openbank-no-dcr-anonymous-trusted-hosts",
+        "providerId": "trusted-hosts",
+        "subType": "anonymous",
+        "subComponents": {},
+        "config": {
+          "trusted-hosts": [],
+          "host-sending-registration-request-must-match": [
+            "true"
+          ],
+          "client-uris-must-match": [
+            "true"
+          ]
+        }
+      },
+      {
+        "name": "openbank-no-dcr-authenticated-max-clients",
+        "providerId": "max-clients",
+        "subType": "authenticated",
+        "subComponents": {},
+        "config": {
+          "max-clients": [
+            "0"
+          ]
+        }
+      },
+      {
+        "name": "openbank-no-dcr-authenticated-trusted-hosts",
+        "providerId": "trusted-hosts",
+        "subType": "authenticated",
+        "subComponents": {},
+        "config": {
+          "trusted-hosts": [],
+          "host-sending-registration-request-must-match": [
+            "true"
+          ],
+          "client-uris-must-match": [
+            "true"
           ]
         }
       }

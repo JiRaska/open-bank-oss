@@ -13,7 +13,9 @@ info:
   # 1.14.0 -> 1.15.0: additive GET /{accountId}/holds — lists ACTIVE holds (released/expired
   # omitted). The endpoint agent-service's get_balance_holds MCP tool has called against a
   # POST-only path; endpoint and consumer pact ship together (#13071).
-  version: 1.17.0
+  # 1.18.0 -> 1.19.0: additive protected funds and creditor remittance under a legal order
+  # (four legal routes; #17949, ADR-0397).
+  version: 1.19.0
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
     read-only reconciliation ties out, per currency, the ledger deposit-control balance against the
@@ -28,8 +30,190 @@ servers:
 tags:
   - name: Balances
   - name: Reconciliation
+  - name: Legal funds
 
 paths:
+  /api/v1/balances/legal/proceedings/{proceedingsId}:
+    put:
+      tags: [Legal funds]
+      summary: Apply one revisioned proceedings snapshot (attached accounts, claim, legal-force notice)
+      description: >
+        Sent by the legal-process owner. The first proceedings of a debtor creates the one-off
+        protected allowance (CZ o.s.r. s.304b(1): multiple x subsistence minimum, effective-dated
+        pack parameters at the delivery day); overlapping proceedings share it (s.304b(2)).
+        Idempotent: an older or equal revision answers 200 STALE and changes nothing; a changed
+        debtor, currency or delivery day is 409 CONFLICT. When no verified pack parameter covers the
+        delivery day the nearest verified value is applied and flagged provisional (never refused:
+        the debtor keeps protection). Not granted to any principal until the owner's machine identity
+        exists.
+      operationId: applyLegalProceedings
+      parameters:
+        - name: proceedingsId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalProceedingsRequest'
+      responses:
+        '200':
+          description: Applied, or STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalProceedingsResponse'
+        '400':
+          $ref: '#/components/responses/InvalidMoney'
+        '401':
+          description: Missing or invalid credentials
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Conflicting snapshot
+  /api/v1/balances/legal/disbursements/{transactionId}/void-requests:
+    post:
+      tags: [Legal funds]
+      summary: Request release of a permitted legal debit that never booked (maker)
+      description: >
+        ROLE_LEGAL_SUPERVISOR. Allowed only for a PERMITTED disbursement whose permit window has ended.
+        Records the requesting operator; nothing is released until a different operator approves.
+        The required Idempotency-Key header must equal transactionId.
+      operationId: requestLegalDisbursementRelease
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Requested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalReleaseResponse'
+        '401':
+          description: Missing or invalid credentials
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Not eligible (not PERMITTED, window not ended, or already requested)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalReleaseResponse'
+  /api/v1/balances/legal/disbursements/{transactionId}/void-approvals:
+    post:
+      tags: [Legal funds]
+      summary: Approve release of a permitted legal debit that never booked (checker)
+      description: >
+        ROLE_LEGAL_APPROVER, a different operator from the requester (403 SAME_OPERATOR otherwise).
+        Releases the hold and voids the disbursement ONLY when the ledger answers
+        REVOKED or NONE for its permit; BOOKED or OPEN is 409 and nothing moves.
+        The required Idempotency-Key header must equal transactionId.
+      operationId: approveLegalDisbursementRelease
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalReleaseResponse'
+        '401':
+          description: Missing or invalid credentials
+        '403':
+          description: Same operator as the requester, or denied by policy
+        '409':
+          description: Not eligible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalReleaseResponse'
+  /api/v1/balances/legal/debits:
+    post:
+      tags: [Legal funds]
+      summary: Authorise one debit from an attached pocket and obtain its ledger permit
+      description: >
+        Without proceedingsId: the debtor's own withdrawal, allowed up to the unattached excess
+        above the outstanding claims plus the remaining protected allowance, paid only from the
+        allowance account (s.304b(1) sentence 2). With proceedingsId: a creditor remittance, allowed
+        from the day after the notice of legal force (or maturity, s.307(2)) up to that proceedings'
+        share by delivery-day rank, same-day orders pro rata (s.309(2)); the protected allowance is
+        never remitted. A permitted debit is held in Balance and permitted once at the ledger for
+        the exact posting given. Idempotent per transactionId; the required Idempotency-Key header must
+        equal transactionId. Not granted to any principal yet.
+      operationId: authorizeLegalDebit
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalDebitRequest'
+      responses:
+        '200':
+          description: Permitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalDebitResponse'
+        '400':
+          $ref: '#/components/responses/InvalidMoney'
+        '401':
+          description: Missing or invalid credentials
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Refused, with the reason
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalDebitResponse'
+  /api/v1/balances/reconciliation/branch-books:
+    post:
+      tags: [Reconciliation]
+      operationId: reconcileBranchBooks
+      summary: Reconcile each immutable book and the bank on the same value-date basis
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+        - { name: bankId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: asOf, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '201':
+          description: Persisted control evidence; complete is false for drift or unknown attribution
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BranchBookReport' }
+        '400': { description: Invalid or absent bank/date }
+        '401': { description: Authentication required }
+        '403': { description: Access denied }
+        '409': { description: Key was already used for another bank or date }
+  /api/v1/balances/reconciliation/branch-books/latest:
+    get:
+      tags: [Reconciliation]
+      operationId: getLatestBranchBookReconciliation
+      parameters:
+        - { name: bankId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Latest persisted evidence with its capture time
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BranchBookReport' }
+        '400': { description: Invalid or absent bank }
+        '401': { description: Authentication required }
+        '403': { description: Access denied }
+        '404': { description: No report for this bank }
   /api/v1/mcp-balances/{accountId}:
     get:
       tags: [Balances]
@@ -599,6 +783,132 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    LegalReleaseResponse:
+      type: object
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [REQUESTED, VOIDED, NOT_ELIGIBLE, SAME_OPERATOR] }
+    LegalProceedingsRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, debtorPartyId, currency, deliveredOn, claimAmount, accountIds]
+      properties:
+        revision: { type: integer, format: int64, minimum: 1 }
+        debtorPartyId: { type: string, format: uuid }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        deliveredOn: { type: string, format: date }
+        claimAmount: { type: number }
+        claimDueOn: { type: string, format: date }
+        legalForceNoticeOn: { type: string, format: date }
+        ended: { type: boolean, default: false }
+        creditorAccountId:
+          type: string
+          format: uuid
+          description: The only account a remittance may credit; set once, never changed.
+        accountIds:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+    LegalProceedingsResponse:
+      type: object
+      required: [proceedingsId, outcome]
+      properties:
+        proceedingsId: { type: string, format: uuid }
+        outcome: { type: string, enum: [APPLIED, STALE, CONFLICT] }
+    LegalDebitRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, currency, amount, transactionId, posting]
+      properties:
+        accountId: { type: string, format: uuid }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        amount: { type: number }
+        transactionId: { type: string, format: uuid }
+        proceedingsId: { type: string, format: uuid }
+        posting:
+          $ref: '#/components/schemas/LegalPosting'
+    LegalPosting:
+      type: object
+      required: [idempotencyKey, transactionId, entryDate, valueDate, createdBy, lines]
+      properties:
+        idempotencyKey: { type: string }
+        transactionId: { type: string, format: uuid }
+        entryDate: { type: string, format: date }
+        valueDate: { type: string, format: date }
+        description: { type: string }
+        createdBy: { type: string, format: uuid }
+        lines:
+          type: array
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/LegalPostingLine'
+      description: >-
+            The exact ledger POST /api/v1/journals body the permit is bound to. 400 unless its
+            transactionId equals the request's and its idempotencyKey equals both transactionId and the
+            Idempotency-Key header; it must debit exactly amount from accountId and no
+            other customer account; a remittance must credit exactly amount to the proceedings'
+            recorded creditor account and nothing else. The actor is the authenticated caller.
+    LegalPostingLine:
+      type: object
+      required: [side, amount, currencyCode, baseAmount, baseCurrencyCode]
+      properties:
+        glAccountId: { type: string, format: uuid }
+        accountingClass: { type: string }
+        accountingRole: { type: string }
+        side: { type: string, enum: [DEBIT, CREDIT] }
+        amount: { type: number, exclusiveMinimum: 0 }
+        currencyCode: { type: string, pattern: '^[A-Z]{3}$' }
+        fxRate: { type: number }
+        baseAmount: { type: number, exclusiveMinimum: 0 }
+        baseCurrencyCode: { type: string, pattern: '^[A-Z]{3}$' }
+        subAccountId: { type: string, format: uuid }
+    LegalDebitResponse:
+      type: object
+      required: [permitted]
+      properties:
+        permitted: { type: boolean }
+        reservationRef: { type: string, format: uuid }
+        fromAllowance: { type: number }
+        expiresAt: { type: string, format: date-time }
+        reason: { type: string }
+    BranchBookComparison:
+      type: object
+      required: [currency, ledger, projected, difference]
+      properties:
+        branchBookId: { type: string, format: uuid, nullable: true }
+        currency: { type: string }
+        ledger: { type: number }
+        projected: { type: number }
+        difference: { type: number }
+    BranchBookReport:
+      type: object
+      required: [bankId, asOf, generatedAt, books, bank, bankMatches, booksMatch, journalBooksBalanced, unknownAccounts, hasUnattributedJournals, complete]
+      properties:
+        bankId: { type: string, format: uuid }
+        asOf: { type: string, format: date }
+        generatedAt: { type: string, format: date-time }
+        bankMatches: { type: boolean }
+        booksMatch: { type: boolean }
+        journalBooksBalanced: { type: boolean }
+        clearingEliminates: { type: boolean }
+        clearingBalances:
+          type: array
+          items:
+            type: object
+            required: [currency, balance]
+            properties:
+              branchBookId: { type: string, format: uuid, nullable: true }
+              currency: { type: string }
+              balance: { type: number }
+        unknownAccounts: { type: integer, format: int64 }
+        hasUnattributedJournals: { type: boolean }
+        complete: { type: boolean }
+        books:
+          type: array
+          items: { $ref: '#/components/schemas/BranchBookComparison' }
+        bank:
+          type: array
+          items: { $ref: '#/components/schemas/BranchBookComparison' }
     LowBalanceAlertRequest:
       type: object
       required: [enabled, threshold, rearmMargin]
@@ -757,6 +1067,8 @@ components:
         ttlSeconds:
           type: integer
           format: int64
+          nullable: true
+          description: Omitted or null keeps the reservation until explicit release or ledger projection.
 
     ActiveHoldResponse:
       type: object

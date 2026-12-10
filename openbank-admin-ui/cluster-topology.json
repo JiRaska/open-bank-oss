@@ -1,12 +1,12 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-11-30T22:59:51.000Z",
-  "inputFingerprint": "sha256:5bd73d6d116d6abf7c0bb51e749e865d63ca2c98302714f02d8ba18647742caf",
+  "generatedAt": "2026-12-10T06:40:30.000Z",
+  "inputFingerprint": "sha256:bb9b46911ac67f743f88f80bccc9479a7e7a6bf5f9ebfe66e99391977cf8be5c",
   "counts": {
-    "namespaces": 88,
-    "networkPolicies": 170,
-    "externalSecrets": 275,
+    "namespaces": 90,
+    "networkPolicies": 176,
+    "externalSecrets": 282,
     "clusterPolicies": 0
   },
   "groups": [
@@ -534,6 +534,15 @@
       "declared": true
     },
     {
+      "name": "legal-process",
+      "group": "domain",
+      "role": {
+        "cs": "legal-process",
+        "en": "legal-process"
+      },
+      "declared": true
+    },
+    {
       "name": "lending",
       "group": "domain",
       "role": {
@@ -701,6 +710,15 @@
       "role": {
         "cs": "Cache image registru",
         "en": "Image registry cache"
+      },
+      "declared": true
+    },
+    {
+      "name": "regulatory-obligations-watcher",
+      "group": "domain",
+      "role": {
+        "cs": "regulatory-obligations-watcher",
+        "en": "regulatory-obligations-watcher"
       },
       "declared": true
     },
@@ -889,11 +907,11 @@
         "en": "Locked doors between floors — without a pass you cannot move between departments."
       },
       "summary": {
-        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 170 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
-        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 170 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
+        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 176 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
+        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 176 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
       },
       "controls": [
-        "NetworkPolicy manifests (170)",
+        "NetworkPolicy manifests (176)",
         "per-namespace deny-by-default (target)"
       ],
       "adr": [
@@ -995,12 +1013,12 @@
         "en": "A time-locked vault — passwords never sit in the code."
       },
       "summary": {
-        "cs": "OpenBao drží tajemství; 275 ExternalSecret je sype do k8s. Žádný secret v gitu.",
-        "en": "OpenBao holds the secrets; 275 ExternalSecrets feed them into k8s. No secret in git."
+        "cs": "OpenBao drží tajemství; 282 ExternalSecret je sype do k8s. Žádný secret v gitu.",
+        "en": "OpenBao holds the secrets; 282 ExternalSecrets feed them into k8s. No secret in git."
       },
       "controls": [
         "OpenBao",
-        "External Secrets (275)",
+        "External Secrets (282)",
         "KMS unseal"
       ],
       "adr": [
@@ -1142,8 +1160,8 @@
         "en": "Technical separation of workloads and legal entities"
       },
       "reality": {
-        "cs": "88 namespaců",
-        "en": "88 namespaces"
+        "cs": "90 namespaců",
+        "en": "90 namespaces"
       },
       "status": "live"
     },
@@ -1157,8 +1175,8 @@
         "en": "deny-by-default in every ns"
       },
       "reality": {
-        "cs": "170 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
-        "en": "170 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
+        "cs": "176 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
+        "en": "176 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
       },
       "status": "partial"
     },
@@ -1187,8 +1205,8 @@
         "en": "OpenBao + ESO, nothing in git"
       },
       "reality": {
-        "cs": "275 ExternalSecret",
-        "en": "275 ExternalSecrets"
+        "cs": "282 ExternalSecret",
+        "en": "282 ExternalSecrets"
       },
       "status": "live"
     },

@@ -3,13 +3,18 @@
 
 package com.openbank.legalprocess.review
 
+import com.openbank.legalprocess.IntakeRoute
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import jakarta.enterprise.context.ApplicationScoped
+import java.nio.ByteBuffer
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.ResultSet
 import java.sql.SQLException
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.util.HexFormat
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -47,6 +52,23 @@ internal data class InboxOperator(val subject: String, val mailboxes: List<Strin
 
 internal class ReceiptMissing : RuntimeException()
 internal class RevisionConflict : RuntimeException()
+internal class CourtNoticeNotVerifiable : RuntimeException()
+
+internal data class CourtNoticeEvidenceVerification(val verification: String, val evidenceVersion: String?)
+
+private data class CourtNoticeCandidate(
+    val receiptId: UUID?,
+    val contentSha256: String?,
+    val reviewRevision: Int?,
+    val route: String,
+    val isIsds: Boolean,
+    val signatureCheckId: Long?,
+    val signatureStatus: String?,
+    val extractionStatus: String?,
+    val senderReference: String?,
+    val attestationId: Long?,
+    val debtorPartyId: UUID?,
+)
 
 @ApplicationScoped
 @Suppress("TooManyFunctions")
@@ -66,6 +88,90 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
     /** A read with no single receipt (the run history): the read and its audit row commit together. */
     fun <T> auditedRead(operator: InboxOperator, action: String, read: (Connection) -> List<T>): List<T> =
         transaction { db -> read(db).also { accessAudit(db, operator, action, null, it.size) } }
+
+    /**
+     * Legal intake attests that this signed, extracted court notice names the internal debtor.
+     * Attestations are append-only: a correction supersedes the latest one without erasing it.
+     */
+    @Suppress("MagicNumber") // JDBC parameter positions.
+    fun attestCourtNotice(id: UUID, operator: InboxOperator, debtorPartyId: UUID, expectedRevision: Int) {
+        transaction { db ->
+            val (receipt, senderReference) = find(db, id, operator, lock = true) { row ->
+                row.receipt() to row.getString("sender_reference")
+            }
+            if (receipt.revision != expectedRevision) throw RevisionConflict()
+            if (receipt.extractionStatus != ExtractionStatus.DRAFT.name ||
+                receipt.signatureStatus != "VERIFIED" ||
+                senderReference.isNullOrBlank()
+            ) {
+                throw CourtNoticeNotVerifiable()
+            }
+            if (latestAttestation(db, id) != debtorPartyId) {
+                db.prepareStatement(INSERT_ATTESTATION).use { sql ->
+                    sql.setObject(1, id)
+                    sql.setObject(2, debtorPartyId)
+                    sql.setString(3, operator.subject)
+                    check(sql.executeUpdate() == 1)
+                }
+            }
+            audit(db, id, operator, "ATTEST_COURT_NOTICE", receipt.revision)
+        }
+    }
+
+    /** A source message id alone is not unique across mailboxes, so ambiguity is always UNVERIFIED. */
+    fun courtNoticeVerification(
+        sourceMessageId: String,
+        courtReference: String,
+        debtorPartyId: UUID,
+        actorSubject: String,
+    ): CourtNoticeEvidenceVerification = transaction { db ->
+        val candidates = db.prepareStatement(COURT_NOTICE_CANDIDATES).use { sql ->
+            sql.setString(1, sourceMessageId)
+            sql.executeQuery().use { rows ->
+                buildList {
+                    while (rows.next()) {
+                        add(
+                            CourtNoticeCandidate(
+                                receiptId = rows.getObject("receipt_id", UUID::class.java),
+                                contentSha256 = rows.getString("content_sha256"),
+                                reviewRevision = rows.getObject("review_revision", Int::class.javaObjectType),
+                                route = rows.getString("route_country"),
+                                isIsds = rows.getBoolean("is_isds"),
+                                signatureCheckId = rows.getObject("signature_check_id", Long::class.javaObjectType),
+                                signatureStatus = rows.getString("signature_status"),
+                                extractionStatus = rows.getString("extraction_status"),
+                                senderReference = rows.getString("sender_reference"),
+                                attestationId = rows.getObject("attestation_id", Long::class.javaObjectType),
+                                debtorPartyId = rows.getObject("debtor_party_id", UUID::class.java),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        val candidate = candidates.singleOrNull()
+        val verified = candidate != null &&
+            candidate.route == IntakeRoute.CZ.name &&
+            candidate.isIsds &&
+            candidate.signatureStatus == "VERIFIED" &&
+            candidate.extractionStatus == ExtractionStatus.DRAFT.name &&
+            candidate.senderReference == courtReference &&
+            candidate.debtorPartyId == debtorPartyId
+        accessAudit(db, InboxOperator(actorSubject, emptyList()), "COURT_NOTICE_VERIFY", null, candidates.size)
+        val evidenceVersion = candidate
+            ?.takeIf { verified }
+            ?.evidenceVersion(sourceMessageId, courtReference, debtorPartyId)
+        CourtNoticeEvidenceVerification(
+            verification = if (verified && evidenceVersion != null) "VERIFIED" else "UNVERIFIED",
+            evidenceVersion = evidenceVersion,
+        )
+    }
+
+    private fun latestAttestation(db: Connection, id: UUID): UUID? =
+        db.prepareStatement(LATEST_ATTESTATION).use { sql ->
+            sql.setObject(1, id)
+            sql.executeQuery().use { row -> if (row.next()) row.getObject(1, UUID::class.java) else null }
+        }
 
     @Suppress("MagicNumber")
     private fun accessAudit(db: Connection, operator: InboxOperator, action: String, offset: Int?, count: Int) {
@@ -244,6 +350,34 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
             ) sc ON true
             WHERE i.route_country = 'CZ' AND i.source_namespace = ANY(?)
         """
+        const val COURT_NOTICE_CANDIDATES = """
+            SELECT i.receipt_id, i.content_sha256, r.revision AS review_revision,
+                   i.route_country, (e.evidence_id IS NOT NULL) AS is_isds,
+                   sc.id AS signature_check_id, sc.status AS signature_status,
+                   r.extraction_status, r.sender_reference,
+                   a.id AS attestation_id, a.debtor_party_id
+            FROM legal_delivery_inbox i
+            LEFT JOIN legal_isds_evidence e USING (evidence_id)
+            LEFT JOIN legal_inbox_review r USING (receipt_id)
+            LEFT JOIN LATERAL (
+                SELECT c.id, c.status FROM legal_isds_signature_check c
+                WHERE c.evidence_id = i.evidence_id AND c.artifact = 'MESSAGE'
+                ORDER BY c.id DESC LIMIT 1
+            ) sc ON true
+            LEFT JOIN LATERAL (
+                SELECT v.id, v.debtor_party_id FROM legal_court_notice_attestation v
+                WHERE v.receipt_id = i.receipt_id ORDER BY v.id DESC LIMIT 1
+            ) a ON true
+            WHERE i.delivery_id = ?
+        """
+        const val LATEST_ATTESTATION = """
+            SELECT debtor_party_id FROM legal_court_notice_attestation
+            WHERE receipt_id = ? ORDER BY id DESC LIMIT 1
+        """
+        const val INSERT_ATTESTATION = """
+            INSERT INTO legal_court_notice_attestation (receipt_id, debtor_party_id, actor_subject)
+            VALUES (?, ?, ?)
+        """
         const val EXTRACT = """
             INSERT INTO legal_inbox_review (receipt_id, extraction_status, subject, sender_reference, attachment_count)
             VALUES (?, ?, ?, ?, ?)
@@ -260,6 +394,36 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
             VALUES (?, ?, ?, ?, ?, ?)
         """
     }
+}
+
+private fun CourtNoticeCandidate.evidenceVersion(
+    sourceMessageId: String,
+    courtReference: String,
+    requestedDebtorPartyId: UUID,
+): String? {
+    val snapshot = listOf(
+        receiptId?.toString() ?: return null,
+        contentSha256 ?: return null,
+        reviewRevision?.toString() ?: return null,
+        route,
+        isIsds.toString(),
+        extractionStatus ?: return null,
+        senderReference ?: return null,
+        signatureCheckId?.toString() ?: return null,
+        signatureStatus ?: return null,
+        attestationId?.toString() ?: return null,
+        debtorPartyId?.toString() ?: return null,
+        sourceMessageId,
+        courtReference,
+        requestedDebtorPartyId.toString(),
+    )
+    val digest = MessageDigest.getInstance("SHA-256")
+    snapshot.forEach { field ->
+        val bytes = field.toByteArray(StandardCharsets.UTF_8)
+        digest.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(bytes.size).array())
+        digest.update(bytes)
+    }
+    return "v1:${HexFormat.of().formatHex(digest.digest())}"
 }
 
 private fun ResultSet.receipt() = InboxReceipt(

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: billing-service
     app.kubernetes.io/part-of: billing
   annotations:
-    openbank.tech/policy-checksum: "a84c4ab2d197f72a"
+    openbank.tech/policy-checksum: "bb2128e7fed1f2a8"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -63,6 +63,9 @@ data:
     	# impossible to bypass by enriching the input (the prohibition is not just surfaced).
     	not prohibited
 
+    	# ADR-0399: an ENFORCED step-up miss is answered by the deny head below instead.
+    	not step_up_denied
+
     	# Pick the lexicographically smallest reason so the complete rule produces a single
     	# deterministic output even when multiple allowed_reasons rules fire simultaneously
     	# (e.g. operator-on-own-tenant + operator-read-any for a tenant-scoped read).
@@ -78,7 +81,84 @@ data:
     # this file's existing audit-attribute style (cf. default policy_version above).
     default response_attributes := {}
 
-    response_attributes := {"four_eyes_required": true} if four_eyes_required
+    response_attributes := object.union(four_eyes_attributes, step_up_attributes)
+
+    default four_eyes_attributes := {}
+
+    four_eyes_attributes := {"four_eyes_required": true} if four_eyes_required
+
+    # ---------------------------------------------------------------------------------------
+    # Staff step-up (ADR-0399, rules.yaml: step_up). For an action in data.rules.step_up.actions the
+    # token must carry acr == data.rules.step_up.acr (attribute `token_acr`) and an auth_time
+    # (attribute `token_auth_time`, epoch seconds) no older than max_age_seconds; a machine principal
+    # never satisfies it. Both attributes are supplied by libs-runtime AuthorizeInterceptor from the
+    # verified JWT. An absent attribute is a violation (fail closed).
+    #
+    # SHADOW (enforce != true): nothing is denied; the violation is surfaced on the allow object as
+    # `attributes.step_up_shadow_violation` (comma-joined, sorted reasons) so the decision log and
+    # AuthzDecision.attributes show who WOULD have been refused. ENFORCED: the allow head above is
+    # suppressed and the deny head below answers reason `step_up_required`. Undefined
+    # data.rules.step_up (a bundle predating the key) fires nothing.
+    # ---------------------------------------------------------------------------------------
+    step_up_action if input.action in data.rules.step_up.actions
+
+    step_up_enforced if data.rules.step_up.enforce == true
+
+    step_up_violations contains "machine_principal" if {
+    	step_up_action
+    	principal_is_machine
+    }
+
+    step_up_violations contains "acr_mismatch" if {
+    	step_up_action
+    	not object.get(input, ["attributes", "token_acr"], null) == data.rules.step_up.acr
+    }
+
+    step_up_violations contains "auth_time_stale" if {
+    	step_up_action
+    	not step_up_auth_time_fresh
+    }
+
+    step_up_auth_time_fresh if {
+    	auth_time := input.attributes.token_auth_time
+    	is_number(auth_time)
+    	age := (time.now_ns() / 1000000000) - auth_time
+    	age <= data.rules.step_up.max_age_seconds
+    }
+
+    step_up_required if count(step_up_violations) > 0
+
+    step_up_violation_reason := concat(",", sort([v | some v in step_up_violations]))
+
+    step_up_denied if {
+    	step_up_required
+    	step_up_enforced
+    	count(allowed_reasons) > 0
+    	not prohibited
+    }
+
+    default step_up_attributes := {}
+
+    step_up_attributes := {"step_up_shadow_violation": step_up_violation_reason} if {
+    	step_up_required
+    	not step_up_enforced
+    }
+
+    # Enforced deny with a DISTINCT reason (ADR-0399 D3) so the UI can start an acr re-authentication.
+    # Only where step-up is the sole obstacle (some reason would otherwise allow), so every other deny
+    # keeps today's shape. Mutually exclusive with the allow head above (`not step_up_denied`).
+    allow := {
+    	"allow": false,
+    	"reason": "step_up_required",
+    	"policy_version": policy_version,
+    	# step_up_acr / step_up_max_age feed the RFC 9470 challenge libs-runtime sends with this deny,
+    	# so the client is told the values this decision used and no second copy exists in Kotlin.
+    	"attributes": {
+    		"step_up_violation": step_up_violation_reason,
+    		"step_up_acr": data.rules.step_up.acr,
+    		"step_up_max_age": data.rules.step_up.max_age_seconds,
+    	},
+    } if step_up_denied
 
     # policy_version is audit METADATA, never a gate. Resolve it via a defaulted rule so
     # a bundle that omits openbank.bundle.version cannot turn a legitimate allow into an
@@ -1472,13 +1552,26 @@ data:
           resources:
           - '*'
     - id: regulatory-obligations-watcher
-      enabled: false
-      data_scope: {}
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - eur-lex.europa.eu
+          - uoou.gov.cz
+          - www.cnb.cz
+          - www.eba.europa.eu
+          - www.fau.gov.cz
+          - www.financnisprava.gov.cz
+          - www.gsft.cz
+          - www.zakonyprolidi.cz
       tools:
         allow:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
         - tier: write_proposal
           resources:
           - draft.ticket
@@ -2154,6 +2247,19 @@ data:
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
           - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
 
+    step_up:
+      gate: step-up-actions
+      enforced: advisory
+      target_enforce_date: "2027-03-31"   # ADR-0399; enforce the checker with the policy flip, after the admin-ui re-auth slice
+      ci_producer: ".github/scripts/check-step-up-actions.py"
+      enforce: false
+      max_age_seconds: 300
+      acr: passkey-stepup
+      actions:
+        - catalog.publish-ir               # ADR-0352 §7 / ADR-0399 D1. Market activation joins when it exists.
+        - balance.legal.release.request    # ADR-0397 maker; shadow only until staff re-authentication is ready.
+        - balance.legal.release.approve    # ADR-0397 checker; shadow only until staff re-authentication is ready.
+
     feature_flags:
       # Disabling any of these via a flag flip is never permitted — they guard SCA (ADR-0021),
       # sanctions/AML screening (ADR-0032) and the fail-closed payment gate.
@@ -2387,6 +2493,16 @@ data:
         ROLE_SUPERVISOR:
           grant:
             - balance.overdraftLimit
+        # ADR-0397: maker/checker release of a permitted legal debit that never booked. These are the
+        # only legal grants: integration apply/authorize and Ledger inspection/permit/revocation stay
+        # ungranted until their verified callers are provisioned. Base rest.rego excludes machines
+        # from matrix grants and balance_rest_ext.rego adds an explicit machine veto.
+        ROLE_LEGAL_SUPERVISOR:
+          grant:
+            - balance.legal.release.request
+        ROLE_LEGAL_APPROVER:
+          grant:
+            - balance.legal.release.approve
         ROLE_LENDING_OFFICER:
           grant:
             - lending.create

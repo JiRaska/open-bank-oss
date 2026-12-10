@@ -64,6 +64,12 @@ spec:
           name: openbank.delegation.payment-proposal-events
           patternType: literal
         operations: [Write, Describe]
+      # ADR-0384 D2: MCP_CLIENT lifecycle + client kill-switch facts.
+      - resource:
+          type: topic
+          name: openbank.delegation.mcp-client-events
+          patternType: literal
+        operations: [Write, Describe]
       # ADR-0323 / ADR-0401 D5: this producer's hash-linked audit envelopes (producer only).
       - resource:
           type: topic

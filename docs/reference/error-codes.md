@@ -10,6 +10,7 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `AMOUNT_NOT_POSITIVE` | `VALIDATION` | false | The amount must be greater than zero | openbank-libs-domain.PlatformErrorCode |
 | `AMOUNT_SCALE_EXCEEDED` | `VALIDATION` | false | The amount has more decimal places than its currency allows | openbank-libs-domain.PlatformErrorCode |
 | `BUSINESS_RULE_VIOLATION` | `RULE_VIOLATION` | false | A business rule refuses the request | openbank-libs-domain.PlatformErrorCode |
+| `CLIENT_SUSPENDED` | `CONFLICT` | false | The assistant that created this proposal is suspended by the bank | openbank-delegation-service.PaymentProposalErrorCode |
 | `COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND` | `NOT_FOUND` | false | The golden-set entry does not exist | openbank-communication-service.CommunicationErrorCode |
 | `COMMUNICATION_PERSONA_NOT_FOUND` | `NOT_FOUND` | false | The communication persona does not exist | openbank-communication-service.CommunicationErrorCode |
 | `COMMUNICATION_PLAYBOOK_VERSION_CONFLICT` | `CONFLICT` | false | The playbook version conflicts with its current state | openbank-communication-service.CommunicationErrorCode |
@@ -17,9 +18,11 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `COMMUNICATION_STYLE_VERSION_CONFLICT` | `CONFLICT` | false | The style version conflicts with its current state | openbank-communication-service.CommunicationErrorCode |
 | `COMMUNICATION_STYLE_VERSION_NOT_FOUND` | `NOT_FOUND` | false | The style version does not exist | openbank-communication-service.CommunicationErrorCode |
 | `CONFLICT` | `CONFLICT` | false | The request conflicts with the current state | openbank-libs-domain.PlatformErrorCode |
+| `COURT_NOTICE_UNVERIFIED` | `CONFLICT` | false | Court notice is unverified | openbank-account-service.ProtectedAccountErrorCode |
 | `CURRENCY_NOT_ALLOWED` | `VALIDATION` | false | The currency is not allowed by the payment scheme | openbank-domestic-payment.DomesticSchemeErrorCode, openbank-sepa-instant.SctInstErrorCode, openbank-sepa-payment.SctErrorCode, openbank-standing-order-service.StandingOrderErrorCode |
 | `CURRENCY_UNSUPPORTED` | `VALIDATION` | false | The currency is not supported | openbank-libs-domain.PlatformErrorCode |
 | `FORBIDDEN` | `FORBIDDEN` | false | The caller is not allowed to do this | openbank-libs-domain.PlatformErrorCode |
+| `FOUR_EYES_SAME_IDENTITY` | `FORBIDDEN` | false | Different staff identities are required | openbank-account-service.ProtectedAccountErrorCode |
 | `IDEMPOTENCY_KEY_REUSED` | `CONFLICT` | false | The idempotency key was used for a different request | openbank-libs-domain.PlatformErrorCode |
 | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | `CONFLICT` | true | A request with this idempotency key is still being processed | openbank-libs-domain.PlatformErrorCode |
 | `INCENTIVE_CONFLICT` | `CONFLICT` | false | The incentive request conflicts with the current state | openbank-incentive-service.IncentiveErrorCode |

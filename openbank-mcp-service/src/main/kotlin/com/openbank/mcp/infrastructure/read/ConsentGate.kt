@@ -36,9 +36,12 @@ class ConsentGate(@RestClient private val consent: ConsentValidateClient) {
         if (!response.valid) {
             error("consent denied: ${response.reason ?: response.code ?: "not valid"}")
         }
-        val granted = response.grantedAccounts
-        if (accountIban != null && granted != null && accountIban !in granted) {
-            error("account '$accountIban' is not within the granted consent scope")
+        // consent-service's contract: a consent without an explicit account list covers NO account
+        // (`Consent.coversAccount`). An absent list is therefore a refusal for a named account, never
+        // a vouching — fail closed on the one value that means "no account" (#16877). The IBAN is
+        // deliberately not echoed into the message (data minimisation).
+        if (accountIban != null && response.grantedAccounts?.contains(accountIban) != true) {
+            error("requested account is not within the granted consent scope")
         }
         return response
     }

@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-campaign-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "0c87729723516cea"
+        openbank.tech/policy-checksum: "894da37b04465194"
       labels:
         app.kubernetes.io/name: campaign-service
         app.kubernetes.io/part-of: campaign
@@ -48,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: campaign-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-campaign-service:sandbox-1f053b42@sha256:5a56c8a6137e6e8a8195cee4cc708710b2285f5b6faa0c6a0b5901f39997d115
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-campaign-service:sandbox-40e48fb4@sha256:7b03cdc328e272e5b90080c2dd8e9766db72b0fe7066d338a7e6b5be8b110a8a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

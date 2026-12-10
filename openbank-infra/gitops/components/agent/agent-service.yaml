@@ -43,7 +43,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Must match agent-opa-bundle's openbank.tech/policy-checksum (CI verifies, no drift).
-        openbank.tech/policy-checksum: "ad4c03b364137d36"
+        openbank.tech/policy-checksum: "beb77a770dd4cfc7"
     spec:
       # ADR-0177 Phase 1: workload identity pilot. The projected SA token
       # (volume below) is what Keycloak's 'kubernetes' IdP exchanges; the
@@ -59,7 +59,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: agent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-1f053b42@sha256:c35bf0e43a9955a72094815484ce593d97cf207dedbad22de6ac912ee25fe3f1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-5c04cc2a@sha256:83e982fca8eb4bc602b35b00094bf0789ce232541ecedda75c71811a0df6f7a1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

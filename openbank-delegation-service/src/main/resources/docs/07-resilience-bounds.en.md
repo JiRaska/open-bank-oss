@@ -59,8 +59,8 @@ fails, the failure is logged and counted in `openbank_delegation_expiration_item
 the rest of the batch still expires. A sweep with any failed grant does not record liveness success,
 so the workflow-liveness alert fires while a bad row persists.
 
-An `MCP_CLIENT` grant is expired without a `DelegationExpired` event: `openbank.delegation.events`
-carries PARTY grantees only. Before this, an expiring MCP grant failed the whole batch, and party
+An `MCP_CLIENT` grant expires as `McpClientGrantExpired` on `openbank.delegation.mcp-client-events`
+(ADR-0384 D2), never as `DelegationExpired`: `openbank.delegation.events` carries PARTY grantees only. Before this, an expiring MCP grant failed the whole batch, and party
 grants after it stayed `ACTIVE` past `validTo`.
 
 `openbank_delegation_expiration_overdue_active_party` reports PARTY grants still `ACTIVE` more than
@@ -86,3 +86,22 @@ every minute nor able to keep its party at the head of every batch. Parking is p
 alert `DelegationProposalExpiryRowsParked` fires when it stays above zero. Liveness:
 `payment-proposal-expiry-sweep` (ADR-0237), one unit per expired proposal; a failing row counts as
 `row_expiry_failed` on the run where it first fails.
+
+## Transport identity for MCP-only operations
+
+In enforce mode, `McpTransportGuard` answers 403 (`MCP_TRANSPORT_REFUSED`) for every operation marked
+`@McpTransportOnly` (MCP grant resolve, activity ingest, proposal create, hosted create and
+hosted proposal status) unless the request arrived on the 8443 listener with a verified client certificate whose
+DNS SAN equals `openbank.delegation.mcp-transport.caller-identity`. This is in addition to the
+bearer token and the in-code service-account checks. The listener requests (not requires) a
+certificate, so balance-service can continue to connect over server-only TLS. A presented client
+certificate must chain to the listener trust store. Decisions are counted in `openbank.delegation.mcp.transport.refused{reason,decision}`, where
+reason is `plaintext`, `no_certificate` or `identity_mismatch`. `mode` (`openbank.delegation.mcp-transport.mode`)
+is `report` or `enforce`:
+- `report` counts `decision=would_refuse` and admits;
+- `enforce` answers 403 and counts `decision=refused`.
+
+GitOps starts in `report` while the MCP client keeps its original URL. The client switches in a
+separate change after ingress verification, followed by observation before enforcement. The cutover
+runbook is `docs/runbooks/mcp-transport-mtls-cutover.md`. The default mode is `enforce`. An unknown
+mode, or `enforce` with no pinned identity, refuses to start. Annotate new MCP-only endpoints.

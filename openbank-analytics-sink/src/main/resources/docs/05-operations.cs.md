@@ -25,6 +25,7 @@ Všechny externí závislosti jsou **opt-in** přes env, výchozí jsou offline 
 | Backfill | `ANALYTICS_BACKFILL_CHUNK` (`PT24H`) | — |
 | Schema governance | `ANALYTICS_SCHEMA_BACKEND` (`apicurio`), `ANALYTICS_SCHEMA_KNOWN`, `ANALYTICS_SCHEMA_STRICT` | config katalog, brána otevřená |
 | Výmaz | `ANALYTICS_ERASURE_BACKEND` (`vault`), `ANALYTICS_VAULT_*` | NoOpCryptoErasure |
+| Zákaznický MCP ingest | `ANALYTICS_MCP_INGEST_ENABLED` | `false`; při zapnutí startup guard vyžaduje Vault + trvalé ClickHouse bindingy |
 | WORM | `ANALYTICS_WORM_BACKEND` (`s3`), `ANALYTICS_WORM_S3_*` | zrcadlo/logging |
 | Health / RPO | `ANALYTICS_MAX_LAG_SECONDS` (`900`), `ANALYTICS_MAX_DEAD_LETTERS` (`100`) | — |
 | Rezidence | `ANALYTICS_RESIDENCY_REGION` (`eu-north-1`), `..._ALLOWED`, `..._ENFORCE` (`true`) | vynuceno |
@@ -60,6 +61,40 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 | Rekonciliační drift | 0 nevysvětlených per-agregát verzních neshod při denním běhu |
 | Dostupnost (operátorský REST) | best-effort — mimo money-path |
 
+## Rollout, DLQ a rollback zákaznického MCP
+
+Nový Kafka channel vyžaduje **dvě nasazení**, protože Argo aplikuje `analytics-sink-msg-override`
+před novým image. Pojmenování channelu, který běžící image nezná, způsobí odmítnutí startu SmallRye
+s SRMSG00071.
+
+1. Consumer změna dodá kód, deklaraci `mcp-channel-in`, V18 schéma/replay plán, DLQ topic a Kafka ACL
+   s `ANALYTICS_MCP_INGEST_ENABLED=false`. Záměrně **nepřidává** MCP klíče do `override.properties`.
+   ACL pokrývá `openbank-analytics-sink` (dočasnou SmallRye fallback skupinu) i `analytics-sink-mcp`
+   (cílovou skupinu).
+2. Nechte sestavit a nasadit image obsahující channel. Ověřte skutečnou revizi podu/image, nikoli
+   pouze stav Argo `Synced`.
+3. Samostatný follow-up přidá do `override.properties`
+   `mp.messaging.incoming.mcp-channel-in.group.id=analytics-sink-mcp` a
+   `mp.messaging.incoming.mcp-channel-in.auto.offset.reset=earliest`; poté ověřte, že běžící consumer
+   skutečně vstoupil do skupiny `analytics-sink-mcp`.
+4. Aplikujte/ověřte V18 a potvrďte, že image byl sestaven s
+   `openbank.analytics.erasure.backend=vault` a `openbank.analytics.sink.type=clickhouse`.
+   `McpIngestPrerequisite` musí najít funkční držitele klíčů/shredder, trvalé `erased_subjects` a
+   trvalý tool-call sink. Teprve potom nastavte `ANALYTICS_MCP_INGEST_ENABLED=true` a restartujte pod.
+
+Existují dva různé failure stores. Malformed/superseded fakt se po redaktované karanténě ACKne
+(otisk obsahu, žádný původní payload). Trvalý výpadek závislosti Vault/ClickHouse se NACKne a SmallRye
+zapíše **původní** záznam do `openbank.dlq.analytics-sink.mcp-channel-in` s retencí 30 dní. Záznam
+může obsahovat surové party UUID. Prohlížejte/přehrávejte jej pouze autorizovaným operátorským
+procesem, nejprve obnovte selhavší závislost a před uplynutím retence vypořádejte všechny DLQ záznamy.
+Malformed karanténu nepřehrávejte odhadováním redaktovaného těla; obnovte upstream záznam.
+
+Rollback znamená nastavit `ANALYTICS_MCP_INGEST_ENABLED=false` nebo po vyřízení či zaparkování
+rozpracovaných zpráv vrátit image. Nikdy jako rollback zkratku nemažte `erased_subjects`, Vault klíče
+ani DLQ evidenci. Obnova warehouse musí před opětovným zapnutím ingestu zahrnout/rekonciliovat
+tombstones vůči nezávislé evidenční stopě výmazů. Odebrání pouze follow-up group override vrátí
+channel na fallback skupinu a změní vlastnictví offsetů; nenahrazuje vypnutí ingestu.
+
 ## Runbooky
 
 - **Lag / readiness DOWN:** zkontroluj lag Kafka consumer-group `analytics-sink` a health ClickHouse sinku; při scale-to-zero ověř, že workload nastartoval a dohání. `ANALYTICS_MAX_LAG_SECONDS` lač pouze po dohodě s SRE.
@@ -67,6 +102,26 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 - **Rekonciliační neshoda:** přečti `GET /api/v1/analytics/reconciliation/last`; spusť **backfill na čtyři oči** (`POST /backfill/proposals` → schválení jiným operátorem → execute) k zaplnění mezery; řádek `backfill_audit` je evidence.
 - **GDPR žádost o výmaz:** `POST /api/v1/analytics/erasure`; očekávej buď crypto-shred, nebo doložené odmítnutí pod zákonným hold.
 - **Integrity challenge:** přepočítej leaf hashe z `bronze_events` a ověř, že reprodukují každý `integrity_anchors.merkle_root` (autoritativní kopie ve WORM/S3 Object Lock).
+
+## Opakované aplikování schématu warehouse
+
+PostSync job používá generovaný plán příkazů místo historické posloupnosti migrací.
+Po změně SQL vstupů jej obnov příkazem `python3 .github/scripts/clickhouse_replay_plan.py --write`.
+Tabulky a doplnění sloupců/indexů předcházejí konečným definicím views v pořadí závislostí.
+`CREATE OR REPLACE VIEW` opravuje i ručně odchýlené definice. Samostatný campaign doplněk musí
+odpovídat přesné historické definici a nesmí přepsat novější autoritativní view.
+CI a FinOps zachovávají oddělené vlastnictví tabulek.
+
+Generovaný ConfigMap a aktualizovaný `REPLAY_PLAN_SHA256` v Jobu commituj společně do
+kontrolované revize PR. Job obsahuje ručně spravované nastavení nasazení, proto jej merge train
+při regeneraci nesmí nahradit. Pokud sestavení carrieru změní otisk, aktualizuj PR vůči aktuálnímu
+`main`, přegeneruj oba soubory a před sloučením nech novou revizi zkontrolovat.
+
+Každý příkaz se potvrzuje samostatně. Přerušený plán lze idempotentně opakovat; na již aktuálním
+katalogu jeho prefixy zachovávají konečné definice views. Upgrade starého schématu je postupný,
+nikoli atomické přepnutí. Rollback musí zachovat bezpečný plán nebo zastavit jeho aplikování do
+připravení revidované dopředné opravy; návrat historického replay jobu obnoví dočasné starší views.
+Plán nemaže tabulky ani obchodní řádky.
 
 ## Follow-upy (TBD)
 

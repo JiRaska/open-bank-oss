@@ -59,6 +59,7 @@ MODES
 from __future__ import annotations
 
 import argparse
+import atexit
 import base64
 import contextlib
 import datetime
@@ -1847,13 +1848,15 @@ def has_label(p: dict, name: str) -> bool:
 
 def suite_arrival(data: dict, sha: str, branch: str, repo: str) -> float | None:
     """Earliest check-suite created_at for `sha` on `branch` OF THIS REPOSITORY (a fork's branch of the
-    same name is ignored), or None. A suite read with no total, or more suites than one page, is unknowable."""
+    same name is ignored), or None. Same-repo suites may have null head_repository; repository.full_name
+    then identifies the suite's repository. An explicit fork head_repository still refuses the fallback.
+    A suite read with no total, or more suites than one page, is unknowable."""
     suites = data.get("check_suites")
     if not isinstance(suites, list) or not isinstance(data.get("total_count"), int) or data["total_count"] > len(suites):
         return None
     times = [iso_epoch(cs.get("created_at")) for cs in suites
              if cs.get("head_branch") == branch and cs.get("head_sha") == sha
-             and ((cs.get("head_repository") or {}).get("full_name") == repo)]
+             and ((cs.get("head_repository") or cs.get("repository") or {}).get("full_name") == repo)]
     times = [t for t in times if t is not None]
     return min(times) if times else None
 
@@ -3185,10 +3188,113 @@ class ApiAbort(Exception):
         self.kind, self.detail, self.reset = kind, detail, reset
 
 
+def _canonical_github_api(url):
+    target = urllib.parse.urlsplit(url)
+    return target.scheme == "https" and target.netloc in ("api.github.com", "api.github.com:443")
+
+
+class _ScopedApiRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and not (_canonical_github_api(req.full_url) and _canonical_github_api(newurl)):
+            redirected.remove_header("Authorization")
+        return redirected
+
+
+class _DirectApiReadHandler(urllib.request.HTTPSHandler):
+    def __init__(self, factory=http.client.HTTPSConnection):
+        super().__init__()
+        self.factory = factory
+        self.connection = None
+        self.timeout = None
+
+    def close(self):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
+
+    def https_open(self, req):
+        if (
+            req.get_method() != "GET"
+            or req.data is not None
+            or not _canonical_github_api(req.full_url)
+            or req.has_proxy()
+            or req._tunnel_host
+            or req.has_header("Connection")
+        ):
+            self.close()
+            return super().https_open(req)
+
+        try:
+            if self.connection is None or self.timeout != req.timeout:
+                self.close()
+                self.connection = self.factory("api.github.com", timeout=req.timeout)
+                self.timeout = req.timeout
+            headers = dict(req.header_items())
+            self.connection.request("GET", req.selector, headers=headers)
+            response = self.connection.getresponse()
+        except OSError as exc:
+            self.close()
+            raise urllib.error.URLError(exc) from exc
+        except http.client.HTTPException:
+            self.close()
+            raise
+        response.url = req.full_url
+        response.msg = response.reason
+        return response
+
+
+class _ApiReadTransport:
+    def __init__(self, factory=http.client.HTTPSConnection):
+        self.handler = _DirectApiReadHandler(factory)
+        self.opener = urllib.request.build_opener(self.handler, _ScopedApiRedirect())
+
+    def close(self):
+        self.handler.close()
+
+    def __call__(self, request, timeout):
+        if request.get_method() != "GET" or not _canonical_github_api(request.full_url):
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.status, response.read(), response.headers
+        try:
+            with self.opener.open(request, timeout=timeout) as response:
+                return response.status, response.read(), response.headers
+        except urllib.error.HTTPError as error:
+            try:
+                # api() emits at most 300 decoded characters. The socket is
+                # retired even when the response has more diagnostic bytes.
+                payload = error.read(1200)
+            except (OSError, http.client.HTTPException):
+                # An unreadable diagnostic must not turn a known rate limit
+                # into a generic transport failure and lose Retry-After.
+                payload = b"HTTP error response body unavailable"
+            finally:
+                error.close()
+                self.close()
+            raise urllib.error.HTTPError(
+                error.url, error.code, error.reason, error.headers, io.BytesIO(payload)
+            ) from error
+        except OSError as exc:
+            self.close()
+            raise urllib.error.URLError(exc) from exc
+        except http.client.HTTPException:
+            self.close()
+            raise
+
+
+_api_read_transport = None
+
+
 def _http_open(req, timeout):
-    """(status, body bytes, headers) for a 2xx/3xx; raises urllib errors otherwise. Replaced in self-test."""
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.status, r.read(), r.headers
+    """Read with urllib's processors and reuse direct GitHub GET connections."""
+    global _api_read_transport
+    if req.get_method() == "GET" and _canonical_github_api(req.full_url):
+        if _api_read_transport is None:
+            _api_read_transport = _ApiReadTransport()
+            atexit.register(_api_read_transport.close)
+        return _api_read_transport(req, timeout)
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return response.status, response.read(), response.headers
 
 
 def _api_sleep(s: float) -> None:
@@ -3539,7 +3645,10 @@ class GitHub:
         prs = paginate(f"/repos/{self.repo}/pulls?state=open&base={self.branch}")
         if _MEMO_SCOPE[0] > 0 and not _DECIDING[0]:
             try:
-                self.prefetch_checks([((p.get("head") or {}).get("sha") or "") for p in prs])
+                # Keep the full list for revocations; seed only likely check consumers.
+                self.prefetch_checks([((p.get("head") or {}).get("sha") or "") for p in prs
+                                      if p.get("auto_merge")
+                                      or is_carrier(p, self.repo) or is_strict_carrier(p, self.repo)])
             except Exception as exc:  # noqa: BLE001 - an optimisation: any failure means "read via REST"
                 log(f"::notice::check prefetch failed ({type(exc).__name__}); planning reads fall back to REST")
         return prs
@@ -3599,7 +3708,7 @@ class GitHub:
                         json.dumps({"total_count": total, "check_runs": page}).encode()
                 _GET_MEMO[f"/repos/{self.repo}/commits/{sha}/status"] = json.dumps(status).encode()
                 seeded += 1
-        API_STATS["prefetched"] = API_STATS.get("prefetched", 0) + seeded
+                API_STATS["prefetched"] = API_STATS.get("prefetched", 0) + 1
         return seeded
 
     def _prefetch_more_pages(self, owner: str, name: str, nodes: dict) -> dict:
@@ -3649,6 +3758,56 @@ class GitHub:
         for st in sorted(get(f"/repos/{self.repo}/commits/{sha}/status")["statuses"], key=lambda s: s["id"], reverse=True):
             out.setdefault(st["context"], None if st["state"] == "pending" else st["state"])
         return out
+
+    def history_check(self, sha: str, context: str) -> str | None:
+        """Single exact-name verdict; preserve the full read on malformed filtering."""
+        rows = []
+        total = None
+        ids = set()
+        for page in range(1, 21):
+            query = urllib.parse.urlencode({"check_name": context, "filter": "latest", "per_page": 100, "page": page})
+            path = f"/repos/{self.repo}/commits/{sha}/check-runs?{query}"
+            code, data = api("GET", path)
+            if code == 422:
+                return self.checks(sha).get(context)
+            if code != 200:
+                raise SystemExit(f"::error::GET {path} -> {code}: {data}")
+            if not isinstance(data, dict):
+                return self.checks(sha).get(context)
+            page_rows = data.get("check_runs")
+            count = data.get("total_count")
+            if (type(count) is not int or count < 0 or (total is not None and count != total)
+                    or not isinstance(page_rows, list) or len(page_rows) > 100):
+                return self.checks(sha).get(context)
+            total = count
+            for row in page_rows:
+                if (not isinstance(row, dict) or row.get("head_sha") != sha or row.get("name") != context
+                        or type(row.get("id")) is not int or row["id"] in ids
+                        or row.get("status") not in ("queued", "in_progress", "completed",
+                                                      "requested", "waiting", "pending")
+                        or "conclusion" not in row
+                        or row["conclusion"] not in (None, "success", "failure", "neutral", "cancelled",
+                                                     "skipped", "timed_out", "action_required", "stale", "startup_failure")):
+                    return self.checks(sha).get(context)
+                ids.add(row["id"])
+                rows.append(row)
+            if len(rows) > total or (len(page_rows) < 100 and len(rows) != total):
+                return self.checks(sha).get(context)
+            if len(page_rows) < 100:
+                break
+        else:
+            return self.checks(sha).get(context)
+
+        # Read even when a check run exists, as full checks() does, so the existing
+        # status-read failure cannot silently turn into a verdict.
+        combined = {}
+        statuses = get(f"/repos/{self.repo}/commits/{sha}/status")["statuses"]
+        for status in sorted(statuses, key=lambda row: row["id"], reverse=True):
+            combined.setdefault(status["context"], None if status["state"] == "pending" else status["state"])
+        if rows:
+            latest = max(rows, key=lambda row: row["id"])
+            return latest["conclusion"] if latest["status"] == "completed" else None
+        return combined.get(context)
 
     def ci_activity(self, sha: str) -> float | None:
         """Newest CI activity on `sha` (epoch) or None: see latest_ci_activity. The workflow-runs read is
@@ -3778,6 +3937,9 @@ class GitHub:
         sha = data.get("sha") if code == 200 and isinstance(data, dict) and data.get("merged") else None
         if sha:
             close_linked_issues(self.repo, n, sha)
+        else:
+            reason = "api-rejected" if code != 200 else "merge-not-confirmed"
+            log(f"::notice::#{int(n)} merge PUT did not confirm merge (HTTP {code}, {reason})")
         return sha
 
     def rerun_inconclusive(self, sha: str, contexts: list[str]) -> bool:
@@ -4583,14 +4745,41 @@ def main_regen_text(git, base: str) -> str:
     return git("show", f"{base}:{REGEN_INVENTORY}", check=False).stdout
 
 
-def plan_train(gh, git, repo: str, base: str) -> tuple[list[Member], list[Member], dict[int, int | None]]:
+def build_main_health(gh, git, required, base):
+    """Filter ancestor reads only for a single unresolved context in build planning."""
+    if not hasattr(gh, "history_check") or _DECIDING[0] or not _MEMO_SCOPE[0]:
+        return main_red_contexts(gh, git, required, base)
+    contexts = sorted({c for c in required if c != STATUS_CONTEXT} | set(train_extra_gates(git, base) or {}))
+    if not contexts:
+        return {}
+    history = git("rev-list", "--first-parent", f"--max-count={STALE_RED_WALK}", base, check=False).stdout.split()
+    if not history or history[0] != base:
+        return main_red_contexts(gh, git, required, base)
+    with deciding():
+        base_checks = gh.checks(base)
+    unresolved = [c for c in contexts if base_checks.get(c) is None or base_checks[c] in INCONCLUSIVE_STATES]
+    if len(unresolved) != 1:
+        return main_red_contexts(gh, git, required, base, {base: base_checks})
+    red = {c: base for c in contexts if base_checks.get(c) == "failure"}
+    context, = unresolved
+    for sha in history[1:]:
+        verdict = gh.history_check(sha, context)
+        if verdict is not None and verdict not in INCONCLUSIVE_STATES:
+            if verdict == "failure":
+                red[context] = sha
+            break
+    return red
+
+
+def plan_train(gh, git, repo: str, base: str, *, build_history: bool = False) -> tuple[list[Member], list[Member], dict[int, int | None]]:
     """(fast lane, every train candidate in order, bisect sizes) from live data."""
     required = gh.required()
     regen_text = main_regen_text(git, base)
     cands, apps = live_candidates(gh, git, repo, required, base, Untrainable(regen_text, referenced_tests(git, base)))
     fragments = regen_inventory_fragments(regen_text)
     fast, train = partition(git, base, cands, fragments)
-    main_red = main_red_contexts(gh, git, required, base)
+    main_health = build_main_health if build_history else main_red_contexts
+    main_red = main_health(gh, git, required, base)
     if main_red and train:
         # A train over a red main is red on that context whatever its members do (the settle lane serves
         # a FIX alone, promote_fixes), so it would only burn a CI run to reach "inconclusive".
@@ -4599,9 +4788,9 @@ def plan_train(gh, git, repo: str, base: str) -> tuple[list[Member], list[Member
     return fast, train, {n: bisect_size(a) for n, a in apps.items()}
 
 
-def plan_batch(gh, git, repo: str, base: str, batch_size: int) -> tuple[list[Member], list[Member], dict[int, int | None]]:
+def plan_batch(gh, git, repo: str, base: str, batch_size: int, *, build_history: bool = False) -> tuple[list[Member], list[Member], dict[int, int | None]]:
     """(fast lane, this tick's candidate window, live bisect sizes) — the same function in build and settle."""
-    fast, train, sizes = plan_train(gh, git, repo, base)
+    fast, train, sizes = plan_train(gh, git, repo, base, build_history=build_history)
     return fast, select_batch(train, sizes, batch_size), sizes
 
 
@@ -4663,14 +4852,15 @@ def live_base(gh, git) -> str:
 def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_size: int,
                expedite: int | None = None) -> list[int]:
     base = live_base(gh, git)
-    with planning_reads():           # build writes nothing to GitHub; publish re-plans live
-        if expedite is None:
-            _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size)
-        else:
-            # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
-            _fast, train, sizes = plan_train(gh, git, repo, base)
-            batch = [m for m in train if m.number == expedite][:1]
-            log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
+    with settle_measure("build-plan"):
+        with planning_reads():           # build writes nothing to GitHub; publish re-plans live
+            if expedite is None:
+                _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size, build_history=True)
+            else:
+                # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
+                _fast, train, sizes = plan_train(gh, git, repo, base, build_history=True)
+                batch = [m for m in train if m.number == expedite][:1]
+                log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
     builder.sizes, builder.default_size = sizes, batch_size
     capped = sorted({sizes[m.number] for m in batch if sizes.get(m.number)})
     if capped:
@@ -4682,7 +4872,8 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
     if not batch:
         log("build: no train this tick")
         return []
-    tip, applied, dropped = builder.build(base, batch)
+    with settle_measure("build-git-and-regeneration"):
+        tip, applied, dropped = builder.build(base, batch)
     log(f"build over {base[:12]}: applied {applied}, dropped {dropped}")
     if dropped:
         heads = {m.number: m.head_sha for m in batch}
@@ -4843,7 +5034,7 @@ def mark_unverifiable(gh, batch: list[Member]) -> None:
 
 def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str, batch_size: int,
                  stack: tuple[int, str] | None = None, expedite: int | None = None,
-                 expedite_cap: int = EXPEDITE_DAILY_CAP_DEFAULT) -> str:
+                 expedite_cap: int = EXPEDITE_DAILY_CAP_DEFAULT, *, drops_only_hint: bool = False) -> str:
     """Returns one of: idle, in-flight, rejected, published. `stack` = (holder PR, holder head) from
     settle's speculative-stacking window: re-validated from live data here, never trusted as given.
     `expedite` = the PR of settle's expedite window, likewise re-validated (expedite_problem)."""
@@ -4858,6 +5049,17 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
     elif any_carrier_open(gh, repo):   # a train carrier, or a strict carrier holding the strict reservation
         return "in-flight"
     branch = train_branch(run_id, attempt)
+    if drops_only_hint and stack is None and expedite is None:
+        try:
+            with os.scandir(bundle_dir) as entries:
+                first = next(entries, None)
+                sole_drops = (first is not None and first.name == DROPS_FILE
+                              and first.is_file(follow_symlinks=False) and next(entries, None) is None)
+        except OSError:
+            sole_drops = False  # fall through to the existing publication path
+        if sole_drops:
+            log("publish: notices-only artifact, skipping bundle planning")
+            return "idle"
     base = live_base(gh, git)
     _fast, train, sizes = plan_train(gh, git, repo, base)
     bundle = os.path.join(bundle_dir, BUNDLE_FILE)
@@ -5159,6 +5361,18 @@ def strict_aging_hold(summary: dict, aged: tuple[int, int]) -> None:
     summary["strict_aging_hold"] = f"strict-aging hold: #{n} waited {waited}s"
 
 
+@contextlib.contextmanager
+def settle_measure(phase: str):
+    """Report elapsed time and GitHub requests for one settle phase."""
+    started = time.monotonic()
+    sent = API_STATS["sent"]
+    try:
+        yield
+    finally:
+        log(f"merge-train phase={phase} elapsed_s={time.monotonic() - started:.3f} "
+            f"api_requests={API_STATS['sent'] - sent}")
+
+
 def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str = "",
                 strict_cap: int = STRICT_BATCH_CAP_DEFAULT, judge_cap: int = STRICT_JUDGE_BATCH_CAP_DEFAULT,
                 stack: bool = SPECULATIVE_STACK_DEFAULT,
@@ -5196,14 +5410,18 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                                            activity=gh.ci_activity, relevant=relevant,
                                            urgent=urgent, preempted=preempted, main_red=bool(main_red))
     # Strict carriers first (ADR-0343 amendment 2026-11-05): an open one holds the strict reservation.
-    strict_carrier_open, acted = judge_strict_carriers(gh, git, repo, base, required, main_red, shadow, summary)
+    with settle_measure("strict-carrier-judgment"):
+        strict_carrier_open, acted = judge_strict_carriers(gh, git, repo, base, required, main_red, shadow, summary)
     if strict_carrier_open:
         summary["in_flight"] = True
         carrier_in_flight = True
     pending_carrier = None   # the one ordinary carrier still running CI, the only one the expedite lane overtakes
     # Expedite carriers first (ADR-0343 amendment 2026-11-13): a green one merges in this tick before the
     # carrier it overtook is judged, and that one then fails "main moved" with no verdict.
-    for p in sorted([p for p in gh.open_prs() if is_carrier(p, repo)], key=lambda p: not is_expedite_carrier(gh, p)):
+    with settle_measure("ordinary-carrier-list"):
+        ordinary_carriers = sorted([p for p in gh.open_prs() if is_carrier(p, repo)],
+                                   key=lambda p: not is_expedite_carrier(gh, p))
+    for p in ordinary_carriers:
         sha, branch, carrier = p["head"]["sha"], p["head"]["ref"], p["number"]
         # Speculative stacking: judged BEFORE any verdict on the carrier's own CI, so a red stacked carrier
         # over a holder without a verdict can never blame, bisect or halve anything.
@@ -5559,7 +5777,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     if acted:  # a carrier was judged: main or member statuses may have changed — read everything again
         not_fix.update(main_cache.get(NOT_FIX_KEY, {}))
         not_fix_heads.update(main_cache.get(NOT_FIX_HEAD_KEY, {}))
-        base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
+        with settle_measure("post-carrier-view"):
+            base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
         relevant = served_relevant_fixes(gh, git, base, strict, main_red, main_cache)
         urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap), time.time(), shadow)
         preempted = []
@@ -5574,9 +5793,10 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     admissible = {m.number: m.head_sha for m in cands}
     admissible.update({v["number"]: v["head_sha"] for st, v in strict if st == "green"})
     # None = not wired (direct callers); main() always passes the validated int, and 0 still revokes.
-    hotfix = set() if hotfix_cap is None else hotfix_lane(
-        gh, git, repo, base, main_red, strict_busy, hotfix_cap, shadow, summary,
-        admissible=admissible, marked=main_cache.get(HOTFIX_MARKED_KEY)) - {holder}
+    with settle_measure("owner-hotfix"):
+        hotfix = set() if hotfix_cap is None else hotfix_lane(
+            gh, git, repo, base, main_red, strict_busy, hotfix_cap, shadow, summary,
+            admissible=admissible, marked=main_cache.get(HOTFIX_MARKED_KEY)) - {holder}
     if hotfix:
         strict[:] = [sv for sv in strict if sv[1]["number"] not in hotfix]
         cands = [m for m in cands if m.number not in hotfix]
@@ -5593,14 +5813,16 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     urgent_stamp(gh, strict, urgent_now, time.time(), shadow)
     if urgent_now is not None:
         summary["urgent_pick"] = urgent_now
-    fragments = regen_inventory_fragments(regen_text)
-    fast, train_waiting = partition(git, base, cands, fragments)
+    with settle_measure("candidate-partition"):
+        fragments = regen_inventory_fragments(regen_text)
+        fast, train_waiting = partition(git, base, cands, fragments)
     # While main is red no train is built (plan_train serves only fixes), so the train's turn after a strict
     # merge would hold the strict lane, which is the lane that serves the fix, for TRAIN_TURN_S with nobody
     # using it; every further strict or bot merge restarted that wait (2026-11-13: fixes #15991/#15987 sat
     # behind "train's turn" for ~2 h of red main). An open carrier still keeps its turn.
-    yield_why = train_turn(gh, git, base, train_waiting,
-                           any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
+    with settle_measure("train-turn"):
+        yield_why = train_turn(gh, git, base, train_waiting,
+                               any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
     yield_why = urgent_yield(yield_why, urgent_now)
     if holder is None and not yield_why and not main_red and urgent_now is None:
         # A reservation already running is never affected; the fast lane only gets the gap between two.
@@ -5615,7 +5837,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     aged = None
     if (aging_s > 0 and not shadow and holder is None and not strict_carrier_open and not main_red
             and urgent_now is None and yield_why and yield_why.startswith(AGING_YIELDABLE)):
-        aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
+        with settle_measure("strict-aging-turn"):
+            aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
         if aged is not None:
             log(f"strict-aging: #{aged[0]} waited {aged[1]}s — the turn ({yield_why}) is taken back; "
                 "the strict lane serves it this tick")
@@ -5730,7 +5953,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             and not summary["updated"] and not summary["strict"]
             and (not summary["in_flight"] or (expedite and pending_carrier is not None))):
         # Only when this tick would otherwise publish a carrier or open an expedite window (cost, review).
-        aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
+        with settle_measure("strict-aging-release"):
+            aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
     if (expedite and not shadow and pending_carrier is not None and summary["in_flight"] and aged is None
             and holder is None and not strict_carrier_open and not main_red
             and not summary["updated"] and not summary["strict"] and not summary["merged"]
@@ -5787,7 +6011,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             gh.post_status(m.head_sha, "success", f"fast lane: disjoint from main {base[:12]} and the batch",
                            source_number=m.number)
         summary["fast"].append(m.number)
-    stale_red_refresh(gh, git, base, red, shadow, summary)
+    with settle_measure("stale-red-refresh"):
+        stale_red_refresh(gh, git, base, red, shadow, summary)
     report_stuck(gh, shadow, summary, stuck)
     return summary
 
@@ -7753,6 +7978,51 @@ def main_ci_result(gh, git, ctx: str, sha: str, cache: dict | None = None, depth
     return None
 
 
+def dependabot_metadata_missing(git, base: str, tree: str) -> bool:
+    """Use the trusted, Git-only gate; unknown results must not veto an update."""
+    checker = pathlib.Path(__file__).resolve().with_name("check-dependency-bump-verification.py")
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", str(checker), "--base", base, "--head", tree],
+            cwd=git.workdir, env={**base_env(), "GIT_NO_LAZY_FETCH": "1"}, capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return False
+    if result.returncode != 1 or result.stderr:
+        return False
+    rows = result.stdout.splitlines()
+    prefix = "::error file=gradle/verification-metadata.xml::"
+    suffix = " is newly resolved by this PR but has no <component> in gradle/verification-metadata.xml"
+    missing = [line for line in rows if line.startswith(prefix) and line.endswith(suffix)]
+    count = next((re.fullmatch(r"([1-9][0-9]*) coordinate\(s\) missing\..*", row)
+                  for row in rows if row.endswith("Regenerate the checksums for the affected modules "
+                                                   "(./gradlew --write-verification-metadata sha256 <tasks>) or let "
+                                                   "dependabot-verification-metadata.yml do it on a Dependabot PR, "
+                                                   "and commit gradle/verification-metadata.xml.")), None)
+    return bool(count and missing and int(count[1]) == len(missing))
+
+
+def dependabot_update_inputs_match(live, view: dict, repo: str, current_base: str, base: str) -> bool:
+    if not isinstance(live, dict):
+        return False
+    head = live.get("head")
+    target = live.get("base")
+    author = live.get("user")
+    auto_merge = live.get("auto_merge")
+    if not all(isinstance(value, dict) for value in (head, target, author, auto_merge)):
+        return False
+    head_repo = head.get("repo")
+    target_repo = target.get("repo")
+    if not isinstance(head_repo, dict) or not isinstance(target_repo, dict):
+        return False
+    return (live.get("number") == view["number"] and live.get("state") == "open"
+            and live.get("draft") is False and bool(auto_merge)
+            and author.get("login") == "dependabot[bot]" and author.get("id") == 49699333
+            and head.get("sha") == view["head_sha"] and head.get("ref") == view["head_ref"]
+            and target.get("ref") == "main" and head_repo.get("full_name") == repo
+            and target_repo.get("full_name") == repo and current_base == base)
+
+
 def stale_base_refusal(gh, git, base: str, view: dict, summary: dict) -> str | None:
     """Why an armed, behind PR whose red was NOT red on main at its base (but is green on main now) must
     NOT be update-branched, or None. Only a refresh: no merge decision reads this. Fails closed."""
@@ -7768,9 +8038,23 @@ def stale_base_refusal(gh, git, base: str, view: dict, summary: dict) -> str | N
         return "its lineage was already refreshed over a newer main — its own defect"
     if len(summary.get("stale_base_refreshed", [])) >= STALE_BASE_REFRESH_CAP:
         return f"the stale-base cap ({STALE_BASE_REFRESH_CAP}/tick) is reached"
-    if git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head,
-           check=False).returncode != 0:
+    merge = git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head, check=False)
+    if merge.returncode != 0:
         return "it conflicts with main"
+    if (view.get("same_repo") and view.get("author") == "dependabot[bot]"
+            and (view.get("head_ref") or "").startswith("dependabot/gradle/")):
+        projected = git("merge-tree", "--write-tree", "--no-messages", head, base, check=False)
+        tree = projected.stdout.strip()
+        if (projected.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", tree)
+                and dependabot_metadata_missing(git, base, tree)):
+            try:
+                live = gh.pr(view["number"])
+                current_base = gh.main_sha()
+            except (SystemExit, KeyError, TypeError):
+                return "could not recheck the Dependabot update inputs"
+            if dependabot_update_inputs_match(live, view, gh.repo, current_base, base):
+                return "verification metadata is still missing after merging current main"
+            return "the Dependabot update inputs changed; reconsider next tick"
     return None
 
 
@@ -10237,7 +10521,10 @@ def prefetch_self_test(check) -> None:
                     {"type": "RESOURCE_LIMITS_EXCEEDED", "path": ["repository", "c0", "checkSuites"]}]}).encode(), {}
             return 200, json.dumps({"data": {"repository": {"c0": commit(a), "c1": commit(b, more=True)}}}).encode(), {}
         if "/pulls?" in path:
-            return 200, json.dumps([{"number": 1, "head": {"sha": a}}, {"number": 2, "head": {"sha": b}}]).encode(), {}
+            return 200, json.dumps([{"number": 1, "draft": False, "auto_merge": {"merge_method": "squash"},
+                                     "head": {"sha": a}},
+                                    {"number": 2, "draft": False, "auto_merge": {"merge_method": "squash"},
+                                     "head": {"sha": b}}]).encode(), {}
         if path.endswith("/status"):
             return 200, json.dumps({"state": "pending", "statuses": [
                 {"id": 1, "context": "merge-train", "state": "pending"}]}).encode(), {}
@@ -10316,6 +10603,42 @@ def prefetch_self_test(check) -> None:
               str(got))
         check("prefetch: a suite with a further page and no follow-up stays incomplete",
               prefetch_payloads(paged, b, {}) is None)
+        # Selection never hides drafts/unarmed sources from grant revocation or carrier discovery.
+        prs = [{"number": n, "draft": n != 1, "auto_merge": {"m": 1} if n in (1, 2) else None,
+                "head": {"sha": f"{n:040x}", "ref": f"fix/{n}", "repo": {"full_name": "o/r"}},
+                "user": {"login": "fixture-author"}} for n in range(1, 9)]
+        for n, ref in ((4, "train/123-1"), (5, "train/strict-123-1"), (6, "train/123-1"),
+                       (7, "train/strict-123-1"), (8, "train/123-1")):
+            prs[n - 1]["head"]["ref"] = ref
+            prs[n - 1]["user"]["login"] = BOT_LOGIN
+        prs[5]["head"]["repo"]["full_name"] = "o/foreign"
+        prs[6]["head"]["repo"]["full_name"] = "o/foreign"
+        prs[7]["user"]["login"] = "fixture-impostor"
+        selected: list[list[str]] = []
+        saved_paginate = globals()["paginate"]
+        probe = GitHub("o/r", "main", "")
+        probe.prefetch_checks = lambda shas: selected.append(shas)
+        globals()["paginate"] = lambda _path: prs
+        try:
+            with planning_reads():
+                listed = probe.open_prs()
+                check("prefetch: keep every PR but seed all armed PRs and both internal carrier kinds",
+                      listed is prs and selected == [[prs[i]["head"]["sha"] for i in (0, 1, 3, 4)]], str(selected))
+                prs[1]["draft"] = False
+                prs[2]["draft"], prs[2]["auto_merge"] = False, {"m": 1}
+                prs[2]["head"]["sha"] = "f" * 40
+                prs[0]["auto_merge"] = None
+                probe.open_prs()
+                check("prefetch: reconsider draft, armed and head transitions on each supplied open list",
+                      selected[-1] == [prs[i]["head"]["sha"] for i in (1, 2, 3, 4)], str(selected))
+                count = len(selected)
+                with deciding():
+                    probe.open_prs()
+                check("prefetch: selecting consumers never seeds during deciding", len(selected) == count)
+            probe.open_prs()
+            check("prefetch: selecting consumers never seeds outside planning", len(selected) == count)
+        finally:
+            globals()["paginate"] = saved_paginate
     finally:
         globals()["_http_open"] = saved[0]
         if saved[1] is None:
@@ -10592,7 +10915,12 @@ def hotfix_lane_self_test(check) -> None:
     refused("comments unreadable at grant time -> fail closed", type("NC", (GH,), {"issue_comments": lambda s, n: None})())
     # Suites: this repository's branch only; a fork's same-named branch never counts.
     suite = lambda repo_name, at: {"head_branch": "fix/x", "head_sha": head, "created_at": at,
-                                   "head_repository": {"full_name": repo_name}}
+                                   "head_repository": {"full_name": repo_name},
+                                   "repository": {"full_name": repo_name}}
+    check("suite_arrival: same-repo null head_repository falls back to suite repository",
+          suite_arrival({"total_count": 1, "check_suites": [{**suite(repo, "2026-11-21T09:00:00Z"),
+                                                              "head_repository": None}]},
+                        head, "fix/x", repo) == before)
     check("suite_arrival: a fork's same-branch suite is ignored",
           suite_arrival({"total_count": 2, "check_suites": [suite("evil/fork", "2026-11-21T08:00:00Z"),
                                                             suite(repo, "2026-11-21T11:00:00Z")]},
@@ -10838,6 +11166,97 @@ def run_real_tree_self_test() -> int:
     return 1 if fails or not ran else 0
 
 
+def targeted_history_self_test(check):
+    from unittest.mock import patch
+
+    gh = GitHub("o/r", "main", "example")
+    base, older, oldest = ("a" * 40, "b" * 40, "c" * 40)
+    context = "Validate manifests"
+    pending = {"id": 9, "head_sha": older, "name": context, "status": "in_progress", "conclusion": None}
+    full = {"total_count": 1, "check_runs": [pending]}
+    statuses = {"statuses": [{"id": 10, "context": context, "state": "failure"}]}
+    with patch(__name__ + ".api", return_value=(200, full)) as reader, \
+         patch(__name__ + ".get", return_value=statuses) as combined:
+        verdict = gh.history_check(older, context)
+        check("main history: exact pending check overrides legacy status, both reads retained",
+              verdict is None and reader.call_count == combined.call_count == 1
+              and "check_name=Validate+manifests" in reader.call_args.args[1])
+    invalid = {"total_count": 1, "check_runs": [{**pending, "head_sha": oldest}]}
+    with patch(__name__ + ".api", return_value=(200, invalid)), \
+         patch.object(gh, "checks", return_value={context: "failure"}) as fallback:
+        check("main history: misbound response requires full fallback",
+              gh.history_check(older, context) == "failure" and fallback.call_count == 1)
+
+    base_reads, filtered = [], []
+    def checks(sha):
+        base_reads.append((sha, bool(_DECIDING[0])))
+        return {"all-green": "success"}
+    def history(sha, name):
+        filtered.append((sha, name))
+        return "cancelled" if sha == older else "failure"
+    def git(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout=f"{base}\n{older}\n{oldest}\n")
+    with patch.object(gh, "checks", side_effect=checks), \
+         patch.object(gh, "history_check", side_effect=history), \
+         patch(__name__ + ".train_extra_gates", return_value={}):
+        with planning_reads():
+            verdict = build_main_health(gh, git, ["all-green", context], base)
+    check("main history: uncached base and nearest determinate ancestor",
+          verdict == {context: oldest} and base_reads == [(base, True)]
+          and filtered == [(older, context), (oldest, context)])
+
+
+def api_read_transport_self_test(check):
+    from unittest.mock import Mock, patch
+
+    url = "https://api.github.com/repos/o/r"
+    request = urllib.request.Request(url, headers={"Authorization": "Bearer synthetic-test"})
+    redirect = _ScopedApiRedirect()
+    elsewhere = redirect.redirect_request(request, None, 302, "Found", {}, "https://example.invalid/")
+    same = redirect.redirect_request(request, None, 302, "Found", {}, url + "/next")
+    check("API reads: redirect keeps same-origin bearer only",
+          same.has_header("Authorization") and not elsewhere.has_header("Authorization"))
+
+    connection = Mock()
+    factory = Mock(return_value=connection)
+    reply = Mock(status=200, reason="OK")
+    connection.getresponse.return_value = reply
+    handler = _DirectApiReadHandler(factory)
+    request.timeout = 3
+    try:
+        handler.https_open(request)
+        handler.https_open(request)
+        check("API reads: sequential GETs share connection, both sent",
+              factory.call_count == 1 and connection.request.call_count == 2)
+        connection.getresponse.side_effect = http.client.RemoteDisconnected()
+        try:
+            handler.https_open(request)
+        except urllib.error.URLError as error:
+            check("API reads: broken socket retired without retry",
+                  isinstance(error.reason, http.client.RemoteDisconnected)
+                  and handler.connection is None and connection.request.call_count == 3)
+        else:
+            check("API reads: broken socket is reported", False)
+    finally:
+        handler.close()
+
+    transport = _ApiReadTransport()
+    for code, headers in ((403, {"X-RateLimit-Remaining": "0"}), (429, {"Retry-After": "9"})):
+        body = Mock()
+        body.read.side_effect = TimeoutError()
+        failure = urllib.error.HTTPError(url, code, "test", headers, body)
+        with patch.object(transport.opener, "open", side_effect=failure):
+            try:
+                transport(request, 3)
+            except urllib.error.HTTPError as error:
+                with error:
+                    check(f"API reads: {code} metadata survives a body timeout",
+                          error.code == code and error.headers == headers and bool(error.read())
+                          and body.read.call_args.args == (1200,) and body.close.call_count == 1)
+            else:
+                check(f"API reads: {code} remains an HTTP error", False)
+
+
 def self_test(shard: tuple[int, int] | None = None) -> int:
     """The synthetic self-test; `shard=(i, n)` runs only the scenarios shard i of n owns."""
     fails: list[str] = []
@@ -10879,6 +11298,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
     _sc = _scenario(0)
     if _sc:
         retry_planner_self_test(check)
+        targeted_history_self_test(check)
+        api_read_transport_self_test(check)
         train_turn_main_red_self_test(check)
         fix_preempts_strict_self_test(check)
         urgent_strict_self_test(check)
@@ -16348,7 +16769,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             _sc = _scenario(151)
             if _sc:
                 gh.updates.clear()
-                saved_http = (urllib.request.urlopen, globals()["_api_sleep"], os.environ.get("GITOPS_APP_ID"))
+                saved_http = (urllib.request.urlopen, globals()["_api_sleep"], os.environ.get("GITOPS_APP_ID"),
+                              globals()["_http_open"])
                 slept: list[float] = []
                 os.environ["GITOPS_APP_ID"] = "4242"
                 globals()["_api_sleep"] = slept.append
@@ -16356,7 +16778,12 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             def with_http(faults=None):
                 fx = HttpFixture(gh, faults)
                 fx.sync_refs()
-                urllib.request.urlopen = fx
+                def fixture_open(req, timeout):
+                    with fx(req, timeout=timeout) as response:
+                        return response.status, response.read(), response.headers
+
+                urllib.request.urlopen = fx   # separate artifact download path
+                globals()["_http_open"] = fixture_open
                 _GET_MEMO.clear()
                 _api_slept[0] = 0.0
                 slept.clear()
@@ -16630,6 +17057,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                     reset()
                 finally:
                     urllib.request.urlopen, globals()["_api_sleep"] = saved_http[0], saved_http[1]
+                    globals()["_http_open"] = saved_http[3]
                     if saved_http[2] is None:
                         os.environ.pop("GITOPS_APP_ID", None)
                     else:
@@ -16647,7 +17075,23 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.g("commit", "-q", "-m", "main drifts: a source changes, its derived file is not regenerated")
                 gh.main_override = {"derived": "success"}
                 open_only("p1")
-                drain()
+                drift_sha = gh.main_sha()
+                existing = set(gh.carriers)
+                _, first_publish = tick()
+                first_carriers = set(gh.carriers) - existing
+                first_settle, second_publish = tick()
+                second_carriers = set(gh.carriers) - existing - first_carriers
+                second_settle = settle_once()
+                check("#18097: two carriers publish and settle independently on the same drifting main",
+                      first_publish == second_publish == "published"
+                      and len(first_carriers) == len(second_carriers) == 1
+                      and all(gh.carriers[n]["state"] == "closed"
+                              and gh.app_statuses(gh.carriers[n]["head"]["sha"]).get(MAIN_DRIFT_CONTEXT, (None,))[0]
+                              == "success" for n in first_carriers | second_carriers)
+                      and all(s["inconclusive"] == sorted(carriers) and not s["culprits"] and not s["bisected"]
+                              for s, carriers in ((first_settle, first_carriers), (second_settle, second_carriers)))
+                      and gh.main_sha() == drift_sha,
+                      f"{first_publish} {second_publish} {first_settle} {second_settle}")
                 gh.main_override = {}
                 st = gh.app_statuses(gh.prs[1]["head"]["sha"]).get(STATUS_CONTEXT, ("", ""))
                 check("#18097: regeneration from main drift alone -> no culprit, nothing named, nothing merged",
@@ -16854,7 +17298,9 @@ def run_mode(gh, args, ap) -> int:
                 ap.error("--stack-pr must be a PR number and --stack-head a full sha")
             stack = (int(args.stack_pr), args.stack_head)
         result = mode_publish(gh, git, args.repo, args.bundle, args.run_id, args.attempt, args.batch_size, stack,
-                              expedite_arg(args, ap), args.expedite_cap)
+                              expedite_arg(args, ap), args.expedite_cap,
+                              drops_only_hint=(os.environ.get("BUILD_HAS_TRAIN") == "false"
+                                               and os.environ.get("BUILD_HAS_DROPS") == "true"))
         log(f"publish: {result}")
         return 0
     s = settle_from_args(gh, git, args)

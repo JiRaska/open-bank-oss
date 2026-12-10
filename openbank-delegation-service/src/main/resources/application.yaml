@@ -117,6 +117,10 @@ quarkus:
         service.name: openbank-delegation-service
 
   rest-client:
+    fraud-service:
+      url: ${FRAUD_SERVICE_URL:http://localhost:8133}
+      connect-timeout: 2000
+      read-timeout: 2000
     sca-service:
       url: ${SCA_SERVICE_URL:http://localhost:8110}
       connect-timeout: 2000
@@ -263,6 +267,15 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         key:
           serializer: org.apache.kafka.common.serialization.StringSerializer
+      # ADR-0384 D2 MCP_CLIENT connection lifecycle + client kill-switch facts, keyed by grant id
+      # (client id for client-scoped facts). Never the shared delegation-events topic.
+      mcp-client-events-out:
+        connector: smallrye-kafka
+        topic: openbank.delegation.mcp-client-events
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
       # ADR-0323 / ADR-0401 D5: this producer's hash-linked audit envelopes, written as rows of the
       # lifecycle outbox and routed here by event type; audit-service stores them.
       delegation-audit-out:
@@ -287,6 +300,12 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
 
 "%dev":
+  # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode
+  # counts them and admits. McpTransportGuardIT runs enforce; McpTransportReportModeIT runs report.
+  openbank:
+    delegation:
+      mcp-transport:
+        mode: report
   quarkus:
     log:
       level: DEBUG
@@ -300,6 +319,22 @@ mp:
 
 "%prod":
   quarkus:
+    http:
+      # ADR-0383 D3: request the peer certificate on 8443. This preserves server-only TLS
+      # for balance-service. Presented client certificates must chain to the listener trust store.
+      # McpTransportGuard pins the caller SAN when enforcing MCP-only operations.
+      # The listener setting is build-time. Port 8126 stays available for existing callers.
+      ssl:
+        client-auth: request
+      insecure-requests: enabled
+      # #12511 listener parity: a client certificate is transport identity only, never an
+      # authenticated principal; every API route authenticates by bearer, exactly as on 8126.
+      auth:
+        permission:
+          api-bearer-only:
+            paths: /api/*
+            policy: permit
+            auth-mechanism: bearer
     # The authority read is a grant-issuance boundary. Production uses a named TLS bucket so
     # trust, client identity and TLS version are one fail-closed unit; local/Pact HTTP fixtures
     # do not need certificate material.
@@ -335,6 +370,9 @@ mp:
     rest-client:
       party-service:
         tls-configuration-name: party-authority
+      # The new fraud scoring edge uses the parallel private-CA mTLS listener.
+      fraud-service:
+        tls-configuration-name: party-authority
       # The private KYB listener trusts the Delegation client certificate.
       kyb-service:
         url: ${KYB_SERVICE_URL:https://localhost:8443}
@@ -343,8 +381,25 @@ mp:
         tls-configuration-name: party-authority
       document-service:
         tls-configuration-name: disclosure
+  # ADR-0384 D2: a deployed service must hold the jktRef key (OPENBANK_DELEGATION_MCP_JKT_REF_KEY, from
+  # the delegation-service-mcp-jkt-ref ExternalSecret) or it refuses to boot. Dev and test run without.
+  openbank:
+    delegation:
+      mcp-jkt-ref-key-required: true
+      receipt:
+        signer: ${DELEGATION_RECEIPT_SIGNER:none}
+        kms-key-id: ${DELEGATION_RECEIPT_KMS_KEY_ID:}
 
 "%test":
+  # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode
+  # counts them and admits. McpTransportGuardIT runs enforce; McpTransportReportModeIT runs report.
+  openbank:
+    delegation:
+      mcp-transport:
+        mode: report
+      # Mandate-specific ITs explicitly switch this back on.
+      mcp-mandate:
+        required: false
   quarkus:
     datasource:
       reactive:
@@ -367,13 +422,6 @@ mp:
   # default above is now enforce, and this is the one environment that opts out.
   authz:
     enforce: "false"
-  # ADR-0400 D6: production requires a spending mandate on every propose-capable MCP grant. Most
-  # ITs seed grants without one and test the proposal store on its own; the ITs that test the
-  # requirement itself (McpSpendingMandateRequiredIT, McpConnectDefaultMandateIT) switch it on.
-  openbank:
-    delegation:
-      mcp-mandate:
-        required: false
 
 openbank:
   # ADR-0323 / ADR-0401 D5: chain this producer's audit events (build property, read at build time).
@@ -385,9 +433,15 @@ openbank:
     opa-pdp-producer:
       enabled: true
   delegation:
+    # ADR-0401 D2: who signs approval receipts. `local` = a throwaway software key (dev/test only);
+    # `kms` = the managed, non-exportable P-256 key; `none` = sign nothing, receipts stay PENDING
+    # and are counted as stuck(reason=signer_unconfigured). %prod defaults to `none`, never `local`.
+    receipt:
+      signer: local
     # Expand/contract rollout: enable only after account-service has replayed approval-group
     # revisions and its operation-snapshot/decision-ledger health checks are green.
     n-of-m-enabled: ${DELEGATION_N_OF_M_ENABLED:false}
+    statutory-collection-enabled: ${DELEGATION_STATUTORY_COLLECTION_ENABLED:false}
     mcp-connect-enabled: ${DELEGATION_MCP_CONNECT_ENABLED:false}
     mcp-hosted-absolute-lifetime-enabled: ${DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED:false}
     mcp-native-handoff-enabled: ${DELEGATION_MCP_NATIVE_HANDOFF_ENABLED:false}
@@ -406,6 +460,13 @@ openbank:
       enabled: ${OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED:false}
     # #16650: `mcp-client-display-names` (list of `<client_id>=<name>`, McpClientDisplayNames) is
     # deliberately unset here: an unnamed client is shown by its client id. Set it per environment.
+    # ADR-0383 D3: MCP-only operations (@McpTransportOnly) are served only over 8443 to a verified
+    # client certificate carrying this DNS SAN (McpTransportGuard). mode: report (count
+    # would_refuse, admit) | enforce (403). Unset = enforce (fail closed); enforce with no identity
+    # refuses to start. GitOps starts in report, switches the client separately, then enforces.
+    mcp-transport:
+      mode: ${OPENBANK_DELEGATION_MCP_TRANSPORT_MODE:enforce}
+      caller-identity: ${OPENBANK_DELEGATION_MCP_CALLER_IDENTITY:}
     lifecycle-approvals:
       # Evidence reads are safe. Proposal/decision routes remain unreachable until the governed
       # execution path has the revision/CAS integration and two-review rollout approval.

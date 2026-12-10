@@ -457,6 +457,30 @@ def dr_for(datastore: str, has_backup: bool, owns_no_db: bool = None) -> str:
             "- **Verify:** health endpoint green + a domain spot check against last known-good.")
 
 
+REGWATCHER_ACTIVATION = """## Activation with partial provisioning
+
+The Deployment sets `OPENBANK_REGULATORY_WATCHER_ENABLED: "false"`; keep that GitOps value until
+the read path has passed its smoke tests. The kill switch
+skips every scheduled or operator-triggered run. Missing secrets are optional and fail closed, but
+they are not a substitute for the kill switch during provisioning.
+
+1. Keep the kill switch off. Create `openbank-regulatory-obligations-watcher` in the live Keycloak
+   realm and seed `keycloak/regulatory-obligations-watcher` property `client_secret` in OpenBao.
+   Updating the realm import artifact alone does not update a live realm: import runs on cold start
+   only (runbook 0009).
+2. Seed `litellm` property `KEY_REGULATORY_OBLIGATIONS_WATCHER`. Smoke the client-credentials token,
+   an allowlisted broker `web.fetch`, the LiteLLM chat path and the OPA `draft.ticket` decision.
+3. If those checks pass, enable the watcher and run it once without a GitHub token. Fetched sources
+   and model calls are expected; writer results must remain `NOT_FILED_WRITER_UNAVAILABLE`, with no
+   issue created. Do not treat this as live provisioning evidence until it has actually been run.
+4. Only after the read-path smoke succeeds, seed `regulatory-obligations-watcher` property
+   `GITHUB_TOKEN` (fine-grained, issues:write on this repository only) as the last activation step,
+   roll out the revised secret and verify one operator-triggered run. If any earlier smoke fails,
+   disable the watcher and leave the GitHub token unseeded.
+
+"""
+
+
 TEMPLATE = """<!-- Generated starter runbook (generate-service-runbooks.py) from declared
 service facts. Real scaffolding — EXTEND with operational specifics; do not delete.
 Bank-grade ops (prod-readiness C9=3 / C6=3) still needs a real on-call rotation and an
@@ -653,6 +677,9 @@ def render(short: str) -> str:
             f"- **Readiness flapping:** datastore ({datastore}) unreachable or saturated — check the\n"
             "  datastore pod/cluster health and connection-pool metrics."
         )
+    runtime = runtime_sections(short, service_namespace(short)).rstrip()
+    if short == "regulatory-obligations-watcher":
+        runtime += f"\n\n{REGWATCHER_ACTIVATION.rstrip()}"
     return TEMPLATE.format(
         short=short,
         module=gitops_facts.module_dir(short, REPO).name,
@@ -670,7 +697,7 @@ def render(short: str) -> str:
         downstream=down,
         rpo=rpo,
         dr=dr_for(datastore, has_backup, owns_none),
-        runtime_sections=runtime_sections(short, service_namespace(short)).rstrip(),
+        runtime_sections=runtime,
     )
 
 
@@ -777,6 +804,12 @@ def self_test() -> int:
     admin = runtime_sections("admin-ui", "admin-ui")
     case("the deployed admin-ui TCP probes never render Quarkus health URLs",
          "TCP :3000" in admin and "/q/health" not in admin)
+
+    watcher_runbook = render("regulatory-obligations-watcher")
+    case("the watcher runbook carries its staged activation order",
+         says(watcher_runbook, "## Activation with partial provisioning", "last activation step"))
+    case("watcher activation guidance is not copied into unrelated runbooks",
+         "## Activation with partial provisioning" not in render("ledger"))
 
     # STATELESS: no datastore at all. Recovery is a redeploy, and the text must say so without
     # ever mentioning a backup.

@@ -15,10 +15,12 @@ import io.vertx.mutiny.redis.client.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * A Valkey that answers, but with something that is not the reply the command promises (review of
@@ -61,6 +63,51 @@ class ValkeyCustomerStoresTest {
     fun `an odd reply to the claim is UNAVAILABLE, never FIRST_USE`() {
         assertThat(runBlocking { store.firstUse("jkt", "jti", timeout, Instant.now()) })
             .isEqualTo(ReplayClaim.UNAVAILABLE)
+    }
+
+    @Test
+    fun `a dropped connection during a claim fails closed without swallowing JVM errors`() {
+        every { ds.withConnection(any()) } returns Uni.createFrom().failure(Throwable("CONNECTION_CLOSED"))
+        assertThat(runBlocking { store.firstUse("jkt", "jti", timeout, Instant.now()) })
+            .isEqualTo(ReplayClaim.UNAVAILABLE)
+
+        val fatal = AssertionError("JVM error")
+        every { ds.withConnection(any()) } returns Uni.createFrom().failure(fatal)
+        val thrown = catchThrowable { runBlocking { store.firstUse("jkt", "other-jti", timeout, Instant.now()) } }
+        assertThat(thrown).isExactlyInstanceOf(AssertionError::class.java).hasMessage("JVM error")
+        // Coroutine stack-trace recovery may copy the Error and retain the original as its cause.
+        assertThat(if (thrown === fatal) thrown else thrown?.cause).isSameAs(fatal)
+    }
+
+    @Test
+    fun `a client-reported Throwable during a simple command is a store failure`() {
+        every { ds.execute(any<String>(), *anyVararg()) } returns
+            Uni.createFrom().failure(Throwable("CONNECTION_CLOSED"))
+
+        assertThatThrownBy { runBlocking { store.isUsed("jkt", "jti", Instant.now()) } }
+            .isInstanceOf(SharedStoreUnavailableException::class.java)
+            .hasMessageContaining("EXISTS")
+    }
+
+    @Test
+    fun `cancellation escapes the simple command guard unchanged`() {
+        every { ds.execute(any<String>(), *anyVararg()) } returns
+            Uni.createFrom().failure(CancellationException("cancelled"))
+
+        assertThatThrownBy { runBlocking { store.isUsed("jkt", "jti", Instant.now()) } }
+            .isInstanceOf(CancellationException::class.java)
+            .hasMessage("cancelled")
+    }
+
+    @Test
+    fun `a JVM error during claim cleanup is not swallowed as UNAVAILABLE`() {
+        every { ds.withConnection(any()) } returns Uni.createFrom().failure(Throwable("CONNECTION_CLOSED"))
+        val fatal = AssertionError("cleanup JVM error")
+        every { ds.execute(any<String>(), *anyVararg()) } returns Uni.createFrom().failure(fatal)
+
+        val thrown = catchThrowable { runBlocking { store.firstUse("jkt", "jti", timeout, Instant.now()) } }
+        assertThat(thrown).isExactlyInstanceOf(AssertionError::class.java).hasMessage("cleanup JVM error")
+        assertThat(if (thrown === fatal) thrown else thrown?.cause).isSameAs(fatal)
     }
 
     @Test

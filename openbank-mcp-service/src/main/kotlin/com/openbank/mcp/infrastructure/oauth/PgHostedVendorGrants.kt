@@ -8,7 +8,6 @@ import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.Tuple
-import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -26,13 +25,14 @@ internal class PgHostedVendorGrants(private val pool: PgPool) {
         identity: Identity,
         accessDigest: String,
         refreshDigest: String,
-        consentExpiresAt: Instant?,
+        deadline: HostedConsentDeadline?,
     ): Boolean = pool.preparedQuery(
         """
         WITH family AS (
             INSERT INTO mcp_hosted_vendor_families
                 (family_id, connection_id, vendor, expires_at, scoped_client_id, approved_scope, consent_expires_at)
-            SELECT $1, $2, $3, COALESCE($8, statement_timestamp() + interval '30 days'), $6, $7, $8
+            SELECT $1, $2, $3, CASE WHEN $9 THEN LEAST($8, statement_timestamp() + interval '720 hours')
+                    ELSE COALESCE($8, statement_timestamp() + interval '30 days') END, $6, $7, $8
             WHERE $8 IS NULL OR $8 > statement_timestamp()
             RETURNING family_id, generation, expires_at
         )
@@ -50,7 +50,9 @@ internal class PgHostedVendorGrants(private val pool: PgPool) {
             accessDigest,
             refreshDigest,
             identity.scopedClientId,
-        ).addString(identity.scope.wire).addValue(consentExpiresAt?.atOffset(ZoneOffset.UTC)),
+        ).addString(identity.scope.wire)
+            .addValue(deadline?.expiresAt?.atOffset(ZoneOffset.UTC))
+            .addBoolean(deadline?.idleLimited == true),
     ).awaitSuspending().rowCount() == 2
 
     suspend fun accessIdentity(digest: String): Identity? = pool.preparedQuery(
@@ -100,7 +102,11 @@ internal class PgHostedVendorGrants(private val pool: PgPool) {
         Identity(vendor, it.getUUID("connection_id"), clientId, scope)
     }
 
-    /** Lock serializes rotations, including a concurrent reuse of the same prior refresh. */
+    /**
+     * The lock serializes refreshes. An expiry earlier than the signed consent deadline is the
+     * rolling inactivity deadline. Once it reaches the absolute deadline it stays there, as do
+     * older fixed-deadline read grants. Online grants have no absolute deadline.
+     */
     suspend fun rotate(
         refreshDigest: String,
         identity: Identity,
@@ -121,7 +127,9 @@ internal class PgHostedVendorGrants(private val pool: PgPool) {
         ), rotated AS (
             UPDATE mcp_hosted_vendor_families f
             SET generation = f.generation + 1,
-                expires_at = COALESCE(f.consent_expires_at, statement_timestamp() + interval '30 days')
+                expires_at = CASE WHEN f.expires_at < f.consent_expires_at
+                    THEN LEAST(f.consent_expires_at, statement_timestamp() + interval '720 hours')
+                    ELSE COALESCE(f.consent_expires_at, statement_timestamp() + interval '30 days') END
             FROM candidate c
             WHERE f.family_id = c.family_id AND c.presented = c.generation
             RETURNING f.family_id, f.generation, f.expires_at

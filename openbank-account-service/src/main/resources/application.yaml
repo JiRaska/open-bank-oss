@@ -101,6 +101,10 @@ quarkus:
       url: ${SANCTIONS_SERVICE_URL:http://localhost:8123}
       connect-timeout: 3000
       read-timeout: 5000
+    legal-process-service:
+      url: ${LEGAL_PROCESS_SERVICE_URL:http://localhost:8191}
+      connect-timeout: 2000
+      read-timeout: 3000
     # Issue #668: unauthenticated read of product-catalog reference data at account-open time.
     "product-catalog-api":
       # `openbank-product-catalog:8080` resolved to nothing and named the wrong port — the
@@ -130,9 +134,11 @@ quarkus:
       json: true
 
   otel:
-    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    # Head sampling (#17923, ADR-0077): ratio from OTEL_TRACES_SAMPLER_ARG (gitops), 10% default.
     traces:
-      sampler: parentbased_always_on
+      sampler:
+        ~: parentbased_traceidratio
+        arg: ${OTEL_TRACES_SAMPLER_ARG:0.1}
     exporter:
       otlp:
         # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
@@ -272,6 +278,11 @@ mp:
       tls:
         verification: none
       enabled: false
+  # Local development only: no legal-process evidence store is expected at localhost. NEVER set
+  # this to false in any deployed environment — production requires a VERIFIED court notice to open a protected account.
+  openbank:
+    protected-account:
+      require-verified-notice: false
 
 "%test":
   quarkus:
@@ -333,6 +344,12 @@ openbank:
     commit: "${GIT_COMMIT:unknown}"
   outbox:
     dispatch-enabled: true
+  # o.s.ř. §304c protected accounts. product-id (the fee-free product a protected account is
+  # opened under) has no default and is read as Optional: unset, approval fails closed.
+  # require-verified-notice stays true in every deployed environment. Verification calls the
+  # legal-process evidence store; unavailable, ambiguous or non-VERIFIED answers fail closed.
+  protected-account:
+    require-verified-notice: ${OPENBANK_PROTECTED_ACCOUNT_REQUIRE_VERIFIED_NOTICE:true}
 
 # OPA sidecar (ADR-0034). Advisory mode by default.
 opa:
@@ -404,6 +421,17 @@ authz:
           pem:
             certs: /mnt/party-tls/ca.crt
         protocols: TLSv1.3
+      legal-process-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/sca-tls/tls.crt
+              key: /mnt/sca-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/sca-tls/ca.crt
+        protocols: TLSv1.3
       sca-authority:
         # Re-read the client pair cert-manager rewrites before expiry (check-tls-certificate-reload.py).
         reload-period: 1h
@@ -421,3 +449,5 @@ authz:
         tls-configuration-name: sca-authority
       party-service:
         tls-configuration-name: party-authority
+      legal-process-service:
+        tls-configuration-name: legal-process-authority

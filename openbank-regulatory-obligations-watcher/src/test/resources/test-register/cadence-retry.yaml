@@ -1,0 +1,11 @@
+# One-source fixture for cadence retry integration tests.
+schema_version: 1
+obligations:
+  - id: test-cadence-retry-row
+    name: { cs: Testovací cadence, en: Cadence retry obligation }
+    legal_basis: testovací právní předpis
+    sources:
+      law: null
+      spec: https://www.cnb.cz/cs/statistika/test-spec/
+    cadence: Měsíčně do 15. dne.
+    cadence_confidence: unverified

@@ -27,7 +27,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-psd2-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "19ff14ec14d102b2"
+        openbank.tech/policy-checksum: "24b38582168423a1"
       labels: {app.kubernetes.io/name: psd2-service, app.kubernetes.io/part-of: psd2}
     spec:
       securityContext:
@@ -39,7 +39,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: psd2-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-psd2-service:sandbox-1f053b42@sha256:22561a3e73d7c06c0f1cba4f18feeea567e53b02a745a2092139d1ee11266156
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-psd2-service:sandbox-6b4aab2d@sha256:a88269bc52b022957bb5bd264e56ad32b9222c06f292fe9080d9dc8b176b7ce4
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8107}

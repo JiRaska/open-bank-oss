@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.41.0...delegation-service-v0.42.0) (2026-12-10)
+
+
+### Features
+
+* **mcp-service:** bind hosted payment drafts to signed consent profiles ([#18416](https://github.com/JiRaska/open-bank-oss/issues/18416)) ([3d1bd06](https://github.com/JiRaska/open-bank-oss/commit/3d1bd06273047ae68360b86580ee0a7b978484f2))
+
+## [0.41.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.40.1...delegation-service-v0.41.0) (2026-12-09)
+
+
+### Features
+
+* **fraud:** shadow MCP proposal verdicts and approval evidence ([#18031](https://github.com/JiRaska/open-bank-oss/issues/18031)) ([f93a644](https://github.com/JiRaska/open-bank-oss/commit/f93a644cc72cdf2db7e7afa303e00bf0197b9759))
+
+## [0.40.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.40.0...delegation-service-v0.40.1) (2026-12-08)
+
+
+### Security
+
+* **delegation:** stage MCP transport guard in report mode ([#18398](https://github.com/JiRaska/open-bank-oss/issues/18398)) ([806afae](https://github.com/JiRaska/open-bank-oss/commit/806afae012e6e3e0f655863e7851789f5e937ba8))
+
+## [0.40.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.39.0...delegation-service-v0.40.0) (2026-12-08)
+
+
+### Features
+
+* **delegation:** customer MCP operator controls and connection lifecycle events ([#17995](https://github.com/JiRaska/open-bank-oss/issues/17995)) ([dd3d372](https://github.com/JiRaska/open-bank-oss/commit/dd3d372534a7c65e8b29091ba2f2cc08f0297c47))
+
+## [0.39.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.38.0...delegation-service-v0.39.0) (2026-12-08)
+
+
+### Features
+
+* **delegation:** sign approval receipts after commit (ADR-0401) ([#18015](https://github.com/JiRaska/open-bank-oss/issues/18015)) ([c96e476](https://github.com/JiRaska/open-bank-oss/commit/c96e476abe92d51fae0b42b76cc16100ef277270))
+
 ## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.37.0...delegation-service-v0.38.0) (2026-12-05)
 
 
