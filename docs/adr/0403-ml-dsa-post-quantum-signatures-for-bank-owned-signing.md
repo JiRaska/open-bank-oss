@@ -1,7 +1,8 @@
 ---
 date: 2026-12-10
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#18533 — dual ML-DSA signers (receipts, audit anchors, CountShadowEpoch, IR revisions) not yet emitting; the inventory gate enforces their pending-dual status"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
