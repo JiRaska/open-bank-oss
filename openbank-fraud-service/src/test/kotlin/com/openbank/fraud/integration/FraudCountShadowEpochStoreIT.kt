@@ -4,6 +4,8 @@
 
 package com.openbank.fraud.integration
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.fraud.infrastructure.persistence.FraudCountShadowEpochStore
 import com.openbank.fraud.it.PostgresRedisTestResource
 import com.openbank.libs.fincrime.pack.CountShadowAppendOutcome
@@ -18,8 +20,11 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.Vertx
 import io.vertx.core.impl.ContextInternal
+import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -48,6 +53,12 @@ class FraudCountShadowEpochStoreIT {
 
     @Inject
     lateinit var vertx: Vertx
+
+    @Inject
+    lateinit var pool: PgPool
+
+    @Inject
+    lateinit var mapper: ObjectMapper
 
     private val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
     private val start = Instant.parse("2026-08-01T12:00:00Z")
@@ -92,6 +103,35 @@ class FraudCountShadowEpochStoreIT {
         assertThat(stored.envelope.digest).isEqualTo(dual.envelope.digest)
         assertThat(onVertx { epochs.recorded(PackDomain.FRAUD, 2) }.get(20, TimeUnit.SECONDS)!!.envelope.mlDsaSignature)
             .isNull()
+        val historical = record(4, 3, candidate, baseline)
+        val historicalJson = mapper.valueToTree<ObjectNode>(
+            mapOf("epoch" to historical.envelope.epoch, "signature" to historical.envelope.signature),
+        )
+        historicalJson.remove("mlDsaSignature")
+        onVertx {
+            pool.preparedQuery(
+                """
+                INSERT INTO fraud_count_shadow_epoch (epoch_number, previous_epoch_number, proposal_id, envelope_digest,
+                                                    envelope_json, recorded_at, effective_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                """.trimIndent(),
+            ).execute(
+                Tuple.tuple()
+                    .addLong(4)
+                    .addLong(3)
+                    .addUUID(historical.envelope.epoch.proposalId)
+                    .addString(historical.envelope.digest)
+                    .addString(historicalJson.toString())
+                    .addOffsetDateTime(historical.recordedAt.atOffset(java.time.ZoneOffset.UTC))
+                    .addOffsetDateTime(historical.envelope.epoch.effectiveAt.atOffset(java.time.ZoneOffset.UTC)),
+            ).awaitSuspending()
+        }.get(20, TimeUnit.SECONDS)
+        val restored = onVertx { epochs.recorded(PackDomain.FRAUD, 4) }.get(20, TimeUnit.SECONDS)
+        assertThat(restored).isEqualTo(historical)
+        assertThat(restored!!.envelope.mlDsaSignature).isNull()
+        assertThat(restored.envelope.digest).isEqualTo(historical.envelope.digest)
+        assertThat(onVertx { epochs.append(historical) }.get(20, TimeUnit.SECONDS))
+            .isEqualTo(CountShadowAppendOutcome.REPLAYED)
         assertThatThrownBy(::modifyEpoch).isInstanceOf(SQLException::class.java)
     }
 

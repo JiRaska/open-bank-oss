@@ -193,6 +193,28 @@ class PinnedCountShadowEpoch private constructor(
          * The caller supplies replay recomputed from the approved corpus. Persistence must compare
          * and set the epoch separately; verification creates only an immutable request pin.
          */
+        /** Binary-compatible entry point for callers compiled before ML-DSA verification was added. */
+        fun verify(
+            epoch: CountShadowEpoch,
+            signature: ByteArray,
+            pack: CompiledCountPack,
+            replay: CountShadowReplayEvidence,
+            trustedKeys: Map<String, PublicKey>,
+            at: Instant,
+            approvalIsCurrent: (CountShadowEpoch, PackDomain) -> Boolean,
+        ): PinnedCountShadowEpoch = verify(
+            epoch = epoch,
+            signature = signature,
+            pack = pack,
+            replay = replay,
+            trustedKeys = trustedKeys,
+            at = at,
+            mlDsaSignature = null,
+            trustedMlDsaKeys = emptyMap(),
+            mlDsaRequired = false,
+            approvalIsCurrent = approvalIsCurrent,
+        )
+
         fun verify(
             epoch: CountShadowEpoch,
             signature: ByteArray,

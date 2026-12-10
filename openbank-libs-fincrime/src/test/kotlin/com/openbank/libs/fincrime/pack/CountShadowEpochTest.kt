@@ -15,6 +15,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.lang.reflect.Modifier
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
 import java.security.PublicKey
@@ -22,6 +23,9 @@ import java.security.Signature
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -121,7 +125,7 @@ class CountShadowEpochTest {
         val envelope = SignedCountShadowEpoch(epoch, Base64.getEncoder().encodeToString(sign(epoch)), encoded)
         assertThat(envelope.mlDsaSignatureBytes()).isEqualTo(mlDsa)
         assertThat(envelope.copy(mlDsaSignature = null).digest).isNotEqualTo(envelope.digest)
-        assertThatIllegalArgumentException().isThrownBy { envelope.copy(mlDsaSignature = encoded.dropLast(4) + "AAAA") }
+        assertThatIllegalArgumentException().isThrownBy { envelope.copy(mlDsaSignature = encoded.dropLast(4) + "!!!!") }
             .withMessage("invalid encoded shadow publisher ML-DSA signature")
         assertThatIllegalArgumentException().isThrownBy { envelope.copy(mlDsaSignature = "AAAA") }
             .withMessage("invalid encoded shadow publisher ML-DSA signature")
@@ -201,6 +205,90 @@ class CountShadowEpochTest {
     }
 
     @Test
+    fun `a missing ML-DSA half warns exactly once only when that signer has a trusted key`() {
+        val (_, candidate) = fixtures(PackDomain.AML)
+        val replay = CountShadowReplay.evidence(candidate, candidate, cases)
+        val epoch = epoch(replay)
+        val records = mutableListOf<LogRecord>()
+        val handler = object : Handler() {
+            override fun publish(record: LogRecord) {
+                records += record
+            }
+
+            override fun flush() = Unit
+
+            override fun close() = Unit
+        }
+        val logger = Logger.getLogger(PinnedCountShadowEpoch::class.java.name)
+        logger.addHandler(handler)
+        try {
+            verifyDual(epoch, candidate, replay, null)
+            verifyDual(epoch, candidate, replay, null, emptyMap())
+            verifyDual(epoch, candidate, replay, signMlDsa(epoch))
+        } finally {
+            logger.removeHandler(handler)
+        }
+        assertThat(records).singleElement().satisfies({
+            assertThat(it.level).isEqualTo(java.util.logging.Level.WARNING)
+            assertThat(it.message).contains("has no ML-DSA signature although one is trusted")
+        })
+    }
+
+    @Test
+    fun `legacy and dual JVM ABI descriptors from the previous release remain invocable`() {
+        val constructor = SignedCountShadowEpoch::class.java.getDeclaredConstructor(
+            CountShadowEpoch::class.java,
+            String::class.java,
+        )
+        val copy = SignedCountShadowEpoch::class.java.getDeclaredMethod(
+            "copy",
+            CountShadowEpoch::class.java,
+            String::class.java,
+        )
+        val copyDefault = SignedCountShadowEpoch::class.java.getDeclaredMethod(
+            "copy\$default",
+            SignedCountShadowEpoch::class.java,
+            CountShadowEpoch::class.java,
+            String::class.java,
+            Int::class.javaPrimitiveType,
+            Any::class.java,
+        )
+        val verify = PinnedCountShadowEpoch.Companion::class.java.getDeclaredMethod(
+            "verify",
+            CountShadowEpoch::class.java,
+            ByteArray::class.java,
+            CompiledCountPack::class.java,
+            CountShadowReplayEvidence::class.java,
+            Map::class.java,
+            Instant::class.java,
+            Function2::class.java,
+        )
+        assertThat(Modifier.isPublic(constructor.modifiers)).isTrue()
+        assertThat(Modifier.isPublic(copy.modifiers)).isTrue()
+        assertThat(Modifier.isStatic(copyDefault.modifiers)).isTrue()
+        assertThat(Modifier.isPublic(verify.modifiers)).isTrue()
+
+        val (_, candidate) = fixtures(PackDomain.AML)
+        val replay = CountShadowReplay.evidence(candidate, candidate, cases)
+        val epoch = epoch(replay)
+        val legacy = constructor.newInstance(epoch, Base64.getEncoder().encodeToString(sign(epoch)))
+        assertThat(copy.invoke(legacy, epoch, legacy.signature)).isEqualTo(legacy)
+        assertThat(copyDefault.invoke(null, legacy, epoch, legacy.signature, 3, null)).isEqualTo(legacy)
+        assertThat(
+            verify.invoke(
+                PinnedCountShadowEpoch.Companion,
+                epoch,
+                sign(epoch),
+                candidate,
+                replay,
+                keys(),
+                at,
+                { approved: CountShadowEpoch, domain: PackDomain -> approved == epoch && domain == PackDomain.AML },
+            ),
+        ).isInstanceOf(PinnedCountShadowEpoch::class.java)
+    }
+
+    @Test
     fun `only ML-DSA-87 keys are accepted so a mis-provisioned parameter set fails`() {
         val (baseline, candidate) = fixtures(PackDomain.AML)
         val replay = CountShadowReplay.evidence(baseline, candidate, cases)
@@ -262,6 +350,53 @@ class CountShadowEpochTest {
         assertThatIllegalArgumentException().isThrownBy {
             immediate { required.publish(domain, legacy, null, publishAt) }
         }.withMessage("shadow epoch requires its ML-DSA signature")
+        Unit
+    }
+
+    @Test
+    fun `fresh-key dual cutover requires only the new signer and preserves classical history`() = immediate {
+        val domain = PackDomain.AML
+        val (baseline, candidate) = fixtures(domain)
+        val legacyEpoch = epoch(CountShadowReplay.evidence(baseline, candidate, cases))
+        val legacy = signed(legacyEpoch)
+        val freshClassical = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val freshPq = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair()
+        val freshKeyId = "synthetic-publisher-v2"
+        val freshEpoch = epoch(CountShadowReplay.evidence(candidate, baseline, cases)).copy(
+            number = 2,
+            effectiveAt = at.plusSeconds(1),
+            signerKeyId = freshKeyId,
+        )
+        val classical = Signature.getInstance("Ed25519").run {
+            initSign(freshClassical.private)
+            update(freshEpoch.signingInput())
+            sign()
+        }
+        val pq = Signature.getInstance("ML-DSA-87").run {
+            initSign(freshPq.private)
+            update(freshEpoch.signingInput())
+            sign()
+        }
+        val dual = SignedCountShadowEpoch(
+            freshEpoch,
+            Base64.getEncoder().encodeToString(classical),
+            Base64.getEncoder().encodeToString(pq),
+        )
+        val trust = object : CountShadowTrust {
+            override fun keys() = mapOf(KEY_ID to signer.public, freshKeyId to freshClassical.public)
+            override fun mlDsaKeys() = mapOf(freshKeyId to freshPq.public)
+            override fun requiresMlDsa(keyId: String) = keyId == freshKeyId
+            override suspend fun compiledPack(domain: PackDomain, reference: PackRef) =
+                listOf(baseline, candidate).singleOrNull { it.domain == domain && it.reference == reference }
+            override suspend fun approvedReplay(epoch: CountShadowEpoch, domain: PackDomain) =
+                listOf(legacyEpoch, freshEpoch).singleOrNull { it == epoch && domain == PackDomain.AML }?.replay
+        }
+        val ledger = CountShadowEpochLedger(MemoryEpochStore(), trust)
+        val publishAt = at.minusMillis(500)
+        assertThat(ledger.publish(domain, legacy, null, publishAt)).isEqualTo(CountShadowAppendOutcome.APPENDED)
+        assertThat(ledger.publish(domain, dual, 1, publishAt)).isEqualTo(CountShadowAppendOutcome.APPENDED)
+        assertThat(requireNotNull(ledger.pin(domain, at)).mlDsaVerified).isFalse()
+        assertThat(requireNotNull(ledger.pin(domain, at.plusSeconds(1))).mlDsaVerified).isTrue()
         Unit
     }
 

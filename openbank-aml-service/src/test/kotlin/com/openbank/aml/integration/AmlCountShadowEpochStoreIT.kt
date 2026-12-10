@@ -4,6 +4,8 @@
 
 package com.openbank.aml.integration
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.aml.infrastructure.persistence.repository.AmlCountShadowEpochStore
 import com.openbank.aml.it.PostgresRedisTestResource
 import com.openbank.libs.fincrime.pack.CountShadowAppendOutcome
@@ -17,6 +19,7 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +40,9 @@ class AmlCountShadowEpochStoreIT {
 
     @Inject
     lateinit var pool: PgPool
+
+    @Inject
+    lateinit var mapper: ObjectMapper
 
     private val key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().private
     private val at = Instant.parse("2026-08-01T12:00:00Z")
@@ -73,6 +79,32 @@ class AmlCountShadowEpochStoreIT {
         assertThat(stored.envelope.mlDsaSignature).isNotNull().isEqualTo(dual.envelope.mlDsaSignature)
         assertThat(stored.envelope.digest).isEqualTo(dual.envelope.digest)
         assertThat(epochs.recorded(PackDomain.AML, 2)?.envelope?.mlDsaSignature).isNull()
+        val historical = signedRecord(4, candidate, baseline)
+        val historicalJson = mapper.valueToTree<ObjectNode>(
+            mapOf("epoch" to historical.envelope.epoch, "signature" to historical.envelope.signature),
+        )
+        historicalJson.remove("mlDsaSignature")
+        pool.preparedQuery(
+            """
+            INSERT INTO aml_count_shadow_epoch (epoch_number, previous_epoch_number, proposal_id, envelope_digest,
+                                                envelope_json, recorded_at, effective_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            """.trimIndent(),
+        ).execute(
+            Tuple.tuple()
+                .addLong(4)
+                .addLong(3)
+                .addUUID(historical.envelope.epoch.proposalId)
+                .addString(historical.envelope.digest)
+                .addString(historicalJson.toString())
+                .addOffsetDateTime(historical.recordedAt.atOffset(java.time.ZoneOffset.UTC))
+                .addOffsetDateTime(historical.envelope.epoch.effectiveAt.atOffset(java.time.ZoneOffset.UTC)),
+        ).awaitSuspending()
+        val restored = requireNotNull(epochs.recorded(PackDomain.AML, 4))
+        assertThat(restored).isEqualTo(historical)
+        assertThat(restored.envelope.mlDsaSignature).isNull()
+        assertThat(restored.envelope.digest).isEqualTo(historical.envelope.digest)
+        assertThat(epochs.append(historical)).isEqualTo(CountShadowAppendOutcome.REPLAYED)
         val mutation = runCatching {
             pool.query("UPDATE aml_count_shadow_epoch SET envelope_json = '{}' WHERE epoch_number = 1")
                 .execute().awaitSuspending()

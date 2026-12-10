@@ -1,8 +1,8 @@
 ---
 date: 2026-12-10
-decision-status: proposed
+decision-status: accepted
 delivery-status: partial
-followup: "#18533 — dual ML-DSA signers (receipts, audit anchors, CountShadowEpoch, IR revisions) not yet emitting; the inventory gate enforces their pending-dual status"
+followup: "#18533 — publishers and remaining audit-anchor/IR verifiers still need dual ML-DSA emission or verification; deployment and fresh-key cutovers remain operational steps"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -117,6 +117,24 @@ so a forger who can break ES256 can backdate it, but cannot place a v1 receipt u
 or extend a retired key's published window. This bounds the downgrade to receipts genuinely
 issued before cutover; those stay ES256-only and so remain forgeable by a quantum adversary, which
 D5 accepts.
+
+For `CountShadowEpoch`, the canonical input is the unchanged `CountShadowEpoch.signingInput()` bytes.
+Ed25519 and ML-DSA-87 sign exactly those bytes; ML-DSA is the pure JCA `ML-DSA-87` form with an empty
+context, never HashML-DSA. Before enforcement an absent ML-DSA half remains valid and observable as
+`mlDsaVerified = false`; a present half with no trusted key, the wrong parameter set, or an invalid
+signature is rejected even when Ed25519 is valid. Once a fresh signer `keyId` requires ML-DSA, absence
+under that key is rejected too.
+
+The legacy envelope digest stays `openbank.fincrime.signed-count-shadow-epoch.v1` byte-for-byte when
+`mlDsaSignature` is absent. A present ML-DSA half joins that same versioned envelope's canonical digest;
+it does not silently redefine a historical digest. Historical JSON without the new field remains valid.
+
+The CountShadow cutover has four mandatory operational gates: release and deploy the verifier to every
+replica; provision and verify the corresponding ML-DSA-87 trust on every replica; begin dual publication
+under a fresh `signerKeyId` (or an equivalently explicit versioned cutover); require ML-DSA only for that
+fresh key/version. A classical-only key with history never becomes dual-required. Retired classical and
+ML-DSA public keys remain in verifier trust for the full retention of every row they authenticate;
+rotation does not rewrite history, and removing a still-needed key intentionally makes its rows unreadable.
 
 **D4 — The offline verifier stays installable-free for ES256.** The ES256 half keeps verifying
 with the standard library alone. The ML-DSA half uses `cryptography` 47 or newer AND a backend

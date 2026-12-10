@@ -11,21 +11,33 @@ import java.time.Instant
 import java.util.Base64
 
 /** A serializable, content-addressed publisher envelope. */
-data class SignedCountShadowEpoch(
-    val epoch: CountShadowEpoch,
-    val signature: String,
+data class SignedCountShadowEpoch(val epoch: CountShadowEpoch, val signature: String) {
     /** Optional ML-DSA-87 half over the same signing input (ADR-0403 D2); absent on legacy envelopes. */
-    val mlDsaSignature: String? = null,
-) {
-    init {
+    var mlDsaSignature: String? = null
+        private set
+
+    constructor(epoch: CountShadowEpoch, signature: String, mlDsaSignature: String?) : this(epoch, signature) {
         if (mlDsaSignature != null) {
             require(mlDsaSignature.length == ML_DSA_BASE64_LENGTH && PQ_SIGNATURE.matches(mlDsaSignature)) {
                 "invalid encoded shadow publisher ML-DSA signature"
             }
-            require(Base64.getEncoder().encodeToString(mlDsaSignatureBytes()!!) == mlDsaSignature) {
+            require(Base64.getEncoder().encodeToString(Base64.getDecoder().decode(mlDsaSignature)) == mlDsaSignature) {
                 "shadow publisher ML-DSA signature must use canonical base64"
             }
         }
+        this.mlDsaSignature = mlDsaSignature
+    }
+
+    operator fun component3(): String? = mlDsaSignature
+
+    /** Keeps the original two-argument data-class copy ABI while allowing a dual-envelope copy. */
+    fun copy(
+        epoch: CountShadowEpoch = this.epoch,
+        signature: String = this.signature,
+        mlDsaSignature: String? = this.mlDsaSignature,
+    ): SignedCountShadowEpoch = SignedCountShadowEpoch(epoch, signature, mlDsaSignature)
+
+    init {
         require(signature.length == ED25519_BASE64_LENGTH && SIGNATURE.matches(signature)) {
             "invalid encoded shadow publisher signature"
         }
@@ -33,6 +45,16 @@ data class SignedCountShadowEpoch(
             "shadow publisher signature must use canonical base64"
         }
     }
+
+    override fun equals(other: Any?): Boolean = other is SignedCountShadowEpoch &&
+        epoch == other.epoch &&
+        signature == other.signature &&
+        mlDsaSignature == other.mlDsaSignature
+
+    override fun hashCode(): Int = 31 * (31 * epoch.hashCode() + signature.hashCode()) + mlDsaSignature.hashCode()
+
+    override fun toString(): String =
+        "SignedCountShadowEpoch(epoch=$epoch, signature=$signature, mlDsaSignature=$mlDsaSignature)"
 
     fun signatureBytes(): ByteArray = Base64.getDecoder().decode(signature)
 
@@ -97,13 +119,15 @@ interface CountShadowEpochStore {
  * Source artifacts and current independent approvals are resolved outside the publisher.
  *
  * ML-DSA rollout (ADR-0403 D3), in this order:
- * 1. Every replica must run a version that knows [mlDsaKeys] BEFORE any publisher dual-signs. A replica
- *    without it cannot construct a dual envelope at all, so an early dual-signed row would break it.
- * 2. An empty [mlDsaKeys] fails CLOSED on dual envelopes: a present ML-DSA half with no trusted key is
- *    rejected, never skipped.
- * 3. Rotating a key out of [mlDsaKeys] stops historical dual rows from pinning, because every pin
- *    re-verifies. Keep retired keys in the map for as long as their rows must stay readable.
- * 4. Only after every publisher dual-signs, return true from [requiresMlDsa] to make the half mandatory.
+ * 1. Release and deploy this verifier to EVERY replica before any publisher dual-signs. An empty
+ *    [mlDsaKeys] fails CLOSED on dual envelopes, so deployment alone is not sufficient.
+ * 2. Provision the matching ML-DSA-87 trust on every replica and verify a dual test envelope there.
+ *    Only then may a publisher emit dual rows.
+ * 3. Start dual publication under a FRESH signer keyId (or an equivalently explicit versioned cutover),
+ *    never under a keyId that has classical-only history. Set [requiresMlDsa] true ONLY for that fresh
+ *    keyId/version. Historical classical-only keyIds stay readable throughout their retention period.
+ * 4. Every pin re-verifies. Keep retired classical and ML-DSA keys in their trust maps for as long as
+ *    the corresponding historical rows must remain readable; removing either key makes those rows fail.
  */
 interface CountShadowTrust {
     fun keys(): Map<String, PublicKey>
