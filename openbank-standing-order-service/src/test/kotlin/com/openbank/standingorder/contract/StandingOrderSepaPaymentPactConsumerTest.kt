@@ -20,7 +20,7 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import tools.jackson.databind.SerializationFeature
+import tools.jackson.core.StreamWriteFeature
 import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.util.UUID
@@ -137,7 +137,7 @@ class StandingOrderSepaPaymentPactConsumerTest {
         /** LITERAL, retyped from sepa-payment's `SepaPaymentResource` — never derived from the client. */
         const val EXPECTED_PAYMENTS_PATH = "/api/v1/sepa-payments"
 
-        val MAPPER = jacksonMapperBuilder().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
+        val MAPPER = jacksonMapperBuilder().enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
 
         /** This client declares the route on the method, not the interface. */
         fun clientDerivedPaymentsPath(): String {
