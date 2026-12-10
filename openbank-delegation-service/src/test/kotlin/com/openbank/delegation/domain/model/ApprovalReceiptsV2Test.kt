@@ -200,6 +200,21 @@ class ApprovalReceiptsV2Test {
         assertThatThrownBy { ApprovalReceiptsV2.signingInput(body) }.isInstanceOf(IllegalArgumentException::class.java)
         val receipt = json("receipt.json") + ("mcpClientId" to "é".repeat(2000))
         assertThat(ApprovalReceiptsV2.verify(receipt, esKey(), mlKey())).isFalse()
+        // Validly dual-signed over > 4096 bytes (fewer than 4096 chars): only the byte check rejects it.
+        val big = json("receipt.json") - "signature" - "mlDsaSignature" + ("mcpClientId" to "é".repeat(2000))
+        val input = "openbank.mcp.proposal.receipt.v2".toByteArray(Charsets.US_ASCII) + byteArrayOf(0) +
+            Jcs.canonicalize(big).toByteArray(Charsets.UTF_8)
+        assertThat(input.size).isGreaterThan(ApprovalReceiptsV2.MAX_SIGNING_INPUT_BYTES)
+        val es = ec()
+        val pq = KeyPairGenerator.getInstance("ML-DSA").apply {
+            initialize(NamedParameterSpec.ML_DSA_87)
+        }.generateKeyPair()
+        val signed = big + mapOf(
+            "signature" to ApprovalReceipts.derToJose(sign("SHA256withECDSA", es.private, input)),
+            "mlDsaSignature" to
+                Base64.getUrlEncoder().withoutPadding().encodeToString(sign("ML-DSA", pq.private, input)),
+        )
+        assertThat(ApprovalReceiptsV2.verify(signed, es.public, pq.public)).isFalse()
     }
 
     @Test
