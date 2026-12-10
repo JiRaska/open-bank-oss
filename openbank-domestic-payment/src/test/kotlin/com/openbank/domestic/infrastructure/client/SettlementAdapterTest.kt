@@ -326,7 +326,7 @@ class SettlementAdapterTest {
 
         assertUnsettledCounts(emptyMap())
         assertThat(registry.scrape()).contains(
-            """openbank_payment_unsettled_total{outcome="mismatch",rail="DOMESTIC_CZK",} 0.0""",
+            """openbank_payment_unsettled_total{outcome="mismatch",rail="DOMESTIC_CZK"} 0.0""",
         )
         // Only bounded rail/outcome labels: never payment, account, card or caller identities.
         assertThat(registry.meters).hasSize(5)
