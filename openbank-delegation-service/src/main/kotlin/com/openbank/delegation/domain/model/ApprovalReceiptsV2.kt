@@ -109,7 +109,9 @@ object ApprovalReceiptsV2 {
                 v1MaySign(es, keys, v2CutoverAt, receipt["approvedAt"] as? String) && verifyV1(receipt, es.publicKey)
             VERSION -> {
                 val ml = byKid[receipt["mlDsaKid"] as? String] ?: return@runCatching false
-                es.receiptVersion == VERSION && ml.servesMlDsa87() && ml.validAt(approvedAt) &&
+                es.receiptVersion == VERSION &&
+                    ml.servesMlDsa87() &&
+                    ml.validAt(approvedAt) &&
                     verify(receipt, es.publicKey, ml.publicKey)
             }
             else -> false
@@ -210,11 +212,15 @@ data class ReceiptKey(
     fun servesEs256(): Boolean = alg == ApprovalReceipts.ALG && isReceiptP256(publicKey)
 
     /** An ML-DSA key declared ML-DSA-87 for signatures: the only entry that may serve this check. */
-    fun servesMlDsa87(): Boolean = alg == ApprovalReceiptsV2.ML_DSA_ALG && use == "sig" &&
+    fun servesMlDsa87(): Boolean = alg == ApprovalReceiptsV2.ML_DSA_ALG &&
+        use == "sig" &&
         (publicKey.params as? NamedParameterSpec)?.name == ApprovalReceiptsV2.ML_DSA_ALG
 
-    fun validAt(approvedAt: Instant): Boolean = notBefore != null && notAfter != null &&
-        notBefore < notAfter && approvedAt >= notBefore && approvedAt < notAfter
+    fun validAt(approvedAt: Instant): Boolean = notBefore != null &&
+        notAfter != null &&
+        notBefore < notAfter &&
+        approvedAt >= notBefore &&
+        approvedAt < notAfter
 }
 
 private val RECEIPT_P256_PARAMS: ECParameterSpec = AlgorithmParameters.getInstance("EC")
