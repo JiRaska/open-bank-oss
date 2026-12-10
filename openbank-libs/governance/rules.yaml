@@ -5856,6 +5856,7 @@ signing_algorithm_exceptions:
   # 18 months out. Token rows are `pending-issuer` by derivation and need no entry. Stale entries fail.
   # d5_scope_files = the signers ADR-0403 D5 puts in scope: each must be `dual` or `pending-dual`.
   d5_scope_files:
+    - "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/AuditAnchorService.kt"
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AwsKmsAnchorSigner.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"
@@ -5964,7 +5965,7 @@ signing_algorithm_exceptions:
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt"
       pq_status: pending-dual
       review_date: "2027-03-31"
-      reason: "Bank-owned IR revision signer (OpenBao Transit, ADR-0352). NOT yet in ADR-0403 D5 scope: the ADR needs amending to schedule it; until then this is a declared gap, not an exception."
+      reason: "ADR-0403 D5: IR revision signatures (OpenBao Transit, ADR-0352) gain an ML-DSA-87 signature next to the classical one."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FJose4jDpopProofParser.kt"
