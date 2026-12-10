@@ -61,6 +61,19 @@ class SecurityScannerAdminUiPactConsumerTest {
         .body(SecurityScannerPactFixtures.incidentsJson())
         .toPact()
 
+    @Pact(consumer = "openbank-admin-ui", provider = "openbank-security-scanner")
+    fun missingSecurityReportPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no platform scan has completed")
+        .uponReceiving("fetch a platform security report before the first scan")
+        .path("/api/v1/security/report")
+        .method("GET")
+        .matchHeader("Authorization", "Bearer [A-Za-z0-9._-]+", "Bearer pact-admin-token")
+        .matchHeader("Accept", "application/json", "application/json")
+        .willRespondWith()
+        .status(404)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .toPact()
+
     @Test
     @PactTestFor(pactMethod = "securityReportPact")
     fun `admin UI receives the platform security report`(mockServer: MockServer) {
@@ -72,6 +85,16 @@ class SecurityScannerAdminUiPactConsumerTest {
             .extract().jsonPath().getString("platformGrade")
 
         assertThat(grade).isEqualTo("A")
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "missingSecurityReportPact")
+    fun `admin UI receives not found before the first scan`(mockServer: MockServer) {
+        given()
+            .header("Authorization", "Bearer pact-admin-token")
+            .header("Accept", "application/json")
+            .`when`().get("${mockServer.getUrl()}/api/v1/security/report")
+            .then().statusCode(404)
     }
 
     @Test

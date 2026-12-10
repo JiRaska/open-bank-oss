@@ -87,9 +87,8 @@ tasks.withType<Test> {
 pitest {
     junit5PluginVersion = "1.2.3"
     targetClasses = setOf("com.openbank.clearing.domain.model.*")
-    // PIT's `*` glob does NOT cross package boundaries: the domain tests live in
-    // domain.model, the use-case tests in application.usecase — each listed explicitly
-    // (swift-service's note; sepa-payment's flat layout needed only two).
+    // Select only the domain-model and application-use-case unit suites. A broader root-package
+    // glob also crosses into Quarkus/contract/integration suites, which cannot boot in a PIT minion.
     targetTests = setOf(
         "com.openbank.clearing.domain.model.*",
         "com.openbank.clearing.application.usecase.*",

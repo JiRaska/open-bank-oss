@@ -94,8 +94,8 @@ tasks.withType<Test>().configureEach {
 pitest {
     junit5PluginVersion = "1.2.3"
     targetClasses = setOf("com.openbank.psd2.domain.model.*")
-    // No domain/ test dir exists; the use-case tests exercise the models' invariants.
-    // PIT's `*` glob does NOT cross package boundaries (swift-service's note).
+    // No domain/ test dir exists; select only the use-case unit suites exercising the models'
+    // invariants, rather than a root-package glob that also crosses into Quarkus suites.
     targetTests = setOf("com.openbank.psd2.application.usecase.*")
     // Advisory (ADR-0063): pitest.yml reports the score; the Gradle task itself must not
     // fail the run, so the threshold is 0. Raise to block later.

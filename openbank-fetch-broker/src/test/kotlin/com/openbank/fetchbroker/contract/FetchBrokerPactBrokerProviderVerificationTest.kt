@@ -31,8 +31,8 @@ import org.junit.jupiter.api.extension.ExtendWith
  * counterpart to the folder classes (ADR-0250; a @PactFolder class alone publishes nothing,
  * leaving can-i-deploy unanswerable, #7738). Gated on `pactbroker.url`: skipped locally and on
  * the PR lane (the broker has no public ingress, ADR-0056), runs on main-push. Covers the two
- * authenticated states; the anonymous state is a PR-lane-only concern and stays folder-sourced.
- * State handlers and mocks are duplicated from the folder sibling rather than inherited — a
+ * authenticated states; the anonymous 401 state is a PR-lane-only concern and stays folder-sourced
+ * in [FetchBrokerAnonymousPactProviderVerificationTest]. State handlers and mocks are duplicated from the folder sibling rather than inherited — a
  * shared parent between verification classes fails Quarkus test instantiation.
  */
 @QuarkusTest

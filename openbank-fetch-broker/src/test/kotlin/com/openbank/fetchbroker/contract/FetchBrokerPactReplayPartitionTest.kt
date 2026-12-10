@@ -46,6 +46,14 @@ class FetchBrokerPactReplayPartitionTest {
     }
 
     @Test
+    fun `the anonymous interaction is an unauthorized response`() {
+        val anonymous = interactions.single {
+            it["description"].asText() == "the broker refuses a request without a credential"
+        }
+        assertThat(anonymous["response"]["status"].asInt()).isEqualTo(401)
+    }
+
+    @Test
     fun `every interaction carries a provider state`() {
         interactions.forEach { assertThat(states(it)).describedAs("states of %s", it["description"].asText()).isNotEmpty() }
     }

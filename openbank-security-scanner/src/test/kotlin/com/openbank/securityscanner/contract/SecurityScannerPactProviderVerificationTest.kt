@@ -54,9 +54,11 @@ class SecurityScannerPactProviderVerificationTest {
     @ConfigProperty(name = "quarkus.http.test-port")
     lateinit var port: String
 
+    private lateinit var scanner: SecurityScannerService
+
     @BeforeEach
     fun before(context: PactVerificationContext) {
-        val scanner = mockk<SecurityScannerService>()
+        scanner = mockk<SecurityScannerService>()
         every { scanner.getLastReport() } returns SecurityScannerPactFixtures.REPORT
         // The 30-minute scheduledScan can fire during a slow verification run; an unstubbed
         // call would log a MockKException from the scheduler thread.
@@ -74,6 +76,11 @@ class SecurityScannerPactProviderVerificationTest {
 
     @State("a completed platform scan report is available")
     fun reportAvailable() = Unit
+
+    @State("no platform scan has completed")
+    fun noReportAvailable() {
+        every { scanner.getLastReport() } returns null
+    }
 
     @State("the ICT incident register holds one open incident")
     fun incidentAvailable() = Unit

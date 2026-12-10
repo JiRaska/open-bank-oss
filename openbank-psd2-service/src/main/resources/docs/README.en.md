@@ -24,3 +24,7 @@ This documentation is published directly by the service at the management endpoi
 - **Idempotency:** `Idempotency-Key` header on PIS (payments), `X-Request-ID` on consent creation → Redis (Valkey), 24 h TTL.
 - **Auth:** TPP authentication via eIDAS QWAC (`SSL-CLIENT-S-DN`) or `X-TPP-ID`, validated against `tpp-registry-service` for the `AISP` / `PISP` role. Per-resource access is enforced by `consent-service`. (Keycloak OIDC is wired but does not gate the Open Banking paths.)
 - **Mode:** sandbox mode enabled by default (`openbank.psd2.sandbox-mode=true`); downstream clients are currently stub implementations.
+
+## Mutation-test scope
+
+The advisory `pitest` lane mutates only the domain model and selects application-use-case unit suites that exercise its invariants. Payment-decision logic outside the domain model is not covered by this mutation score.

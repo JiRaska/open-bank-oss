@@ -35,7 +35,8 @@ import org.junit.jupiter.api.extension.ExtendWith
  * so it is skipped locally and on the PR lane (the broker has no public ingress, ADR-0056) and
  * runs on main-push. The state handlers and mocks are deliberately duplicated from the folder
  * sibling rather than inherited — a shared parent between two verification classes fails Quarkus
- * test instantiation (the shape every other pair in the fleet uses).
+ * test instantiation (the shape every other pair in the fleet uses). It also replays the 404
+ * response for a report requested before the first completed scan.
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
@@ -49,9 +50,11 @@ class SecurityScannerPactBrokerProviderVerificationTest {
     @ConfigProperty(name = "quarkus.http.test-port")
     lateinit var port: String
 
+    private lateinit var scanner: SecurityScannerService
+
     @BeforeEach
     fun before(context: PactVerificationContext) {
-        val scanner = mockk<SecurityScannerService>()
+        scanner = mockk<SecurityScannerService>()
         every { scanner.getLastReport() } returns SecurityScannerPactFixtures.REPORT
         // The 30-minute scheduledScan can fire during a slow verification run; an unstubbed
         // call would log a MockKException from the scheduler thread.
@@ -69,6 +72,11 @@ class SecurityScannerPactBrokerProviderVerificationTest {
 
     @State("a completed platform scan report is available")
     fun reportAvailable() = Unit
+
+    @State("no platform scan has completed")
+    fun noReportAvailable() {
+        every { scanner.getLastReport() } returns null
+    }
 
     @State("the ICT incident register holds one open incident")
     fun incidentAvailable() = Unit

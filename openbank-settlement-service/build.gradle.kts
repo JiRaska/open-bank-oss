@@ -118,8 +118,8 @@ tasks.withType<Test>().configureEach {
 pitest {
     junit5PluginVersion = "1.2.3"
     targetClasses = setOf("com.openbank.settlement.domain.model.*")
-    // No domain/ test dir exists; the use-case and workflow tests exercise the model's
-    // invariants. PIT's `*` glob does NOT cross package boundaries (swift-service's note).
+    // No domain/ test dir exists; select only the use-case and workflow unit suites exercising
+    // the model's invariants, rather than a root-package glob that also crosses into Quarkus suites.
     targetTests = setOf(
         "com.openbank.settlement.application.usecase.*",
         "com.openbank.settlement.application.workflow.*",
