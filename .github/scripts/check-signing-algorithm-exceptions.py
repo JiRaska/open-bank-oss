@@ -14,13 +14,19 @@ FAILS on:
   * duplicate derived row ids (one declaration must never cover two rows);
   * a declaration whose row no longer exists  — a stale exception (removed client, renamed key);
   * a declaration naming an EC/HMAC row — an exception that excuses nothing;
-  * a declaration missing reason / owner / issue.
+  * a declaration missing reason / owner / issue;
+  * ADR-0403 post-quantum status: a row with no status; an in-code signer (kind code-signer, found by
+    scanning src/main) with no `signing_algorithm_exceptions.code_signers` entry, an unknown status,
+    or `pending-issuer` (reserved for token rows); a `classical-exception` without counterparty or
+    review_date, or whose review_date is malformed or in the past; a stale code_signers entry.
+    Token rows are `pending-issuer` by derivation (D7) and need no entry.
 
 Run:       python3 .github/scripts/check-signing-algorithm-exceptions.py
 Self-test: python3 .github/scripts/check-signing-algorithm-exceptions.py --self-test
 """
 from __future__ import annotations
 
+import datetime
 import importlib.util
 import pathlib
 import sys
@@ -34,17 +40,67 @@ _spec.loader.exec_module(gen)  # type: ignore[union-attr]
 
 
 def needs_declaration(row: dict) -> bool:
-    return row["family"] not in gen.COMPLIANT_FAMILIES
+    # In-code signers are governed by their pq_status entry, not by the RSA-exception list.
+    return row["kind"] != gen.CODE_KIND and row["family"] not in gen.COMPLIANT_FAMILIES
 
 
-def findings(root: pathlib.Path) -> tuple[list[str], int]:
+def _as_date(v) -> datetime.date | None:
+    if isinstance(v, datetime.datetime):
+        return v.date()
+    if isinstance(v, datetime.date):
+        return v
+    try:
+        return datetime.date.fromisoformat(str(v).strip())
+    except ValueError:
+        return None
+
+
+def pq_findings(rows: list[dict], root: pathlib.Path, today: datetime.date) -> list[str]:
+    out: list[str] = []
+    decls = gen.load_code_signers(root)
+    code_ids = {r["id"] for r in rows if r["kind"] == gen.CODE_KIND}
+    by_id: dict = {}
+    for d in decls:
+        did = d.get("id")
+        if did in by_id:
+            out.append(f"duplicate code_signers declaration: {did}")
+        by_id[did] = d
+        if did not in code_ids:
+            out.append(f"STALE code_signers declaration: {did} — no such in-code signer in the derived inventory; delete it")
+    for r in rows:
+        d = by_id.get(r["id"]) if r["kind"] == gen.CODE_KIND else None
+        status = gen.pq_status(r, d)
+        if status is None:
+            out.append(f"UNCLASSIFIED code signer (no post-quantum status): {r['id']} = {r['algorithm']} ({r['file']}) — "
+                       "declare it in rules.yaml: signing_algorithm_exceptions.code_signers")
+            continue
+        if status not in gen.PQ_STATUSES:
+            out.append(f"{r['id']}: unknown pq_status {status!r} (allowed: {', '.join(gen.PQ_STATUSES)})")
+            continue
+        if r["kind"] == gen.CODE_KIND and status == "pending-issuer":
+            out.append(f"{r['id']}: pending-issuer is for token rows; a code signer is dual or classical-exception")
+        if r["kind"] == gen.CODE_KIND and status == "classical-exception":
+            for k in ("counterparty", "review_date", "reason", "owner", "issue"):
+                if not str(d.get(k) or "").strip():
+                    out.append(f"classical-exception {r['id']} is missing {k}")
+            if str(d.get("review_date") or "").strip():
+                when = _as_date(d.get("review_date"))
+                if when is None:
+                    out.append(f"classical-exception {r['id']}: review_date {d.get('review_date')!r} is not YYYY-MM-DD")
+                elif when < today:
+                    out.append(f"EXPIRED classical-exception {r['id']}: review_date {when} is in the past (today {today}) — "
+                               "re-review it and move the date, or move the signer to dual")
+    return out
+
+
+def findings(root: pathlib.Path, today: datetime.date | None = None) -> tuple[list[str], int]:
     try:
         rows = gen.derive(root)
     except ValueError as exc:  # duplicate derived ids — fail closed, never pick one
         return [str(exc)], 0
     declared = gen.load_exceptions(root)
     by_id = {r["id"]: r for r in rows}
-    out: list[str] = []
+    out: list[str] = pq_findings(rows, root, today or datetime.date.today())
     seen: set[str] = set()
     for e in declared:
         rid = e.get("id")
@@ -73,7 +129,14 @@ def self_test() -> int:
     failures: list[str] = []
     rid = gen.rid
     # Every row the fixture produces that must be declared, so the baseline is clean.
-    BASE = [k for k, (_, fam, _) in gen.FIXTURE_EXPECT.items() if fam not in gen.COMPLIANT_FAMILIES]
+    BASE = [k for k, (_, fam, _) in gen.FIXTURE_EXPECT.items()
+            if fam not in gen.COMPLIANT_FAMILIES and not k.startswith("code-signer:")]
+    CA, CB, CC = (rid("code-signer", f"openbank-svcsig/src/main/kotlin/p/{n}.kt") for n in "ABC")
+    CODE_RULES = (
+        "  code_signers:\n"
+        f"    - {{id: '{CA}', pq_status: classical-exception, counterparty: cp, review_date: '2099-01-01', reason: r, owner: o, issue: '#2'}}\n"
+        f"    - {{id: '{CB}', pq_status: dual}}\n"
+        f"    - {{id: '{CC}', pq_status: classical-exception, counterparty: cp, review_date: 2099-01-01, reason: r, owner: o, issue: '#1'}}\n")
 
     def run(name: str, mutate, expect_substr: str | None) -> None:
         nonlocal cases
@@ -82,7 +145,7 @@ def self_test() -> int:
             tmp = pathlib.Path(d)
             gen._fixture(tmp)
             (tmp / gen.RULES_REL).write_text(
-                "signing_algorithm_exceptions:\n  allowed:\n"
+                "signing_algorithm_exceptions:\n" + CODE_RULES + "  allowed:\n"
                 + "".join(f"    - {{id: '{i}', reason: r, owner: o, issue: '#1'}}\n" for i in BASE))
             mutate(tmp)
             got, _ = findings(tmp)
@@ -127,6 +190,14 @@ def self_test() -> int:
             "kind: Deployment\nmetadata: {name: unpinned}\nspec:\n  template:\n    spec:\n      containers:\n"
             "        - name: app\n          env:\n            - {name: QUARKUS_OIDC_X, value: y}\n"))
 
+    def edit_rules(old: str, new: str):
+        def m(tmp: pathlib.Path) -> None:
+            p = tmp / gen.RULES_REL
+            t = p.read_text()
+            assert old in t, old
+            p.write_text(t.replace(old, new, 1))
+        return m
+
     S = gen.SVC_REL
     V, A = gen._v, gen.A
     run("clean baseline", lambda t: None, None)
@@ -170,6 +241,48 @@ def self_test() -> int:
     run("declaration excusing an EC row", declare_ec_row, "excuses nothing")
     run("declaration missing owner", drop_owner, "missing owner")
     run("duplicate derived ids", duplicate_ids, "duplicate derived row ids")
+    # ADR-0403 post-quantum status: every failure the gate promises, plus the clean cases.
+    run("code signer with no declaration", undeclare(CA), "UNCLASSIFIED code signer")
+    run("code signer unclassified (all entries gone)", edit_rules("  code_signers:\n", "  code_signers_typo:\n"), "UNCLASSIFIED code signer")
+    run("classical-exception without counterparty", edit_rules("counterparty: cp, review_date: '2099-01-01'", "counterparty: '', review_date: '2099-01-01'"), "is missing counterparty")
+    run("classical-exception without review_date", edit_rules("review_date: '2099-01-01', ", ""), "is missing review_date")
+    run("review_date in the past", edit_rules("'2099-01-01'", "'2020-01-01'"), "EXPIRED classical-exception")
+    run("review_date not a date", edit_rules("'2099-01-01'", "'soon'"), "is not YYYY-MM-DD")
+    run("unknown pq_status", edit_rules("pq_status: dual", "pq_status: quantum-safe"), "unknown pq_status")
+    run("code signer marked pending-issuer", edit_rules("pq_status: dual", "pq_status: pending-issuer"), "pending-issuer is for token rows")
+    run("stale code_signers declaration", edit_rules("  code_signers:\n", f"  code_signers:\n    - {{id: 'code-signer:gone', pq_status: dual}}\n"), "STALE code_signers declaration")
+    run("duplicate code_signers declaration", edit_rules("  code_signers:\n", f"  code_signers:\n    - {{id: '{CB}', pq_status: dual}}\n"), "duplicate code_signers declaration")
+    run("code signer excused via the RSA list",
+        edit_rules("  allowed:\n", f"  allowed:\n    - {{id: '{CB}', reason: r, owner: o, issue: '#1'}}\n"), "excuses nothing")
+    # A token row whose status vanished (the generator derives it, so patch the deriver).
+    cases += 1
+    real = gen.pq_status
+    with tempfile.TemporaryDirectory() as d:
+        tmp = pathlib.Path(d)
+        gen._fixture(tmp)
+        (tmp / gen.RULES_REL).write_text(
+            "signing_algorithm_exceptions:\n" + CODE_RULES + "  allowed:\n"
+            + "".join(f"    - {{id: '{i}', reason: r, owner: o, issue: '#1'}}\n" for i in BASE))
+        gen.pq_status = lambda row, decl: None if row["kind"] != gen.CODE_KIND else real(row, decl)
+        try:
+            got, _ = findings(tmp)
+        finally:
+            gen.pq_status = real
+        if not any("no post-quantum status" in g for g in got):
+            failures.append(f"a token row without a status must fail, got {got}")
+    # The date comparison itself: today == review_date is fine, one day later is expired.
+    cases += 2
+    with tempfile.TemporaryDirectory() as d:
+        tmp = pathlib.Path(d)
+        gen._fixture(tmp)
+        (tmp / gen.RULES_REL).write_text(
+            "signing_algorithm_exceptions:\n" + CODE_RULES + "  allowed:\n"
+            + "".join(f"    - {{id: '{i}', reason: r, owner: o, issue: '#1'}}\n" for i in BASE))
+        edge = datetime.date(2099, 1, 1)
+        if findings(tmp, edge)[0]:
+            failures.append("a review_date equal to today must still pass")
+        if not any("EXPIRED" in g for g in findings(tmp, edge + datetime.timedelta(days=1))[0]):
+            failures.append("a review_date one day past must be EXPIRED")
     for f in failures:
         print(f"SELF-TEST FAIL: {f}")
     print(f"self-test: {cases} cases, {len(failures)} failure(s)")
