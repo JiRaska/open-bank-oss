@@ -1357,6 +1357,12 @@ end of that working day (§304c(3)/(4)) using the notice's payer and enforced ac
 crediting rule; fee exemption in billing; the enforcement-side exclusion in libs-restriction
 (#18037); sending the court notifications (#18099); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; deployment of legal-process with the account M2M audience/authorization and operator attestation workflow; a named statutory calendar (#18068); admin-ui.
 
+## 2026-12-08 — ADR-0355 transaction worker environment preparation
+
+Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For account-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied account references.
+
+The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
 ## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
 
 The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA

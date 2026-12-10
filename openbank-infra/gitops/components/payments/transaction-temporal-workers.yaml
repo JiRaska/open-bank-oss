@@ -1,0 +1,597 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transaction-worker-legacy-4098cd84fd6c
+  namespace: payments
+  labels:
+    app.kubernetes.io/name: transaction-worker-legacy-4098cd84fd6c
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: transaction-worker-legacy-4098cd84fd6c
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: transaction-worker-legacy-4098cd84fd6c
+        app.kubernetes.io/part-of: payments
+        app.kubernetes.io/component: temporal-worker
+      annotations:
+        openbank.tech/policy-checksum: 67dead0ef414a21a
+        openbank.tech/worker-image-digest: 4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: transaction-service
+        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8102
+        - name: https
+          containerPort: 8443
+        - name: management
+          containerPort: 8085
+        env:
+        - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
+          value: /mnt/internal-tls/tls.crt
+        - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+          value: 1h
+        - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
+          value: /mnt/internal-tls/tls.key
+        - name: QUARKUS_HTTP_SSL_PORT
+          value: '8443'
+        - name: QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES
+          value: /mnt/internal-tls/ca.crt
+        - name: QUARKUS_HTTP_SSL_CLIENT_AUTH
+          value: REQUIRED
+        - name: QUARKUS_HTTP_SSL_PROTOCOLS
+          value: TLSv1.3
+        - name: QUARKUS_DATASOURCE_JDBC_URL
+          value: jdbc:postgresql://transaction-db-rw.payments.svc:5432/openbank_transactions
+        - name: QUARKUS_DATASOURCE_REACTIVE_URL
+          value: vertx-reactive:postgresql://transaction-db-rw.payments.svc:5432/openbank_transactions
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: transaction-db-app
+              key: password
+        - name: KAFKA_BOOTSTRAP_SERVERS
+          value: openbank-cluster-kafka-bootstrap.messaging.svc:9093
+        - name: KAFKA_SECURITY_PROTOCOL
+          value: SSL
+        - name: KAFKA_SSL_KEYSTORE_LOCATION
+          value: /mnt/kafka/keystore/user.p12
+        - name: KAFKA_SSL_KEYSTORE_TYPE
+          value: PKCS12
+        - name: KAFKA_SSL_KEYSTORE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: transaction-service-kafka-keystore
+              key: user.password
+        - name: KAFKA_SSL_TRUSTSTORE_LOCATION
+          value: /mnt/kafka/truststore/ca.p12
+        - name: KAFKA_SSL_TRUSTSTORE_TYPE
+          value: PKCS12
+        - name: KAFKA_SSL_TRUSTSTORE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: kafka-cluster-ca-truststore
+              key: ca.password
+        - name: QUARKUS_OIDC_AUTH_SERVER_URL
+          value: http://keycloak.iam.svc:8080/realms/openbank
+        - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+          value: ES256
+        - name: OIDC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: transaction-service-oidc
+              key: OIDC_CLIENT_SECRET
+        - name: OIDC_M2M_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: transaction-service-m2m-oidc
+              key: OIDC_M2M_CLIENT_SECRET
+              optional: false
+        - name: QUARKUS_REDIS_HOSTS
+          value: redis://redis.payments.svc:6379
+        - name: ACCOUNT_SERVICE_URL
+          value: http://account-service.accounts.svc:8100
+        - name: LEDGER_SERVICE_URL
+          value: http://ledger-service.ledger.svc:8101
+        - name: BALANCE_SERVICE_URL
+          value: http://balance-service.balances.svc:8103
+        - name: FX_SERVICE_URL
+          value: https://fx-service.fx.svc:8443
+        - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
+          value: http://tempo.observability.svc:4317
+        - name: OTEL_TRACES_SAMPLER_ARG
+          value: '0.1'
+        - name: OPENBANK_TEMPORAL_ENABLED
+          value: 'true'
+        - name: OPENBANK_TEMPORAL_SERVER_URL
+          value: temporal-frontend.temporal.svc.cluster.local:7233
+        - name: OPENBANK_TEMPORAL_NAMESPACE
+          value: openbank-payments
+        - name: OPENBANK_TEMPORAL_TASK_QUEUE
+          value: openbank-payment-execution
+        - name: AUTHZ_ENFORCE
+          value: 'true'
+        - name: OPENBANK_TRANSACTION_WORKER_ENABLED
+          value: 'true'
+        - name: QUARKUS_SCHEDULER_ENABLED
+          value: 'false'
+        - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
+          value: 'false'
+        - name: OPENBANK_OUTBOX_RETENTION_ENABLED
+          value: 'false'
+        - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED
+          value: 'false'
+        - name: MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED
+          value: 'false'
+        startupProbe:
+          tcpSocket:
+            port: management
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 30
+        readinessProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 10
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /q/health/live
+            port: management
+          periodSeconds: 15
+          failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: internal-tls
+          mountPath: /mnt/internal-tls
+          readOnly: true
+        - name: fx-tls
+          mountPath: /mnt/fx-tls
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+        - name: kafka-keystore
+          mountPath: /mnt/kafka/keystore
+          readOnly: true
+        - name: kafka-truststore
+          mountPath: /mnt/kafka/truststore
+          readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: '1'
+            memory: 768Mi
+      - name: opa
+        image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+        imagePullPolicy: IfNotPresent
+        args:
+        - run
+        - --server
+        - --addr=0.0.0.0:8181
+        - --log-level=info
+        - --bundle
+        - /bundle
+        ports:
+        - name: opa
+          containerPort: 8181
+        readinessProbe:
+          httpGet:
+            path: /health?bundles=true
+            port: 8181
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8181
+          periodSeconds: 15
+          failureThreshold: 3
+        volumeMounts:
+        - name: opa-bundle
+          mountPath: /bundle/rest.rego
+          subPath: rest.rego
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/transaction_rest_ext.rego
+          subPath: transaction_rest_ext.rego
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/agents.rego
+          subPath: agents.rego
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/agents/data.yaml
+          subPath: agents-data.yaml
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/rules/data.yaml
+          subPath: rules-data.yaml
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/.manifest
+          subPath: manifest.json
+          readOnly: true
+        - name: opa-tmp
+          mountPath: /tmp
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+      volumes:
+      - name: internal-tls
+        secret:
+          secretName: transaction-service-internal-tls
+          optional: false
+      - name: fx-tls
+        secret:
+          secretName: transaction-internal-tls
+          optional: false
+      - name: tmp
+        emptyDir: {}
+      - name: opa-tmp
+        emptyDir: {}
+      - name: opa-bundle
+        configMap:
+          name: transaction-opa-bundle
+      - name: kafka-keystore
+        secret:
+          secretName: transaction-service-kafka-keystore
+      - name: kafka-truststore
+        secret:
+          secretName: kafka-cluster-ca-truststore
+      terminationGracePeriodSeconds: 60
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: transaction-worker-legacy-4098cd84fd6c
+  namespace: payments
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: transaction-worker-legacy-4098cd84fd6c
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: observability
+    ports:
+    - protocol: TCP
+      port: 8085
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transaction-worker-b776da75fb77
+  namespace: payments
+  labels:
+    app.kubernetes.io/name: transaction-worker-b776da75fb77
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: transaction-worker-b776da75fb77
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: transaction-worker-b776da75fb77
+        app.kubernetes.io/part-of: payments
+        app.kubernetes.io/component: temporal-worker
+      annotations:
+        openbank.tech/policy-checksum: 67dead0ef414a21a
+        openbank.tech/worker-image-digest: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: transaction-service
+        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: http
+          containerPort: 8102
+        - name: https
+          containerPort: 8443
+        - name: management
+          containerPort: 8085
+        env:
+        - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
+          value: /mnt/internal-tls/tls.crt
+        - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+          value: 1h
+        - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
+          value: /mnt/internal-tls/tls.key
+        - name: QUARKUS_HTTP_SSL_PORT
+          value: '8443'
+        - name: QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES
+          value: /mnt/internal-tls/ca.crt
+        - name: QUARKUS_HTTP_SSL_CLIENT_AUTH
+          value: REQUIRED
+        - name: QUARKUS_HTTP_SSL_PROTOCOLS
+          value: TLSv1.3
+        - name: QUARKUS_DATASOURCE_JDBC_URL
+          value: jdbc:postgresql://transaction-db-rw.payments.svc:5432/openbank_transactions
+        - name: QUARKUS_DATASOURCE_REACTIVE_URL
+          value: vertx-reactive:postgresql://transaction-db-rw.payments.svc:5432/openbank_transactions
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: transaction-db-app
+              key: password
+        - name: KAFKA_BOOTSTRAP_SERVERS
+          value: openbank-cluster-kafka-bootstrap.messaging.svc:9093
+        - name: KAFKA_SECURITY_PROTOCOL
+          value: SSL
+        - name: KAFKA_SSL_KEYSTORE_LOCATION
+          value: /mnt/kafka/keystore/user.p12
+        - name: KAFKA_SSL_KEYSTORE_TYPE
+          value: PKCS12
+        - name: KAFKA_SSL_KEYSTORE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: transaction-service-kafka-keystore
+              key: user.password
+        - name: KAFKA_SSL_TRUSTSTORE_LOCATION
+          value: /mnt/kafka/truststore/ca.p12
+        - name: KAFKA_SSL_TRUSTSTORE_TYPE
+          value: PKCS12
+        - name: KAFKA_SSL_TRUSTSTORE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: kafka-cluster-ca-truststore
+              key: ca.password
+        - name: QUARKUS_OIDC_AUTH_SERVER_URL
+          value: http://keycloak.iam.svc:8080/realms/openbank
+        - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+          value: ES256
+        - name: OIDC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: transaction-service-oidc
+              key: OIDC_CLIENT_SECRET
+        - name: OIDC_M2M_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: transaction-service-m2m-oidc
+              key: OIDC_M2M_CLIENT_SECRET
+              optional: false
+        - name: QUARKUS_REDIS_HOSTS
+          value: redis://redis.payments.svc:6379
+        - name: ACCOUNT_SERVICE_URL
+          value: http://account-service.accounts.svc:8100
+        - name: LEDGER_SERVICE_URL
+          value: http://ledger-service.ledger.svc:8101
+        - name: BALANCE_SERVICE_URL
+          value: http://balance-service.balances.svc:8103
+        - name: FX_SERVICE_URL
+          value: https://fx-service.fx.svc:8443
+        - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
+          value: http://tempo.observability.svc:4317
+        - name: OTEL_TRACES_SAMPLER_ARG
+          value: '0.1'
+        - name: OPENBANK_TEMPORAL_ENABLED
+          value: 'true'
+        - name: OPENBANK_TEMPORAL_SERVER_URL
+          value: temporal-frontend.temporal.svc.cluster.local:7233
+        - name: OPENBANK_TEMPORAL_NAMESPACE
+          value: openbank-payments
+        - name: OPENBANK_TEMPORAL_TASK_QUEUE
+          value: openbank-payment-execution
+        - name: AUTHZ_ENFORCE
+          value: 'true'
+        - name: OPENBANK_TRANSACTION_WORKER_ENABLED
+          value: 'true'
+        - name: QUARKUS_SCHEDULER_ENABLED
+          value: 'false'
+        - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
+          value: 'false'
+        - name: OPENBANK_OUTBOX_RETENTION_ENABLED
+          value: 'false'
+        - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED
+          value: 'true'
+        - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME
+          value: payment-execution
+        - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID
+          value: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
+        startupProbe:
+          tcpSocket:
+            port: management
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 30
+        readinessProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 10
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /q/health/live
+            port: management
+          periodSeconds: 15
+          failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: internal-tls
+          mountPath: /mnt/internal-tls
+          readOnly: true
+        - name: fx-tls
+          mountPath: /mnt/fx-tls
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+        - name: kafka-keystore
+          mountPath: /mnt/kafka/keystore
+          readOnly: true
+        - name: kafka-truststore
+          mountPath: /mnt/kafka/truststore
+          readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: '1'
+            memory: 768Mi
+      - name: opa
+        image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+        imagePullPolicy: IfNotPresent
+        args:
+        - run
+        - --server
+        - --addr=0.0.0.0:8181
+        - --log-level=info
+        - --bundle
+        - /bundle
+        ports:
+        - name: opa
+          containerPort: 8181
+        readinessProbe:
+          httpGet:
+            path: /health?bundles=true
+            port: 8181
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8181
+          periodSeconds: 15
+          failureThreshold: 3
+        volumeMounts:
+        - name: opa-bundle
+          mountPath: /bundle/rest.rego
+          subPath: rest.rego
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/transaction_rest_ext.rego
+          subPath: transaction_rest_ext.rego
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/agents.rego
+          subPath: agents.rego
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/agents/data.yaml
+          subPath: agents-data.yaml
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/rules/data.yaml
+          subPath: rules-data.yaml
+          readOnly: true
+        - name: opa-bundle
+          mountPath: /bundle/.manifest
+          subPath: manifest.json
+          readOnly: true
+        - name: opa-tmp
+          mountPath: /tmp
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+      volumes:
+      - name: internal-tls
+        secret:
+          secretName: transaction-service-internal-tls
+          optional: false
+      - name: fx-tls
+        secret:
+          secretName: transaction-internal-tls
+          optional: false
+      - name: tmp
+        emptyDir: {}
+      - name: opa-tmp
+        emptyDir: {}
+      - name: opa-bundle
+        configMap:
+          name: transaction-opa-bundle
+      - name: kafka-keystore
+        secret:
+          secretName: transaction-service-kafka-keystore
+      - name: kafka-truststore
+        secret:
+          secretName: kafka-cluster-ca-truststore
+      terminationGracePeriodSeconds: 60
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: transaction-worker-b776da75fb77
+  namespace: payments
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: transaction-worker-b776da75fb77
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: observability
+    ports:
+    - protocol: TCP
+      port: 8085

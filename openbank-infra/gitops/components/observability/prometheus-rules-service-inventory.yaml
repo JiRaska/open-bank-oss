@@ -279,6 +279,16 @@ spec:
           expr: vector(1)
           labels:
             namespace: payments
+            workload: transaction-worker-b776da75fb77
+        - record: openbank:expected_service:info
+          expr: vector(1)
+          labels:
+            namespace: payments
+            workload: transaction-worker-legacy-4098cd84fd6c
+        - record: openbank:expected_service:info
+          expr: vector(1)
+          labels:
+            namespace: payments
             workload: vop-service
         - record: openbank:expected_service:info
           expr: vector(1)
