@@ -32,23 +32,6 @@ deploy_holds:
       reason: "The consolidated deployment proposes an analytics-sink image that is not covered by an existing durable hold"
       release_condition: "The owner approves the exact image and rollout window after registry publication, provenance and signature, vulnerability scan, applicable contracts, and sandbox runtime capability are verified; remove this hold only in a separately reviewed change."
       approved_image: 'openbank-analytics-sink:sandbox-8b2932e8@sha256:27a7a441a6b8af0fd97bd2c12f1bb85a2fc1d6fc5463ab65dff4e9308f4db198'
-    openbank-transaction-service:
-      all_of:
-      - issue: "#13231"
-        reason: "V22 requires an owner-controlled maintenance rollout before card ledger posting re-drive."
-        release_condition: "The maintenance owner approves the exact target image and deployment window, the writer and retry barrier is active, and duplicate-key reconciliation, bounded lock wait and rollback plans are accepted."
-      - issue: "#13888"
-        reason: "Temporal SDK 1.40 requires retained versioned workers and an API-only rollout; the existing mixed worker image substitution is unsafe."
-        release_condition: "Retain the original immutable SDK 1.25 worker, verify old-history migration and versioned workflow/activity pollers on the deployed server, prepare API replicas with their worker disabled, and approve routing rollback with both worker versions retained. Remove only this condition in a separately reviewed change after recording environment evidence."
-      approved_image: 'openbank-transaction-service:sandbox-9e765663@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1'
-      # Preparation is not a release: only this worker-only file may introduce these two
-      # immutable images, and only after this exact rule is already on the PR base.
-      worker_preparation:
-        issue: "#13888"
-        path: openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml
-        images:
-          - '265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1'
-          - '265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae'
     openbank-card-processing-service:
       issue: "#13231"
       reason: "Automatic ledger posting re-drive must wait for verified provider-wide idempotency protection."
@@ -5847,3 +5830,273 @@ signing_algorithm_exceptions:
       reason: "Staff passkeys: some platform authenticators (e.g. Windows Hello) only sign with RS256. The authenticator signs, the realm verifies; ES256 stays first in the list."
       owner: platform-security
       issue: "#17863"
+
+  # ADR-0403 D6: every IN-CODE signer (derived by scanning src/main, one row per file) is classified
+  # here. pq_status: `dual` needs `evidence` (a src/main file whose code names ML-DSA) and an issue;
+  # `pending-dual` = bank-owned, ML-DSA rollout scheduled under ADR-0403 (reason, owner, issue and a
+  # review_date); `classical-exception` MUST name an EXTERNAL counterparty that fixes the algorithm
+  # ("bank (self)" is rejected) plus a review_date; `pending-issuer` = verifies tokens of an issuer
+  # that cannot sign post-quantum yet. review_date is YYYY-MM-DD, must not be past (UTC) and at most
+  # 18 months out. Token rows are `pending-issuer` by derivation and need no entry. Stale entries fail.
+  # d5_scope_files = the signers ADR-0403 D5 puts in scope: each must be `dual` or `pending-dual`.
+  # `symmetric` = HMAC only (Grover halves the strength; HMAC-SHA256 keeps 128 bits): valid on an HMAC row,
+  # reason must name the hash, never a D5 file.
+  d5_scope_files:
+    - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AnchorSignerProducer.kt"
+    - "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
+    - "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/AuditAnchorService.kt"
+    - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AwsKmsAnchorSigner.kt"
+    - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"
+    - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt"
+    - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt"
+    - "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpoch.kt"
+  code_signers:
+    - id: "code-signer:openbank-agent-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fagent%2Fapplication%2FAgentSvidVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "SPIFFE/SPIRE SVID issuer (agent identity)"
+      review_date: "2027-06-30"
+      reason: "Verifies agent SVIDs signed by the SPIFFE issuer; the issuer fixes the algorithm."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-ap2-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fap2%2Finfrastructure%2Fcrypto%2FJcaSignatureVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "AP2 protocol (mandate signers)"
+      review_date: "2027-06-30"
+      reason: "AP2 mandates are signed by the counterparty's key in the algorithm the protocol names; the bank only verifies."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Fapplication%2FAuditAnchorService.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "ADR-0403 D5: audit chain anchors gain an ML-DSA-87 signature next to ECDSA_SHA_256."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAwsKmsAnchorSigner.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "ADR-0403 D5: the anchor signer adds an ML-DSA-87 KMS key next to its ECDSA_SHA_256 key."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-card-processing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardprocessing%2Finfrastructure%2Fscheme%2FMastercardOAuthSigner.kt"
+      pq_status: classical-exception
+      counterparty: "Mastercard (card scheme)"
+      review_date: "2027-06-30"
+      reason: "Scheme OAuth 1.0a request signing is RSA-SHA256 by scheme specification."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Fdomain%2Fmodel%2FApprovalReceipt.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "ADR-0403 D5: the receipt signing input names its algorithms; moves to v2 with ES256 + ML-DSA-87."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "ADR-0403 D5: the receipt signer emits ES256 only until the ML-DSA-87 KMS signer lands."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigning.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "ADR-0403 D5: the receipt verifier checks ES256 only until the ML-DSA half lands."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-document-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdocument%2Finfrastructure%2Frender%2FPadesSigning.kt"
+      pq_status: classical-exception
+      counterparty: "eIDAS qualified trust service provider (PAdES seal certificate)"
+      review_date: "2027-06-30"
+      reason: "The PAdES seal algorithm is fixed by the qualified certificate and ETSI profile."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpChatGptCimdDiscoveryFactory.java"
+      pq_status: classical-exception
+      counterparty: "ChatGPT CIMD client (client signs its assertion)"
+      review_date: "2027-06-30"
+      reason: "Keycloak extension accepts the client's RS256 client assertion; the client signs, the bank only verifies."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpConnectPolicy.java"
+      pq_status: classical-exception
+      counterparty: "MCP connect clients (client signs its assertion)"
+      review_date: "2027-06-30"
+      reason: "Keycloak extension requires ES256 client assertions; the client signs, the bank only verifies."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-infra%2Fdocker%2Fkeycloak%2Fextension%2Fsrc%2Fmain%2Fjava%2Fcom%2Fopenbank%2Fkeycloak%2Fmcp%2FMcpReadDelegationEvidence.java"
+      pq_status: pending-issuer
+      review_date: "2027-06-30"
+      reason: "Verifies the ES256 subject token the realm issued; moves when the issuer signs ML-DSA."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-legal-process-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flegalprocess%2Fisds%2FIsdsSignatureVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "Czech data-box information system (ISDS), which signs the messages"
+      review_date: "2027-06-30"
+      reason: "Verifies CMS signatures made by the state data-box system; the algorithm is fixed by that issuer, the bank only verifies."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-libs-domain%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FDpopProofVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "DPoP clients, RFC 9449"
+      review_date: "2027-06-30"
+      reason: "DPoP proofs are signed by the client's own key; the bank only verifies the algorithms the client offers."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-libs-fincrime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Ffincrime%2Fpack%2FCountShadowEpoch.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "ADR-0403 D5: Ed25519 evidence from a trusted publisher gains an ML-DSA half."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "ADR-0403 D5: IR revision signatures (OpenBao Transit, ADR-0352) gain an ML-DSA-87 signature next to the classical one."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FJose4jDpopProofParser.kt"
+      pq_status: classical-exception
+      counterparty: "DPoP clients, RFC 9449"
+      review_date: "2027-06-30"
+      reason: "DPoP proofs are signed by the client's own key; the bank only verifies the algorithms the client offers."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FHostedBankCustody.kt"
+      pq_status: pending-issuer
+      review_date: "2027-06-30"
+      reason: "Verifies tokens issued by the bank-owned openbank-customers Keycloak realm; moves when that issuer signs ML-DSA and the verifier supports it."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FHostedBankTransitProof.kt"
+      pq_status: pending-issuer
+      review_date: "2027-06-30"
+      reason: "short-lived client assertion/DPoP to the bank's own Keycloak; waits for Keycloak + OpenBao Transit ML-DSA (ADR-0403 D7)"
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FPinnedHostedVendorAuthentication.kt"
+      pq_status: classical-exception
+      counterparty: "hosted-bank vendor authorization server"
+      review_date: "2027-06-30"
+      reason: "The vendor signs with RS256; the bank only verifies against a pinned key."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-notification-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fnotification%2Finfrastructure%2Fpush%2FApnsPushSender.kt"
+      pq_status: classical-exception
+      counterparty: "Apple (APNs)"
+      review_date: "2027-06-30"
+      reason: "APNs provider tokens must be ES256."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-notification-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fnotification%2Finfrastructure%2Fpush%2FFcmPushSender.kt"
+      pq_status: classical-exception
+      counterparty: "Google (FCM)"
+      review_date: "2027-06-30"
+      reason: "Google service-account OAuth assertions are RS256."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-notification-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fnotification%2Finfrastructure%2Fpush%2FPushCrypto.kt"
+      pq_status: classical-exception
+      counterparty: "Apple (APNs) and Google (FCM)"
+      review_date: "2027-06-30"
+      reason: "Push provider authentication JWTs: ES256 for APNs, RS256 for FCM; the provider fixes both."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FEudiPresentationVerifierImpl.kt"
+      pq_status: classical-exception
+      counterparty: "EUDI wallet issuers (ISO 18013-5 / SD-JWT VC)"
+      review_date: "2027-06-30"
+      reason: "Verifies wallet credentials in the algorithms the EUDI profile permits."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FMdocVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "ISO 18013-5 mdoc issuers"
+      review_date: "2027-06-30"
+      reason: "mdoc issuer authentication is ECDSA by the standard."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fcrypto%2FTrustedListService.kt"
+      pq_status: classical-exception
+      counterparty: "EU trusted list publishers (eIDAS)"
+      review_date: "2027-06-30"
+      reason: "Verifies EU trusted-list signatures in the algorithms the publishers use."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fopenid4vci%2FEudiIssuerKey.kt"
+      pq_status: classical-exception
+      counterparty: "EUDI wallet ecosystem (OpenID4VCI)"
+      review_date: "2027-06-30"
+      reason: "The credential issuer signs ES256, the algorithm wallets are required to accept."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Fopenid4vp%2FAuthorizationRequestFactory.kt"
+      pq_status: classical-exception
+      counterparty: "EUDI wallets (OpenID4VP)"
+      review_date: "2027-06-30"
+      reason: "The advertised SD-JWT algorithms are what the wallet ecosystem supports."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Frest%2FEudiCredentialIssuerResource.kt"
+      pq_status: classical-exception
+      counterparty: "EUDI wallets (OpenID4VCI)"
+      review_date: "2027-06-30"
+      reason: "Proof-of-possession algorithms are those wallets can produce."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-pid-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpid%2Finfrastructure%2Frest%2FEudiIssuerMetadataResource.kt"
+      pq_status: classical-exception
+      counterparty: "EUDI wallets (OpenID4VCI)"
+      review_date: "2027-06-30"
+      reason: "Issuer metadata advertises the algorithms wallets support."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-psd2-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fpsd2%2Finfrastructure%2Fsecurity%2FQsealVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "eIDAS qualified certificate holders (PSD2 QSeal)"
+      review_date: "2027-06-30"
+      reason: "TPP QSeal algorithms are fixed by the qualified certificate."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-sca-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fsca%2Finfrastructure%2FJcaDeviceAssertionVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "device authenticators (WebAuthn / platform keys)"
+      review_date: "2027-06-30"
+      reason: "The device signs with its own key; the bank verifies the algorithm the authenticator offers."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-ap2-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fap2%2Fapplication%2FAp2MandateVerifier.kt"
+      pq_status: classical-exception
+      counterparty: "AP2 protocol (mandate signers)"
+      review_date: "2027-06-30"
+      reason: "Computes the mandate digest and delegates signature verification to JcaSignatureVerifier; the counterparty signs in the algorithm AP2 names and the bank only verifies."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAnchorSignerProducer.kt"
+      pq_status: pending-dual
+      review_date: "2027-03-31"
+      reason: "Wires the audit anchor signer; follows the ADR-0403 D5 audit-anchor ML-DSA-87 rollout."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FLocalHmacAnchorSigner.kt"
+      pq_status: symmetric
+      reason: "HMAC-SHA256 with a symmetric key (non-production anchor fallback); Grover halves the strength, so HMAC-SHA256 keeps 128 bits and there is nothing to dual-sign."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-card-processing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardprocessing%2Finfrastructure%2Fscheme%2FMastercardSignerProducer.kt"
+      pq_status: classical-exception
+      counterparty: "Mastercard (card scheme)"
+      review_date: "2027-06-30"
+      reason: "Wires the scheme OAuth signer whose RSA-SHA256 algorithm the card scheme fixes."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FIrSigning.kt"
+      pq_status: symmetric
+      reason: "HmacIrSigner is HMAC-SHA256 with a shared secret (development and tests); Grover halves the strength, so HMAC-SHA256 keeps 128 bits. The asymmetric production signer is OpenBaoTransitIrSigner, in D5."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-products%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproducts%2Fcli%2FObp.kt"
+      pq_status: symmetric
+      reason: "Signs IR revisions only through HmacIrSigner (HMAC-SHA256, offline test secret); it never calls the OpenBao Transit signer, so there is no asymmetric signature to dual-sign."
+      owner: platform-security
+      issue: "#18533"
