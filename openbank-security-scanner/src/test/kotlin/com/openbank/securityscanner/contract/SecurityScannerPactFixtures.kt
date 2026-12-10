@@ -78,9 +78,11 @@ object SecurityScannerPactFixtures {
         platformGrade = "B",
         criticalFindings = 0,
         highFindings = 0,
-        owaspCoverage = linkedMapOf(*OwaspCategory.entries.map {
-            it to if (it == OwaspCategory.A05_SECURITY_MISCONFIGURATION) 1 else 0
-        }.toTypedArray()),
+        owaspCoverage = linkedMapOf(
+            *OwaspCategory.entries.map {
+                it to if (it == OwaspCategory.A05_SECURITY_MISCONFIGURATION) 1 else 0
+            }.toTypedArray(),
+        ),
         complianceStatus = linkedMapOf("PSD2" to true, "EBA" to true, "GDPR" to true),
     )
 
