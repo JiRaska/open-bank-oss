@@ -235,7 +235,10 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
         api_env = self.env(self.rollout)
         self.assertEqual(api_env["OPENBANK_TRANSACTION_WORKER_ENABLED"], "false")
         self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")
-        self.assertEqual(api_env["OPENBANK_OUTBOX_DISPATCH_ENABLED"], "true")
+        # The separately deployed outbox-v2 pause survives compatible-v1; re-enable is a later PR.
+        self.assertEqual(api_env["OPENBANK_OUTBOX_DISPATCH_ENABLED"], "false")
+        self.assertEqual(sum(e.get("name") == "OPENBANK_OUTBOX_DISPATCH_ENABLED"
+                             for e in self.container(self.rollout).get("env", [])), 1)
         self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", api_env)
 
     def test_committed_workers_match_renderer_for_current_api_template(self):

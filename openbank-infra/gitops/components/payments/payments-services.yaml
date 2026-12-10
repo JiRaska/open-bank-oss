@@ -63,6 +63,10 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # Outbox v2 cutover pause (#15663): compatible-v1 must not dispatch while paused.
+            # Remove in the separate re-enable PR only after no v1 API pod remains.
+            - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
+              value: "false"
             # Parallel private-CA TLS listener for new east-west clients (first: interest-service's
             # withholding-tax remittance leg). HTTP/8102 stays for existing callers (customer-edge,
             # account, statement, sdd, lending, standing-order, agent, mcp) until their own reviewed
@@ -180,11 +184,9 @@ spec:
             - name: OPENBANK_TEMPORAL_TASK_QUEUE
               value: openbank-payment-execution
             # ADR-0355: API replicas only start workflows; independently retained Deployments poll them.
-            # The Temporal client stays enabled and the API remains the sole outbox dispatcher.
+            # The Temporal client stays enabled; outbox dispatch stays paused until the separate re-enable.
             - name: OPENBANK_TRANSACTION_WORKER_ENABLED
               value: "false"
-            - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
-              value: "true"
             # OPA sidecar is deployed (ADR-0034 Phase 5, issue #266). AUTHZ_ENFORCE=true
             # enables the @Authorize HTTP interceptor to enforce decisions from
             # data.openbank.rest.allow. RBAC via OIDC remains the outer gate; OPA is the
