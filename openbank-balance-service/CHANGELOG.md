@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.26.1](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.26.0...balance-service-v1.26.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **balance:** preserve legal holds during payment recovery ([#18481](https://github.com/JiRaska/open-bank-oss/issues/18481)) ([2e0b42c](https://github.com/JiRaska/open-bank-oss/commit/2e0b42c961bcc6e9b7989e25062a34dad64401b9))
+
+## [1.26.0](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.25.0...balance-service-v1.26.0) (2026-12-10)
+
+
+### Features
+
+* **balance:** protect funds and fund ledger permits for legal attachments ([#18436](https://github.com/JiRaska/open-bank-oss/issues/18436)) ([1ff1312](https://github.com/JiRaska/open-bank-oss/commit/1ff1312b69779b3857dd1c5aeb85853c2b7e51ef))
+
 ## [1.25.0](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.24.0...balance-service-v1.25.0) (2026-12-08)
 
 

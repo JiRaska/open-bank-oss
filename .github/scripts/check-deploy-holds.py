@@ -64,6 +64,22 @@ def holds(text, allow_absent=False):
         if not isinstance(service, str) or not SERVICE.fullmatch(service):
             raise InvalidHold(f"invalid held service {service!r}")
         constraints(item, service)
+        preparation = item.get("worker_preparation")
+        if preparation is not None:
+            if (not isinstance(preparation, dict)
+                    or set(preparation) != {"issue", "path", "images"}
+                    or not isinstance(preparation["issue"], str)
+                    or not re.fullmatch(r"#[1-9][0-9]*", preparation["issue"])
+                    or not isinstance(preparation["path"], str)
+                    or not preparation["path"].startswith(GITOPS)
+                    or not preparation["path"].endswith((".yaml", ".yml"))
+                    or not isinstance(preparation["images"], list)
+                    or len(preparation["images"]) != 2
+                    or len(set(preparation["images"])) != 2
+                    or any(not isinstance(image, str)
+                           or not re.fullmatch(rf"[^\s@]+/{service}@sha256:[a-f0-9]{{64}}", image)
+                           for image in preparation["images"])):
+                raise InvalidHold(f"{service}: invalid worker_preparation")
         approved = item.get("approved_image")
         if approved is not None:
             match = APPROVED_IMAGE.fullmatch(approved) if isinstance(approved, str) else None
@@ -80,8 +96,9 @@ def constraints(item, service="hold"):
     """Normalize without interpreting human release conditions or granting authority."""
     if not isinstance(item, dict):
         raise InvalidHold(f"{service}: hold must be a mapping")
-    # approved_image is service-level identity, not a release constraint (holds() validates it).
-    item = {key: value for key, value in item.items() if key != "approved_image"}
+    # Image approvals and preparation are service-level identity, not release constraints.
+    item = {key: value for key, value in item.items()
+            if key not in {"approved_image", "worker_preparation"}}
     if set(item) == set(FIELDS):
         values = [item]
     elif set(item) == {"all_of"} and isinstance(item["all_of"], list) and item["all_of"]:
@@ -253,7 +270,24 @@ def filter_tags(root, raw):
     return {service: tag for service, tag in tags.items() if service not in entries}
 
 
-def changed_held_pins(root, base, held):
+def active_preparations(previous, current):
+    """Only an unchanged, pre-existing rule can authorize preparation pins."""
+    return {
+        service: item["worker_preparation"]
+        for service, item in current.items()
+        if "worker_preparation" in item
+        and previous.get(service, {}).get("worker_preparation") == item["worker_preparation"]
+    }
+
+
+def preparation_allows(preparations, service, path, old, new):
+    preparation = preparations.get(service)
+    if not preparation or preparation["path"] != path or old:
+        return False
+    return new == {image: 1 for image in preparation["images"]}
+
+
+def changed_held_pins(root, base, held, preparations):
     output = git(root, "diff", "--name-status", "-z", "-M", base, "HEAD", "--", GITOPS).decode()
     if not output:
         return []
@@ -274,7 +308,7 @@ def changed_held_pins(root, base, held):
         for service in sorted(held):
             old = {tag: count for (name, tag), count in before.items() if name == service}
             new = {tag: count for (name, tag), count in after.items() if name == service}
-            if old != new:
+            if old != new and not preparation_allows(preparations, service, path, old, new):
                 violations.append((service, path, old, new))
     return violations
 
@@ -293,7 +327,7 @@ def pin_matches(image, approved):
     return head == f"{name}:{tag}" or (pinned_digest == digest and head == name)
 
 
-def approved_image_findings(root, entries):
+def approved_image_findings(root, entries, preparations):
     """Whole-tree comparison, not only changed pins: a held service running an image nobody
     approved is a defect whichever PR put it there. Returns (drift, missing)."""
     want = set(entries)
@@ -313,14 +347,17 @@ def approved_image_findings(root, entries):
         if approved is None:
             missing.append(service)
             continue
+        preparation = preparations.get(service)
         for path, image in sorted(found[service]):
+            if preparation and path == preparation["path"] and image in preparation["images"]:
+                continue
             if not pin_matches(image, approved):
                 drift.append((service, path, image, approved))
     return drift, missing
 
 
-def report_approved_images(root, entries):
-    drift, missing = approved_image_findings(root, entries)
+def report_approved_images(root, entries, preparations):
+    drift, missing = approved_image_findings(root, entries, preparations)
     for service, path, image, approved in drift:
         print(f"::error file={path}::{service} is held and pinned to {image}, which is not its "
               f"approved_image {approved}. Restore the approved pin, or have the owner record the "
@@ -339,14 +376,15 @@ def check(root, base):
     # release is reviewed and merged first; a successor PR may then advance the pin.
     previous = holds(at_base(root, base, RULES), allow_absent=True)
     held = union_holds(previous, head)
-    violations = changed_held_pins(root, base, held)
+    preparations = active_preparations(previous, head)
+    violations = changed_held_pins(root, base, held, preparations)
     validate_services(root, held, {service for service, _, _, _ in violations})
     for service, path, old, new in violations:
         issue = describe(held[service])
         print(f"::error file={path}::{service} deploy held by {issue}; image pin changed "
               f"{old} -> {new}.")
     print(f"deploy holds: {len(held)} service(s), {len(violations)} blocked pin change(s)")
-    drifted = report_approved_images(root, head)
+    drifted = report_approved_images(root, head, preparations)
     return 1 if violations or drifted else 0
 
 
@@ -731,7 +769,7 @@ def approved_selftest(root, rule, manifest, original, base):
         manifest.write_text(content)
         entries = holds(rule.read_text())
         with contextlib.redirect_stdout(io.StringIO()):
-            return report_approved_images(root, entries), approved_image_findings(root, entries)
+            return report_approved_images(root, entries, {}), approved_image_findings(root, entries, {})
 
     tagged = f"openbank-sanctions-service:sandbox-aaaaaaaa@{digest}"
     # Known negative: the held pin is exactly the approved image.
@@ -815,7 +853,7 @@ def main():
             if os.environ.get("GITHUB_EVENT_NAME") == "push":
                 entries = holds((args.root / RULES).read_text(encoding="utf-8"))
                 print(f"deploy holds: {len(entries)} service(s); push run has no PR diff")
-                drifted = report_approved_images(args.root.resolve(), entries)
+                drifted = report_approved_images(args.root.resolve(), entries, active_preparations(entries, entries))
                 if args.enforce_live_strict:
                     return enforce_protection(args.root.resolve(), None, args.repo, drifted)
                 return drifted

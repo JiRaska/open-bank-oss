@@ -12,11 +12,8 @@ import com.openbank.analytics.application.port.out.DeadLetterSink
 import com.openbank.libs.analytics.AnalyticsEnvelope
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.messaging.EventRetry
-import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
-import com.openbank.libs.synthetic.SyntheticTaint
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
@@ -79,6 +76,8 @@ class AnalyticsConsumer {
 
     @Inject lateinit var attribution: IngestAttributionMetrics
 
+    @Inject lateinit var partyErasure: McpPartyErasure
+
     private val log = Logger.getLogger(AnalyticsConsumer::class.java)
 
     /**
@@ -95,7 +94,7 @@ class AnalyticsConsumer {
     @Suppress("TooGenericExceptionCaught") // the two catches below mean opposite things; see the KDoc
     suspend fun consume(message: Message<String>) {
         val payload = message.payload
-        val address = addressOf(message)
+        val address = EventAddress.of(message)
 
         // ---- Un-projectable payload: the poison pill. Quarantine and ACK; a replay fails the same.
         val envelope = try {
@@ -168,12 +167,41 @@ class AnalyticsConsumer {
             return
         }
 
+        // ADR-0384 D3: a party erasure crypto-shreds the MCP channel pseudonym key; see [shredOnPartyErased].
+        shredOnPartyErased(envelope, address)?.let { return settle(message, it) }
+
         // #2598 ask 2: a row that lands without attribution must be counted and logged, or
         // the broken state stays indistinguishable from the healthy one.
         if (::attribution.isInitialized) attribution.record(envelope, address.topic)
         // F8: record ingest lag (now - occurredAt) so freshness/RPO can be alerted on.
         if (::freshness.isInitialized) freshness.recordIngest(envelope.occurredAt)
         settle(message)
+    }
+
+    /**
+     * The fleet's GDPR Art. 17 signal (party-service `PARTY_ERASED`) crypto-shreds the party's customer
+     * MCP channel pseudonym key (ADR-0384 D3). Runs after the bronze write, so the erasure fact is
+     * itself on record. Returns the failure for the caller to NACK — an acked erasure that destroyed
+     * nothing is the #9671 shape, and the redelivery is idempotent.
+     *
+     * Only party-service's own topic may trigger it: `eventType` is a body field any producer on any
+     * subscribed topic could write, and a shred cannot be undone.
+     */
+    @Suppress("TooGenericExceptionCaught") // any failure to shred must NACK, whatever its type
+    private suspend fun shredOnPartyErased(envelope: AnalyticsEnvelope, address: EventAddress): Throwable? {
+        if (envelope.eventType != McpPartyErasure.PARTY_ERASED ||
+            address.topic != McpPartyErasure.PARTY_EVENTS_TOPIC ||
+            !::partyErasure.isInitialized
+        ) {
+            return null
+        }
+        return try {
+            partyErasure.onPartyErased(envelope.payload["partyId"]?.toString())
+            null
+        } catch (e: Exception) {
+            log.errorf(e, "MCP channel pseudonym erasure failed, nacking: aggregateId=%s", envelope.aggregateId)
+            e
+        }
     }
 
     /**
@@ -188,32 +216,6 @@ class AnalyticsConsumer {
     private suspend fun settle(message: Message<String>, cause: Throwable? = null) {
         val stage = if (cause == null) message.ack() else message.nack(cause)
         Uni.createFrom().completionStage(stage).awaitSuspending()
-    }
-
-    /** Lifts the broker metadata this consumer used to discard. Absent metadata is not an error. */
-    private fun addressOf(message: Message<String>): EventAddress {
-        val meta = message.getMetadata(IncomingKafkaRecordMetadata::class.java).orElse(null)
-            ?: return EventAddress.NONE
-
-        @Suppress("UNCHECKED_CAST")
-        val record = meta as IncomingKafkaRecordMetadata<Any?, String>
-        val ceType = record.headers
-            ?.lastHeader(OutboxKafkaHeaders.HEADER_EVENT_TYPE)
-            ?.value()
-            ?.toString(Charsets.UTF_8)
-            ?.takeIf { it.isNotBlank() }
-        val synthetic = record.headers
-            ?.lastHeader(SyntheticTaint.KAFKA_HEADER)
-            ?.value()
-            ?.toString(Charsets.UTF_8)
-            ?.let(SyntheticTaint::isTainted)
-            ?: false
-        return EventAddress(
-            topic = record.topic?.takeIf { it.isNotBlank() },
-            key = record.key?.toString()?.takeIf { it.isNotBlank() },
-            ceType = ceType,
-            synthetic = synthetic,
-        )
     }
 
     private fun sha256(s: String): String =

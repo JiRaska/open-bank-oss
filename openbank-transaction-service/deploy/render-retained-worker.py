@@ -3,8 +3,9 @@
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 """Render an independently retained worker from an environment's reviewed API pod template.
 
-Never applies resources. Environment-specific output belongs in the private deployment
-configuration, not in this public repository. Requires PyYAML.
+Never applies resources or performs garbage collection. Commit generated output to the
+reviewed environment GitOps source; for sandbox this is
+`openbank-infra/gitops/components/payments`. Requires PyYAML.
 """
 import argparse
 import copy
@@ -15,6 +16,15 @@ import yaml
 
 
 APP_LABEL = "app.kubernetes.io/name"
+OPA_IMAGE = (
+    "docker.io/openpolicyagent/opa:1.21.1@sha256:"
+    "d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053"
+)
+
+
+class NoAliasSafeDumper(yaml.SafeDumper):
+    def ignore_aliases(self, data):
+        return True
 
 
 def render(source, image, legacy=False):
@@ -34,6 +44,9 @@ def render(source, image, legacy=False):
     for key in ("rollouts-pod-template-hash", "pod-template-hash"):
         labels.pop(key, None)
     containers = template["spec"]["containers"]
+    for sidecar in containers:
+        if sidecar["name"] == "opa":
+            sidecar["image"] = OPA_IMAGE
     main = [c for c in containers if c["name"] == "transaction-service"]
     if len(main) != 1:
         raise ValueError("source must contain exactly one transaction-service container")
@@ -46,14 +59,25 @@ def render(source, image, legacy=False):
         "OPENBANK_OUTBOX_RETENTION_ENABLED": "false",
         "OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED": str(not legacy).lower(),
     }
-    if not legacy:
+    if legacy:
+        # The retained SDK 1.25.1 image still contains the payment-scheme-accepted consumer.
+        # ADR-0108 removed that unused rail-settlement path and its ACL; do not revive either.
+        # A properties file preserves the hyphenated channel name. Its env-var spelling is split by
+        # SmallRye into mp.messaging.incoming.payment.scheme.accepted.enabled, discovering an
+        # unconfigured channel named `payment` and aborting startup with SRMSG00071.
+        values["QUARKUS_CONFIG_LOCATIONS"] = "/mnt/legacy-msg-config/override.properties"
+        # Within this retained pair only the candidate owns schema migration. The legacy image
+        # must neither alter nor validate its older history against the newer compatible schema.
+        values["QUARKUS_FLYWAY_MIGRATE_AT_START"] = "false"
+    else:
         values.update({
             "OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME": "payment-execution",
             "OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID": digest,
         })
     env = container.setdefault("env", [])
     prefix = "OPENBANK_TRANSACTION_WORKER_VERSIONING_"
-    env[:] = [e for e in env if e["name"] not in values and not e["name"].startswith(prefix)]
+    env[:] = [e for e in env if e["name"] not in values and not e["name"].startswith(prefix)
+              and e["name"] != "QUARKUS_FLYWAY_MIGRATE_AT_START"]
     env.extend({"name": key, "value": value} for key, value in values.items())
     template["spec"]["terminationGracePeriodSeconds"] = max(
         60, template["spec"].get("terminationGracePeriodSeconds", 0),
@@ -66,9 +90,13 @@ def render(source, image, legacy=False):
         "metadata": {"name": name, "namespace": namespace, "labels": selector},
         "spec": {
             "replicas": 1, "selector": {"matchLabels": selector},
-            "strategy": {"type": "Recreate"}, "template": template,
+            "strategy": {
+                "type": "RollingUpdate",
+                "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+            }, "template": template,
         },
     }
+    resources = [deployment]
     # Workers poll outbound. Admit only observability on management; never expose the API listener.
     policy = {
         "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
@@ -83,7 +111,24 @@ def render(source, image, legacy=False):
             }],
         },
     }
-    return [deployment, policy]
+    resources.append(policy)
+    if legacy:
+        config_map_name = f"{name}-msg-override"
+        template["spec"].setdefault("volumes", []).append({
+            "name": "legacy-msg-override", "configMap": {"name": config_map_name},
+        })
+        container.setdefault("volumeMounts", []).append({
+            "name": "legacy-msg-override", "mountPath": "/mnt/legacy-msg-config", "readOnly": True,
+        })
+        resources.append({
+            "apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"name": config_map_name, "namespace": namespace, "labels": selector},
+            "data": {"override.properties": (
+                "config_ordinal=500\n"
+                "mp.messaging.incoming.payment-scheme-accepted.enabled=false\n"
+            )},
+        })
+    return resources
 
 
 def main():
@@ -101,7 +146,7 @@ def main():
         resources = render(matches[0], args.image, args.legacy)
     except (KeyError, ValueError) as error:
         parser.error(str(error))
-    yaml.safe_dump_all(resources, sys.stdout, sort_keys=False)
+    yaml.dump_all(resources, sys.stdout, Dumper=NoAliasSafeDumper, sort_keys=False)
 
 
 if __name__ == "__main__":

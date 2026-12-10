@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.41.0...delegation-service-v0.42.0) (2026-12-10)
+
+
+### Features
+
+* **mcp-service:** bind hosted payment drafts to signed consent profiles ([#18416](https://github.com/JiRaska/open-bank-oss/issues/18416)) ([3d1bd06](https://github.com/JiRaska/open-bank-oss/commit/3d1bd06273047ae68360b86580ee0a7b978484f2))
+
 ## [0.41.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.40.1...delegation-service-v0.41.0) (2026-12-09)
 
 

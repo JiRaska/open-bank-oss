@@ -6,7 +6,7 @@
 
 | Regulation | Relation to this service | Implementation |
 |---|---|---|
-| **GDPR** | 10-year PII-masked pseudonymous warehouse; right to erasure | `PayloadMasker` (mask at sink, Art. 25); `ErasureService` + crypto-shred (Art. 17); residency guard (Art. 44) |
+| **GDPR** | 10-year PII-masked pseudonymous warehouse plus 90-day MCP access facts; right to erasure | `PayloadMasker` (mask at sink, Art. 25); strict MCP projection + per-party Vault HMAC; `ErasureService` + crypto-shred (Art. 17); residency guard (Art. 44) |
 | **DORA** (Reg. (EU) 2022/2554) | ICT resilience, monitoring, RPO | readiness probe on ingest freshness/DLQ, metrics/alerting, reconciliation evidence, runbooks |
 | **AMLD** | Analytics retains AML-relevant records under statutory hold | `RetentionPolicies` refuse erasure for AML-held categories (Art. 17(3)(b)); 10-year bronze floor |
 | **PSD2** | No direct PSD2/Open-Banking surface | analytics is internal-only; no TPP access |
@@ -32,14 +32,14 @@
 - **Legitimate interest / legal obligation** — internal analytics, regulatory reporting and risk-data aggregation derived from events the bank already lawfully processes. No new collection occurs here.
 
 ### Data minimisation & by-design (Art. 5, Art. 25)
-Directly-identifying PII is masked at the ingestion boundary (`PayloadMasker`) before any durable write; only a **pseudonymous `aggregateId`** is retained. The warehouse is a derived, masked store — not a second copy of raw customer data.
+Directly-identifying PII is masked at the general ingestion boundary (`PayloadMasker`) before any durable write; only a **pseudonymous `aggregateId`** is retained. The warehouse is primarily a derived, masked store — not a second copy of raw customer data. Customer MCP records have a narrower boundary: their raw party UUID is present on the authenticated internal Kafka hop and is sent to Vault Transit for keyed HMAC derivation, but `McpChannelConsumer` refuses a projected warehouse row that still contains it. Two deliberate raw-UUID exceptions remain: the sink-internal no-TTL `erased_subjects` compliance tombstone and the original record in the persistent-dependency-failure DLQ (30 days). Neither is a public report. Pseudonymous `party_ref` values remain personal data and are not described as anonymous.
 
 ### Data subject rights
 
 | Right | Application |
 |---|---|
 | Access (Art. 15) | Served from the operational source services, not from analytics (analytics holds only masked pseudonyms). |
-| Erasure (Art. 17) | `POST /api/v1/analytics/erasure` → crypto-shred if erasable; **refused** with documented legal basis under AML/accounting statutory hold (Art. 17(3)(b)). |
+| Erasure (Art. 17) | `POST /api/v1/analytics/erasure` → crypto-shred if erasable; **refused** with documented legal basis under AML/accounting statutory hold (Art. 17(3)(b)). For MCP, a verified-source `PARTY_ERASED` on `openbank.party.events` shreds the behavioural `MCP_PARTY` Transit key after writing its tombstone; the `PARTY` KYC hold is unchanged. |
 | Restriction (Art. 18) | Achieved upstream; analytics is read-derived. |
 | Portability (Art. 20) | N/A — analytics is not the system of record for personal data. |
 
@@ -54,6 +54,9 @@ Directly-identifying PII is masked at the ingestion boundary (`PayloadMasker`) b
 | `backfill_audit`, `reload_proposals` | 10 years (evidence). |
 | `integrity_anchors` | indefinite (tamper-evidence must outlive every record). |
 | `dead_letter_events` | 1 year (operational, not the log of record). |
+| `silver_mcp_tool_calls`, `gold_mcp_abuse_indicators` | 90 days (MCP access/per-party behavioural facts). |
+| `erased_subjects` | no TTL (internal evidence preventing recreation of an erased pseudonym; raw subject UUID, never a public report). |
+| `openbank.dlq.analytics-sink.mcp-channel-in` | 30 days; original persistent-failure record may contain the raw party UUID and requires restricted operator handling. |
 
 ## DORA mapping (Reg. (EU) 2022/2554)
 
@@ -67,11 +70,16 @@ Directly-identifying PII is masked at the ingestion boundary (`PayloadMasker`) b
 
 ## Data flows out
 
-- → **BI tools (Metabase / Superset):** read masked gold/silver in ClickHouse only — no operational DB access, no raw PII.
+- → **BI tools (Metabase / Superset):** read governed masked/pseudonymous gold/silver results — no operational DB access; thresholded MCP abuse results can include `party_ref`, never the raw party UUID.
 - → **WORM / S3 Object Lock (`eu-north-1`):** integrity anchors (hashes only, no PII).
-- → **Vault (optional):** crypto-erasure key operations — no PII payload.
+- → **Vault/OpenBao Transit (required for MCP):** the raw party UUID is the HMAC input and key-name component; key material stays in Vault. Existing erasure operations also use Vault.
+- → **Kafka MCP DLQ:** persistent dependency failures retain the original record, potentially including raw party UUID, for 30 days.
 
-No raw PII is stored or transmitted; no data leaves the approved EU region.
+Raw party UUIDs are therefore **not** categorically absent from storage or transmission. Their permitted
+scope is the authenticated internal Kafka hop, Vault derivation, the internal compliance tombstone and
+the bounded DLQ exception above. MCP tool arguments, response bodies, IBANs and amounts are not added
+to the channel fact. No personal data is intended to leave the approved EU region; deployment residency
+and operator access still require environment-specific verification.
 
 ## Security controls
 

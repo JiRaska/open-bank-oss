@@ -32,6 +32,12 @@ dependencies {
     testImplementation(libs.testcontainers.postgresql)
 }
 
+// providerPactTest recompiles classes from src/test/kotlin as a separate compilation. Match the
+// ordinary test compilation's friend access so those tests can use main's internal fixtures.
+tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileProviderPactTestKotlin") {
+    friendPaths.from(sourceSets.main.get().output.classesDirs)
+}
+
 tasks.withType<Test>().configureEach {
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     val opaBundle = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-opa-bundle.yaml")

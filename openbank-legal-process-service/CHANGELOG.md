@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.2](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.2.1...legal-process-service-v0.2.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **legal-process:** compile provider Pact tests with main friends ([#18505](https://github.com/JiRaska/open-bank-oss/issues/18505)) ([d7b0078](https://github.com/JiRaska/open-bank-oss/commit/d7b00788accf3bbf5a9fad11ca11e8be630d165b))
+
+## [0.2.1](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.2.0...legal-process-service-v0.2.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **account:** revalidate protected-account court evidence ([#18440](https://github.com/JiRaska/open-bank-oss/issues/18440)) ([9cb57f5](https://github.com/JiRaska/open-bank-oss/commit/9cb57f5eb2ae954785791aec36f88b55428d0338))
+
 ## [0.2.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.1.0...legal-process-service-v0.2.0) (2026-12-05)
 
 
