@@ -5980,17 +5980,16 @@ signing_algorithm_exceptions:
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FHostedBankCustody.kt"
-      pq_status: classical-exception
-      counterparty: "hosted-bank vendor authorization server"
+      pq_status: pending-issuer
       review_date: "2027-06-30"
-      reason: "Client assertions and bank signing pins are verified by the vendor's authorization server in the algorithm it accepts."
+      reason: "Verifies tokens issued by the bank-owned openbank-customers Keycloak realm; moves when that issuer signs ML-DSA and the verifier supports it."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FHostedBankTransitProof.kt"
       pq_status: classical-exception
-      counterparty: "hosted-bank vendor authorization server"
+      counterparty: "OpenBank Keycloak client-assertion/DPoP verification and OpenBao Transit ES256 support"
       review_date: "2027-06-30"
-      reason: "Client assertion signed by an OpenBao Transit key; the vendor's authorization server fixes ES256."
+      reason: "Signs ES256 client assertions and DPoP proofs through OpenBao Transit for OpenBank Keycloak verification; migration requires ML-DSA support in both Transit and the verification endpoints."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FPinnedHostedVendorAuthentication.kt"

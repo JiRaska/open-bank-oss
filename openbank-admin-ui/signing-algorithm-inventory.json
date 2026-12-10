@@ -820,11 +820,11 @@
       "implicit": false,
       "family": "RSA",
       "exception": null,
-      "pqStatus": "classical-exception",
+      "pqStatus": "pending-issuer",
       "pq": {
-        "counterparty": "hosted-bank vendor authorization server",
+        "counterparty": null,
         "reviewDate": "2027-06-30",
-        "reason": "Client assertions and bank signing pins are verified by the vendor's authorization server in the algorithm it accepts.",
+        "reason": "Verifies tokens issued by the bank-owned openbank-customers Keycloak realm; moves when that issuer signs ML-DSA and the verifier supports it.",
         "owner": "platform-security",
         "issue": "#18533",
         "evidence": null
@@ -844,9 +844,9 @@
       "exception": null,
       "pqStatus": "classical-exception",
       "pq": {
-        "counterparty": "hosted-bank vendor authorization server",
+        "counterparty": "OpenBank Keycloak client-assertion/DPoP verification and OpenBao Transit ES256 support",
         "reviewDate": "2027-06-30",
-        "reason": "Client assertion signed by an OpenBao Transit key; the vendor's authorization server fixes ES256.",
+        "reason": "Signs ES256 client assertions and DPoP proofs through OpenBao Transit for OpenBank Keycloak verification; migration requires ML-DSA support in both Transit and the verification endpoints.",
         "owner": "platform-security",
         "issue": "#18533",
         "evidence": null
