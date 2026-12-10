@@ -24,15 +24,16 @@ import java.util.Base64;
 import java.util.HexFormat;
 
 public class GenerateVector {
-    static final String ES_KID = "receipt-test-2026-12";
-    static final String PQ_KID = "receipt-test-mldsa87-2026-12";
-    // JCS (RFC 8785) of the v2 body without "signature" / "pqSignature": members sorted, no spaces.
-    static final String BODY_JCS = "{\"alg\":\"ES256+ML-DSA-87\",\"approvedAt\":\"2026-12-02T10:15:30Z\","
+    static final String ES_KID = "receipt-test-v2-es256-2026-12";
+    static final String ML_KID = "receipt-test-v2-mldsa87-2026-12";
+    // JCS (RFC 8785) of the v2 body without "signature" / "mlDsaSignature": members sorted, no spaces.
+    static final String BODY_JCS = "{\"alg\":\"ES256\",\"approvedAt\":\"2026-12-02T10:15:30Z\","
         + "\"auditRef\":{\"hash\":\"66a114ce56da416851460e7a3812c63d683a120854bed4acd933ea008d3a5e69\","
         + "\"producer\":\"delegation-service\",\"seq\":42},\"grantId\":\"01938a3e-0000-7000-8000-0000000000bb\","
-        + "\"kid\":\"" + ES_KID + "\",\"mcpClientId\":\"test-client\","
+        + "\"kid\":\"" + ES_KID + "\",\"mcpClientId\":\"test-client\",\"mlDsaAlg\":\"ML-DSA-87\","
+        + "\"mlDsaKid\":\"" + ML_KID + "\","
         + "\"payloadSha256\":\"74397e624952794a02a2a0832b3c5a777b2e27dce871577c5b4af56815f188ed\","
-        + "\"pqKid\":\"" + PQ_KID + "\",\"proposalId\":\"01938a3e-0000-7000-8000-0000000000aa\","
+        + "\"proposalId\":\"01938a3e-0000-7000-8000-0000000000aa\","
         + "\"receiptId\":\"01938a3e-0000-7000-8000-000000000002\",\"type\":\"openbank.mcp.proposal.receipt\",\"v\":2}";
     static final byte[] ML_DSA_87_SPKI_HEADER = HexFormat.of().parseHex("30820a32300b060960864801650304031303820a2100");
 
@@ -66,6 +67,8 @@ public class GenerateVector {
         byte[] input = concat("openbank.mcp.proposal.receipt.v2".getBytes(StandardCharsets.US_ASCII), new byte[]{0},
             BODY_JCS.getBytes(StandardCharsets.UTF_8));
 
+        if (input.length > 4096) throw new IllegalStateException("v2 signing input over 4096 bytes");
+
         KeyPairGenerator ec = KeyPairGenerator.getInstance("EC");
         ec.initialize(new ECGenParameterSpec("secp256r1"), rng("es256-key"));
         KeyPair esKeys = ec.generateKeyPair();
@@ -93,22 +96,22 @@ public class GenerateVector {
         ECPublicKey ep = (ECPublicKey) esKeys.getPublic();
         String keys = "{\n  \"keys\": [\n"
             + "    {\n      \"kty\": \"EC\",\n      \"crv\": \"P-256\",\n      \"kid\": \"" + ES_KID + "\",\n      \"alg\": \"ES256\",\n"
-            + "      \"use\": \"sig\",\n      \"x\": \"" + b64u(fixed32(ep.getW().getAffineX())) + "\",\n"
+            + "      \"use\": \"sig\",\n      \"receiptVersion\": 2,\n      \"x\": \"" + b64u(fixed32(ep.getW().getAffineX())) + "\",\n"
             + "      \"y\": \"" + b64u(fixed32(ep.getW().getAffineY())) + "\",\n"
             + "      \"notBefore\": \"2026-12-01T00:00:00Z\",\n      \"notAfter\": \"2027-12-01T00:00:00Z\"\n    },\n"
-            + "    {\n      \"kty\": \"AKP\",\n      \"kid\": \"" + PQ_KID + "\",\n      \"alg\": \"ML-DSA-87\",\n"
-            + "      \"use\": \"sig\",\n      \"pub\": \"" + b64u(pqPub) + "\",\n"
+            + "    {\n      \"kid\": \"" + ML_KID + "\",\n      \"alg\": \"ML-DSA-87\",\n"
+            + "      \"use\": \"sig\",\n      \"publicKey\": \"" + b64u(pqPub) + "\",\n"
             + "      \"notBefore\": \"2026-12-01T00:00:00Z\",\n      \"notAfter\": \"2027-12-01T00:00:00Z\"\n    }\n  ]\n}\n";
         Files.writeString(dir.resolve("receipt-keys.json"), keys);
         Files.writeString(dir.resolve("receipt.json"), published(esSig, pqSig));
-        Files.writeString(dir.resolve("receipt.pq-tampered.json"), published(esSig, badPq));
+        Files.writeString(dir.resolve("receipt.ml-dsa-tampered.json"), published(esSig, badPq));
         Files.writeString(dir.resolve("signing-input.txt"), HexFormat.of().formatHex(input) + "\n");
     }
 
     static String published(byte[] esSig, byte[] pqSig) {
-        // Insert the two signature members at their JCS positions: "pqKid" < "pqSignature" < "proposalId",
-        // and "receiptId" < "signature" < "type".
-        String s = BODY_JCS.replace(",\"proposalId\"", ",\"pqSignature\":\"" + b64u(pqSig) + "\",\"proposalId\"");
+        // Insert the two signature members at their JCS positions: "mlDsaKid" < "mlDsaSignature" <
+        // "payloadSha256", and "receiptId" < "signature" < "type".
+        String s = BODY_JCS.replace(",\"payloadSha256\"", ",\"mlDsaSignature\":\"" + b64u(pqSig) + "\",\"payloadSha256\"");
         return s.replace(",\"type\"", ",\"signature\":\"" + b64u(esSig) + "\",\"type\"") + "\n";
     }
 
