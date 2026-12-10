@@ -701,53 +701,174 @@ def load_exceptions(root: pathlib.Path) -> list[dict]:
     return list(block.get("allowed") or [])
 
 
-PQ_STATUSES = ("dual", "classical-exception", "pending-issuer")
+PQ_STATUSES = ("dual", "pending-dual", "classical-exception", "pending-issuer")
 CODE_KIND = "code-signer"
 CODE_EXCLUDED_MODULES = {"openbank-libs-testing"}  # test material (throwaway listener certs), not a signer
+# Source roots scanned for in-code signers. The Keycloak extension is not an `openbank-*/src/main`
+# module, so it is listed by hand: a SignatureAlgorithm literal in it would otherwise never be seen.
+CODE_EXTRA_ROOTS = ("openbank-infra/docker/keycloak/extension/src/main",)
+CODE_FAMILIES = ("EC", "RSA", "EdDSA", "ML-DSA", "HMAC", "other")  # closed: anything unknown is `other`
 
-_CODE_LITERALS = [
-    re.compile(r'"(ES(?:256|384|512)|RS(?:256|384|512)|PS(?:256|384|512)|EdDSA|Ed25519)"'),
-    re.compile(r'"(SHA\d+with(?:ECDSA|RSA|DSA)\w*)"'),
-    re.compile(r'\b(ECDSA_SHA_\d+|RSASSA_\w+)\b'),
-    re.compile(r'AlgorithmIdentifiers\.(ECDSA_USING\w+|EDDSA|RSA_\w+)'),
-    re.compile(r'JWSAlgorithm\.(\w+)'),
+# ── comment stripping: a real scanner, not a per-line prefix test ───────────────────────────────
+def strip_comments(src: str) -> str:
+    """Blank out // and (nested) /* */ comments, keep strings and every newline, so offsets and
+    line structure survive. Code after a closing `*/` on the same line is kept."""
+    out: list[str] = []
+    i, n, depth = 0, len(src), 0
+    while i < n:
+        c = src[i]
+        two = src[i:i + 2]
+        if depth:
+            if two == "/*":
+                depth += 1
+                i += 2
+            elif two == "*/":
+                depth -= 1
+                i += 2
+            else:
+                out.append("\n" if c == "\n" else " ")
+                i += 1
+            continue
+        if two == "/*":
+            depth = 1
+            i += 2
+            out.append("  ")
+        elif two == "//":
+            while i < n and src[i] != "\n":
+                i += 1
+        elif src.startswith('"""', i):
+            end = src.find('"""', i + 3)
+            end = n if end < 0 else end + 3
+            out.append(src[i:end])
+            i = end
+        elif c == '"':
+            j = i + 1
+            while j < n and src[j] != '"' and src[j] != "\n":
+                j += 2 if src[j] == "\\" else 1
+            out.append(src[i:j + 1])
+            i = j + 1
+        elif c == "'" and i + 2 < n and (src[i + 2] == "'" or (src[i + 1] == "\\" and "'" in src[i + 2:i + 5])):
+            j = src.find("'", i + 2 if src[i + 1] != "\\" else i + 3)
+            j = i + 2 if j < 0 else j
+            out.append(src[i:j + 1])
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+# Anything that CREATES or VERIFIES a signature, in any spelling the tree uses. A hit with no
+# resolvable algorithm becomes an `unresolved` row (still needs a classification): fail closed.
+_SIGNING_MARKERS = [
+    re.compile(r"\.\s*init(?:Sign|Verify)\s*\("),                                   # JCA, any alias
+    re.compile(r"\bimport\s+java\.security\.Signature\b"),
+    re.compile(r"\bSigningAlgorithmSpec\b"),                                           # AWS KMS
+    re.compile(r"\bJca(?:Content|SimpleSignerInfoVerifier)\w*Builder\b|\bSignerInformation\b|\bCMSSignedData\b"),  # BC CMS
+    re.compile(r"transit\s*/\s*(?:sign|verify)\b|\bexchange\s*\(\s*\"(?:sign|verify)\""),  # OpenBao Transit
+    re.compile(r"\bio\.smallrye\.jwt\b|\bJwt\s*\.\s*(?:claims|issuer|subject)\b|\.\s*jws\s*\(\s*\)"),  # SmallRye JWT
+    re.compile(r"\borg\.jose4j\.(?:jws|jwt)\b|\bJsonWebSignature\b|\bAlgorithmIdentifiers\b"),
+    re.compile(r"\bio\.jsonwebtoken\b|\bSignatureAlgorithm\s*\."),                  # jjwt
+    re.compile(r"\bcom\.auth0\.jwt\b|\bAlgorithm\s*\.\s*(?:RSA|ECDSA|HMAC)\d+\s*\("),  # auth0
+    re.compile(r"\bcom\.nimbusds\.jose\b|\bJWSAlgorithm\b"),
 ]
-_CODE_GETINSTANCE = re.compile(r'\bSignature\.getInstance\(')
+_SIG_IMPORT_ALIAS = re.compile(r"\bimport\s+java\.security\.Signature\s+as\s+(\w+)")
+# Algorithm TOKENS (these name the algorithm; the markers above only say a signature exists).
+_ALG_TOKENS = [
+    re.compile(r'"(ES(?:256K|256|384|512)|RS(?:256|384|512)|PS(?:256|384|512)|HS(?:256|384|512)|EdDSA|Ed25519|Ed448)"'),
+    re.compile(r'"(SHA\d+with(?:ECDSA|RSA|DSA)\w*|ML[-_]DSA[-_\w]*|Ed25519|Ed448)"', re.IGNORECASE),
+    re.compile(r"\b(ECDSA_SHA_\d+|RSASSA_\w+|ML_DSA\w*)\b"),
+    re.compile(r"AlgorithmIdentifiers\s*\.\s*(ECDSA_USING\w+|EDDSA|RSA_\w+|HMAC_\w+)"),
+    re.compile(r"\b(?:JWSAlgorithm|SignatureAlgorithm)\s*\.\s*(\w+)"),
+    re.compile(r"\bAlgorithm\s*\.\s*((?:RSA|ECDSA|HMAC)\d+)\s*\("),
+    re.compile(r"\b(ECDSA_USING\w+)\b"),
+]
 
 
 def _code_label(tok: str) -> str:
-    t = tok.upper()
-    if "ECDSA" in t or re.fullmatch(r"ES\d+", t):
+    t = tok.upper().replace("-", "_")
+    if t.startswith("ML_DSA"):
+        return "ML-DSA"
+    if "ECDSA" in t or re.fullmatch(r"ES\d+K?", t):
         return "ECDSA"
     if "RSA" in t or re.fullmatch(r"[RP]S\d+", t):
         return "RSA"
-    if t in {"EDDSA", "ED25519"}:
+    if t in {"EDDSA", "ED25519", "ED448"}:
         return "EdDSA"
-    return tok
+    if "HMAC" in t or re.fullmatch(r"HS\d+", t):
+        return "HMAC"
+    return "other"  # a name the scanner cannot place is never silently green
+
+
+def code_family(alg: str) -> str:
+    """Closed set. The worst classical family present wins; unresolved or unknown is `other`."""
+    labels = set(alg.split("+"))
+    if "RSA" in labels:
+        return "RSA"
+    if "ECDSA" in labels:
+        return "EC"
+    if "EdDSA" in labels:
+        return "EdDSA"
+    if "HMAC" in labels:
+        return "HMAC"
+    if labels == {"ML-DSA"}:
+        return "ML-DSA"
+    return "other"
+
+
+def code_signal(text: str) -> tuple[set[str], bool]:
+    """(algorithm labels, any signing marker) for COMMENT-STRIPPED source."""
+    labels: set[str] = set()
+    marked = any(rx.search(text) for rx in _SIGNING_MARKERS)
+    names = ["Signature"] + _SIG_IMPORT_ALIAS.findall(text)
+    alias = "|".join(map(re.escape, names))
+    # `Signature\n.getInstance(`, `Sig.getInstance(` (import alias) and `Signature::getInstance`.
+    if re.search(r"\b(?:%s)\s*(?:\.\s*getInstance\s*\(|::\s*getInstance\b)" % alias, text):
+        marked = True
+    for rx in _ALG_TOKENS:
+        for m in rx.finditer(text):
+            labels.add(_code_label(m.group(1)))
+            marked = True
+    return labels, marked
+
+
+_CHEAP_ANY = (
+    "initSign", "initVerify", "java.security.Signature", "SigningAlgorithmSpec", "JcaContent", "JcaSimple",
+    "SignerInformation", "CMSSignedData", "smallrye.jwt", "jws", "jose4j", "JsonWebSignature",
+    "AlgorithmIdentifiers", "jsonwebtoken", "SignatureAlgorithm", "auth0", "nimbusds", "JWSAlgorithm",
+    "ES256", "ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "HS256", "HS384", "HS512",
+    "EdDSA", "Ed25519", "Ed448", "ECDSA", "RSASSA", "ML-DSA", "ML_DSA", "ml-dsa", "ml_dsa", "SHA1with", "SHA256with",
+    "SHA384with", "SHA512with", "sha1with", "sha256with", "sha384with", "sha512with",
+)
+
+
+def _cheap_hit(raw: str) -> bool:
+    """A SUPERSET test (plain substring, C speed): False means code_signal() cannot hit either, so
+    the 20-regex pass is skipped for the ~99 % of files that have nothing to do with signing."""
+    if any(k in raw for k in _CHEAP_ANY):
+        return True
+    low = raw.lower()
+    return (("signature" in low and "getinstance" in low) or ("algorithm" in low and ("rsa" in low or "hmac" in low))
+            or ("transit" in low and ("sign" in low or "verify" in low)) or ("exchange" in low and "sign" in low)
+            or ("jwt" in low and ("claims" in low or "issuer" in low or "subject" in low)))
 
 
 def _code_signer_rows(root: pathlib.Path) -> list[dict]:
     rows: list[dict] = []
-    for p in sorted(root.glob("openbank-*/src/main/**/*")):
-        if p.suffix not in (".kt", ".java") or not p.is_file():
-            continue
+    files: list[pathlib.Path] = []
+    for base in sorted(root.glob("openbank-*/src/main")) + [root / r for r in CODE_EXTRA_ROOTS]:
+        if base.is_dir():
+            files += [f for f in base.rglob("*") if f.suffix in (".kt", ".java") and f.is_file()]
+    for p in sorted(set(files)):
         rel = p.relative_to(root).as_posix()
-        module = rel.split("/", 1)[0]
+        module = rel.split("/", 1)[0] if not rel.startswith(CODE_EXTRA_ROOTS) else "keycloak-extension"
         if module in CODE_EXCLUDED_MODULES:
             continue
-        labels: set[str] = set()
-        uses_jca = False
-        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-            code = line.strip()
-            if code.startswith(("//", "*", "/*")):
-                continue
-            code = code.split(" //", 1)[0]
-            if _CODE_GETINSTANCE.search(code):
-                uses_jca = True
-            for rx in _CODE_LITERALS:
-                for m in rx.finditer(code):
-                    labels.add(_code_label(m.group(1)))
-        if not labels and not uses_jca:
+        raw = p.read_text(encoding="utf-8", errors="replace")
+        if not _cheap_hit(raw) or not code_signal(raw)[1]:  # stripping only removes text: no raw hit, no hit
+            continue
+        labels, marked = code_signal(strip_comments(raw))
+        if not marked:
             continue
         alg = "+".join(sorted(labels)) if labels else "unresolved"
         rows.append({
@@ -762,6 +883,11 @@ def load_code_signers(root: pathlib.Path) -> list[dict]:
     rules = yaml.safe_load((root / RULES_REL).read_text(encoding="utf-8")) or {}
     block = rules.get("signing_algorithm_exceptions") or {}
     return list(block.get("code_signers") or [])
+
+
+def load_d5_scope(root: pathlib.Path) -> list[str]:
+    rules = yaml.safe_load((root / RULES_REL).read_text(encoding="utf-8")) or {}
+    return list((rules.get("signing_algorithm_exceptions") or {}).get("d5_scope_files") or [])
 
 
 def pq_status(row: dict, code_decl: dict | None) -> str | None:
@@ -794,7 +920,7 @@ def derive(root: pathlib.Path) -> list[dict]:
     for r in rows:
         alg = r["algorithm"]
         if r["kind"] == CODE_KIND:
-            r["family"] = "RSA" if "RSA" in alg else "EC" if alg != "unresolved" else "other"
+            r["family"] = code_family(alg)
         elif r["kind"] in ("unparseable", "client-unknown-alg", "idp-unknown-alg") or alg == "unresolved":
             r["family"] = "other"
         else:
@@ -817,9 +943,10 @@ def build(root: pathlib.Path) -> dict:
             "reason": e.get("reason"), "owner": e.get("owner"), "issue": e.get("issue")}
         c = code_by_id.get(r["id"]) if r["kind"] == CODE_KIND else None
         r["pqStatus"] = pq_status(r, c)
-        r["pq"] = None if c is None or c.get("pq_status") != "classical-exception" else {
+        r["pq"] = None if c is None else {
             "counterparty": c.get("counterparty"), "reviewDate": str(c.get("review_date") or ""),
-            "reason": c.get("reason"), "owner": c.get("owner"), "issue": c.get("issue")}
+            "reason": c.get("reason"), "owner": c.get("owner"), "issue": c.get("issue"),
+            "evidence": c.get("evidence")}
     return {
         "generatedBy": ".github/scripts/gen-signing-algorithm-inventory.py",
         "adr": "ADR-0391, ADR-0403",
@@ -1010,14 +1137,33 @@ quarkus:
        "  - path: env.json6902.yaml\n    target: {kind: DaemonSet, name: 'svcr-.*'}\n")
     _w(tmp / GITOPS_REL / "overlays/o2/env.json6902.yaml",
        "- op: add\n  path: /spec/template/spec/containers/0/env/-\n  value: {name: FOO, value: bar}\n")
-    # in-code signers (ADR-0403): JCA literal, JOSE literals incl. RSA, comment-only, test-only, excluded module
+    # in-code signers (ADR-0403): the real shapes the scanner must catch, and the ones it must ignore
     K = "src/main/kotlin/p"
-    _w(tmp / f"openbank-svcsig/{K}/A.kt", 'val s = Signature.getInstance("SHA256withECDSA")  // inline comment "RS256"\n')
-    _w(tmp / f"openbank-svcsig/{K}/B.kt", 'val a = listOf("RS256", "EdDSA")\n')
-    _w(tmp / f"openbank-svcsig/{K}/C.kt", "val s = Signature.getInstance(name)\n")
-    _w(tmp / f"openbank-svcsig/{K}/Comment.kt", '// "RS256" is not used here\n/* "ES256" */\n * "EdDSA"\n')
+    JV = "src/main/java/p"
+    S = f"openbank-svcsig/{K}"
+    _w(tmp / f"{S}/A.kt", 'val s = Signature.getInstance("SHA256withECDSA")  // inline comment "RS256"\n')
+    _w(tmp / f"{S}/B.kt", 'val a = listOf("RS256", "EdDSA")\n')
+    _w(tmp / f"{S}/C.kt", "val s = Signature.getInstance(name)\n")
+    _w(tmp / f"{S}/Comment.kt", '// "RS256" is not used here\n/* "ES256" */\n/*\n * "EdDSA"\n */\n')
     _w(tmp / "openbank-svcsig/src/test/kotlin/p/T.kt", 'val a = "RS256"\n')
     _w(tmp / f"openbank-libs-testing/{K}/L.kt", 'val a = "SHA256withRSA"\n')
+    # multiline `Signature\n.getInstance(CONST)` in a .java file, after a leading block comment
+    _w(tmp / f"openbank-svcsig/{JV}/D.java",
+       '/* header */\nclass D {\n  static final String ALG = "SHA256withRSA";\n  void f() throws Exception {\n'
+       '    java.security.Signature s = java.security.Signature\n        .getInstance(\n            ALG);\n  }\n}\n')
+    _w(tmp / f"{S}/E.kt", "import java.security.Signature as Sig\nval s = Sig.getInstance(NAME_FROM_ELSEWHERE)\n")
+    _w(tmp / f"{S}/F.kt", '/* note */ val alg = "PS256"\n')            # code AFTER a closing */ on the same line
+    _w(tmp / f"{S}/G.kt", "val spec = SigningAlgorithmSpec.RSASSA_PKCS1_V1_5_SHA_256\n")
+    _w(tmp / f"{S}/H.kt", "val b = JcaContentSignerBuilder(alg)\n")  # BouncyCastle CMS, algorithm unresolved
+    _w(tmp / f"{S}/I.kt", 'val d = exchange("sign", fields)\n')        # OpenBao Transit sign call
+    _w(tmp / f"{S}/J.kt", "val t = Jwt.claims().issuer(i).sign()\n")   # SmallRye JWT
+    _w(tmp / f"{S}/K.kt", "val a = SignatureAlgorithm.ES256\n")        # jjwt
+    _w(tmp / f"{S}/M.kt", "val a = Algorithm.RSA256(pub, priv)\n")     # auth0
+    _w(tmp / f"{S}/N.kt", 'val a = "ES256K"\n')
+    _w(tmp / f"{S}/O.kt", 'val a = "ML-DSA-87"\n')                      # post-quantum: its own family
+    _w(tmp / f"{S}/Q.kt", "val a = JWSAlgorithm.FOOBAR\n")             # a name the scanner cannot place
+    _w(tmp / f"{S}/R.kt", 'val a = "HS256"\n')
+    _w(tmp / "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java", 'class X { String a = "ES256"; }\n')
     gov = tmp / "openbank-libs/governance"
     _w(gov / "rules.yaml", "signing_algorithm_exceptions:\n  allowed:\n"
        f"    - {{id: '{rid('client', KC_REL + '/realm-template.json', 'staff', 'tool', 'id.token.signed.response.alg')}', reason: r, owner: o, issue: '#1'}}\n")
@@ -1101,6 +1247,20 @@ FIXTURE_EXPECT = {
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/A.kt"): ("ECDSA", "EC", "internal"),
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/B.kt"): ("EdDSA+RSA", "RSA", "internal"),
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/C.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/java/p/D.java"): ("RSA", "RSA", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/E.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/F.kt"): ("RSA", "RSA", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/G.kt"): ("RSA", "RSA", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/H.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/I.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/J.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/K.kt"): ("ECDSA", "EC", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/M.kt"): ("RSA", "RSA", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/N.kt"): ("ECDSA", "EC", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/O.kt"): ("ML-DSA", "ML-DSA", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/Q.kt"): ("other", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/R.kt"): ("HMAC", "HMAC", "internal"),
+    rid("code-signer", "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java"): ("ECDSA", "EC", "internal"),
 }
 
 
@@ -1119,6 +1279,10 @@ def self_test() -> int:
             elif (r["algorithm"], r["family"], r["exposure"]) != (alg, fam, exp):
                 failures.append(f"{rid_}: got {(r['algorithm'], r['family'], r['exposure'])}, want {(alg, fam, exp)}")
         cases += 7
+        for fam_in, fam_out in (([], 'other'), (['ECDSA'], 'EC'), (['ML-DSA'], 'ML-DSA'), (['HMAC'], 'HMAC'), (['EdDSA'], 'EdDSA'), (['weird'], 'other')):
+            cases += 1
+            if code_family('+'.join(fam_in) or 'unresolved') != fam_out:
+                failures.append(f'code_family({fam_in}) must be {fam_out}')
         if any("rsa-off" in x or ":enc" in x for x in rows):
             failures.append("a DISABLED key and an encryption key must not be rows")
         if any("client-only" in x or ":plain:" in x or "broken.yaml" in x

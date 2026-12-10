@@ -4636,7 +4636,7 @@ gates:
   - id: signing-algorithm-inventory-drift
     name: "signing-algorithm inventory is derived from realm templates + gitops OIDC pins (ADR-0391, enforced)"
     group: registry
-    budget_seconds: 90   # local 46.7s / 56.9s under load with the ADR-0403 code-signer scan (was 60 without it)
+    budget_seconds: 60   # CI measured 30.5s / 35.8s (self-test + full gitops + service-config scan)
     mode: enforced
     min_subjects: 80   # inventory rows: realm defaults/keys, client overrides, every verifier pin
     rationale: "The admin UI's RSA-vs-EC view must be what the tree configures, not a hand-kept list; a stale derived file would show an RS256 client that was removed, or hide one that was added."
@@ -4650,9 +4650,9 @@ gates:
   - id: signing-algorithm-exceptions
     name: "every RSA token-signing use is a declared exception, every inventory row has a post-quantum status, and no declaration is stale or expired (ADR-0391, ADR-0403, enforced)"
     group: registry
-    budget_seconds: 90   # local 46.7s / 56.9s under load with the ADR-0403 code-signer scan (was 60 without it)
+    budget_seconds: 60   # CI measured 30.5s / 35.8s (self-test + full gitops + service-config scan)
     mode: enforced
-    min_subjects: 80   # same inventory rows (the declared exception count lives in rules.yaml only)
+    min_subjects: 80   # TOKEN rows (SUBJECTS= counts only those); the code-signer floor is MIN_CODE_SIGNER_ROWS in the script itself
     rationale: "After the ES256 cutover an RS256 client or verifier pin is either a deliberate, owned exception or a regression; nothing else distinguishes the two. Stale declarations fail too, so the exception list can only shrink by being noticed. ADR-0403 adds the post-quantum axis: each in-code signer is dual or a classical-exception naming its counterparty and a review date, and a passed date fails."
     review_after: "2027-06-01"
     selftest: python3 .github/scripts/check-signing-algorithm-exceptions.py --self-test
