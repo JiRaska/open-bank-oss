@@ -60,6 +60,15 @@ object ApprovalReceiptsV2 {
     private const val ES256_SIGNATURE_BYTES = 64
 
     private val PREFIX: ByteArray = "openbank.mcp.proposal.receipt.v2".toByteArray(Charsets.US_ASCII) + byteArrayOf(0)
+    private val P256_PARAMS: ECParameterSpec = AlgorithmParameters.getInstance("EC")
+        .apply { init(ECGenParameterSpec("secp256r1")) }.getParameterSpec(ECParameterSpec::class.java)
+
+    // Compared field by field: ECParameterSpec has no equals(), so `==` is identity and only holds
+    // while the provider happens to hand out one shared instance.
+    internal fun isP256(key: PublicKey): Boolean = (key as? ECPublicKey)?.params?.let {
+        it.curve == P256_PARAMS.curve && it.generator == P256_PARAMS.generator &&
+            it.order == P256_PARAMS.order && it.cofactor == P256_PARAMS.cofactor
+    } == true
 
     /** DER SubjectPublicKeyInfo header for a raw ML-DSA-87 key (OID 2.16.840.1.101.3.4.3.19). */
     private val ML_DSA_87_SPKI_HEADER: ByteArray = HexFormat.of().parseHex(
@@ -77,9 +86,8 @@ object ApprovalReceiptsV2 {
         require(SIGNATURE_FIELD !in body && ML_DSA_SIGNATURE_FIELD !in body) {
             "signing input excludes both signatures"
         }
-        val input = PREFIX + Jcs.canonicalize(body).toByteArray(Charsets.UTF_8)
-        require(input.size <= MAX_SIGNING_INPUT_BYTES) { "v2 signing input over $MAX_SIGNING_INPUT_BYTES bytes" }
-        return input
+        return PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
+            .toByteArray(Charsets.UTF_8)
     }
 
     /** A raw 2592-byte ML-DSA-87 public key (the key set's `publicKey`) as a JCA key. */
@@ -103,13 +111,15 @@ object ApprovalReceiptsV2 {
         val esIdentities = keys.filter { it.servesEs256() }.map { it.publicKey.encoded.toList() }
         if (esIdentities.toSet().size != esIdentities.size) return@runCatching false
         val es = byKid[receipt["kid"] as? String] ?: return@runCatching false
-        if (!es.servesEs256()) return@runCatching false
+        val approvedAt = Instant.parse(receipt["approvedAt"] as? String)
+        if (!es.servesEs256() || !es.validAt(approvedAt)) return@runCatching false
         return@runCatching when (receipt["v"]) {
             ApprovalReceipts.VERSION ->
                 v1MaySign(es, keys, v2CutoverAt, receipt["approvedAt"] as? String) && verifyV1(receipt, es.publicKey)
             VERSION -> {
                 val ml = byKid[receipt["mlDsaKid"] as? String] ?: return@runCatching false
-                es.receiptVersion == VERSION && ml.servesMlDsa87() && verify(receipt, es.publicKey, ml.publicKey)
+                es.receiptVersion == VERSION && ml.servesMlDsa87() && ml.validAt(approvedAt) &&
+                    verify(receipt, es.publicKey, ml.publicKey)
             }
             else -> false
         }
@@ -151,8 +161,9 @@ object ApprovalReceiptsV2 {
         if (!isV2Body(body) || esRaw?.size != ES256_SIGNATURE_BYTES || mlRaw?.size != ML_DSA_87_SIGNATURE_BYTES) {
             return@runCatching false
         }
-        val input = PREFIX + Jcs.canonicalize(body).toByteArray(Charsets.UTF_8)
-        if (input.size > MAX_SIGNING_INPUT_BYTES) return@runCatching false
+        if (!isP256(es256Key)) return@runCatching false
+        val input = PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
+            .toByteArray(Charsets.UTF_8)
         val esJose = receipt[SIGNATURE_FIELD] as String
         return@runCatching check("SHA256withECDSA", es256Key, input, ApprovalReceipts.joseToDer(esJose)) &&
             check("ML-DSA", mlDsa87Key, input, mlRaw)
@@ -193,32 +204,24 @@ object ApprovalReceiptsV2 {
 /**
  * One entry of the published receipt key set, as the verify path needs it: [alg] is `ES256` or
  * `ML-DSA-87`; [receiptVersion] is 2 on an ES256 key published for v2 (it then never signs v1);
- * [notAfter] is the end of the key's window, compared with the key set's v2 cutover.
+ * [notBefore] and [notAfter] delimit its mandatory validity window; [use] must be `sig` for ML-DSA.
  */
 data class ReceiptKey(
     val kid: String,
     val alg: String,
     val publicKey: PublicKey,
     val receiptVersion: Int? = null,
+    val notBefore: Instant? = null,
     val notAfter: Instant? = null,
+    val use: String? = null,
 ) {
-    /** An EC key declared ES256: the only entry that may serve the ES256 check. */
-    fun servesEs256(): Boolean = alg == ApprovalReceipts.ALG &&
-        (publicKey as? ECPublicKey)?.params?.let {
-            it.curve == P256.curve &&
-                it.order == P256.order &&
-                it.generator == P256.generator
-        } ==
-        true
+    /** A full P-256 parameter match, not merely an EC algorithm or equal field size. */
+    fun servesEs256(): Boolean = alg == ApprovalReceipts.ALG && ApprovalReceiptsV2.isP256(publicKey)
 
-    private companion object {
-        /** NIST P-256 (secp256r1), the only curve ES256 names. */
-        val P256: ECParameterSpec = AlgorithmParameters.getInstance("EC")
-            .apply { init(ECGenParameterSpec("secp256r1")) }
-            .getParameterSpec(ECParameterSpec::class.java)
-    }
-
-    /** An ML-DSA key declared ML-DSA-87: the only entry that may serve the ML-DSA check. */
-    fun servesMlDsa87(): Boolean = alg == ApprovalReceiptsV2.ML_DSA_ALG &&
+    /** An ML-DSA key declared ML-DSA-87 for signatures: the only entry that may serve this check. */
+    fun servesMlDsa87(): Boolean = alg == ApprovalReceiptsV2.ML_DSA_ALG && use == "sig" &&
         (publicKey.params as? NamedParameterSpec)?.name == ApprovalReceiptsV2.ML_DSA_ALG
+
+    fun validAt(approvedAt: Instant): Boolean = notBefore != null && notAfter != null &&
+        notBefore < notAfter && approvedAt >= notBefore && approvedAt < notAfter
 }
