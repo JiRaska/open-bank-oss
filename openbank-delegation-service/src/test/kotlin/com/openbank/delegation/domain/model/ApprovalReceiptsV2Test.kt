@@ -194,6 +194,15 @@ class ApprovalReceiptsV2Test {
     }
 
     @Test
+    fun `the 4096 cap counts UTF-8 bytes, not chars`() {
+        // 41 + 2100 chars = 2141 chars, but each é is 2 bytes: 33 + 6 + 4200 + 2 = 4241 bytes.
+        val body = mapOf("x" to "é".repeat(2100))
+        assertThatThrownBy { ApprovalReceiptsV2.signingInput(body) }.isInstanceOf(IllegalArgumentException::class.java)
+        val receipt = json("receipt.json") + ("mcpClientId" to "é".repeat(2000))
+        assertThat(ApprovalReceiptsV2.verify(receipt, esKey(), mlKey())).isFalse()
+    }
+
+    @Test
     fun `the signing input cap is 4096 bytes inclusive`() {
         // prefix (33) + {"x":" (6) + n + "} (2) = 41 + n
         assertThat(ApprovalReceiptsV2.signingInput(mapOf("x" to "y".repeat(4055)))).hasSize(4096)
@@ -242,7 +251,7 @@ class ApprovalReceiptsV2Test {
         assertThat(
             ApprovalReceiptsV2.verify(downgradedUnderLegacyKid, listOf(reusedAttackerKey, keys.first())),
         ).isFalse()
-        val reusedVectorKey = keys.first().copy(kid = "legacy-reused", receiptVersion = null)
+        val reusedVectorKey = keySet().first().copy(kid = "legacy-reused", receiptVersion = null)
         assertThat(ApprovalReceiptsV2.verify(json("receipt.json"), listOf(reusedVectorKey) + keySet())).isFalse()
     }
 

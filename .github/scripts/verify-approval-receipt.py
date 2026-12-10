@@ -520,6 +520,8 @@ def self_test() -> int:
          (at_cap, no_mldsa), forged_keys2, PARTIALLY_VERIFIED),
         ("v2: a signing input of 4097 bytes is REJECTED (backend hidden, so only the cap decides)",
          (over_cap, no_mldsa), forged_keys2, REJECTED),
+        ("v2: the cap counts UTF-8 bytes: 2000 x 'é' (< 4096 chars, > 4096 bytes) is REJECTED",
+         (resign2(body2 | {"mcpClientId": "\u00e9" * 2000}), no_mldsa), forged_keys2, REJECTED),
         ("v2: approvedAt outside the ML-DSA key's own window is REJECTED", receipt2,
          {"keys": [es2, ml2 | {"notBefore": "2026-12-03T00:00:00Z"}]}, REJECTED),
         ("v2: an unknown mlDsaKid is UNVERIFIABLE", receipt2 | {"mlDsaKid": "nobody"}, keys2, UNVERIFIABLE),

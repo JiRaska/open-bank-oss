@@ -77,8 +77,12 @@ object ApprovalReceiptsV2 {
         require(SIGNATURE_FIELD !in body && ML_DSA_SIGNATURE_FIELD !in body) {
             "signing input excludes both signatures"
         }
-        return PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
+        // The char cap is only a cheap pre-filter: a non-ASCII char is 2-4 UTF-8 bytes, so the
+        // encoded size is what KMS RAW and the offline verifier bound, and it is checked again here.
+        val input = PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
             .toByteArray(Charsets.UTF_8)
+        require(input.size <= MAX_SIGNING_INPUT_BYTES) { "v2 signing input over $MAX_SIGNING_INPUT_BYTES bytes" }
+        return input
     }
 
     /** A raw 2592-byte ML-DSA-87 public key (the key set's `publicKey`) as a JCA key. */
@@ -157,6 +161,7 @@ object ApprovalReceiptsV2 {
         if (!isReceiptP256(es256Key)) return@runCatching false
         val input = PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
             .toByteArray(Charsets.UTF_8)
+        if (input.size > MAX_SIGNING_INPUT_BYTES) return@runCatching false // bytes, not chars
         val esJose = receipt[SIGNATURE_FIELD] as String
         return@runCatching check("SHA256withECDSA", es256Key, input, ApprovalReceipts.joseToDer(esJose)) &&
             check("ML-DSA", mlDsa87Key, input, mlRaw)
@@ -229,6 +234,8 @@ private val RECEIPT_P256_PARAMS: ECParameterSpec = AlgorithmParameters.getInstan
 // Compared field by field: ECParameterSpec has no equals(), so `==` is identity and only holds
 // while the provider happens to hand out one shared instance.
 private fun isReceiptP256(key: PublicKey): Boolean = (key as? ECPublicKey)?.params?.let {
-    it.curve == RECEIPT_P256_PARAMS.curve && it.generator == RECEIPT_P256_PARAMS.generator &&
-        it.order == RECEIPT_P256_PARAMS.order && it.cofactor == RECEIPT_P256_PARAMS.cofactor
+    it.curve == RECEIPT_P256_PARAMS.curve &&
+        it.generator == RECEIPT_P256_PARAMS.generator &&
+        it.order == RECEIPT_P256_PARAMS.order &&
+        it.cofactor == RECEIPT_P256_PARAMS.cofactor
 } == true
