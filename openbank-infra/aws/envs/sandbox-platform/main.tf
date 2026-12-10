@@ -179,7 +179,14 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
       # that point instead; Karpenter also subtracts this from allocatable, so
       # bin-packing gets honest. NOTE: any change here drifts every node of
       # this class → Karpenter rolls them per the NodePool disruption budgets.
+      #
+      # maxPods 110 (EKS-recommended ceiling for <30 vCPU with VPC CNI prefix
+      # delegation, enabled in modules/eks). Without it Karpenter derives maxPods
+      # from ENI x secondary-IP limits, which no longer bounds pod IPs once
+      # prefixes are on. Every instance size in the default/stateful NodePools
+      # (large..4xlarge) holds well over 110 prefix-backed IPs.
       kubelet = {
+        maxPods                   = 110
         evictionHard              = { "memory.available" = "300Mi" }
         evictionSoft              = { "memory.available" = "500Mi" }
         evictionSoftGracePeriod   = { "memory.available" = "60s" }

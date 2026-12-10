@@ -261,8 +261,24 @@ resource "aws_eks_addon" "vpc_cni" {
   #
   # Harvest and the comparison procedure:
   #   docs/runbooks/0010-networkpolicy-default-deny-measurement.md
+  #
+  # Prefix delegation: assign pod IPs in /28 blocks (16 per ENI slot) instead of
+  # one secondary IP per slot. Without it a c6gd.2xlarge holds 4 ENIs x 14 IPs =
+  # 56 pod IPs while Karpenter advertises 58 pods, and a single ENI the CNI
+  # attaches but then loses track of (IMDS did not report it in time:
+  # "waitForENIAndIPsAttached: giving up") leaves the node with half its IPs and
+  # every further pod stuck in ContainerCreating on
+  # "AttachmentLimitExceeded". With prefixes one ENI already carries ~200 IPs, so
+  # the ENI attachment limit stops being the ceiling. Applies to newly attached
+  # ENIs; existing nodes keep their secondary IPs until Karpenter replaces them.
+  # maxPods on the default EC2NodeClass (sandbox-platform/main.tf) must be raised
+  # in the same change, or Karpenter keeps the ENI-derived pod count.
   configuration_values = jsonencode({
     enableNetworkPolicy = "true"
+    env = {
+      ENABLE_PREFIX_DELEGATION = "true"
+      WARM_PREFIX_TARGET       = "1"
+    }
     nodeAgent = {
       enablePolicyEventLogs = "true"
       enableCloudWatchLogs  = "false"
