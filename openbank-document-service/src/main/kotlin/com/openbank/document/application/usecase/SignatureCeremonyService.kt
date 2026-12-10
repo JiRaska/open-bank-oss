@@ -4,7 +4,6 @@
 
 package com.openbank.document.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.OpenCeremonyCommand
 import com.openbank.document.application.port.`in`.SignatureCeremonyUseCase
 import com.openbank.document.application.port.out.CeremonyRepositoryPort
@@ -24,6 +23,7 @@ import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.storage.ObjectStorePort
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

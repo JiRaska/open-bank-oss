@@ -2,11 +2,11 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.mcp
 
-import tools.jackson.databind.JsonNode
 import com.openbank.mcp.application.McpInputBounds
 import com.openbank.mcp.application.port.out.McpMetricsPort
 import jakarta.ws.rs.core.Response
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
 
 /**
  * RFC 8707 / ADR-0383 D1 (#16622): the 401 for a bearer token whose `aud` does not name this

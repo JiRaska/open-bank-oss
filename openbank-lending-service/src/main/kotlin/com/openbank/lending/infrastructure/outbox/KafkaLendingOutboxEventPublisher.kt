@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.lending.infrastructure.outbox
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.AllowancePostingCommand
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
@@ -19,6 +18,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
+import tools.jackson.databind.ObjectMapper
 
 @ApplicationScoped
 class KafkaLendingOutboxEventPublisher(

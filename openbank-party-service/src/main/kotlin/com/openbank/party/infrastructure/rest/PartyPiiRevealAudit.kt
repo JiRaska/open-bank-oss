@@ -4,7 +4,6 @@
 
 package com.openbank.party.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -14,6 +13,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 

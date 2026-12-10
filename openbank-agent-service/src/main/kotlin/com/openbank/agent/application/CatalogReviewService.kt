@@ -5,8 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.`in`.CreateProposalUseCase
 import com.openbank.agent.application.port.out.CatalogRevisionReadPort
 import com.openbank.agent.domain.model.ModelDescriptor
@@ -16,6 +14,8 @@ import com.openbank.agent.domain.proposal.AgentProposal
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.MDC
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.security.MessageDigest
 

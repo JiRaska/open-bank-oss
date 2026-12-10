@@ -4,8 +4,6 @@
 
 package com.openbank.sanctions.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.readValue
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.sanctions.application.port.out.ListedEntry
 import com.openbank.sanctions.application.port.out.MonitoringWorkRepository
@@ -19,6 +17,8 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Duration
 import java.util.UUID
 

@@ -4,8 +4,6 @@
 
 package com.openbank.risk.integration
 
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.JsonNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.out.TreasuryDealBook
 import com.openbank.risk.application.port.out.TreasuryDealEvent
@@ -24,6 +22,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -43,7 +43,9 @@ class RiskLiquidityApiIT {
     @Inject
     lateinit var lending: FakeLendingPort
 
-    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     @Inject
     lateinit var treasury: TreasuryDealBook
@@ -204,7 +206,11 @@ class RiskLiquidityApiIT {
         assertThat(out["weighted"].decimalValue()).isEqualByComparingTo("0")
         val asf = body["total"]["nsfr"]["asf"].single { it["glAccountCode"].asText() == "2320" }
         assertThat(asf["factorKey"].asText()).isEqualTo("nsfr-asf-central-bank-under-6m")
-        assertThat(body["notes"].values().map { it.asText() }).anyMatch { it.contains("lombard") && it.contains("HQLA") }
+        assertThat(
+            body["notes"].values().map {
+                it.asText()
+            },
+        ).anyMatch { it.contains("lombard") && it.contains("HQLA") }
     }
 
     @Inject

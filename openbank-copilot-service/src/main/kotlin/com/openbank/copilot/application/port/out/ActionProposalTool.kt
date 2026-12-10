@@ -3,8 +3,8 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.application.port.out
 
-import tools.jackson.databind.JsonNode
 import com.openbank.copilot.domain.ActionProposal
+import tools.jackson.databind.JsonNode
 
 /** Outcome of building a proposal: either a validated [proposal] or a customer-facing [error]. */
 data class ProposalResult(val proposal: ActionProposal? = null, val error: String? = null)

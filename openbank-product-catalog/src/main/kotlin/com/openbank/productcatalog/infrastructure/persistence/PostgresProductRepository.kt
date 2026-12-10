@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.application.DuplicateProductCodeException
 import com.openbank.productcatalog.application.ProductUpdateConflictException
 import com.openbank.productcatalog.application.port.out.ProductRepository
@@ -13,6 +12,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

@@ -5,8 +5,6 @@
 
 package com.openbank.communication.infrastructure.persistence
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
-import tools.jackson.module.kotlin.readValue
 import com.openbank.communication.application.port.out.PlaybookVersionRepository
 import com.openbank.communication.domain.ApprovedAnswer
 import com.openbank.communication.domain.CallScriptStep
@@ -22,6 +20,8 @@ import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Instant
 import java.util.UUID
 

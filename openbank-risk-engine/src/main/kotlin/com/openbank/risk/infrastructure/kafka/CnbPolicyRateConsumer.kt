@@ -4,8 +4,6 @@
 
 package com.openbank.risk.infrastructure.kafka
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.risk.application.port.out.CnbPolicyRateFactRepository
 import com.openbank.risk.application.port.out.CnbPolicyRateFactRow
@@ -15,6 +13,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

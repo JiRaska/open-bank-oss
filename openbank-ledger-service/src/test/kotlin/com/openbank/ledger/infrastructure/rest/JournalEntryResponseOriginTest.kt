@@ -4,9 +4,9 @@
 
 package com.openbank.ledger.infrastructure.rest
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 /** ADR-0392: the journal read carries its authenticated origin, and omits it when there is none. */

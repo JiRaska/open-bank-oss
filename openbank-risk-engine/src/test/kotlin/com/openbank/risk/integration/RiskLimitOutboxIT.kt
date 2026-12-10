@@ -4,7 +4,6 @@
 
 package com.openbank.risk.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.SentOutboxRetention
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.`in`.LimitUseCase
@@ -31,6 +30,7 @@ import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant

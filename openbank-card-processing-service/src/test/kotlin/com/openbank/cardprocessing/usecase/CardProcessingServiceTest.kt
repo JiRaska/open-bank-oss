@@ -4,7 +4,6 @@
 
 package com.openbank.cardprocessing.usecase
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.cardprocessing.application.port.`in`.AuthorizationCommand
 import com.openbank.cardprocessing.application.port.`in`.PresentmentCommand
 import com.openbank.cardprocessing.application.port.out.CardAuthorizationRepository
@@ -47,6 +46,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

@@ -4,7 +4,6 @@
 
 package com.openbank.balance.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.out.ReconciliationRecordRepository
 import com.openbank.balance.domain.reconciliation.CurrencyReconciliation
 import com.openbank.balance.domain.reconciliation.ReconciliationReport
@@ -13,6 +12,7 @@ import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 
 @ApplicationScoped
 class ReconciliationPanacheRepo : PanacheRepository<BalanceReconciliationEntity>

@@ -4,7 +4,6 @@
 
 package com.openbank.sepa.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxStatus
@@ -22,6 +21,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID

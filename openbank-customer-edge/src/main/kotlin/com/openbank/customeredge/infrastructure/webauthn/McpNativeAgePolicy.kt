@@ -3,11 +3,11 @@
 
 package com.openbank.customeredge.infrastructure.webauthn
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.core.Response.Status
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID

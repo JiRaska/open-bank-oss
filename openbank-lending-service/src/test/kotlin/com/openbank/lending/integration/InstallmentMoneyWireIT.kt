@@ -4,7 +4,6 @@
 
 package com.openbank.lending.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.usecase.LendingService
 import com.openbank.lending.application.usecase.TerminationService
 import com.openbank.lending.domain.model.Collateral
@@ -28,6 +27,7 @@ import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime

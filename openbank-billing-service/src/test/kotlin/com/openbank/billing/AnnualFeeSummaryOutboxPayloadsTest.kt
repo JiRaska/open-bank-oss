@@ -4,13 +4,13 @@
 
 package com.openbank.billing
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.node.ObjectNode
 import com.openbank.billing.domain.AnnualFeeSummary
 import com.openbank.billing.domain.AnnualFeeSummaryLine
 import com.openbank.billing.infrastructure.outbox.AnnualFeeSummaryOutboxPayloads
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.math.BigDecimal
 import java.time.Instant
 

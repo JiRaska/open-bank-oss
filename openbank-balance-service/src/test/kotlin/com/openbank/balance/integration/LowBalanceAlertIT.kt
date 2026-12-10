@@ -4,7 +4,6 @@
 
 package com.openbank.balance.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.infrastructure.client.AccountServiceClient
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -22,6 +21,7 @@ import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID

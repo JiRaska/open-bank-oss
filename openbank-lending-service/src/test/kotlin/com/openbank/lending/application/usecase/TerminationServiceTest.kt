@@ -4,7 +4,6 @@
 
 package com.openbank.lending.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.InstallmentRepository
 import com.openbank.lending.application.port.out.LedgerPosting
@@ -39,6 +38,7 @@ import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

@@ -5,12 +5,12 @@
 
 package com.openbank.agent.infrastructure.persistence
 
-import tools.jackson.core.type.TypeReference
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.AgentProposalRepository
 import com.openbank.agent.domain.proposal.AgentProposal
 import com.openbank.agent.domain.proposal.ProposalState
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.sql.Types

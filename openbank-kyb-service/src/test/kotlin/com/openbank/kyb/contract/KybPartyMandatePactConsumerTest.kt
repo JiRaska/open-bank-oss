@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.contract
 
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import au.com.dius.pact.consumer.MockServer
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider
@@ -14,9 +13,6 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import tools.jackson.databind.cfg.DateTimeFeature
-import tools.jackson.module.kotlin.jacksonObjectMapper
-import tools.jackson.module.kotlin.readValue
 import com.openbank.kyb.application.port.out.StatutoryRepresentationEvidence
 import com.openbank.kyb.application.port.out.StatutoryRepresentative
 import com.openbank.kyb.domain.model.RepresentationMode
@@ -28,6 +24,10 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Instant
 import java.util.UUID
 

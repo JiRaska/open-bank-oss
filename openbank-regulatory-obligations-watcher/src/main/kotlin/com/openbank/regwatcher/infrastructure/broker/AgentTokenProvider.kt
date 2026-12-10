@@ -5,12 +5,12 @@
 
 package com.openbank.regwatcher.infrastructure.broker
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.regwatcher.infrastructure.config.WatcherConfig
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient

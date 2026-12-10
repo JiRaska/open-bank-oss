@@ -4,8 +4,6 @@
 
 package com.openbank.sca.integration
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.sca.it.PostgresRedisTestResource
 import io.quarkus.redis.datasource.ReactiveRedisDataSource
 import io.quarkus.test.common.QuarkusTestResource
@@ -19,6 +17,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature

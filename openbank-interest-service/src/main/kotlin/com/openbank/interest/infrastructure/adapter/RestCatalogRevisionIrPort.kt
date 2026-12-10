@@ -4,9 +4,6 @@
 
 package com.openbank.interest.infrastructure.adapter
 
-import tools.jackson.core.JacksonException
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.JsonNode
 import com.openbank.interest.application.port.out.CatalogRevisionIrPort
 import com.openbank.interest.application.port.out.CatalogRevisionMismatchException
 import com.openbank.interest.application.port.out.CatalogRevisionUnavailableException
@@ -19,6 +16,9 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.ProcessingException
 import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.util.UUID
 
 /**
@@ -32,7 +32,9 @@ import java.util.UUID
 @ApplicationScoped
 class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogClient) : CatalogRevisionIrPort {
 
-    private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    )
         .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS).build()
 
     override suspend fun fetch(revisionId: String): StoredRevisionIr = try {

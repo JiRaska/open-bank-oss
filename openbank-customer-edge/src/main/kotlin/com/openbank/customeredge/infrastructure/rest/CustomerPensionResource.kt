@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import tools.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.identifiers.Ids
@@ -23,6 +22,7 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.ConfigProvider
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.JsonNode
 import java.time.LocalDate
 import java.util.UUID
 

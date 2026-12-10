@@ -4,7 +4,6 @@
 
 package com.openbank.account.contract
 
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import au.com.dius.pact.provider.PactVerifyProvider
 import au.com.dius.pact.provider.junit5.HttpTestTarget
 import au.com.dius.pact.provider.junit5.MessageTestTarget
@@ -15,8 +14,6 @@ import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFilter
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
-import tools.jackson.databind.cfg.DateTimeFeature
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.account.application.port.out.AccountRepository
 import com.openbank.account.application.port.out.BalanceQueryPort
 import com.openbank.account.application.port.out.DelegationProjectionRepository
@@ -44,6 +41,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID

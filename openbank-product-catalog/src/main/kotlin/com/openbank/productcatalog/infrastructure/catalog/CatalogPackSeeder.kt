@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.productcatalog.domain.catalog.RevisionApprovalPolicy
 import io.quarkus.runtime.StartupEvent
@@ -13,6 +12,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.interceptor.Interceptor
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.sql.Connection
 import java.sql.PreparedStatement

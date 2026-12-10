@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.openid4vci
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.CredentialOfferStore.Offer
 import com.openbank.pid.infrastructure.openid4vci.CredentialOfferStore.Status
 import com.openbank.pid.infrastructure.persistence.entity.CredentialOfferEntity
@@ -14,6 +13,7 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 @ApplicationScoped

@@ -5,7 +5,6 @@
 
 package com.openbank.flakytest.infrastructure.adapter
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.flakytest.domain.model.FindingSeverity
 import com.openbank.flakytest.domain.model.FlakyTestCheckType
 import com.openbank.flakytest.domain.model.FlakyTestFinding
@@ -23,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.net.InetAddress
 import java.net.InetSocketAddress

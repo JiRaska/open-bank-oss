@@ -3,13 +3,13 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.interest.domain.event
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.interest.domain.model.DayCount
 import com.openbank.interest.domain.model.InterestRateConfig
 import com.openbank.interest.domain.model.InterestRateType
 import com.openbank.interest.domain.model.RateIndex
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate

@@ -4,7 +4,6 @@
 
 package com.openbank.pension.infrastructure.catalog
 
-import tools.jackson.databind.JsonNode
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.domain.questionnaire.StrategyInstrumentMapping
@@ -21,6 +20,7 @@ import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset

@@ -12,8 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.domestic.infrastructure.client.AccountDto
 import com.openbank.domestic.infrastructure.client.AccountServiceRestClient
@@ -23,6 +21,8 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.util.UUID
 
 /**
@@ -135,6 +135,9 @@ class AccountStandingPactConsumerTest {
         const val MISSING_ACCOUNT_ID = "7d7d7d7d-0000-4000-8000-7d7d7d7d7d7d"
 
         // The rail's REST client ignores the fields it does not read; so must this test.
-        private val mapper = jacksonMapperBuilder().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
+        private val mapper = jacksonMapperBuilder().configure(
+            DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+            false,
+        ).build()
     }
 }

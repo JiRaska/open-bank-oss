@@ -2,15 +2,15 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.application
 
-import tools.jackson.databind.JavaType
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.model.AccountResponse
 import com.openbank.libs.api.pagination.PageInfo
 import com.openbank.mcp.infrastructure.read.ConsentValidationResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JavaType
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 
 /**

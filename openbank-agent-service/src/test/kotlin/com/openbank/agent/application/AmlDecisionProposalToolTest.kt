@@ -5,8 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.`in`.CreateProposalUseCase
 import com.openbank.agent.application.port.out.DownstreamReadPort
 import com.openbank.agent.domain.proposal.AgentProposal
@@ -22,6 +20,8 @@ import org.jboss.logging.MDC
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

@@ -4,8 +4,6 @@
 
 package com.openbank.risk.integration
 
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.JsonNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.out.TreasuryDealBook
 import com.openbank.risk.application.port.out.TreasuryDealEvent
@@ -22,6 +20,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -38,7 +38,9 @@ class RiskLiquidityForecastApiIT {
     @Inject
     lateinit var ledger: FakeLedgerPort
 
-    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     @Inject
     lateinit var treasury: TreasuryDealBook
@@ -134,7 +136,11 @@ class RiskLiquidityForecastApiIT {
         ladder.forEach {
             assertThat(it["minCumulative"].decimalValue()).isLessThanOrEqualTo(it["cumulative"].decimalValue())
         }
-        assertThat(body["assumptions"].values().map { it["key"].asText() }).contains("hqla-instruments-in-opening-stock")
+        assertThat(
+            body["assumptions"].values().map {
+                it["key"].asText()
+            },
+        ).contains("hqla-instruments-in-opening-stock")
         assertThat(czk["survivalHorizonDays"].isNull).isTrue()
         assertThat(czk["survivalDate"].isNull).isTrue()
     }

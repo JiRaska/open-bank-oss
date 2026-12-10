@@ -4,8 +4,6 @@
 
 package com.openbank.swift.infrastructure.kafka
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.swift.application.usecase.InstitutionTransferRefusedException
 import com.openbank.swift.application.usecase.InstitutionTransferService
@@ -16,6 +14,8 @@ import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

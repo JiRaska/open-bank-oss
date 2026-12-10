@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.mockk.every
 import io.mockk.mockk
@@ -10,6 +9,7 @@ import io.smallrye.mutiny.Multi
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.URLDecoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import tools.jackson.dataformat.yaml.YAMLMapper
 import com.openbank.kyb.application.port.out.RegistryUnavailableException
 import com.openbank.kyb.domain.model.IdentifierScheme
 import com.openbank.kyb.domain.model.LegalEntityIdentifier
@@ -19,6 +18,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLMapper
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant

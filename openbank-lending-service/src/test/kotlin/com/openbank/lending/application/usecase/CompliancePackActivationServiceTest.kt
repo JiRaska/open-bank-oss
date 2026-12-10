@@ -4,9 +4,6 @@
 
 package com.openbank.lending.application.usecase
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.readValue
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.lending.application.port.out.CompliancePackActivationRepository
 import com.openbank.lending.application.port.out.CompliancePackCodec
 import com.openbank.lending.infrastructure.persistence.entity.CompliancePackActivationEntity
@@ -20,6 +17,9 @@ import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate

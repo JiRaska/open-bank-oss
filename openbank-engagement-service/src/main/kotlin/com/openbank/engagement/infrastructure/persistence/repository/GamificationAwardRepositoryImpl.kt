@@ -4,7 +4,6 @@
 
 package com.openbank.engagement.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.GamificationAwardRepository
 import com.openbank.engagement.domain.model.gamification.GamificationAward
 import com.openbank.engagement.infrastructure.persistence.entity.GamificationAwardEntity
@@ -15,6 +14,7 @@ import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

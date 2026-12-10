@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.mcp.FuzzPayloads.Payload
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
@@ -20,6 +19,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import tools.jackson.databind.ObjectMapper
 
 private const val WIRE_FUZZ_CONSENT_ID = "22222222-2222-2222-2222-222222222222"
 

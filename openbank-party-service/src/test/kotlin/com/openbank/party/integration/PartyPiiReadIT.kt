@@ -4,7 +4,6 @@
 
 package com.openbank.party.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.PiiMask
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -28,6 +27,7 @@ import org.hamcrest.Matchers.hasItem
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.UUID
 import javax.sql.DataSource

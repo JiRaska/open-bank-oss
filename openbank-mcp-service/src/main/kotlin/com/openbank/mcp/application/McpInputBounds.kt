@@ -4,8 +4,8 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.application
 
-import tools.jackson.databind.JsonNode
 import com.openbank.libs.domain.account.Iban
+import tools.jackson.databind.JsonNode
 
 /**
  * Input bounds for the JSON-RPC surface (#16628). Every caller-supplied string that is reflected

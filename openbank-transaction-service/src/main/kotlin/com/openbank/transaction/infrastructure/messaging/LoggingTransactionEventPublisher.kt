@@ -4,7 +4,6 @@
 
 package com.openbank.transaction.infrastructure.messaging
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.domain.event.TransactionCompletedEvent
 import com.openbank.transaction.domain.event.TransactionFailedEvent
@@ -13,6 +12,7 @@ import com.openbank.transaction.domain.event.TransactionReversedEvent
 import com.openbank.transaction.domain.event.TransactionSettledEvent
 import com.openbank.transaction.domain.model.Transaction
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

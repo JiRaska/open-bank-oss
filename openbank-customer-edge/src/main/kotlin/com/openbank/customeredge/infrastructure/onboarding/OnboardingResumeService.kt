@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.onboarding
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.KeycloakAdminClient
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
@@ -14,6 +13,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Resumes a paused onboarding when pid decides its four-eyes identity-verification case (ADR-0072).

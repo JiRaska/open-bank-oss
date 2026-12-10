@@ -4,7 +4,6 @@
 
 package com.openbank.engagement.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.AdverseStateRepository
 import com.openbank.engagement.domain.model.AdverseState
 import io.mockk.coEvery
@@ -13,6 +12,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

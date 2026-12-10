@@ -5,8 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.`in`.CreateProposalUseCase
 import com.openbank.agent.application.port.out.DownstreamReadPort
 import com.openbank.agent.domain.ToolCallResult
@@ -20,6 +18,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * The MCP tool catalog and its governance (ADR-0031). This class owns what the model may be

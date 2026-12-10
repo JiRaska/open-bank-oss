@@ -2,7 +2,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.domain.model.DeliveryEvidenceState
 import com.openbank.devops.infrastructure.config.DevOpsConfig
 import io.mockk.coEvery
@@ -15,6 +14,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 class GitHubDeliveryEvidenceAdapterTest {

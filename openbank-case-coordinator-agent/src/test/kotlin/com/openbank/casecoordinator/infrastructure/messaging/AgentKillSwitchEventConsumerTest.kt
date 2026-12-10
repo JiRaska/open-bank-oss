@@ -3,13 +3,13 @@
 
 package com.openbank.casecoordinator.infrastructure.messaging
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.casecoordinator.application.CaseKillSwitchCancellationService
 import com.openbank.casecoordinator.infrastructure.observability.CaseCoordinatorMetricsService
 import io.mockk.mockk
 import io.mockk.verify
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class AgentKillSwitchEventConsumerTest {
     private val cancellation = mockk<CaseKillSwitchCancellationService>(relaxed = true)

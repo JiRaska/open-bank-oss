@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.contract
 
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.dataformat.yaml.YAMLFactory
-import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Test
 
 class BusinessPaymentBatchOpenApiTest {
     private val spec: JsonNode = ObjectMapper(YAMLFactory())

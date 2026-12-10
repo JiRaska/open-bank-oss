@@ -4,8 +4,6 @@
 
 package com.openbank.party.integration
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.node.ObjectNode
 import com.openbank.libs.audit.decision.InputDigest
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import com.openbank.party.application.port.`in`.GrantMandateCommand
@@ -39,6 +37,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture

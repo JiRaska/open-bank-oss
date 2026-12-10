@@ -3,7 +3,6 @@
 
 package com.openbank.lending.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.CzCreditPolicyCommand
 import com.openbank.lending.application.port.out.CzCreditPolicyRevision
 import com.openbank.lending.application.port.out.CzCreditPolicyStore
@@ -21,6 +20,7 @@ import com.openbank.libs.governance.ProposalState
 import com.openbank.libs.util.Hex
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.LocalDate

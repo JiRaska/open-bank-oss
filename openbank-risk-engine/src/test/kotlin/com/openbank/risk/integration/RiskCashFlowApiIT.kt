@@ -4,8 +4,6 @@
 
 package com.openbank.risk.integration
 
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.JsonNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.sl
@@ -20,6 +18,8 @@ import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.sql.DriverManager
 import java.util.UUID
@@ -36,7 +36,9 @@ class RiskCashFlowApiIT {
     @Inject
     lateinit var ledger: FakeLedgerPort
 
-    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     /** Fixtures.tiedOut() plus a EUR customer deposit of 200 on control 2101. */
     private fun twoCurrencies() = Fixtures.tiedOut().let {

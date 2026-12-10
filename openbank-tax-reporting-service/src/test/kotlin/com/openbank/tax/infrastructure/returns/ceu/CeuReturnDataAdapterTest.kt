@@ -4,7 +4,6 @@
 
 package com.openbank.tax.infrastructure.returns.ceu
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.tax.application.port.out.CeuRegisterRepository
 import com.openbank.tax.application.port.out.StatutoryReturnRepository
 import com.openbank.tax.domain.ceu.CeuRole
@@ -18,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

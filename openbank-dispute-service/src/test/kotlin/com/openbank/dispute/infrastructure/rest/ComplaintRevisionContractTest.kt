@@ -4,12 +4,12 @@
 
 package com.openbank.dispute.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.dispute.domain.model.Complaint
 import com.openbank.dispute.domain.model.ComplaintCategory
 import com.openbank.dispute.domain.model.ComplaintChannel
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.OffsetDateTime
 

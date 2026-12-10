@@ -6,11 +6,6 @@ package com.openbank.pension.infrastructure.exit.persistence
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect
 import com.fasterxml.jackson.annotation.PropertyAccessor
-import tools.jackson.core.JsonGenerator
-import tools.jackson.databind.cfg.DateTimeFeature
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.pension.application.exit.DeathClaimRepository
 import com.openbank.pension.application.exit.ExitConcurrentUpdateException
 import com.openbank.pension.application.exit.InstructionStatus
@@ -36,6 +31,11 @@ import jakarta.persistence.Entity
 import jakarta.persistence.MappedSuperclass
 import jakarta.persistence.Table
 import jakarta.persistence.Version
+import tools.jackson.core.JsonGenerator
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -122,7 +122,10 @@ class PaymentInstructionEntity : PanacheEntity() {
 
 internal object ExitJson {
     /** Fields only: derived getters (hashes, totals) are recomputed on read, never stored. */
-    val mapper: ObjectMapper = jacksonMapperBuilder().setVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.NONE)
+    val mapper: ObjectMapper = jacksonMapperBuilder().setVisibility(
+        PropertyAccessor.ALL,
+        JsonAutoDetect.Visibility.NONE,
+    )
         .setVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
         .setVisibility(PropertyAccessor.CREATOR, JsonAutoDetect.Visibility.ANY)
         .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)

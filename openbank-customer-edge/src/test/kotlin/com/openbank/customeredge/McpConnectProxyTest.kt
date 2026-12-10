@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectAccountScope
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectRequests
@@ -22,6 +21,7 @@ import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.util.UUID
 

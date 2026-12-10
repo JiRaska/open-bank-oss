@@ -4,8 +4,6 @@
 
 package com.openbank.risk.infrastructure.kafka
 
-import tools.jackson.core.type.TypeReference
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.calendar.BusinessCalendar
 import com.openbank.libs.domain.calendar.BusinessDayConvention
 import com.openbank.libs.domain.calendar.DayCount
@@ -27,6 +25,8 @@ import com.openbank.risk.infrastructure.finance.LegSpecJson
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 

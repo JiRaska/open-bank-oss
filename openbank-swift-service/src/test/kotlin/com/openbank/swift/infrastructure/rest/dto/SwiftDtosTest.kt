@@ -96,7 +96,9 @@ class SwiftDtosTest {
     @Test
     fun `the view keeps the published SwiftMessage members and order`() {
         val view = message(UUID.randomUUID(), 1000, Instant.EPOCH, "JPY").toView()
-        val mapper = tools.jackson.databind.json.JsonMapper.builder().addModule(tools.jackson.module.kotlin.KotlinModule.Builder().build()).build()
+        val mapper = tools.jackson.databind.json.JsonMapper.builder().addModule(
+            tools.jackson.module.kotlin.KotlinModule.Builder().build(),
+        ).build()
 
         val names = mapper.readTree(mapper.writeValueAsString(view)).properties().map { it.key }.asSequence().toList()
 

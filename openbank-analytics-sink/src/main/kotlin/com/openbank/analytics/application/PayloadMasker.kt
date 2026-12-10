@@ -4,11 +4,11 @@
 
 package com.openbank.analytics.application
 
+import com.openbank.libs.security.MaskStrategy
+import com.openbank.libs.security.PiiMask
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ArrayNode
 import tools.jackson.databind.node.ObjectNode
-import com.openbank.libs.security.MaskStrategy
-import com.openbank.libs.security.PiiMask
 
 /**
  * Masks PII in an inbound event body *before* it is written to the analytics bronze layer.

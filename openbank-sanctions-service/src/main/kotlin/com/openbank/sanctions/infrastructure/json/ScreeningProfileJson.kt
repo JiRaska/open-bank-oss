@@ -5,7 +5,6 @@
 package com.openbank.sanctions.infrastructure.json
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import tools.jackson.databind.ObjectMapper
 import com.openbank.sanctions.domain.model.MatchKind
 import com.openbank.sanctions.domain.model.SanctionsCheck
 import com.openbank.sanctions.domain.model.SanctionsCheckStatus
@@ -13,6 +12,7 @@ import com.openbank.sanctions.domain.model.SanctionsMatch
 import com.openbank.sanctions.domain.model.ScreeningProfile
 import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
+import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.json.JsonMapper
 
 /*
@@ -44,10 +44,11 @@ internal abstract class SanctionsMatchAbsentFields {
 }
 
 /** Apply the mix-ins to a mapper this service builds by hand (persistence and outbox payloads). */
-fun ObjectMapper.omitAbsentScreeningProfileFields(): ObjectMapper = (this as tools.jackson.databind.json.JsonMapper).rebuild()
-    .addMixIn(SanctionsCheck::class.java, SanctionsCheckAbsentFields::class.java)
-    .addMixIn(SanctionsMatch::class.java, SanctionsMatchAbsentFields::class.java)
-    .build()
+fun ObjectMapper.omitAbsentScreeningProfileFields(): ObjectMapper =
+    (this as tools.jackson.databind.json.JsonMapper).rebuild()
+        .addMixIn(SanctionsCheck::class.java, SanctionsCheckAbsentFields::class.java)
+        .addMixIn(SanctionsMatch::class.java, SanctionsMatchAbsentFields::class.java)
+        .build()
 
 /** Apply the same mix-ins to the container-managed mapper that renders REST responses. */
 @Singleton

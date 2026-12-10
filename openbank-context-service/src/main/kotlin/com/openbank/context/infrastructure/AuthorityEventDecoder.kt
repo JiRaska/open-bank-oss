@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.infrastructure
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.context.domain.AuthorityEvidence
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

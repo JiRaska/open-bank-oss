@@ -4,11 +4,11 @@
 
 package com.openbank.fraud.evals
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 
 /** Regression floor read from `src/test/resources/evals/fraud-review-baseline.json`. */

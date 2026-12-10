@@ -5,7 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.`in`.CreateProposalUseCase
 import com.openbank.agent.domain.policy.AgentIdentity
 import com.openbank.agent.domain.proposal.AgentProposal
@@ -18,6 +17,7 @@ import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /**

@@ -4,9 +4,6 @@
 
 package com.openbank.customeredge.integration
 
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.PaymentSessionStore
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -22,6 +19,9 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.concurrent.atomic.AtomicReference
 
 private const val INITIATOR = "11111111-1111-4111-8111-111111111111"

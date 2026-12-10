@@ -2,9 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.authz.AuthzDecision
@@ -30,6 +27,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Wire-protocol conformance for the MCP surface (issue #1922, the "no MCP spec conformance run"
@@ -200,7 +200,9 @@ class McpSpecConformanceTest {
 
     @Test
     fun `tool names are unique, since a client keys its tool table by name`() {
-        val names = bodyOf(send(request("tools/list"))).path("result").path("tools").values().map { it.path("name").asText() }
+        val names = bodyOf(send(request("tools/list"))).path("result").path("tools").values().map {
+            it.path("name").asText()
+        }
         assertThat(names).doesNotHaveDuplicates()
     }
 

@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
@@ -19,6 +18,7 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 

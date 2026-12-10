@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.credit
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.node.ObjectNode
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.logging.Log
 import io.smallrye.reactive.messaging.kafka.Record
@@ -13,6 +11,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.eclipse.microprofile.reactive.messaging.OnOverflow
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

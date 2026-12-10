@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.contract
 
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.dataformat.yaml.YAMLFactory
-import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Test
 
 /**
  * The published contract of business signing (#10281), parsed from openapi.yaml. Route and field
@@ -111,7 +111,11 @@ class BusinessApprovalOpenApiTest {
             )
                 .isEqualTo("#/components/schemas/ApprovalCreated")
         }
-        assertThat(schemas.path("ApprovalCreated").path("properties").path("status").path("enum").values().map { it.asText() })
+        assertThat(
+            schemas.path("ApprovalCreated").path("properties").path("status").path("enum").values().map {
+                it.asText()
+            },
+        )
             .containsExactly("AWAITING_INITIATOR")
         listOf("/business/approvals", "/business/trusted-payees", "/me/approvals/pending").forEach { p ->
             val schema = paths.path(

@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.e2e
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.contract.StubUpstreamResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -17,6 +16,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 
 private const val OWNER = "00000000-0000-4000-8000-0000000000a1"

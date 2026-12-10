@@ -5,8 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.`in`.CreateProposalUseCase
 import com.openbank.agent.application.port.out.DownstreamReadPort
 import com.openbank.libs.audit.AuditEvent
@@ -16,6 +14,8 @@ import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 class McpToolRegistryTest {
 

@@ -12,8 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.module.kotlin.jacksonObjectMapper
-import tools.jackson.module.kotlin.readValue
 import com.openbank.vop.infrastructure.client.PartyServiceClient
 import com.openbank.vop.infrastructure.client.PartySummary
 import io.restassured.RestAssured.given
@@ -21,6 +19,8 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 
 /**
  * Consumer-driven contract for hop 2 of the ADR-0171 §4 VoP name resolution: `GET

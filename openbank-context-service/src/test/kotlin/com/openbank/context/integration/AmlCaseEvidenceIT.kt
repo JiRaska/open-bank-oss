@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.context.infrastructure.AmlCaseEventDecoder
 import com.openbank.context.infrastructure.AmlCaseEvidenceConsumer
 import com.openbank.context.infrastructure.AmlCaseHistoryRepository
@@ -28,6 +27,7 @@ import org.eclipse.microprofile.reactive.messaging.Message
 import org.eclipse.microprofile.reactive.messaging.Metadata
 import org.hibernate.reactive.mutiny.Mutiny
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.sql.DriverManager
 import java.time.Instant
 import java.util.Optional

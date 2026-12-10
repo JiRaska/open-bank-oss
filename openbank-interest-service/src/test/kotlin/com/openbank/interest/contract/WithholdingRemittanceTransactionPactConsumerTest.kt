@@ -12,8 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.databind.cfg.DateTimeFeature
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.clients.transaction.api.TransactionsApi
 import com.openbank.clients.transaction.model.InitiateTransactionRequest
 import com.openbank.interest.infrastructure.client.TransactionServiceClient
@@ -22,6 +20,8 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -84,7 +84,6 @@ import java.util.UUID
 class WithholdingRemittanceTransactionPactConsumerTest {
 
     private val mapper = jacksonMapperBuilder()
-
         // Quarkus' mapper writes java.time as ISO strings; the bare test mapper would write an array.
         .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
 

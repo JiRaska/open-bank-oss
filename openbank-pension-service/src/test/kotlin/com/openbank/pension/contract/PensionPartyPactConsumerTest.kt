@@ -12,7 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.pension.application.onboarding.KycStatus
 import com.openbank.pension.infrastructure.identity.PartyDto
 import com.openbank.pension.infrastructure.identity.PartyKycMapping
@@ -24,6 +23,7 @@ import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Consumer contract: pension-service -> party-service `GET /api/v1/parties/{id}` (PartyKycPort and

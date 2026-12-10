@@ -12,9 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.module.kotlin.jacksonMapperBuilder
-import tools.jackson.module.kotlin.readValue
 import com.openbank.libs.domain.portfolio.PortfolioReportingClass
 import com.openbank.tax.application.port.out.ReturnDataUnavailableException
 import com.openbank.tax.domain.returns.Periodicity
@@ -33,6 +30,9 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import java.time.LocalDate
 import java.util.UUID
 
@@ -47,7 +47,10 @@ import java.util.UUID
 @PactTestFor(providerName = TaxReportingTreasuryPortfolioPactConsumerTest.PROVIDER, pactVersion = PactSpecVersion.V3)
 class TaxReportingTreasuryPortfolioPactConsumerTest {
 
-    private val mapper = jacksonMapperBuilder().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
+    private val mapper = jacksonMapperBuilder().configure(
+        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+        false,
+    ).build()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun portfolioPact(builder: PactDslWithProvider): RequestResponsePact = builder

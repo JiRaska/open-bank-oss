@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CapabilityCatalog
 import com.openbank.customeredge.infrastructure.rest.CustomerCapabilitiesResource
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 import java.util.Optional
 

@@ -4,7 +4,6 @@
 
 package com.openbank.kyc.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.CustomerScreeningService
 import com.openbank.kyc.application.KycCaseResult
 import com.openbank.kyc.application.KycService
@@ -20,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

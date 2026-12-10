@@ -93,10 +93,9 @@ internal object CatalogInterestProfileParser {
         require(it != null && it.isObject) { "$name must be an object" }
     }!!
 
-    private fun tools.jackson.databind.JsonNode.requiredText(name: String, path: String): String =
-        get(name)?.asText()
-            ?.takeIf { it.isNotBlank() }
-            ?: throw CatalogInterestProfileRejected("$path is required")
+    private fun tools.jackson.databind.JsonNode.requiredText(name: String, path: String): String = get(name)?.asText()
+        ?.takeIf { it.isNotBlank() }
+        ?: throw CatalogInterestProfileRejected("$path is required")
 
     private fun tools.jackson.databind.JsonNode.requiredDecimal(name: String, path: String): BigDecimal {
         val text = requiredText(name, path)

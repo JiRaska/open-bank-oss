@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.domain.catalog.catalogPrincipalKey
 import io.quarkus.test.common.QuarkusTestResource
@@ -21,6 +20,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.Base64
 import java.util.UUID
 import javax.sql.DataSource

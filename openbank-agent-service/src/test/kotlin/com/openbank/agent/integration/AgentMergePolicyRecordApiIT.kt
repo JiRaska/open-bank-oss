@@ -5,7 +5,6 @@
 
 package com.openbank.agent.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.domain.mergerecord.MergeAuthorization
 import com.openbank.agent.domain.mergerecord.MergeAuthorizationKind
 import com.openbank.agent.domain.mergerecord.MergeAuthorizationScope
@@ -19,6 +18,7 @@ import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import javax.sql.DataSource
 

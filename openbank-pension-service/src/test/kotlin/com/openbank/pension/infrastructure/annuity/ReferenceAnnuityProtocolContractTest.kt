@@ -4,7 +4,6 @@
 
 package com.openbank.pension.infrastructure.annuity
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.pension.application.annuity.AnnuityApplication
 import com.openbank.pension.application.annuity.AnnuityQuoteRequest
 import com.openbank.pension.application.annuity.PartnerCancellationReason
@@ -20,6 +19,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.net.InetSocketAddress
 import java.time.LocalDate

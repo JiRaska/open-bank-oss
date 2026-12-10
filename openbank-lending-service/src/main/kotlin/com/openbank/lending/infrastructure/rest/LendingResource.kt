@@ -4,7 +4,6 @@
 
 package com.openbank.lending.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.`in`.ApplyForLoanUseCase
 import com.openbank.lending.application.port.`in`.CollateralUseCase
 import com.openbank.lending.application.port.`in`.DisburseLoanUseCase
@@ -49,6 +48,7 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID

@@ -4,7 +4,6 @@
 
 package com.openbank.sca.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sca.application.port.`in`.InitiateScaCommand
 import com.openbank.sca.application.port.out.DeviceAssertionVerifier
@@ -29,6 +28,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.OffsetDateTime

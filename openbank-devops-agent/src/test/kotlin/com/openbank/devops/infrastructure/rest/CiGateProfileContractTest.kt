@@ -2,10 +2,6 @@
 
 package com.openbank.devops.infrastructure.rest
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.node.ArrayNode
-import tools.jackson.databind.node.ObjectNode
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.networknt.schema.InputFormat
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
@@ -14,6 +10,10 @@ import com.openbank.devops.domain.model.DeliveryEvidenceState
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class CiGateProfileContractTest {
     private val mapper = jacksonObjectMapper()

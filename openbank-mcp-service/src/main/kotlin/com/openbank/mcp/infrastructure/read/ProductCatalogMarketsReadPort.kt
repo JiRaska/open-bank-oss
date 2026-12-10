@@ -4,7 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.read
 
-import tools.jackson.databind.JsonNode
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.mcp.application.port.out.MarketsReadPort
 import io.quarkus.oidc.client.filter.OidcClientFilter
@@ -20,6 +19,7 @@ import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
 
 /**
  * product-catalog's passport-grant read surface. All three operations are reads downstream:

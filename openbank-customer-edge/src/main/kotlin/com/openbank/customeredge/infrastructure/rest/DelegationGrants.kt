@@ -4,10 +4,10 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * The one place the edge asks delegation-service "may this person do this to that" (ADR-0232).

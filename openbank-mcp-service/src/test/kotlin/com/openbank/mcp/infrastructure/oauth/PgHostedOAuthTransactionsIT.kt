@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.security.LocalAesGcmFieldProtector
 import com.openbank.mcp.DockerRequirement
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.AuthorizationRequest
@@ -26,6 +25,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.sql.DriverManager
 import java.time.Instant

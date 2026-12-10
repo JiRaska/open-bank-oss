@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerProfilesResource
 import com.openbank.customeredge.infrastructure.rest.PartyMergeResolver
@@ -14,6 +13,7 @@ import io.mockk.mockk
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 

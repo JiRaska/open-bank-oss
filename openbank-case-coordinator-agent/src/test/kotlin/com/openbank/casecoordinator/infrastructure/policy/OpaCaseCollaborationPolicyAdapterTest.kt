@@ -5,12 +5,12 @@
 
 package com.openbank.casecoordinator.infrastructure.policy
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyQuery
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicReference
 

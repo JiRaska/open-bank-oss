@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.chaos
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.libs.testing.mtls.ProductionListenerKeys
 import com.openbank.mcp.GatewayTls
@@ -44,6 +43,7 @@ import org.jose4j.jwt.NumericDate
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.Clock

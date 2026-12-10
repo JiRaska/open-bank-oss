@@ -4,14 +4,14 @@
 
 package com.openbank.swift.institution
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.swift.domain.institution.InstitutionTransferStatus
 import com.openbank.swift.domain.institution.InstitutionTransferStatusChanged
 import com.openbank.swift.domain.institution.ReleaseValidation
 import com.openbank.swift.domain.institution.ReleasedPaymentValidator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /**

@@ -4,8 +4,6 @@
 
 package com.openbank.document.infrastructure.kafka
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.AnnualFeeLine
 import com.openbank.document.application.port.`in`.AnnualFeeSummaryReadyCommand
 import com.openbank.document.application.port.`in`.AnnualStatementDeliveryUseCase
@@ -13,6 +11,8 @@ import com.openbank.libs.messaging.EventRetry
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.util.UUID
 

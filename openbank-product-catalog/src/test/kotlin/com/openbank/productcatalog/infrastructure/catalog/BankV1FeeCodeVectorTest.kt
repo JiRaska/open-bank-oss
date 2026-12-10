@@ -4,12 +4,12 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.productcatalog.domain.Fee
 import com.openbank.productcatalog.domain.ProductSeed
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMapping
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Pins the price-component code a v1 fee id maps to. billing-service recomputes this code in its

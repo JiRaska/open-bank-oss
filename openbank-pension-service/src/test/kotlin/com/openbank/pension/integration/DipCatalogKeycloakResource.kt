@@ -4,7 +4,6 @@
 
 package com.openbank.pension.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import org.testcontainers.containers.GenericContainer
@@ -12,6 +11,7 @@ import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.builder.Transferable
 import org.testcontainers.utility.DockerImageName
+import tools.jackson.databind.ObjectMapper
 import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient

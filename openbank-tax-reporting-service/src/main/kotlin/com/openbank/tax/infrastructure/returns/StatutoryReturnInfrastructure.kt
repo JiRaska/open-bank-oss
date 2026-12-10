@@ -4,8 +4,6 @@
 
 package com.openbank.tax.infrastructure.returns
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.tax.application.port.out.ReturnCatalogueSource
@@ -32,6 +30,8 @@ import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.LocalDate
 import java.util.Optional

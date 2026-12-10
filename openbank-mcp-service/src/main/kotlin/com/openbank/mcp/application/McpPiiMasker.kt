@@ -4,12 +4,12 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.application
 
+import com.openbank.libs.domain.money.CurrencyCode
+import jakarta.enterprise.context.ApplicationScoped
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.ObjectNode
 import tools.jackson.databind.node.TextNode
-import com.openbank.libs.domain.money.CurrencyCode
-import jakarta.enterprise.context.ApplicationScoped
 import java.math.BigDecimal
 import java.util.Locale
 

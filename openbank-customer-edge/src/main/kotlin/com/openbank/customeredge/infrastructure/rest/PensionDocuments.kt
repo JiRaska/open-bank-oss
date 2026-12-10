@@ -4,9 +4,9 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import tools.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest

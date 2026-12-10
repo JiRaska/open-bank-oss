@@ -4,13 +4,13 @@
 
 package com.openbank.party.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.party.application.port.`in`.MarketingConsentProjectionUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

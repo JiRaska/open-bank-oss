@@ -2,9 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import tools.jackson.core.JacksonException
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.oauth.HostedBankMcpUpstream.Reply
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.vertx.core.Future
@@ -27,6 +24,9 @@ import jakarta.ws.rs.core.Response.Status.OK
 import jakarta.ws.rs.core.Response.Status.UNAUTHORIZED
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withTimeoutOrNull
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.IOException
 import java.net.URI
 

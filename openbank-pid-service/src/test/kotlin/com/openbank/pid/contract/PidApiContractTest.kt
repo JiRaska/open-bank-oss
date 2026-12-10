@@ -4,8 +4,6 @@
 
 package com.openbank.pid.contract
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.dataformat.yaml.YAMLMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.agroal.api.AgroalDataSource
 import io.quarkus.arc.Arc
@@ -27,6 +25,8 @@ import jakarta.ws.rs.PUT
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.dataformat.yaml.YAMLMapper
 import java.io.File
 import java.lang.reflect.Method
 import java.net.URI

@@ -4,7 +4,6 @@
 
 package com.openbank.sca.infrastructure
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.sanitizeForLog
 import com.openbank.sca.application.port.out.NotificationSender
 import com.openbank.sca.application.port.out.OtpGenerator
@@ -18,6 +17,7 @@ import io.smallrye.reactive.messaging.kafka.Record
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
+import tools.jackson.databind.ObjectMapper
 import java.security.SecureRandom
 import java.util.UUID
 

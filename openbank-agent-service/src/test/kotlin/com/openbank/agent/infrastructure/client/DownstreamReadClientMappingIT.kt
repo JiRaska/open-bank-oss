@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.client
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.infrastructure.model.OpenAiCompatibleModelProviderBootTest
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.rest.client.reactive.QuarkusRestClientBuilder
@@ -18,6 +17,7 @@ import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder

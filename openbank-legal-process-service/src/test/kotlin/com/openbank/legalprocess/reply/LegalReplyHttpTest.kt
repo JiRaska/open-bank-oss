@@ -4,8 +4,6 @@
 
 package com.openbank.legalprocess.reply
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.legalprocess.LegalDeliveryOutcome
 import com.openbank.legalprocess.LegalInboxDatabase
 import com.openbank.legalprocess.PostgresLegalDeliveryInbox
@@ -27,6 +25,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

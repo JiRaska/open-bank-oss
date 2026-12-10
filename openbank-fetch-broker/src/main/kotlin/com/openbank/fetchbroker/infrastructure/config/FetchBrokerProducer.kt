@@ -5,7 +5,6 @@
 
 package com.openbank.fetchbroker.infrastructure.config
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.fetchbroker.application.FetchCollaborators
 import com.openbank.fetchbroker.application.HostRateLimiter
 import com.openbank.fetchbroker.application.WebFetchService
@@ -21,6 +20,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Produces
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.Optional
 

@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.onboarding
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.KeycloakAdminClient
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
@@ -17,6 +16,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 
 /** Named so detekt's TooGenericExceptionThrown does not fire at the throw site. */
 private class UpstreamDown : RuntimeException("connection refused")

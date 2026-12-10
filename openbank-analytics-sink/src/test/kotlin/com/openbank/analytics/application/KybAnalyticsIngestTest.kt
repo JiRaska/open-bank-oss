@@ -4,11 +4,11 @@
 
 package com.openbank.analytics.application
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.analytics.DataCategory
 import com.openbank.libs.analytics.RetentionPolicies
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /**

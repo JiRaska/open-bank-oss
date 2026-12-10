@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.productcatalog.application.CatalogConflictException
 import com.openbank.productcatalog.application.CatalogForbiddenException
@@ -31,6 +30,7 @@ import io.vertx.core.json.JsonObject
 import jakarta.enterprise.context.ApplicationScoped
 import org.hibernate.LockMode
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

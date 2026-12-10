@@ -4,13 +4,13 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.mcp
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.node.NullNode
 import com.openbank.mcp.application.port.out.McpMetricsPort
 import com.openbank.mcp.application.protocol.McpError
 import com.openbank.mcp.application.protocol.McpErrorCode
 import com.openbank.mcp.application.protocol.McpResponse
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.NullNode
 
 /** Revision-dependent responses kept out of [McpEndpoint] (#16629). */
 object McpProtocolResponses {

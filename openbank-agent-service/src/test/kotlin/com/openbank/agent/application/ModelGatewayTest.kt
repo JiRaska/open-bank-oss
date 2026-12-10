@@ -5,7 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.application.port.out.ModelProvider
 import com.openbank.agent.domain.model.ChatMessage
 import com.openbank.agent.domain.model.ChatRole
@@ -27,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.Optional
 
 class ModelGatewayTest {

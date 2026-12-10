@@ -4,7 +4,6 @@
 
 package com.openbank.swift.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.`in`.SendSwiftCommand
@@ -22,6 +21,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

@@ -4,8 +4,6 @@
 
 package com.openbank.productcatalog
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.node.ObjectNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CompatibilityBackfill
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
@@ -22,6 +20,8 @@ import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.security.Principal
 import java.sql.SQLException
 import java.util.UUID

@@ -4,8 +4,6 @@
 
 package com.openbank.document.infrastructure.persistence.mapper
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.document.domain.model.CeremonyStatus
 import com.openbank.document.domain.model.Document
 import com.openbank.document.domain.model.DocumentStatus
@@ -18,6 +16,8 @@ import com.openbank.document.domain.model.TemplateEngine
 import com.openbank.document.domain.model.TemplateStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit

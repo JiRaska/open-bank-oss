@@ -4,12 +4,12 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.application.port.out.BusinessSigningPort
 import com.openbank.customeredge.application.port.out.SigningReply
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

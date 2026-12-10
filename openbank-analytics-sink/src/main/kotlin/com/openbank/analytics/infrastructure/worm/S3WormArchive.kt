@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.worm
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.IntegrityAnchor
 import com.openbank.analytics.application.port.out.WormArchive
 import io.quarkus.arc.properties.IfBuildProperty
@@ -16,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

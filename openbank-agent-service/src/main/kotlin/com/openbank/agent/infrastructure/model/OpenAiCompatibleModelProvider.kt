@@ -5,10 +5,6 @@
 
 package com.openbank.agent.infrastructure.model
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.node.ArrayNode
-import tools.jackson.databind.node.ObjectNode
 import com.openbank.agent.application.port.out.ModelProvider
 import com.openbank.agent.domain.model.ChatRole
 import com.openbank.agent.domain.model.ModelDescriptor
@@ -23,6 +19,9 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.ConfigProvider
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

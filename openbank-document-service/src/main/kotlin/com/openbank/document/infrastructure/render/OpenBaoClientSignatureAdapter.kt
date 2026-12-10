@@ -4,7 +4,6 @@
 
 package com.openbank.document.infrastructure.render
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.out.ClientSignatureIssuerPort
 import com.openbank.document.application.port.out.PartyLookupPort
 import com.openbank.document.application.port.out.SignedDocumentRef
@@ -18,6 +17,7 @@ import org.bouncycastle.openssl.PEMParser
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.io.StringReader
 import java.net.URI
 import java.net.http.HttpClient

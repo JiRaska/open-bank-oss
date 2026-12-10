@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.delegation.contract
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.delegation.domain.model.McpOperatorReasonCode
 import com.openbank.delegation.infrastructure.rest.McpOperatorResource
 import jakarta.ws.rs.GET
@@ -10,6 +8,8 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 /**
  * ADR-0384 D4: the published operator contract and the served resource are the same set of
@@ -40,7 +40,9 @@ class McpOperatorOpenApiTest {
 
     @Test
     fun `the published reason codes are exactly the closed domain set`() {
-        val published = spec["components"]["schemas"]["McpOperatorReasonCode"]["enum"].values().map { it.asText() }.toSet()
+        val published = spec["components"]["schemas"]["McpOperatorReasonCode"]["enum"].values().map {
+            it.asText()
+        }.toSet()
         assertThat(published).isEqualTo(McpOperatorReasonCode.entries.map { it.name }.toSet())
     }
 

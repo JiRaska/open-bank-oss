@@ -5,11 +5,11 @@
 
 package com.openbank.regwatcher.infrastructure.register
 
+import com.openbank.regwatcher.application.port.ObligationRegisterPort
+import com.openbank.regwatcher.domain.Obligation
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.dataformat.yaml.YAMLFactory
-import com.openbank.regwatcher.application.port.ObligationRegisterPort
-import com.openbank.regwatcher.domain.Obligation
 
 /**
  * The obligations register as packaged at build time (build.gradle.kts copies

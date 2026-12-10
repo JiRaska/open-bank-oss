@@ -4,10 +4,10 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import tools.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.decimalString
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.int
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID

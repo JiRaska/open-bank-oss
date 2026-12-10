@@ -4,8 +4,6 @@
 
 package com.openbank.document.infrastructure.persistence.mapper
 
-import tools.jackson.core.type.TypeReference
-import tools.jackson.databind.ObjectMapper
 import com.openbank.document.domain.model.Document
 import com.openbank.document.domain.model.DocumentTemplate
 import com.openbank.document.domain.model.SignatureCeremony
@@ -13,6 +11,8 @@ import com.openbank.document.domain.model.Signer
 import com.openbank.document.infrastructure.persistence.entity.DocumentEntity
 import com.openbank.document.infrastructure.persistence.entity.DocumentTemplateEntity
 import com.openbank.document.infrastructure.persistence.entity.SignatureCeremonyEntity
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 
 fun DocumentTemplateEntity.toDomain() = DocumentTemplate(
     id = id,

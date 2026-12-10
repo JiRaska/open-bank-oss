@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.worm
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.IntegrityAnchor
 import com.openbank.analytics.application.port.out.WormArchive
 import com.openbank.analytics.infrastructure.clickhouse.ClickHouseClient
@@ -15,6 +14,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset

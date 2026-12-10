@@ -4,7 +4,6 @@
 
 package com.openbank.tax.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.tax.application.usecase.IncomeCreditService
@@ -21,6 +20,7 @@ import org.apache.kafka.common.header.internals.RecordHeader
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Instant

@@ -4,8 +4,6 @@
 
 package com.openbank.sanctions.infrastructure.persistence.repository
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
-import tools.jackson.module.kotlin.readValue
 import com.openbank.sanctions.application.port.out.MonitoredSubjectCandidate
 import com.openbank.sanctions.application.port.out.MonitoredSubjectRepository
 import com.openbank.sanctions.application.port.out.MonitoredSubjectUpsert
@@ -18,6 +16,8 @@ import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Duration
 import java.time.ZoneOffset
 import java.util.UUID

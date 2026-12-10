@@ -4,7 +4,6 @@
 
 package com.openbank.sca.infrastructure
 
-import tools.jackson.databind.ObjectMapper
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
@@ -15,6 +14,7 @@ import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 import java.util.logging.Handler
 import java.util.logging.Level

@@ -4,8 +4,6 @@
 
 package com.openbank.pid.infrastructure.crypto
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.PidPresentationVerifierPort
 import com.openbank.pid.application.port.out.PidVerificationException
 import com.openbank.pid.domain.model.PidClaims
@@ -19,6 +17,8 @@ import org.jose4j.jwk.JsonWebKeySet
 import org.jose4j.jwk.PublicJsonWebKey
 import org.jose4j.jws.AlgorithmIdentifiers
 import org.jose4j.jws.JsonWebSignature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant

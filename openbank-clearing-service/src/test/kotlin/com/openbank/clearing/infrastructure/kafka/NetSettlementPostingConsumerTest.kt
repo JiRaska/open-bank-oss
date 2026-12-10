@@ -4,7 +4,6 @@
 
 package com.openbank.clearing.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.clearing.application.port.out.ClearingLedgerPostingPort
 import com.openbank.clearing.application.port.out.NetSettlementPosting
 import io.mockk.every
@@ -17,6 +16,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * ADR-0281: the consumer must post ONLY `net_settlement.post` commands (every other event on the

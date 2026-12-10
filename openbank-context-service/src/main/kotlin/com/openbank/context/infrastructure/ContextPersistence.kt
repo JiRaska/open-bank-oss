@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.infrastructure
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.context.application.CaseAssignmentPort
 import com.openbank.context.application.ContextDisclosureAudit
 import com.openbank.context.application.ContextGraphPort
@@ -22,6 +21,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit

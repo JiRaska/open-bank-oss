@@ -4,10 +4,10 @@
 
 package com.openbank.productcatalog.contract
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.time.OffsetDateTime
 import java.util.UUID

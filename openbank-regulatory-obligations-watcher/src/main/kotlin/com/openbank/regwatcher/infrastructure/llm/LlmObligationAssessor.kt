@@ -5,8 +5,6 @@
 
 package com.openbank.regwatcher.infrastructure.llm
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.llm.LlmGatewayPort
 import com.openbank.regwatcher.application.port.Assessment
 import com.openbank.regwatcher.application.port.ObligationAssessorPort
@@ -14,6 +12,8 @@ import com.openbank.regwatcher.domain.Obligation
 import com.openbank.regwatcher.domain.SourceFetch
 import com.openbank.regwatcher.domain.sha256Hex
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.SecureRandom
 
 /**

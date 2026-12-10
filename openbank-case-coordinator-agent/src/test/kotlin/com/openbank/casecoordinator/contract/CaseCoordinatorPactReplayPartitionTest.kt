@@ -6,10 +6,10 @@
 package com.openbank.casecoordinator.contract
 
 import au.com.dius.pact.provider.junitsupport.loader.PactFilter
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /**

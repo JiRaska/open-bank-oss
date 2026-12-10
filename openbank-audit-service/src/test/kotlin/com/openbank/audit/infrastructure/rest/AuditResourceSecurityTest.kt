@@ -4,12 +4,12 @@
 
 package com.openbank.audit.infrastructure.rest
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.authz.Authorize
 import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 
 /**

@@ -4,7 +4,6 @@
 
 package com.openbank.cardprocessing.usecase
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.cardprocessing.application.port.`in`.OpenDisputeCommand
 import com.openbank.cardprocessing.application.port.`in`.RefreshDisputeCommand
 import com.openbank.cardprocessing.application.port.`in`.SubmitEvidenceCommand
@@ -44,6 +43,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

@@ -4,10 +4,10 @@
 
 package com.openbank.party.domain.model
 
-import tools.jackson.databind.cfg.DateTimeFeature
 import com.openbank.libs.testing.audit.AuditEventTime
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.cfg.DateTimeFeature
 import java.time.Instant
 import java.util.UUID
 
@@ -41,7 +41,9 @@ class PartyEventEnvelopeContractTest {
     // number just as much as of the ISO-8601 string, so the assertion could not fail either way.
     // `PartyChangeMaterialityContractTest` in this same package already had the correct mapper and
     // says why; this is the copy that drifted.
-    private val mapper = tools.jackson.databind.json.JsonMapper.builder().disable(tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().disable(
+        tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS,
+    ).build()
 
     private val at = Instant.parse("2026-06-11T08:00:00Z")
 

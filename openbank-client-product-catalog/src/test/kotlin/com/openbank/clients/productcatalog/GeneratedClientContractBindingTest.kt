@@ -4,10 +4,6 @@
 
 package com.openbank.clients.productcatalog
 
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.clients.productcatalog.api.CatalogEventsApi
 import com.openbank.clients.productcatalog.api.CatalogV2Api
 import com.openbank.clients.productcatalog.model.CatalogEventPage
@@ -18,6 +14,10 @@ import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.io.File
 import java.lang.reflect.Method
 
@@ -33,7 +33,6 @@ import java.lang.reflect.Method
 class GeneratedClientContractBindingTest {
 
     private val mapper: ObjectMapper = jacksonMapperBuilder()
-
         // Strict on purpose: the generated DTOs must cover the recorded bodies field for field.
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 

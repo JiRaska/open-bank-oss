@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.client
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.McpToolRegistry
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +12,7 @@ import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * The transport half of the MCP read tools (ADR-0002 hexagonal): the adapter behind

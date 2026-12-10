@@ -4,8 +4,6 @@
 
 package com.openbank.wealth.application
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.wealth.application.port.`in`.DeclareHoldingCommand
 import com.openbank.wealth.application.port.`in`.RevalueHoldingCommand
 import com.openbank.wealth.application.port.out.DeclaredHoldingRepository
@@ -26,6 +24,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

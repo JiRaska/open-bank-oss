@@ -2,7 +2,6 @@
 
 package com.openbank.devops.infrastructure.persistence
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.DeliveryHistoryRepository
 import com.openbank.devops.domain.model.DeliveryObservation
 import com.openbank.devops.domain.model.DeliveryOverview
@@ -11,6 +10,7 @@ import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.future.await
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 
 @ApplicationScoped

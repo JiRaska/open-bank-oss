@@ -4,7 +4,6 @@
 
 package com.openbank.billing.infrastructure.outbox
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
 import com.openbank.billing.application.port.out.FeeRebillPort
 import com.openbank.billing.application.port.out.LedgerPostingPort
@@ -24,6 +23,7 @@ import jakarta.ws.rs.WebApplicationException
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * The billing outbox's [OutboxEventPublisher]: unlike Kafka-publishing services (interest,

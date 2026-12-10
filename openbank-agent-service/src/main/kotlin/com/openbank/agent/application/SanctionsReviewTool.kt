@@ -5,12 +5,12 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.SanctionsReviewPort
 import com.openbank.agent.domain.ToolDefinition
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * `sanctions_review_check` (capability `sanctions.review.maker`): the agent submits a sanctions

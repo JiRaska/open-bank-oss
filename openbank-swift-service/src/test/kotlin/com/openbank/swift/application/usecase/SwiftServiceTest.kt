@@ -4,7 +4,6 @@
 
 package com.openbank.swift.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.fincrime.AmlCaseSeverity
 import com.openbank.libs.fincrime.ScreeningMatchStatus
@@ -39,6 +38,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

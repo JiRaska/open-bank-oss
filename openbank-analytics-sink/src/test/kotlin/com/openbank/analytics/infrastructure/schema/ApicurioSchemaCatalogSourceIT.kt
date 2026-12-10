@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.schema
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.infrastructure.support.KGenericContainer
 import com.openbank.libs.analytics.SchemaKey
 import org.assertj.core.api.Assertions.assertThat
@@ -14,6 +13,7 @@ import org.junit.jupiter.api.Test
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

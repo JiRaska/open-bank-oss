@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.pid.infrastructure.openid4vci.CredentialIssuerService
 import com.openbank.pid.infrastructure.openid4vci.CredentialOfferStore
@@ -30,6 +29,7 @@ import org.jose4j.jwa.AlgorithmConstraints.ConstraintType
 import org.jose4j.jwk.PublicJsonWebKey
 import org.jose4j.jws.AlgorithmIdentifiers
 import org.jose4j.jws.JsonWebSignature
+import tools.jackson.databind.ObjectMapper
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom

@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import tools.jackson.databind.JsonNode
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
 import com.openbank.productcatalog.domain.catalog.CatalogSchema
@@ -14,6 +13,7 @@ import com.openbank.productcatalog.domain.catalog.SchemaRef
 import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
 import java.util.concurrent.ConcurrentHashMap
 
 @ApplicationScoped

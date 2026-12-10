@@ -3,11 +3,11 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.infrastructure.tool
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.copilot.application.port.out.CopilotTool
 import com.openbank.copilot.application.port.out.ToolResult
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * ADR-0190 theme designer — the model designs the customer's app appearance WITHIN the ThemeSpec

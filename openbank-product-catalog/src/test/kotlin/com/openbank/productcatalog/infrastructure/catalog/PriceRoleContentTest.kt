@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.domain.catalog.CatalogValue
 import com.openbank.productcatalog.domain.catalog.LocalizedText
 import com.openbank.productcatalog.domain.catalog.PriceCadence
@@ -15,6 +14,7 @@ import com.openbank.productcatalog.domain.catalog.RevisionContent
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 
 /**

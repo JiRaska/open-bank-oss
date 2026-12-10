@@ -4,7 +4,6 @@
 
 package com.openbank.party.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.party.application.port.out.PartyMandateRepository
 import com.openbank.party.application.port.out.PartyOutboxRepository
@@ -19,6 +18,7 @@ import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /** Mandate row + `party_outbox` event in one transaction, same discipline as the party aggregate (#4007). */

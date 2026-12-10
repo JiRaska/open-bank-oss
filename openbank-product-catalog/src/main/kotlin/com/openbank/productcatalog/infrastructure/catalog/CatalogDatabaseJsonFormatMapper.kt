@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import tools.jackson.databind.ObjectMapper
 import io.quarkus.hibernate.orm.JsonFormat
 import io.quarkus.hibernate.orm.PersistenceUnitExtension
 import io.vertx.core.json.JsonObject
@@ -13,6 +12,7 @@ import org.hibernate.type.descriptor.WrapperOptions
 import org.hibernate.type.descriptor.java.JavaType
 import org.hibernate.type.format.FormatMapper
 import org.hibernate.type.format.jackson.JacksonJsonFormatMapper
+import tools.jackson.databind.ObjectMapper
 
 /** Reactive Hibernate receives JSONB as Vert.x objects; keep that adapter explicit and lossless. */
 @Singleton

@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.contract
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.productrevision.HmacIrSigner
@@ -31,6 +30,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 import javax.sql.DataSource
 

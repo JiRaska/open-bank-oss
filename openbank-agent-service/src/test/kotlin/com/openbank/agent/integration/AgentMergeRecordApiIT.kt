@@ -5,7 +5,6 @@
 
 package com.openbank.agent.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.`in`.MergeRecordCommand
 import com.openbank.agent.application.port.`in`.RecordMergeUseCase
 import com.openbank.agent.domain.mergerecord.MergeActorType
@@ -29,6 +28,7 @@ import org.hamcrest.Matchers.anyOf
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.`is`
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.sql.SQLException
 import java.time.Instant
 import java.util.UUID

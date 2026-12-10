@@ -4,7 +4,6 @@
 
 package com.openbank.document.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.out.CeremonyRepositoryPort
 import com.openbank.document.application.port.out.DuplicateCeremonyException
 import com.openbank.document.domain.model.SignatureCeremony
@@ -19,6 +18,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.OptimisticLockException
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 @ApplicationScoped

@@ -12,13 +12,13 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.interest.infrastructure.client.PartyAmlProfileClientResponse
 import com.openbank.interest.infrastructure.client.PartyDetailClientResponse
 import com.openbank.interest.infrastructure.client.PartyServiceClient
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

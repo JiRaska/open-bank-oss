@@ -3,7 +3,6 @@
 
 package com.openbank.lending.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.CzCreditPolicyCommand
 import com.openbank.lending.application.usecase.CzCreditPolicyActivationService
 import com.openbank.lending.application.usecase.CzCreditPolicyCommandView
@@ -30,6 +29,7 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.hibernate.exception.ConstraintViolationException
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.util.UUID
 

@@ -4,11 +4,11 @@
 
 package com.openbank.tax.infrastructure.returns
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.tax.domain.returns.Periodicity
 import com.openbank.tax.domain.returns.ReturnScope
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Pins the shipped CZ pension catalogue to the obligations VERIFIED in

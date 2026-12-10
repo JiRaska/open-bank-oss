@@ -4,7 +4,6 @@
 
 package com.openbank.sca.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.sca.application.port.`in`.ConsumeScaCommand
@@ -45,6 +44,7 @@ import com.openbank.sca.domain.model.dynamicLinkingPayload
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.util.UUID

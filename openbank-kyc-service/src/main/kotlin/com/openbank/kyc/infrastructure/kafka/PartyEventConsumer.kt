@@ -4,8 +4,6 @@
 
 package com.openbank.kyc.infrastructure.kafka
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.CustomerScreeningService
 import com.openbank.kyc.application.KycService
 import com.openbank.kyc.application.port.out.KycCaseRepository
@@ -15,6 +13,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 

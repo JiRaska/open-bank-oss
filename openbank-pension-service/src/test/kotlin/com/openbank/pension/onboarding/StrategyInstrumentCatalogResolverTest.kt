@@ -4,8 +4,6 @@
 
 package com.openbank.pension.onboarding
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.domain.questionnaire.StrategyInstrumentMapping
 import com.openbank.pension.infrastructure.catalog.StrategyCatalogRead
@@ -15,6 +13,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID

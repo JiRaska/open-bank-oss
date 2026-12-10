@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.CredentialIssuerService
 import jakarta.annotation.security.PermitAll
 import jakarta.ws.rs.GET
@@ -14,6 +13,7 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import tools.jackson.databind.ObjectMapper
 
 /**
  * OpenID4VCI issuer metadata (eIDAS 2.0, ADR-0094). Served at the spec-mandated well-known root path

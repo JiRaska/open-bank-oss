@@ -4,13 +4,13 @@
 
 package com.openbank.analytics.infrastructure.sink
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.analytics.AnalyticsEnvelope
 import com.openbank.libs.analytics.AnalyticsIntegrity
 import com.openbank.libs.analytics.IngestSource
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.Optional
 import java.util.UUID

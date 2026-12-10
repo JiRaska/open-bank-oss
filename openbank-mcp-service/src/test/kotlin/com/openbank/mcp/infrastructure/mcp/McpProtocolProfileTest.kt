@@ -2,12 +2,12 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.mcp
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.mcp.infrastructure.mcp.McpProtocolProfile.LEGACY
 import com.openbank.mcp.infrastructure.mcp.McpProtocolProfile.Resolution
 import com.openbank.mcp.infrastructure.mcp.McpProtocolProfile.STATELESS
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.Optional
 
 /** #16629: how a request's protocol revision is chosen, and the transport guard beside it. */

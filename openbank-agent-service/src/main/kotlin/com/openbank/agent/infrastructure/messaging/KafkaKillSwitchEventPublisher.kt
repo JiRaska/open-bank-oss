@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.messaging
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.KillSwitchEvent
 import com.openbank.agent.application.port.out.KillSwitchEventPublisher
 import io.smallrye.reactive.messaging.kafka.Record
@@ -14,6 +13,7 @@ import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Kafka adapter for [KillSwitchEventPublisher].

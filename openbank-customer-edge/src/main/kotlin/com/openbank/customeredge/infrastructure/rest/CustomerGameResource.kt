@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.customeredge.infrastructure.rest
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import io.smallrye.common.annotation.Blocking
 import jakarta.annotation.security.RolesAllowed
@@ -16,6 +14,8 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /** Party comes only from the verified customer identity. Beta is a presentation hint, not an entitlement. */
 @Path("/customer/v1/game/levels")

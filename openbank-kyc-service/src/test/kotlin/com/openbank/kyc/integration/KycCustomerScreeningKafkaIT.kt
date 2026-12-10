@@ -4,7 +4,6 @@
 
 package com.openbank.kyc.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.KycService
 import com.openbank.kyc.it.KycKafkaTestResource
 import com.sun.net.httpserver.HttpServer
@@ -23,6 +22,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.time.Duration
 import java.util.UUID

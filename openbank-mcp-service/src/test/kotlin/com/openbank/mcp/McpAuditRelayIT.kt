@@ -2,8 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import tools.jackson.core.type.TypeReference
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.audit.AuditChain
 import com.openbank.libs.audit.HashLinkedOutboxAuditEventPublisher
 import com.openbank.libs.synthetic.SyntheticTaint
@@ -26,6 +24,8 @@ import org.apache.kafka.common.serialization.StringDeserializer
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.Test
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.UUID
 import javax.sql.DataSource

@@ -4,7 +4,6 @@
 
 package com.openbank.tax.infrastructure.returns
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.tax.application.port.out.CompanyPortfolio
 import com.openbank.tax.application.port.out.CompanyPortfolioPosition
 import com.openbank.tax.application.port.out.PortfolioQuantityBasis
@@ -18,6 +17,7 @@ import com.openbank.tax.infrastructure.returns.pension.TreasurySourceStatementDt
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 

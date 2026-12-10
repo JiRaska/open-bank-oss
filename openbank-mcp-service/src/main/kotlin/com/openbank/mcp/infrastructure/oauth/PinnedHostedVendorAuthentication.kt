@@ -2,8 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.DpopReplayStore
 import com.openbank.libs.security.ReplayClaim
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.TokenAuthentication
@@ -11,6 +9,8 @@ import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import org.jose4j.jwa.AlgorithmConstraints
 import org.jose4j.jwk.JsonWebKeySet
 import org.jose4j.jws.JsonWebSignature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.security.interfaces.RSAPublicKey
 import java.time.Clock

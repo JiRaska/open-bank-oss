@@ -4,8 +4,6 @@
 
 package com.openbank.risk.integration
 
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.JsonNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.out.TreasuryDealBook
 import com.openbank.risk.application.port.out.TreasuryDealEvent
@@ -21,6 +19,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowableOfType
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -41,7 +41,9 @@ class RiskValuationApiIT {
     @Inject
     lateinit var book: TreasuryDealBook
 
-    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
     private val asOf = "2025-03-14"
     private val irsDeal = UUID.randomUUID()
     private val legacyDeal = UUID.randomUUID()

@@ -3,8 +3,6 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.application
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.copilot.application.port.out.ProposalResult
 import com.openbank.copilot.application.port.out.ToolResult
 import com.openbank.copilot.domain.AI_DISCLOSURE
@@ -25,6 +23,8 @@ import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 
 class CopilotChatServiceTest {

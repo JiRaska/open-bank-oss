@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.model
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.ModelProvider
 import com.openbank.agent.domain.model.ChatRole
 import com.openbank.agent.domain.model.ModelDescriptor
@@ -16,6 +15,7 @@ import com.openbank.agent.domain.model.StopReason
 import com.openbank.agent.domain.model.ToolInvocation
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.openid4vp
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.EudiIssuerKey
 import org.assertj.core.api.Assertions.assertThat
 import org.jose4j.jwk.EcJwkGenerator
@@ -12,6 +11,7 @@ import org.jose4j.jwk.JsonWebKey
 import org.jose4j.jws.JsonWebSignature
 import org.jose4j.keys.EllipticCurves
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.time.Clock

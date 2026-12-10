@@ -4,8 +4,6 @@
 
 package com.openbank.clients.account
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.model.AccountResponse
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every
@@ -24,6 +22,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.InputStream
 import java.lang.reflect.Type
 import java.net.InetSocketAddress

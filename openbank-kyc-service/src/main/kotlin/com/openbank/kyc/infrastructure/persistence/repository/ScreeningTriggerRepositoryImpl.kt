@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.kyc.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.port.out.KycOutboxRepository
 import com.openbank.kyc.application.port.out.ScreeningTriggerBacklog
 import com.openbank.kyc.application.port.out.ScreeningTriggerRepository
@@ -19,6 +18,7 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

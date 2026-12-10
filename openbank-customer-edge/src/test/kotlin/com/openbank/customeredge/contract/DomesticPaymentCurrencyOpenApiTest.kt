@@ -4,10 +4,10 @@
 
 package com.openbank.customeredge.contract
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.dataformat.yaml.YAMLFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 class DomesticPaymentCurrencyOpenApiTest {
     private val contract = ObjectMapper(YAMLFactory())

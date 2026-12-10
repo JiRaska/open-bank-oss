@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.integration
 
-import tools.jackson.databind.ObjectMapper
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -20,6 +19,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 private const val BATCH_HUMAN = "11111111-1111-4111-8111-111111111111"
 private const val BATCH_COMPANY = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"

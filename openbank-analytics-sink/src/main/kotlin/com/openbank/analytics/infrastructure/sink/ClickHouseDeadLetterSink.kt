@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.sink
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.DeadLetterRecord
 import com.openbank.analytics.application.port.out.DeadLetterSink
 import com.openbank.analytics.infrastructure.clickhouse.ClickHouseClient
@@ -13,6 +12,7 @@ import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
+import tools.jackson.databind.ObjectMapper
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 

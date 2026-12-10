@@ -3,12 +3,12 @@
 
 package com.openbank.ledger.fixtures
 
-import tools.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.file.Files

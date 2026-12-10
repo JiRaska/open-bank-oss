@@ -4,8 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.rest
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
@@ -48,6 +46,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.core.EntityTag
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.jwt.JsonWebToken
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

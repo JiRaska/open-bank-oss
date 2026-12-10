@@ -4,7 +4,6 @@
 
 package com.openbank.clearing.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.clearing.application.port.out.ClearingEventPublisher
 import com.openbank.clearing.application.port.out.ClearingOutboxRepository
 import com.openbank.clearing.domain.model.ClearingBatch
@@ -14,6 +13,7 @@ import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 @ApplicationScoped

@@ -3,7 +3,6 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.infrastructure.tool
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.copilot.infrastructure.client.CustomerEdgeRestClient
 import com.openbank.copilot.infrastructure.client.StatementDto
 import io.mockk.every
@@ -12,6 +11,7 @@ import io.smallrye.mutiny.Uni
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.util.UUID
 

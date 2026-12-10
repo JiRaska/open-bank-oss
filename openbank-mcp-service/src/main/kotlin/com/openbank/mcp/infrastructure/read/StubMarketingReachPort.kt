@@ -4,10 +4,10 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.read
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.mcp.application.port.out.MarketingReachPort
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * PHASE 1 deterministic stub behind [MarketingReachPort] (ADR-0209 D5), the last remaining phase-1 stub in this service.

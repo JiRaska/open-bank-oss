@@ -3,7 +3,6 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.infrastructure.tool
 
-import tools.jackson.databind.JsonNode
 import com.openbank.copilot.application.port.out.ActionProposalTool
 import com.openbank.copilot.application.port.out.ProposalResult
 import com.openbank.copilot.domain.ActionKind
@@ -11,6 +10,7 @@ import com.openbank.copilot.domain.ActionProposal
 import com.openbank.libs.domain.account.Iban
 import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.util.UUID
 

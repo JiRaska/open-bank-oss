@@ -5,7 +5,6 @@
 
 package com.openbank.copilot.infrastructure.model
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.copilot.domain.model.ChatMessage
 import com.openbank.copilot.domain.model.ChatRole
 import com.openbank.copilot.domain.model.ModelDescriptor
@@ -16,6 +15,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream

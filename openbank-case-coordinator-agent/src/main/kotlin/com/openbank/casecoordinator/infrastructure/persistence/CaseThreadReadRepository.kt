@@ -5,13 +5,13 @@
 
 package com.openbank.casecoordinator.infrastructure.persistence
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.readValue
 import com.openbank.casecoordinator.domain.model.CaseRow
 import com.openbank.casecoordinator.domain.model.CaseSignalEvidenceRow
 import com.openbank.casecoordinator.domain.model.ContributionRow
 import com.openbank.casecoordinator.domain.model.ProposalEventRow
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.util.UUID

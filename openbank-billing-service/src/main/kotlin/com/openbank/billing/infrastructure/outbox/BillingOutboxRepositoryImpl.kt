@@ -5,7 +5,6 @@
 package com.openbank.billing.infrastructure.outbox
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
 import com.openbank.billing.infrastructure.persistence.entity.BillingOutboxEntity
 import com.openbank.libs.persistence.outbox.OutboxEntry
@@ -21,6 +20,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant

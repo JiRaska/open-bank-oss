@@ -4,7 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.copilot.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.copilot.application.port.out.ConversationStore
 import com.openbank.copilot.infrastructure.observability.CopilotMetricsAdapter
 import io.mockk.coEvery
@@ -16,6 +15,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 import java.util.logging.Handler
 import java.util.logging.Level

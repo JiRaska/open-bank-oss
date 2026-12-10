@@ -5,10 +5,6 @@
 
 package com.openbank.copilot.evals
 
-import tools.jackson.module.kotlin.jacksonMapperBuilder
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.SerializationFeature
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.copilot.application.CopilotPolicyGate
 import com.openbank.copilot.application.port.out.ProposalResult
 import com.openbank.copilot.application.port.out.ToolPolicyDecision
@@ -18,6 +14,10 @@ import com.openbank.copilot.infrastructure.tool.PaymentProposalTool
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import kotlinx.coroutines.runBlocking
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 

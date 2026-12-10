@@ -4,7 +4,6 @@
 
 package com.openbank.document.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.IssueOnboardingDocumentCommand
 import com.openbank.document.application.port.`in`.OnboardingDocumentUseCase
 import io.mockk.coEvery
@@ -13,6 +12,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /** Named so detekt's TooGenericExceptionThrown does not fire at the throw site. */

@@ -4,9 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.webauthn
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.dataformat.yaml.YAMLFactory
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
@@ -16,6 +13,9 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.util.Optional
 
@@ -40,7 +40,11 @@ class McpNativeConnectResourceTest {
         assertThat(json["requestRef"].asText()).isEqualTo(REQUEST)
         val expected = openApi().path("paths").path("/mcp/connect-requests-v2/native-handoff/claim").path("post")
             .path("responses").path("200").path("content").path("application/json").path("schema").path("required")
-        assertThat(expected.map { it.asText() }).containsExactlyElementsOf(json.properties().map { it.key }.asSequence().toList())
+        assertThat(
+            expected.map {
+                it.asText()
+            },
+        ).containsExactlyElementsOf(json.properties().map { it.key }.asSequence().toList())
     }
 
     @Test

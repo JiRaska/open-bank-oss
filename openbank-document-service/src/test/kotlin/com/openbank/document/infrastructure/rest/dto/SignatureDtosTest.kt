@@ -4,7 +4,6 @@
 
 package com.openbank.document.infrastructure.rest.dto
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.document.domain.model.CeremonyStatus
 import com.openbank.document.domain.model.SignatureCeremony
 import com.openbank.document.domain.model.SignatureLevel
@@ -13,6 +12,7 @@ import com.openbank.document.domain.model.SignerStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 

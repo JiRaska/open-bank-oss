@@ -4,8 +4,6 @@
 
 package com.openbank.risk.infrastructure.persistence
 
-import tools.jackson.core.type.TypeReference
-import tools.jackson.databind.ObjectMapper
 import com.openbank.risk.application.port.out.TreasuryCashFlowStore
 import com.openbank.risk.domain.valuation.StoredFlowSet
 import com.openbank.risk.infrastructure.finance.CashFlowDto
@@ -14,6 +12,8 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

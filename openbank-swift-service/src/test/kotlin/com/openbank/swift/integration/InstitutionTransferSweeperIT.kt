@@ -4,7 +4,6 @@
 
 package com.openbank.swift.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.swift.application.port.out.InstitutionTransferRepository
 import com.openbank.swift.application.port.out.InstitutionTransferSubmission
 import com.openbank.swift.application.port.out.InstitutionTransferVerdict
@@ -33,6 +32,7 @@ import kotlinx.coroutines.launch
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID

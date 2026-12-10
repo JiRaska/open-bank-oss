@@ -10,8 +10,8 @@ import au.com.dius.pact.core.support.UnwrapException
 import au.com.dius.pact.core.support.json.JsonException
 import au.com.dius.pact.core.support.json.JsonParser
 import au.com.dius.pact.core.support.json.JsonValue
-import tools.jackson.core.StreamReadFeature
 import tools.jackson.core.JacksonException
+import tools.jackson.core.StreamReadFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ObjectNode
 import java.net.URI
@@ -86,7 +86,9 @@ internal class HistoricalFinrepBrokerReplay private constructor(
 
     companion object {
         private val COMMIT = Regex("[0-9a-f]{40}")
-        private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()
+        private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(
+            StreamReadFeature.STRICT_DUPLICATE_DETECTION,
+        ).build()
 
         fun fetch(
             origin: URI,

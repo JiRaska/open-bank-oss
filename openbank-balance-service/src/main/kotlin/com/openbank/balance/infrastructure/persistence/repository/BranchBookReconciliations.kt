@@ -4,7 +4,6 @@
 
 package com.openbank.balance.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.domain.reconciliation.BranchBookReconciliation
 import com.openbank.balance.domain.reconciliation.BranchBookReport
 import com.openbank.balance.domain.reconciliation.ProjectedBookTotal
@@ -15,6 +14,7 @@ import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID

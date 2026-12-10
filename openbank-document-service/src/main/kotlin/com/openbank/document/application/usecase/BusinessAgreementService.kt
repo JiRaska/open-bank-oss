@@ -4,7 +4,6 @@
 
 package com.openbank.document.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.BusinessAgreement
 import com.openbank.document.application.port.`in`.BusinessAgreementConflictException
 import com.openbank.document.application.port.`in`.BusinessAgreementSigner
@@ -29,6 +28,7 @@ import com.openbank.document.domain.model.DocumentStatus
 import com.openbank.document.domain.model.SignatureCeremony
 import com.openbank.document.domain.model.SignatureLevel
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.time.Clock

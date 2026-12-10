@@ -5,7 +5,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.GitHubReadBudget
 import com.openbank.libs.security.EgressDeniedException
 import com.openbank.libs.security.EgressResolver
@@ -19,6 +18,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.time.Clock

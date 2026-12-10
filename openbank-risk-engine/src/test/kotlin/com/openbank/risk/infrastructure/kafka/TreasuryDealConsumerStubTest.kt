@@ -4,10 +4,10 @@
 
 package com.openbank.risk.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /** A booked deal with the default `NONE` stub is valued, and its stored legs carry the resolved stub. */
 class TreasuryDealConsumerStubTest {

@@ -3,7 +3,6 @@
 
 package com.openbank.finrep.contract
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.finrep.application.port.out.TrialBalanceLineDto
 import com.openbank.finrep.application.port.out.TrialBalanceSnapshot
 import com.openbank.finrep.domain.mapper.F0101Mapper
@@ -13,6 +12,7 @@ import com.openbank.finrep.domain.mapper.F0200Mapper
 import com.openbank.finrep.domain.model.EbaReportingFramework42
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 

@@ -4,10 +4,10 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class DeclarativeDepositDefinitionsTest {
     private val mapper = jacksonObjectMapper()

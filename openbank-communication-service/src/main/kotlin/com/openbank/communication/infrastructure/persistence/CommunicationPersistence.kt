@@ -5,7 +5,6 @@
 
 package com.openbank.communication.infrastructure.persistence
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.communication.application.port.out.CommunicationAuditRepository
 import com.openbank.communication.application.port.out.PersonaRepository
 import com.openbank.communication.application.port.out.StyleEditorState
@@ -26,6 +25,7 @@ import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.LockModeType
 import jakarta.persistence.Table
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 

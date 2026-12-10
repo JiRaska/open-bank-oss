@@ -5,12 +5,12 @@
 package com.openbank.clients.transaction
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.model.TransactionPagePagination
 import com.openbank.libs.api.pagination.PageInfo
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * The spec's `TransactionPage.pagination` must state exactly what the server sends. The server's
@@ -48,7 +48,9 @@ class PageInfoContractBindingTest {
             PageInfo(limit = 20, hasNextPage = true, nextCursor = "n", previousCursor = "p", totalCount = 41L),
         )
 
-        val bound = (mapper as tools.jackson.databind.json.JsonMapper).rebuild().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
+        val bound = (mapper as tools.jackson.databind.json.JsonMapper).rebuild().enable(
+            DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+        ).build()
             .readValue(json, TransactionPagePagination::class.java)
 
         assertThat(bound.limit).isEqualTo(20)

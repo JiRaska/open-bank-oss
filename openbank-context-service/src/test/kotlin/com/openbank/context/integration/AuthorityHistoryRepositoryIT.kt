@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.context.domain.AuthorityEvidence
 import com.openbank.context.infrastructure.AuthorityHistoryRepository
 import com.openbank.libs.testing.containers.PostgresTestResource
@@ -19,6 +18,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
 import org.hibernate.reactive.mutiny.Mutiny
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.sql.DriverManager
 import java.time.Instant

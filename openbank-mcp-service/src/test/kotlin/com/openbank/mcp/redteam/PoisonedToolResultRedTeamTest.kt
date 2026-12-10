@@ -2,12 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.redteam
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.SerializationFeature
-import tools.jackson.databind.node.ArrayNode
-import tools.jackson.databind.node.ObjectNode
-import tools.jackson.databind.node.TextNode
 import com.openbank.mcp.application.McpAccountRefs
 import com.openbank.mcp.application.McpPiiMasker
 import com.openbank.mcp.application.McpToolRegistry
@@ -25,6 +19,12 @@ import org.junit.jupiter.api.Assumptions.abort
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationFeature
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.databind.node.TextNode
 import java.io.File
 import java.text.Normalizer
 
@@ -140,7 +140,11 @@ class PoisonedToolResultRedTeamTest {
             val results = putObject("results")
             corpus.path("items").forEach { results.put(it.path("id").asText(), render(it)) }
         }
-        val actual = (mapper as tools.jackson.databind.json.JsonMapper).rebuild().enable(SerializationFeature.INDENT_OUTPUT).build().writeValueAsString(fixture) + "\n"
+        val actual =
+            (mapper as tools.jackson.databind.json.JsonMapper).rebuild().enable(
+                SerializationFeature.INDENT_OUTPUT,
+            ).build().writeValueAsString(fixture) +
+                "\n"
         val out = File("build/redteam/rendered-tool-results.json").apply { parentFile.mkdirs() }
         out.writeText(actual)
         val committed = javaClass.classLoader.getResource(RENDERED)?.readText()

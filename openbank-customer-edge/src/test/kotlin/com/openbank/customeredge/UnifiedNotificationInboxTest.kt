@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.customeredge
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.UnifiedNotificationInbox
@@ -18,6 +16,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.jboss.logging.MDC
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 import java.time.Clock
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -414,7 +414,11 @@ class UnifiedNotificationInboxTest {
         }
         for (route in listOf("/notifications/{id}", "/notifications/{id}/read")) {
             val method = if (route.endsWith("read")) "patch" else "get"
-            assertThat(spec.path("paths").path(route).path(method).path("parameters").values().map { it.path("name").asText() })
+            assertThat(
+                spec.path("paths").path(route).path(method).path("parameters").values().map {
+                    it.path("name").asText()
+                },
+            )
                 .contains("partyId")
         }
     }

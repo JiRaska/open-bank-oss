@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.feedback.FeedbackPublisher
 import com.openbank.customeredge.infrastructure.feedback.FeedbackScreenshotStore
 import com.openbank.customeredge.infrastructure.feedback.FeedbackSubmission
@@ -16,6 +15,7 @@ import io.smallrye.reactive.messaging.kafka.Record
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

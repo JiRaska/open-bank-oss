@@ -4,8 +4,6 @@
 
 package com.openbank.productcatalog
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.node.ObjectNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CompatibilityBackfill
 import io.quarkus.test.common.QuarkusTestResource
@@ -18,6 +16,8 @@ import io.restassured.RestAssured.given
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.sql.Connection
 import java.util.UUID
 import javax.sql.DataSource

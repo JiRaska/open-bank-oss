@@ -4,7 +4,6 @@
 
 package com.openbank.wealth.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.wealth.application.port.`in`.DeclareHoldingCommand
 import com.openbank.wealth.application.port.`in`.DeclaredHoldingUseCase
@@ -17,6 +16,7 @@ import com.openbank.wealth.domain.model.HoldingDeclared
 import com.openbank.wealth.domain.model.HoldingRevalued
 import com.openbank.wealth.domain.model.HoldingWithdrawn
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 

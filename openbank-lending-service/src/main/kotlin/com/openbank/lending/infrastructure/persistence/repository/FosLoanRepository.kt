@@ -4,7 +4,6 @@
 
 package com.openbank.lending.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.FosAction
 import com.openbank.lending.application.port.out.FosCommand
 import com.openbank.lending.application.port.out.FosLoanOperations
@@ -13,6 +12,7 @@ import com.openbank.lending.application.port.out.FosRoutePin
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 @ApplicationScoped

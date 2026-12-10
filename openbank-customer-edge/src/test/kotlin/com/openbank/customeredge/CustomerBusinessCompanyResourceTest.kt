@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerBusinessCompanyResource
 import com.openbank.customeredge.infrastructure.rest.PartyMergeResolver
@@ -18,6 +16,8 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 import java.time.Clock
 import java.util.UUID
 
@@ -137,7 +137,11 @@ class CustomerBusinessCompanyResourceTest {
         assertThat(rep.keys).isEqualTo(repSchema.properties().map { it.key }.asSequence().toSet())
         @Suppress("UNCHECKED_CAST")
         val seat = b["seat"] as Map<String, Any?>
-        assertThat(seat.keys).isEqualTo(schema.path("seat").path("properties").properties().map { it.key }.asSequence().toSet())
+        assertThat(seat.keys).isEqualTo(
+            schema.path("seat").path("properties").properties().map {
+                it.key
+            }.asSequence().toSet(),
+        )
     }
 
     @Test

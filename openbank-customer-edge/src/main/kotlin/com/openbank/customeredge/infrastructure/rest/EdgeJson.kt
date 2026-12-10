@@ -4,12 +4,12 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
+import jakarta.ws.rs.core.MediaType
+import jakarta.ws.rs.core.Response
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.ObjectReader
-import jakarta.ws.rs.core.MediaType
-import jakarta.ws.rs.core.Response
 import java.math.BigDecimal
 import java.time.Instant
 
@@ -21,7 +21,9 @@ import java.time.Instant
  * Floats are read as [BigDecimal] so a money amount never passes through a binary double.
  */
 internal object EdgeJson {
-    val mapper: ObjectMapper = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
+    val mapper: ObjectMapper = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     /** Preserve numeric money and retain the caller's Jackson modules and input limits. */
     fun decimalReader(mapper: ObjectMapper): ObjectReader =

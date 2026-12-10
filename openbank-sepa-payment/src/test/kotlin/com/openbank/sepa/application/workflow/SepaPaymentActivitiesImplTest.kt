@@ -4,7 +4,6 @@
 
 package com.openbank.sepa.application.workflow
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.fincrime.FraudVerdict
 import com.openbank.libs.fincrime.ScreeningDecision
@@ -41,6 +40,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

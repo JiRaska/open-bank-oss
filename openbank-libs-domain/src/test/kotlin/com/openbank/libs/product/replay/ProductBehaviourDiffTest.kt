@@ -4,7 +4,7 @@
 
 package com.openbank.libs.product.replay
 
-import tools.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
 import com.openbank.libs.audit.AuditChain
@@ -317,7 +317,7 @@ class ProductBehaviourDiffTest {
             .getSchema(checkNotNull(javaClass.getResourceAsStream("/product-ir/behaviour-diff.v1.schema.json")))
         val mapper = ObjectMapper()
         assertThat(schema.validate(mapper.readTree(d.canonicalJson))).isEmpty()
-        val lying = mapper.readTree(d.canonicalJson) as tools.jackson.databind.node.ObjectNode
+        val lying = mapper.readTree(d.canonicalJson) as com.fasterxml.jackson.databind.node.ObjectNode
         lying.put("identical", true)
         assertThat(schema.validate(lying)).isNotEmpty()
         assertThat(diff.diff(rev, rev, portfolio, year).valid).isTrue()

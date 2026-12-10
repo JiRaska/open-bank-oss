@@ -4,16 +4,23 @@
 
 package com.openbank.clients.account
 
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.cfg.EnumFeature
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountResponse
 import com.openbank.clients.account.read.AccountReadApi
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
+import tools.jackson.core.Version
+import tools.jackson.databind.AnnotationIntrospector
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.cfg.EnumFeature
+import tools.jackson.databind.cfg.MapperConfig
+import tools.jackson.databind.introspect.AnnotatedMember
+import tools.jackson.databind.introspect.AnnotatedParameter
+import tools.jackson.databind.introspect.AnnotationIntrospectorPair
+import tools.jackson.databind.introspect.JacksonAnnotationIntrospector
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.io.InputStream
 import java.util.UUID
 
@@ -112,8 +119,16 @@ class AccountClient private constructor(
          * whole read: for VoP that keeps a real 2xx a `Found`, rather than a "failure" that trips retry and the
          * circuit breaker. Unknown properties are tolerated for the same reason.
          */
-        internal val mapper: ObjectMapper = jacksonMapperBuilder().enable(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
-            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
+        internal val mapper: ObjectMapper = jacksonMapperBuilder().annotationIntrospector(
+            AnnotationIntrospectorPair.create(
+                AbsentPrimitiveCompatibilityIntrospector,
+                JacksonAnnotationIntrospector(),
+            ),
+        ).enable(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .disable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
+            .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+            .build()
 
         @Suppress("TooGenericExceptionCaught")
         private fun readAccount(response: Response, status: Int): AccountResponse {
@@ -131,6 +146,18 @@ class AccountClient private constructor(
             return account ?: throw AccountBodyException(status, null)
         }
     }
+}
+
+/**
+ * Jackson 3 marks every non-nullable Kotlin constructor parameter as required before its value instantiator can
+ * supply a primitive's JVM default. Jackson 2 accepted an absent primitive; keep that read compatibility without
+ * making absent reference values nullable.
+ */
+private object AbsentPrimitiveCompatibilityIntrospector : AnnotationIntrospector() {
+    override fun version(): Version = Version.unknownVersion()
+
+    override fun hasRequiredMarker(config: MapperConfig<*>, member: AnnotatedMember): Boolean? =
+        if (member is AnnotatedParameter && member.type.isPrimitive) false else null
 }
 
 /** The answer of a single-account read. */

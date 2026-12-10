@@ -4,8 +4,6 @@
 
 package com.openbank.audit.integration
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.audit.it.AgentAuditKafkaTestResource
 import com.openbank.audit.it.AgentAuditKafkaTestResource.Companion.AGENT_DLQ_TOPIC
 import com.openbank.audit.it.AgentAuditKafkaTestResource.Companion.AGENT_TOPIC
@@ -22,6 +20,8 @@ import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.sql.DriverManager
 import java.time.Duration
 import java.util.UUID

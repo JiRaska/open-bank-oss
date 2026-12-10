@@ -5,7 +5,6 @@
 
 package com.openbank.liveness.infrastructure.adapter
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.EgressPolicy
 import com.openbank.libs.security.EgressRequest
 import com.openbank.libs.security.EgressResolver
@@ -21,6 +20,7 @@ import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.ConfigProvider
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.Base64
 

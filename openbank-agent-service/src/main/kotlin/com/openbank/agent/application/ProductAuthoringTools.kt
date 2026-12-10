@@ -5,12 +5,12 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.JsonNode
 import com.openbank.libs.audit.CanonicalJson
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.toolkit.ProductToolkit
+import tools.jackson.databind.JsonNode
 import java.time.Instant
 
 /**

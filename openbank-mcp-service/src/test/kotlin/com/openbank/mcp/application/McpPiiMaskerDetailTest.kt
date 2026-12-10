@@ -2,9 +2,9 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.application
 
-import tools.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /** #16620: a statement entry's payer-typed `detail` can carry a name with no shape to match on. */
 class McpPiiMaskerDetailTest {

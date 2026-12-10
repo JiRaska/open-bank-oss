@@ -12,7 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.api.TransactionsApi
 import com.openbank.clients.transaction.model.TransactionPage
 import com.openbank.party.application.port.out.GdprAggregationAuthException
@@ -34,6 +33,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 /**

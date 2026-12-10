@@ -2,10 +2,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import tools.jackson.core.StreamReadFeature
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.CiGateProfilePort
 import com.openbank.devops.domain.model.CiGateObservation
 import com.openbank.devops.domain.model.CiGateProfileEvidence
@@ -15,6 +11,10 @@ import com.openbank.devops.infrastructure.config.DevOpsConfig
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files

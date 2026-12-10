@@ -4,7 +4,6 @@
 
 package com.openbank.lending.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.domain.model.Loan
@@ -12,6 +11,7 @@ import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.domain.money.Money
 import io.smallrye.mutiny.Uni
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 internal const val LOAN_EXPOSURE_FACT_EVENT = "loan.exposure_fact"

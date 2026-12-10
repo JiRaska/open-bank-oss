@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.synthetic.SyntheticTaint
 import io.quarkus.test.common.QuarkusTestResource
@@ -16,6 +15,7 @@ import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 
 @QuarkusTest

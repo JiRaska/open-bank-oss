@@ -4,7 +4,6 @@
 
 package com.openbank.clearing.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.clearing.domain.model.ClearingBatch
 import com.openbank.clearing.domain.model.ClearingItem
 import com.openbank.clearing.domain.model.ClearingStatus
@@ -12,6 +11,7 @@ import com.openbank.clearing.domain.model.PaymentRail
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.OffsetDateTime

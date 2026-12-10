@@ -5,7 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.domain.ToolCallResult
 import com.openbank.agent.domain.ToolContent
 import com.openbank.agent.domain.ToolDefinition
@@ -26,6 +25,7 @@ import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class AgentChatServiceTest {
 

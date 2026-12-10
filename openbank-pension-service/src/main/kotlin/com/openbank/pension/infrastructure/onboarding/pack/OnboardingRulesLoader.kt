@@ -4,15 +4,15 @@
 
 package com.openbank.pension.infrastructure.onboarding.pack
 
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonMapperBuilder
-import tools.jackson.module.kotlin.readValue
 import com.openbank.pension.application.onboarding.OnboardingRulesRegistry
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.domain.onboarding.OnboardingRules
 import com.openbank.pension.domain.pack.JurisdictionPack
 import com.openbank.pension.domain.pack.PackNotFoundException
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 
 /** Onboarding extensions keyed by the core pack they extend. */
 class StaticOnboardingRulesRegistry(rules: List<OnboardingRules>, corePacks: List<JurisdictionPack>) :

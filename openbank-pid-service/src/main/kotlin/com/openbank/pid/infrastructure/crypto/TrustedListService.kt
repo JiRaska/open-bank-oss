@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.crypto
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.security.EgressPolicy
@@ -25,6 +24,7 @@ import org.jose4j.jwk.JsonWebKeySet
 import org.jose4j.jwk.PublicJsonWebKey
 import org.jose4j.jws.AlgorithmIdentifiers
 import org.jose4j.jws.JsonWebSignature
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant

@@ -4,8 +4,6 @@
 
 package com.openbank.audit.application
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.audit.domain.model.ActorProvenance
 import com.openbank.audit.domain.model.AggregateIdProvenance
 import com.openbank.audit.domain.model.AttributionSource
@@ -23,6 +21,8 @@ import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

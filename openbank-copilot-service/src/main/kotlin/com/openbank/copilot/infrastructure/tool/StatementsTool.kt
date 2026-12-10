@@ -3,7 +3,6 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.infrastructure.tool
 
-import tools.jackson.databind.JsonNode
 import com.openbank.copilot.application.port.out.CopilotTool
 import com.openbank.copilot.application.port.out.ToolResult
 import com.openbank.copilot.infrastructure.client.CustomerEdgeRestClient
@@ -11,6 +10,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
 import java.util.UUID
 
 /**

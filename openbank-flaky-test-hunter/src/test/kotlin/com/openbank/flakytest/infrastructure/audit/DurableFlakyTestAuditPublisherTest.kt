@@ -3,7 +3,6 @@
 
 package com.openbank.flakytest.infrastructure.audit
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.persistence.outbox.OutboxStatus
 import io.mockk.Runs
@@ -18,6 +17,7 @@ import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CompletableFuture

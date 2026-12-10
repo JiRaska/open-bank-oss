@@ -4,7 +4,6 @@
 
 package com.openbank.swift.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.iso20022.Iso20022ValidationResult
 import com.openbank.libs.iso20022.Iso20022Validator
 import com.openbank.libs.iso20022.Pacs009Builder
@@ -30,6 +29,7 @@ import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID

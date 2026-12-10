@@ -4,7 +4,6 @@
 
 package com.openbank.lending.application.usecase
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.CzCreditPolicyCommand
 import com.openbank.lending.application.port.out.CzCreditPolicyRevision
 import com.openbank.lending.application.port.out.CzCreditPolicyStore
@@ -18,6 +17,7 @@ import io.mockk.every
 import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

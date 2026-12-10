@@ -4,7 +4,6 @@
 
 package com.openbank.kyc.infrastructure.client
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.port.out.CaseOpenOutcome
 import com.openbank.kyc.domain.model.ScreeningTriggerFailure
 import io.mockk.every
@@ -17,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertInstanceOf
+import tools.jackson.databind.ObjectMapper
 import java.util.Optional
 import java.util.UUID
 

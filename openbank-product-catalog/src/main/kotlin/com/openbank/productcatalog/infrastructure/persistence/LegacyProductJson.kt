@@ -1,8 +1,8 @@
 package com.openbank.productcatalog.infrastructure.persistence
 
+import com.openbank.productcatalog.domain.Product
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.ObjectNode
-import com.openbank.productcatalog.domain.Product
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset

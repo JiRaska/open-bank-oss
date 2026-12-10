@@ -3,8 +3,6 @@
 
 package com.openbank.referral.infrastructure.kafka
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.referral.application.ReferralQualificationService
@@ -15,6 +13,8 @@ import com.openbank.referral.domain.ReferralValidationException
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

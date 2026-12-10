@@ -5,12 +5,12 @@
 
 package com.openbank.releasesteward.infrastructure.adapter
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.releasesteward.application.port.out.RepoStateReadPort
 import com.openbank.releasesteward.domain.model.RepoStateSnapshot
 import com.openbank.releasesteward.infrastructure.config.ReleaseStewardConfig
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists

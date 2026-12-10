@@ -4,8 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.ap2.contract
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.dataformat.yaml.YAMLMapper
 import io.quarkus.arc.Arc
 import io.quarkus.test.junit.QuarkusTest
 import io.restassured.RestAssured.given
@@ -20,6 +18,8 @@ import jakarta.ws.rs.PUT
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.dataformat.yaml.YAMLMapper
 import java.io.File
 import java.lang.reflect.Method
 import jakarta.enterprise.inject.Any as CdiAny
@@ -187,7 +187,9 @@ class Ap2ApiContractTest {
 
     @Test
     fun `a request missing a spec-required top-level field is rejected, not silently defaulted`() {
-        val required = verifyPost.at("/requestBody/content/application~1json/schema/required").values().map { it.asText() }
+        val required = verifyPost.at("/requestBody/content/application~1json/schema/required").values().map {
+            it.asText()
+        }
         assertThat(required).contains("mandate", "payment")
 
         // Fail-closed is the whole point of an authorization-evidence surface: a 200 here would be a

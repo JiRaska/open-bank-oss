@@ -3,7 +3,6 @@
 
 package com.openbank.agent.infrastructure.audit
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +12,7 @@ import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 

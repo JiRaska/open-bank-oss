@@ -2,7 +2,6 @@
 
 package com.openbank.transaction.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.infrastructure.kafka.AccountBookingContext
 import com.openbank.transaction.infrastructure.kafka.parseAccountBookingContext
@@ -10,6 +9,7 @@ import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 
 @ApplicationScoped
 class PaymentBookingProjection(

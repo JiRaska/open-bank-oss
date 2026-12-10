@@ -4,7 +4,6 @@
 
 package com.openbank.interest.infrastructure.kafka
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.clients.transaction.TransactionHttpException
 import com.openbank.clients.transaction.model.InitiateTransactionRequest
@@ -25,6 +24,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 class WithholdingRemittanceSettlementConsumerTest {

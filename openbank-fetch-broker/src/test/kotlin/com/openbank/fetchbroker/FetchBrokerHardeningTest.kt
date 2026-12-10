@@ -5,7 +5,6 @@
 
 package com.openbank.fetchbroker
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.fetchbroker.application.port.out.RenderRequest
 import com.openbank.fetchbroker.domain.FetchMode
 import com.openbank.fetchbroker.domain.HostGrant
@@ -28,6 +27,7 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import tools.jackson.databind.ObjectMapper
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.time.Duration

@@ -4,7 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.read
 
-import tools.jackson.databind.JsonNode
 import com.openbank.clients.account.read.AccountReadApi
 import com.openbank.libs.resilience.ResilienceProfile
 import com.openbank.libs.resilience.ResilienceProfiles
@@ -24,6 +23,7 @@ import org.eclipse.microprofile.faulttolerance.Bulkhead
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
+import tools.jackson.databind.JsonNode
 import java.util.UUID
 
 // Downstream banking-service reads (ADR-0195 step 2), mirroring agent-service's ServiceClients

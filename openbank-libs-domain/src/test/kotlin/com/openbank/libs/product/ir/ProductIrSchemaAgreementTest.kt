@@ -4,7 +4,7 @@
 
 package com.openbank.libs.product.ir
 
-import tools.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
 import org.assertj.core.api.Assertions.assertThat

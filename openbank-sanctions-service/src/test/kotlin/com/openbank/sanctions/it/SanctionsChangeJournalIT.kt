@@ -4,8 +4,6 @@
 
 package com.openbank.sanctions.it
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.sanctions.application.port.out.ListImportResult
@@ -40,6 +38,8 @@ import org.eclipse.microprofile.config.ConfigProvider
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection

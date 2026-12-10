@@ -2,8 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.FieldProtector
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Registration
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Scope
@@ -17,6 +15,8 @@ import com.openbank.mcp.infrastructure.oauth.PgHostedOAuthTransactions.Kind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets

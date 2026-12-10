@@ -5,8 +5,6 @@
 
 package com.openbank.agent.infrastructure.mcp
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.AgentIdentityBinding
 import com.openbank.agent.application.AgentPolicyGate
 import com.openbank.agent.application.AgentSvidVerifier
@@ -43,6 +41,8 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 
 // sanitizeForLog was previously a top-level private fun declared right here — moved to the

@@ -4,7 +4,6 @@
 
 package com.openbank.kyc.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.kyc.infrastructure.kafka.SanctionsListChangeWire
 import com.openbank.kyc.it.KycKafkaTestResource
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -18,6 +17,7 @@ import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.TimeUnit

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.incentive.infrastructure.persistence
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.incentive.application.IncentiveStore
 import com.openbank.incentive.application.ReserveIncentive
 import com.openbank.incentive.domain.CodeDigest
@@ -33,6 +32,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.LockModeType
 import jakarta.persistence.Table
 import org.hibernate.LockMode
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset

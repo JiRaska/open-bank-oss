@@ -4,13 +4,13 @@
 
 package com.openbank.lending.infrastructure.compliance
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.readValue
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.lending.application.port.out.CompliancePackCodec
 import com.openbank.libs.lending.compliance.CompliancePack
 import com.openbank.libs.lending.compliance.CompliancePackParser
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 
 /**
  * JSON front-end for [CompliancePackParser] — the adapter half of the port/adapter split

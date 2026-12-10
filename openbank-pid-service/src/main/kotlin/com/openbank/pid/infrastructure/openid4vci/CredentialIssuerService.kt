@@ -4,13 +4,13 @@
 
 package com.openbank.pid.infrastructure.openid4vci
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.PidVerificationException
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jose4j.base64url.Base64Url
 import org.jose4j.jwk.JsonWebKey
 import org.jose4j.jwk.PublicJsonWebKey
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock

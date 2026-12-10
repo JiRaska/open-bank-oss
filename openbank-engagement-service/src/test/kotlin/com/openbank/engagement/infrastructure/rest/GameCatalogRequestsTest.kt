@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.engagement.infrastructure.rest
 
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ObjectNode
 import tools.jackson.module.kotlin.jacksonObjectMapper
-import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
 

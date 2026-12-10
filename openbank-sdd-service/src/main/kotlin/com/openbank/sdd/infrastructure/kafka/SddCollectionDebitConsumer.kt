@@ -4,7 +4,6 @@
 
 package com.openbank.sdd.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.clients.transaction.TransactionCallOutcome
 import com.openbank.clients.transaction.TransactionClient
 import com.openbank.clients.transaction.TransactionCompletionUncertainException
@@ -17,6 +16,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 
 /**

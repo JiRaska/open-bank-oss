@@ -4,7 +4,6 @@
 
 package com.openbank.ledger.integration
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.ledger.fixtures.journalTransaction
 import com.openbank.ledger.infrastructure.partition.JournalPartitionMaintainer
 import com.openbank.ledger.infrastructure.persistence.repository.JournalHistorySnapshotSql
@@ -23,6 +22,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.sql.Connection

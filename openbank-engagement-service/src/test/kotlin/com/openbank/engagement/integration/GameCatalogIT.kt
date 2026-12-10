@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.engagement.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.GameStore
 import com.openbank.engagement.domain.model.game.GameCourse
 import com.openbank.engagement.domain.model.game.GameLevel
@@ -20,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.DriverManager

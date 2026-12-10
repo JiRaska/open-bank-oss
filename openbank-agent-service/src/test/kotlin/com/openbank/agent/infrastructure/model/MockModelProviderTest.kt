@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.model
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.domain.model.ChatMessage
 import com.openbank.agent.domain.model.ChatRole
 import com.openbank.agent.domain.model.ModelDescriptor
@@ -15,6 +14,7 @@ import com.openbank.agent.domain.model.ToolSpec
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class MockModelProviderTest {
 

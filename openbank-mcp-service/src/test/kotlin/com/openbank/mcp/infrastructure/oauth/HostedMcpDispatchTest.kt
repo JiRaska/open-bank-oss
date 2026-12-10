@@ -2,8 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.oauth.HostedMcpDispatch.Outcome
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.mockk.coEvery
@@ -12,6 +10,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Path
 import java.util.UUID
 
@@ -138,7 +138,11 @@ class HostedMcpDispatchTest {
         assertThat(tools[1].path("annotations").path("readOnlyHint").booleanValue()).isTrue()
         assertThat(tools[1].path("annotations").path("title").asText()).isEqualTo("Draft status")
         val disabledCatalogue = disabled.dispatch("enhanced", list) as Outcome.Forwarded
-        assertThat(disabledCatalogue.reply.body!!.path("result").path("tools").values().map { it.path("name").asText() })
+        assertThat(
+            disabledCatalogue.reply.body!!.path("result").path("tools").values().map {
+                it.path("name").asText()
+            },
+        )
             .containsExactly("get_balance")
         val readCatalogue = enabled.dispatch("read", list) as Outcome.Forwarded
         val readTools = readCatalogue.reply.body!!.path("result").path("tools")

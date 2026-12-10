@@ -4,7 +4,6 @@
 
 package com.openbank.wealth.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.wealth.application.port.out.DeclaredHoldingRepository
 import com.openbank.wealth.application.port.out.RecordedValuation
@@ -21,6 +20,7 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 

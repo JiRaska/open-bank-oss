@@ -4,12 +4,12 @@
 
 package com.openbank.fraud.evals
 
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.databind.SerializationFeature
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.fraud.domain.model.FraudVerdict
 import com.openbank.fraud.domain.rules.FraudRuleEngine
 import com.openbank.fraud.domain.rules.FraudThresholdFixtures
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Clock
 import java.time.Instant
 

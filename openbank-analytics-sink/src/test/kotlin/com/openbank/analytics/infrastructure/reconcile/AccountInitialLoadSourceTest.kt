@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.reconcile
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.DurableBackfillUnavailableException
 import com.openbank.libs.analytics.BackfillRequest
 import com.openbank.libs.analytics.BackfillWindow
@@ -16,6 +15,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

@@ -4,10 +4,10 @@
 
 package com.openbank.balance.domain.model
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.domain.event.EventActor
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.util.UUID

@@ -4,13 +4,13 @@
 
 package com.openbank.sca.domain.model
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.McpConnectContext
 import com.openbank.libs.security.McpConnectContextV2
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 class McpConnectContextV2Test {
@@ -52,7 +52,10 @@ class McpConnectContextV2Test {
         fixture["invalid"].forEach { row ->
             val input = row["input"]
             val accounts = input["accounts"].values().map { account ->
-                McpConnectContextV2.AccountScope(account["id"].asText(), account["capabilities"].values().map(JsonNode::asText))
+                McpConnectContextV2.AccountScope(
+                    account["id"].asText(),
+                    account["capabilities"].values().map(JsonNode::asText),
+                )
             }
             assertThrows(IllegalArgumentException::class.java, { build(input, accounts) }, row["name"].asText())
         }

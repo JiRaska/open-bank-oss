@@ -5,7 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.SanctionsReviewPort
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +12,7 @@ import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * The agent is the four-eyes MAKER for a sanctions hit review (ADR-0155): its first submission must

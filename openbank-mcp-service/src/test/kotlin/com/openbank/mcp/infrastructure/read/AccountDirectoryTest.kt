@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.read
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.AccountHttpException
 import io.mockk.every
 import io.mockk.mockk
@@ -12,6 +11,7 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 

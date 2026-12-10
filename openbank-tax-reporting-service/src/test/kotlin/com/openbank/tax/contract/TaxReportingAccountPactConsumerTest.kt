@@ -12,9 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.core.type.TypeReference
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.tax.infrastructure.returns.crsfatca.AccountReportingClient
 import com.openbank.tax.infrastructure.returns.crsfatca.AccountSummaryDto
@@ -24,6 +21,9 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 
 /**
  * Consumer contract: tax-reporting-service -> account-service
@@ -43,7 +43,10 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = TaxReportingAccountPactConsumerTest.PROVIDER, pactVersion = PactSpecVersion.V3)
 class TaxReportingAccountPactConsumerTest {
 
-    private val mapper = jacksonMapperBuilder().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
+    private val mapper = jacksonMapperBuilder().configure(
+        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+        false,
+    ).build()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun activeAccountsPact(builder: PactDslWithProvider): RequestResponsePact = builder

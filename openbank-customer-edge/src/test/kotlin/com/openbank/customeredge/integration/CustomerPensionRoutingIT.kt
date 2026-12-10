@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.customeredge.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.contract.StubUpstreamResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -18,6 +17,7 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 
 private const val PARTICIPANT = "3b9f6c1e-2d4a-4e8b-9c7d-5a1f0e2b3c4d"

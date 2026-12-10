@@ -4,13 +4,13 @@
 
 package com.openbank.settlement.infrastructure.persistence
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.settlement.application.port.out.SettlementOutboxRepository
 import com.openbank.settlement.infrastructure.persistence.entity.SettlementEntity
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 
 /** Serializes a committed state fact; callers must own the settlement transaction. */
 @ApplicationScoped

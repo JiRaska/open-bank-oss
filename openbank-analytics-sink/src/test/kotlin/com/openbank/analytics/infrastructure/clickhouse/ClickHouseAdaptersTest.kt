@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.clickhouse
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.DeadLetterRecord
 import com.openbank.analytics.application.port.out.IntegrityAnchor
 import com.openbank.analytics.application.port.out.ProposalDecisionPhase
@@ -20,6 +19,7 @@ import com.openbank.libs.analytics.ProposalState
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 

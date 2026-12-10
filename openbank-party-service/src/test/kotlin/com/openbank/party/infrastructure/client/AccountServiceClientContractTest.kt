@@ -4,11 +4,11 @@
 
 package com.openbank.party.infrastructure.client
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.api.pagination.PageInfo
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 /**

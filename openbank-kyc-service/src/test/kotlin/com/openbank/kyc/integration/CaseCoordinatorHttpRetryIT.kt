@@ -4,7 +4,6 @@
 
 package com.openbank.kyc.integration
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.kyc.application.port.out.CaseOpenOutcome
 import com.openbank.kyc.domain.model.ScreeningTriggerFailure
 import com.openbank.kyc.infrastructure.client.CaseCoordinatorAdapter
@@ -19,6 +18,7 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.InetSocketAddress
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList

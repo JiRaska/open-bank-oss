@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.security.Roles
 import com.openbank.productcatalog.generated.api.CatalogEventsApi
@@ -15,6 +14,7 @@ import io.smallrye.common.annotation.Blocking
 import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.sql.ResultSet
 import java.time.OffsetDateTime

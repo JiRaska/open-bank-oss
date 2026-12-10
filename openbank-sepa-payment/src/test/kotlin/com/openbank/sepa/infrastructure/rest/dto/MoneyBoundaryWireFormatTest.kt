@@ -4,7 +4,6 @@
 
 package com.openbank.sepa.infrastructure.rest.dto
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.domain.error.PlatformErrorCode
 import com.openbank.libs.domain.money.InvalidMoneyException
 import com.openbank.libs.domain.money.Money
@@ -19,6 +18,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID

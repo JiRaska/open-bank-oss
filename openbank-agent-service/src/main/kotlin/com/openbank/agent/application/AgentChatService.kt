@@ -5,7 +5,6 @@
 
 package com.openbank.agent.application
 
-import tools.jackson.databind.JsonNode
 import com.openbank.agent.application.port.`in`.KillSwitchQueries
 import com.openbank.agent.domain.model.ChatMessage
 import com.openbank.agent.domain.model.ChatRole
@@ -20,6 +19,7 @@ import io.opentelemetry.api.trace.Tracer
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
 
 /**
  * The governed reasoning loop. Deliberately the thin version of ADR-0031 D6 (no Temporal /

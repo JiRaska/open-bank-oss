@@ -4,7 +4,6 @@
 
 package com.openbank.document.infrastructure.render
 
-import tools.jackson.databind.ObjectMapper
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.apache.pdfbox.Loader
@@ -13,6 +12,7 @@ import org.apache.pdfbox.pdmodel.PDPage
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.ByteArrayOutputStream
 import java.time.Clock
 import java.time.Instant

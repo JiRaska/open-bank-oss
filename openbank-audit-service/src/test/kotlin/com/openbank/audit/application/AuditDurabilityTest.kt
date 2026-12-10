@@ -4,7 +4,6 @@
 
 package com.openbank.audit.application
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.audit.domain.model.AuditEntry
 import com.openbank.audit.infrastructure.persistence.AuditRepository
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -23,6 +22,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.Optional

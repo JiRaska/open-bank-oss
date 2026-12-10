@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.NetWorthComposer
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import io.mockk.every
@@ -12,6 +11,7 @@ import io.mockk.mockk
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -202,7 +202,9 @@ class NetWorthComposerTest {
     @Test
     fun `every leaf names the service that answered for it`() {
         val root = composer(healthyUpstream()).compose(party)
-        val sources = root.path("branches").flatMap { b -> b.path("leaves").values().map { it.path("owningService").asText() } }
+        val sources = root.path("branches").flatMap { b ->
+            b.path("leaves").values().map { it.path("owningService").asText() }
+        }
 
         assertThat(sources).isNotEmpty
         assertThat(sources).allSatisfy { assertThat(it).isNotBlank() }

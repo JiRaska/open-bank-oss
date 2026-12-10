@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.engagement.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.GameStore
 import com.openbank.engagement.domain.model.game.CustomerGameCatalog
 import com.openbank.engagement.domain.model.game.GameAccess
@@ -13,6 +12,7 @@ import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID

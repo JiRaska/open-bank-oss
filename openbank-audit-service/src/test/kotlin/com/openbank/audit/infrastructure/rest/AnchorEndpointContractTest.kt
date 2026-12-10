@@ -4,7 +4,6 @@
 
 package com.openbank.audit.infrastructure.rest
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.audit.application.AnchorBreak
 import com.openbank.audit.application.AnchorVerification
 import jakarta.annotation.security.RolesAllowed
@@ -12,6 +11,7 @@ import jakarta.ws.rs.Path
 import jakarta.ws.rs.QueryParam
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.lang.reflect.Method
 
 /**

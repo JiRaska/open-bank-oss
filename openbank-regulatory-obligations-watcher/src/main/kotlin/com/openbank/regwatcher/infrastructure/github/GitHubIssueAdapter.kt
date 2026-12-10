@@ -5,7 +5,6 @@
 
 package com.openbank.regwatcher.infrastructure.github
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.security.EgressPolicy
 import com.openbank.libs.security.EgressRequest
 import com.openbank.libs.security.EgressResponse
@@ -18,6 +17,7 @@ import com.openbank.regwatcher.infrastructure.config.WatcherConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.time.Duration
 

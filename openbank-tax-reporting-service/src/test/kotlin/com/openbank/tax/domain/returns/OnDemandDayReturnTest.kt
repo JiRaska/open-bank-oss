@@ -4,12 +4,12 @@
 
 package com.openbank.tax.domain.returns
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.tax.domain.model.TaxValidationException
 import com.openbank.tax.infrastructure.returns.CatalogueParser
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 

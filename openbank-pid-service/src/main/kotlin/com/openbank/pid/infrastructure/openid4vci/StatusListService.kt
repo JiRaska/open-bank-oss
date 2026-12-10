@@ -4,11 +4,11 @@
 
 package com.openbank.pid.infrastructure.openid4vci
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.CredentialStatusPort
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jose4j.base64url.Base64Url
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.BitSet

@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.messaging
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.pid.application.port.out.PartyEventPublisher
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
@@ -12,6 +11,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.eclipse.microprofile.reactive.messaging.Message
+import tools.jackson.databind.ObjectMapper
 
 @ApplicationScoped
 class KafkaPartyEventPublisher(

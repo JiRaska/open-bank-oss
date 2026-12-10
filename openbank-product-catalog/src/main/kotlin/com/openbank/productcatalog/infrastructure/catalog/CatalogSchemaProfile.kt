@@ -4,8 +4,8 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import tools.jackson.databind.JsonNode
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
 
 /** ADR-0258's deliberately small, deterministic JSON Schema profile. */
 @ApplicationScoped

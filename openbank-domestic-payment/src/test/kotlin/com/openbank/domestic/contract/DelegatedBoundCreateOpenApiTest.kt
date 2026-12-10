@@ -4,12 +4,12 @@
 
 package com.openbank.domestic.contract
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.domestic.infrastructure.rest.dto.CreateDelegatedDomesticPaymentRequest
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 import kotlin.reflect.full.primaryConstructor
 
 /** #16000 part 3 — the published bound-create contract is the one the resource deserializes. */

@@ -5,13 +5,13 @@
 
 package com.openbank.regwatcher
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.llm.LlmGatewayPort
 import com.openbank.regwatcher.application.port.DraftTicketPolicyPort
 import com.openbank.regwatcher.application.port.GovernanceIssuePort
 import com.openbank.regwatcher.application.port.IssueResult
 import com.openbank.regwatcher.application.port.PolicyVerdict
 import com.openbank.regwatcher.domain.WatchFinding
+import tools.jackson.databind.ObjectMapper
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**

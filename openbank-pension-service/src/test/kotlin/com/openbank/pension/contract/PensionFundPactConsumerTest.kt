@@ -13,9 +13,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.module.kotlin.jacksonMapperBuilder
-import tools.jackson.module.kotlin.readValue
 import com.openbank.pension.infrastructure.fund.ContractValuationDto
 import com.openbank.pension.infrastructure.fund.FundRegister
 import com.openbank.pension.infrastructure.fund.InMemoryFundOrderPlans
@@ -33,6 +30,9 @@ import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.time.Clock
 import java.util.UUID
@@ -56,7 +56,10 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-pension-fund-service", pactVersion = PactSpecVersion.V3)
 class PensionFundPactConsumerTest {
 
-    private val mapper = jacksonMapperBuilder().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
+    private val mapper = jacksonMapperBuilder().configure(
+        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+        false,
+    ).build()
 
     // --- holdings ---------------------------------------------------------------------------
 

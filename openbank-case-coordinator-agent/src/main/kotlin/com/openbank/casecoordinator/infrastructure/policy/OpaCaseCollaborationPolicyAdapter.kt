@@ -5,13 +5,13 @@
 
 package com.openbank.casecoordinator.infrastructure.policy
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyDecision
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyPort
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyQuery
 import com.openbank.casecoordinator.application.port.out.CaseCollaborationPolicyUnavailable
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

@@ -4,12 +4,12 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.oauth
 
-import tools.jackson.core.JacksonException
-import tools.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import jakarta.ws.rs.core.Response.Status.CREATED
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withTimeout
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient

@@ -4,7 +4,6 @@
 
 package com.openbank.balance.infrastructure.persistence.repository
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.out.BalanceOutboxRepository
 import com.openbank.balance.application.port.out.LedgerProjectionPort
 import com.openbank.balance.domain.model.Balance
@@ -22,6 +21,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.LockModeType
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate

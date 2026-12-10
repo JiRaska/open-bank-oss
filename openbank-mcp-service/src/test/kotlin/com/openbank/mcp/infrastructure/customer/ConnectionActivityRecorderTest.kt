@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.customer
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.web.SyntheticTaintContext
 import com.openbank.mcp.application.protocol.ToolCallResult
 import com.openbank.mcp.infrastructure.mcp.CustomerChannelDeps
@@ -12,6 +11,7 @@ import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch

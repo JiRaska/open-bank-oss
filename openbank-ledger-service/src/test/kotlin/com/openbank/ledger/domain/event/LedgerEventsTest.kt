@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0\n// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.\n// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.\n
 package com.openbank.ledger.domain.event
 
-import tools.jackson.databind.cfg.DateTimeFeature
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.cfg.DateTimeFeature
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -12,7 +12,9 @@ import java.util.UUID
 class LedgerEventsTest {
 
     private val fixedInstant = Instant.parse("2026-01-01T00:00:00Z")
-    private val mapper = tools.jackson.databind.json.JsonMapper.builder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().disable(
+        DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS,
+    ).build()
 
     @Test
     fun `PeriodFrozen outbox payload preserves statutory evidence`() {

@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge.integration
 
-import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -18,6 +16,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 private const val INITIATOR = "11111111-1111-4111-8111-111111111111"
 private const val COSIGNER = "22222222-2222-4222-8222-222222222222"

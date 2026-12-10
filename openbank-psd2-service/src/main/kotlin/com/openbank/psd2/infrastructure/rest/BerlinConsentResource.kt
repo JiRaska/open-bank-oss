@@ -4,7 +4,6 @@
 
 package com.openbank.psd2.infrastructure.rest
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.idempotency.RequestFingerprints
@@ -25,6 +24,7 @@ import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Berlin Group NextGenPSD2 XS2A 1.3.12 — Consent endpoints (ADR-0090 P1).

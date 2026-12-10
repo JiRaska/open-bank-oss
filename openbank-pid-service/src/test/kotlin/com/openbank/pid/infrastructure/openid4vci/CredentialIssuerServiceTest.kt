@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.openid4vci
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.PidVerificationException
 import com.openbank.pid.infrastructure.crypto.EudiPresentationVerifierImpl
 import kotlinx.coroutines.runBlocking
@@ -14,6 +13,7 @@ import org.jose4j.jwk.EcJwkGenerator
 import org.jose4j.jwk.JsonWebKey
 import org.jose4j.keys.EllipticCurves
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

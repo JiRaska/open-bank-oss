@@ -4,7 +4,6 @@
 
 package com.openbank.risk.integration
 
-import tools.jackson.databind.DeserializationFeature
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.lendingLoan
@@ -20,6 +19,7 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
 import java.math.BigDecimal
 import java.sql.DriverManager
 
@@ -39,7 +39,9 @@ class RiskLoanInstrumentIT {
     @Inject
     lateinit var lending: FakeLendingPort
 
-    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     private val loanA = lendingLoan(id = Fixtures.LOAN_A).copy(contractNumber = "UV-2026-000007")
     private val loanB =
