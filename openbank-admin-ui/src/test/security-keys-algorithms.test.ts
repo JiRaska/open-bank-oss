@@ -104,7 +104,7 @@ describe('the committed derived inventory', () => {
   it('gives EVERY row a post-quantum status, and a counterparty + review date to every classical exception (ADR-0403)', () => {
     expect(inv.entries.filter((e) => !e.pqStatus)).toEqual([])
     for (const e of inv.entries) {
-      expect(['dual', 'classical-exception', 'pending-issuer']).toContain(e.pqStatus)
+      expect(['dual', 'pending-dual', 'classical-exception', 'pending-issuer']).toContain(e.pqStatus)
       // Tokens wait for the issuer (D7); only in-code signers can be anything else.
       if (e.kind !== 'code-signer') expect(e.pqStatus).toBe('pending-issuer')
     }
