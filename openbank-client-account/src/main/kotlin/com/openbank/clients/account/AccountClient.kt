@@ -6,6 +6,7 @@ package com.openbank.clients.account
 
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.cfg.EnumFeature
 import tools.jackson.module.kotlin.jacksonMapperBuilder
 import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountResponse
@@ -111,7 +112,7 @@ class AccountClient private constructor(
          * whole read: for VoP that keeps a real 2xx a `Found`, rather than a "failure" that trips retry and the
          * circuit breaker. Unknown properties are tolerated for the same reason.
          */
-        internal val mapper: ObjectMapper = jacksonMapperBuilder().enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
+        internal val mapper: ObjectMapper = jacksonMapperBuilder().enable(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 
         @Suppress("TooGenericExceptionCaught")
