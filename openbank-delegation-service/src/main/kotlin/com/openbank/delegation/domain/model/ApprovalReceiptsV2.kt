@@ -60,15 +60,6 @@ object ApprovalReceiptsV2 {
     private const val ES256_SIGNATURE_BYTES = 64
 
     private val PREFIX: ByteArray = "openbank.mcp.proposal.receipt.v2".toByteArray(Charsets.US_ASCII) + byteArrayOf(0)
-    private val P256_PARAMS: ECParameterSpec = AlgorithmParameters.getInstance("EC")
-        .apply { init(ECGenParameterSpec("secp256r1")) }.getParameterSpec(ECParameterSpec::class.java)
-
-    // Compared field by field: ECParameterSpec has no equals(), so `==` is identity and only holds
-    // while the provider happens to hand out one shared instance.
-    internal fun isP256(key: PublicKey): Boolean = (key as? ECPublicKey)?.params?.let {
-        it.curve == P256_PARAMS.curve && it.generator == P256_PARAMS.generator &&
-            it.order == P256_PARAMS.order && it.cofactor == P256_PARAMS.cofactor
-    } == true
 
     /** DER SubjectPublicKeyInfo header for a raw ML-DSA-87 key (OID 2.16.840.1.101.3.4.3.19). */
     private val ML_DSA_87_SPKI_HEADER: ByteArray = HexFormat.of().parseHex(
@@ -161,7 +152,7 @@ object ApprovalReceiptsV2 {
         if (!isV2Body(body) || esRaw?.size != ES256_SIGNATURE_BYTES || mlRaw?.size != ML_DSA_87_SIGNATURE_BYTES) {
             return@runCatching false
         }
-        if (!isP256(es256Key)) return@runCatching false
+        if (!isReceiptP256(es256Key)) return@runCatching false
         val input = PREFIX + Jcs.canonicalize(body, maxChars = MAX_SIGNING_INPUT_BYTES - PREFIX.size)
             .toByteArray(Charsets.UTF_8)
         val esJose = receipt[SIGNATURE_FIELD] as String
@@ -216,7 +207,7 @@ data class ReceiptKey(
     val use: String? = null,
 ) {
     /** A full P-256 parameter match, not merely an EC algorithm or equal field size. */
-    fun servesEs256(): Boolean = alg == ApprovalReceipts.ALG && ApprovalReceiptsV2.isP256(publicKey)
+    fun servesEs256(): Boolean = alg == ApprovalReceipts.ALG && isReceiptP256(publicKey)
 
     /** An ML-DSA key declared ML-DSA-87 for signatures: the only entry that may serve this check. */
     fun servesMlDsa87(): Boolean = alg == ApprovalReceiptsV2.ML_DSA_ALG && use == "sig" &&
@@ -225,3 +216,13 @@ data class ReceiptKey(
     fun validAt(approvedAt: Instant): Boolean = notBefore != null && notAfter != null &&
         notBefore < notAfter && approvedAt >= notBefore && approvedAt < notAfter
 }
+
+private val RECEIPT_P256_PARAMS: ECParameterSpec = AlgorithmParameters.getInstance("EC")
+    .apply { init(ECGenParameterSpec("secp256r1")) }.getParameterSpec(ECParameterSpec::class.java)
+
+// Compared field by field: ECParameterSpec has no equals(), so `==` is identity and only holds
+// while the provider happens to hand out one shared instance.
+private fun isReceiptP256(key: PublicKey): Boolean = (key as? ECPublicKey)?.params?.let {
+    it.curve == RECEIPT_P256_PARAMS.curve && it.generator == RECEIPT_P256_PARAMS.generator &&
+        it.order == RECEIPT_P256_PARAMS.order && it.cofactor == RECEIPT_P256_PARAMS.cofactor
+} == true
