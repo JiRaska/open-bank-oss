@@ -106,18 +106,12 @@ object ApprovalReceiptsV2 {
         val esIdentities = keys.filter { it.servesEs256() }.map { it.publicKey.encoded.toList() }
         if (esIdentities.toSet().size != esIdentities.size) return@runCatching false
         val es = byKid[receipt["kid"] as? String] ?: return@runCatching false
-        val approvedAt = Instant.parse(receipt["approvedAt"] as? String)
+        val approvedAt = receiptInstant(receipt["approvedAt"] as? String) ?: return@runCatching false
         if (!es.servesEs256() || !es.validAt(approvedAt)) return@runCatching false
         return@runCatching when (receipt["v"]) {
             ApprovalReceipts.VERSION ->
                 v1MaySign(es, keys, v2CutoverAt, receipt["approvedAt"] as? String) && verifyV1(receipt, es.publicKey)
-            VERSION -> {
-                val ml = byKid[receipt["mlDsaKid"] as? String] ?: return@runCatching false
-                es.receiptVersion == VERSION &&
-                    ml.servesMlDsa87() &&
-                    ml.validAt(approvedAt) &&
-                    verify(receipt, es.publicKey, ml.publicKey)
-            }
+            VERSION -> verifyV2WithKeys(receipt, byKid, es, approvedAt)
             else -> false
         }
     }.getOrDefault(false)
@@ -130,7 +124,7 @@ object ApprovalReceiptsV2 {
     fun v1MaySign(es: ReceiptKey, keys: List<ReceiptKey>, v2CutoverAt: Instant?, approvedAt: String?): Boolean {
         if (es.receiptVersion != null) return false
         if (v2CutoverAt == null) return keys.none { it.receiptVersion != null }
-        val approved = approvedAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
+        val approved = receiptInstant(approvedAt) ?: return false
         return es.notAfter != null && !es.notAfter.isAfter(v2CutoverAt) && approved.isBefore(v2CutoverAt)
     }
 
@@ -176,7 +170,9 @@ object ApprovalReceiptsV2 {
             body["mlDsaAlg"] == ML_DSA_ALG &&
             !kid.isNullOrEmpty() &&
             !mlDsaKid.isNullOrEmpty() &&
-            kid != mlDsaKid
+            kid != mlDsaKid &&
+            hasRequiredV1Fields(body) &&
+            hasValidAuditRef(body["auditRef"] as? Map<*, *>)
     }
 
     private fun check(alg: String, key: PublicKey, input: ByteArray, signature: ByteArray): Boolean = try {
@@ -197,6 +193,49 @@ object ApprovalReceiptsV2 {
     } else {
         null
     }
+}
+
+private fun verifyV2WithKeys(
+    receipt: Map<String, Any>,
+    byKid: Map<String, ReceiptKey>,
+    es: ReceiptKey,
+    approvedAt: Instant,
+): Boolean {
+    val ml = byKid[receipt["mlDsaKid"] as? String] ?: return false
+    return es.receiptVersion == ApprovalReceiptsV2.VERSION &&
+        ml.servesMlDsa87() &&
+        ml.validAt(approvedAt) &&
+        ApprovalReceiptsV2.verify(receipt, es.publicKey, ml.publicKey)
+}
+
+private fun hasRequiredV1Fields(body: Map<String, Any>): Boolean = isUuid(body["receiptId"]) &&
+    isUuid(body["proposalId"]) &&
+    isUuid(body["grantId"]) &&
+    isSha256(body["payloadSha256"]) &&
+    (body["mcpClientId"] as? String)?.isNotEmpty() == true &&
+    receiptInstant(body["approvedAt"] as? String) != null
+
+private fun hasValidAuditRef(audit: Map<*, *>?): Boolean {
+    val seq = audit?.get("seq")
+    return (audit?.get("producer") as? String)?.isNotEmpty() == true &&
+        (seq is Int && seq > 0 || seq is Long && seq > 0) &&
+        isSha256(audit["hash"])
+}
+
+private fun isUuid(value: Any?): Boolean = value is String && UUID_REGEX.matches(value)
+
+private fun isSha256(value: Any?): Boolean = value is String && SHA256_REGEX.matches(value)
+
+private val UUID_REGEX = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+private val SHA256_REGEX = Regex("[0-9a-fA-F]{64}")
+private val RECEIPT_UTC_REGEX = Regex(
+    "[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,9})?Z",
+)
+
+private fun receiptInstant(value: String?): Instant? = if (value != null && RECEIPT_UTC_REGEX.matches(value)) {
+    runCatching { Instant.parse(value) }.getOrNull()
+} else {
+    null
 }
 
 /**

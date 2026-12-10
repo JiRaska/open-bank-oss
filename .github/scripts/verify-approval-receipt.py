@@ -61,13 +61,16 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import datetime
 import hashlib
+import io
 import json
 import pathlib
 import re
 import secrets
 import sys
+import tempfile
 
 PREFIX = b"openbank.mcp.proposal.receipt.v1\x00"
 PREFIX_V2 = b"openbank.mcp.proposal.receipt.v2\x00"
@@ -178,23 +181,77 @@ def _b64u(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def jcs(value) -> str:
-    """RFC 8785 for objects with string keys, strings and integers; anything else is refused."""
-    if isinstance(value, bool) or value is None or isinstance(value, float):
-        raise Outcome(REJECTED, f"value kind not allowed in a receipt: {type(value).__name__}")
-    if isinstance(value, int):
-        return str(value)
+MAX_JCS_DEPTH, DEFAULT_MAX_JCS_CHARS = 64, 65_536
+
+
+def _jcs_string(value: str) -> str:
+    # json.loads accepts escaped lone surrogates. They are malformed Unicode, not environment errors.
+    if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+        raise Outcome(REJECTED, "JCS string has a lone surrogate")
+    # json.dumps with ensure_ascii=False escapes exactly ", \\, and control characters (lower-case
+    # \\u00xx, short forms for \\b\\f\\n\\r\\t), which is ECMAScript JSON.stringify / RFC 8785.
+    return json.dumps(value, ensure_ascii=False)
+
+
+def jcs(value, *, max_chars: int = DEFAULT_MAX_JCS_CHARS) -> str:
+    """Bounded RFC 8785 for receipt value kinds; malformed Unicode and depth are REJECTED."""
+    if not isinstance(max_chars, int) or isinstance(max_chars, bool) or max_chars < 0:
+        raise ValueError("JCS output bound must be a non-negative integer")
+    output = []
+    output_chars = 0
+
+    def append(text: str) -> None:
+        nonlocal output_chars
+        if output_chars + len(text) > max_chars:
+            raise Outcome(REJECTED, f"JCS output exceeds {max_chars} characters")
+        output.append(text)
+        output_chars += len(text)
+
+    def write(member, depth: int) -> None:
+        if depth > MAX_JCS_DEPTH:
+            raise Outcome(REJECTED, f"JCS nesting exceeds {MAX_JCS_DEPTH} levels")
+        if isinstance(member, bool) or member is None or isinstance(member, float):
+            raise Outcome(REJECTED, f"value kind not allowed in a receipt: {type(member).__name__}")
+        if isinstance(member, int):
+            append(str(member))
+        elif isinstance(member, str):
+            append(_jcs_string(member))
+        elif isinstance(member, dict):
+            if not all(isinstance(key, str) for key in member):
+                raise Outcome(REJECTED, "object keys must be strings")
+            # Validate before UTF-16 sorting, which otherwise raises UnicodeEncodeError.
+            for key in member:
+                _jcs_string(key)
+            keys = sorted(member, key=lambda key: key.encode("utf-16-be"))
+            append("{")
+            for index, key in enumerate(keys):
+                if index:
+                    append(",")
+                append(_jcs_string(key) + ":")
+                write(member[key], depth + 1)
+            append("}")
+        else:
+            raise Outcome(REJECTED, f"value kind not allowed in a receipt: {type(member).__name__}")
+
+    try:
+        write(value, 0)
+    except RecursionError as error:
+        raise Outcome(REJECTED, "JCS nesting exceeds the interpreter recursion limit") from error
+    return "".join(output)
+
+
+def _validate_json_unicode(value) -> None:
+    """Reject lone surrogates anywhere in either public input, including key-set extension data."""
     if isinstance(value, str):
-        # json.dumps with ensure_ascii=False escapes exactly ", \\, and control characters (lower-case
-        # \\u00xx, short forms for \\b\\f\\n\\r\\t), which is ECMAScript JSON.stringify / RFC 8785.
-        return json.dumps(value, ensure_ascii=False)
-    if isinstance(value, dict):
-        if not all(isinstance(k, str) for k in value):
-            raise Outcome(REJECTED, "object keys must be strings")
-        # RFC 8785 sorts by UTF-16 code units; for the ASCII keys a receipt uses that is str order.
-        keys = sorted(value, key=lambda k: k.encode("utf-16-be"))
-        return "{" + ",".join(json.dumps(k, ensure_ascii=False) + ":" + jcs(value[k]) for k in keys) + "}"
-    raise Outcome(REJECTED, f"value kind not allowed in a receipt: {type(value).__name__}")
+        _jcs_string(value)
+    elif isinstance(value, dict):
+        for key, member in value.items():
+            if isinstance(key, str):
+                _jcs_string(key)
+            _validate_json_unicode(member)
+    elif isinstance(value, list):
+        for member in value:
+            _validate_json_unicode(member)
 
 
 def _public_key(jwk: dict):
@@ -226,6 +283,15 @@ def _timestamp_key(value: object) -> tuple[datetime.datetime, int]:
 
 # ---- verification ----
 def verify(receipt: dict, keys: dict) -> str:
+    try:
+        _validate_json_unicode(receipt)
+        _validate_json_unicode(keys)
+        return _verify(receipt, keys)
+    except RecursionError as error:
+        raise Outcome(REJECTED, "input nesting exceeds the interpreter recursion limit") from error
+
+
+def _verify(receipt: dict, keys: dict) -> str:
     if not isinstance(receipt, dict):
         raise Outcome(UNVERIFIABLE, "receipt is not a JSON object")
     if receipt.get("v") == VERSION_V2:
@@ -269,6 +335,33 @@ def verify(receipt: dict, keys: dict) -> str:
     return f"VERIFIED receipt {body.get('receiptId')} for proposal {body.get('proposalId')} (kid {jwk['kid']})"
 
 
+UUID_TEXT = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+SHA256_TEXT = re.compile(r"[0-9a-fA-F]{64}")
+
+
+def _validate_v2_statement(body: dict) -> None:
+    """ADR-0403 D2 keeps every ADR-0401 D1 field; signatures cannot repair a missing statement."""
+    for field in ("receiptId", "proposalId", "grantId"):
+        if not isinstance(body.get(field), str) or UUID_TEXT.fullmatch(body[field]) is None:
+            raise Outcome(REJECTED, f"malformed v2 receipt: {field} must be a UUID string")
+    for field in ("payloadSha256",):
+        if not isinstance(body.get(field), str) or SHA256_TEXT.fullmatch(body[field]) is None:
+            raise Outcome(REJECTED, f"malformed v2 receipt: {field} must be a 64-hex SHA-256")
+    if not isinstance(body.get("mcpClientId"), str) or not body["mcpClientId"]:
+        raise Outcome(REJECTED, "malformed v2 receipt: mcpClientId must be a non-empty string")
+    if not isinstance(body.get("approvedAt"), str):
+        raise Outcome(REJECTED, "malformed v2 receipt: approvedAt must be a UTC timestamp string")
+    audit = body.get("auditRef")
+    if not isinstance(audit, dict):
+        raise Outcome(REJECTED, "malformed v2 receipt: auditRef must be an object")
+    if not isinstance(audit.get("producer"), str) or not audit["producer"]:
+        raise Outcome(REJECTED, "malformed v2 receipt: auditRef.producer must be a non-empty string")
+    if not isinstance(audit.get("seq"), int) or isinstance(audit["seq"], bool) or audit["seq"] <= 0:
+        raise Outcome(REJECTED, "malformed v2 receipt: auditRef.seq must be a positive integer")
+    if not isinstance(audit.get("hash"), str) or SHA256_TEXT.fullmatch(audit["hash"]) is None:
+        raise Outcome(REJECTED, "malformed v2 receipt: auditRef.hash must be a 64-hex SHA-256")
+
+
 def _verify_v2(receipt: dict, keys: dict) -> str:
     missing = [f for f in ("signature", "mlDsaSignature", "mlDsaAlg", "mlDsaKid") if f not in receipt]
     if missing:
@@ -279,7 +372,8 @@ def _verify_v2(receipt: dict, keys: dict) -> str:
     kid, ml_kid = body.get("kid"), body.get("mlDsaKid")
     if not isinstance(kid, str) or not kid or not isinstance(ml_kid, str) or not ml_kid or kid == ml_kid:
         raise Outcome(REJECTED, "receipt kid and mlDsaKid must be distinct non-empty strings")
-    message = PREFIX_V2 + jcs(body).encode("utf-8")
+    _validate_v2_statement(body)
+    message = PREFIX_V2 + jcs(body, max_chars=MAX_V2_SIGNING_INPUT - len(PREFIX_V2)).encode("utf-8")
     if len(message) > MAX_V2_SIGNING_INPUT:
         raise Outcome(REJECTED, f"v2 signing input is {len(message)} bytes, over the {MAX_V2_SIGNING_INPUT}-byte RAW cap")
     jwk = _key_in_window(keys, kid, body.get("approvedAt"))
@@ -371,7 +465,10 @@ def _read_json(path: str, duplicate_code: int):
             value[key] = member
         return value
 
-    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_members)
+    try:
+        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_members)
+    except RecursionError as error:
+        raise Outcome(REJECTED, "JSON nesting exceeds the interpreter recursion limit") from error
 
 
 def _run(receipt_path: str, keys_path: str) -> int:
@@ -412,6 +509,30 @@ def _drop(mapping: dict, field: str) -> dict:
     return {k: v for k, v in mapping.items() if k != field}
 
 
+def _cli_surrogate_subject(receipt: dict, keys: dict) -> bool:
+    """Exercise the real CLI adapter, not just verify(), for high and low lone surrogates."""
+    with tempfile.TemporaryDirectory() as directory:
+        receipt_path, keys_path = pathlib.Path(directory, "receipt.json"), pathlib.Path(directory, "keys.json")
+        for surrogate in ("\ud800", "\udc00"):
+            for malformed_receipt in (receipt | {"mcpClientId": surrogate}, receipt | {surrogate: "member-name"}):
+                receipt_path.write_text(json.dumps(malformed_receipt), encoding="utf-8")
+                keys_path.write_text(json.dumps(keys), encoding="utf-8")
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    code = _run(str(receipt_path), str(keys_path))
+                if code != REJECTED or not output.getvalue().startswith("REJECTED: "):
+                    return False
+            receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+            for malformed_keys in (keys | {"note": surrogate}, keys | {surrogate: "member-name"}):
+                keys_path.write_text(json.dumps(malformed_keys), encoding="utf-8")
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    code = _run(str(receipt_path), str(keys_path))
+                if code != REJECTED or not output.getvalue().startswith("REJECTED: "):
+                    return False
+    return True
+
+
 def self_test() -> int:
     receipt = json.loads((VECTOR / "receipt.json").read_text())
     tampered = json.loads((VECTOR / "receipt.tampered.json").read_text())
@@ -450,6 +571,46 @@ def self_test() -> int:
     pad = 4096 - len(PREFIX_V2 + jcs(body2).encode()) + len(body2["mcpClientId"])
     at_cap, over_cap = (resign2(body2 | {"mcpClientId": "x" * n}) for n in (pad, pad + 1))
     no_mldsa = ("simulate: ML-DSA backend hidden", None)
+    two_byte_cap = "é" * (pad // 2) + "x" * (pad % 2)
+    four_byte_cap = "😀" * (pad // 4) + "x" * (pad % 4)
+    multibyte_caps = [
+        (resign2(body2 | {"mcpClientId": value}), no_mldsa)
+        for value in (two_byte_cap, two_byte_cap + "x", four_byte_cap, four_byte_cap + "x")
+    ]
+
+    # Fresh signatures over malformed bodies prove schema validation happens before either success mode.
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA87PrivateKey
+    ml_private = MLDSA87PrivateKey.generate()
+    dual_keys2 = {"keys": [forged_keys2["keys"][0], ml2 | {
+        "publicKey": _b64u(ml_private.public_key().public_bytes_raw()),
+    }]}
+    def dual_resign2(body: dict) -> dict:
+        message = PREFIX_V2 + jcs(body).encode("utf-8")
+        return _sign_receipt(body, d, prefix=PREFIX_V2) | {
+            "mlDsaSignature": _b64u(ml_private.sign(message)),
+        }
+    required_v1_fields = (
+        "receiptId", "proposalId", "payloadSha256", "mcpClientId", "grantId", "approvedAt", "auditRef",
+    )
+    missing_required_cases = [
+        (f"v2: dual-signed body missing {field} is REJECTED{suffix}",
+         dual_resign2(_drop(body2, field)) if provider is None else (dual_resign2(_drop(body2, field)), provider),
+         dual_keys2, REJECTED)
+        for field in required_v1_fields
+        for suffix, provider in (("", None), (" with backend hidden", no_mldsa))
+    ]
+    deep = current = {}
+    for _ in range(65):
+        current["x"] = {}
+        current = current["x"]
+    very_deep = current = {}
+    for _ in range(1100):
+        current["x"] = {}
+        current = current["x"]
+    at_depth = current = {}
+    for _ in range(64):
+        current["x"] = {}
+        current = current["x"]
 
     cases = [
         ("the committed ADR-0401 vector verifies", receipt, keys, VERIFIED),
@@ -495,6 +656,32 @@ def self_test() -> int:
          PARTIALLY_VERIFIED),
         ("v2: backend hidden + forged ES256 half => REJECTED", (es_forged2, no_mldsa), keys2, REJECTED),
         ("v2: an ES256 half by a key the kid does not name is REJECTED", es_forged2, keys2, REJECTED),
+        *missing_required_cases,
+        ("v1: direct API rejects a high lone surrogate in a receipt value", good_own | {"mcpClientId": "\ud800"},
+         own_keys, REJECTED),
+        ("v1: direct API rejects a low lone surrogate in a receipt value", good_own | {"mcpClientId": "\udc00"},
+         own_keys, REJECTED),
+        ("v2: direct API rejects a high lone surrogate in a receipt value", receipt2 | {"mcpClientId": "\ud800"},
+         keys2, REJECTED),
+        ("v2: direct API rejects a low lone surrogate in a receipt value", receipt2 | {"mcpClientId": "\udc00"},
+         keys2, REJECTED),
+        ("v1: direct API rejects a high lone surrogate in a receipt member name", good_own | {"\ud800": "x"},
+         own_keys, REJECTED),
+        ("v1: direct API rejects a low lone surrogate in a receipt member name", good_own | {"\udc00": "x"},
+         own_keys, REJECTED),
+        ("v2: direct API rejects a high lone surrogate in a receipt member name", receipt2 | {"\ud800": "x"},
+         keys2, REJECTED),
+        ("v2: direct API rejects a low lone surrogate in a receipt member name", receipt2 | {"\udc00": "x"},
+         keys2, REJECTED),
+        ("v1: direct API rejects lone surrogates in the key set", good_own, own_keys | {"note": "\ud800"}, REJECTED),
+        ("v2: direct API rejects lone surrogates in the key set", receipt2, keys2 | {"note": "\udc00"}, REJECTED),
+        ("v1: CLI rejects lone surrogates in receipt and key set", "cli-v1", (good_own, own_keys), REJECTED),
+        ("v2: CLI rejects lone surrogates in receipt and key set", "cli-v2", (receipt2, keys2), REJECTED),
+        ("JCS: nesting at depth 64 is canonicalized", "depth-ok", at_depth, None),
+        ("JCS: nesting beyond depth 64 is REJECTED", "depth-over", deep, REJECTED),
+        ("JCS: 1100-level nesting is REJECTED, never an escaped RecursionError", "depth-over", very_deep, REJECTED),
+        ("v1: direct API maps 1100-level receipt nesting to REJECTED", good_own | {"x": very_deep}, own_keys, REJECTED),
+        ("JCS: caller output bound is enforced", "output-bound", None, REJECTED),
         ("v2: missing mlDsaSignature is REJECTED (malformed)", _drop(receipt2, "mlDsaSignature"), keys2, REJECTED),
         ("v2: missing signature is REJECTED (malformed)", _drop(receipt2, "signature"), keys2, REJECTED),
         ("v2: missing mlDsaAlg is REJECTED", _drop(receipt2, "mlDsaAlg"), keys2, REJECTED),
@@ -522,6 +709,12 @@ def self_test() -> int:
          (over_cap, no_mldsa), forged_keys2, REJECTED),
         ("v2: the cap counts UTF-8 bytes: 2000 x 'é' (< 4096 chars, > 4096 bytes) is REJECTED",
          (resign2(body2 | {"mcpClientId": "\u00e9" * 2000}), no_mldsa), forged_keys2, REJECTED),
+        ("v2: exactly 4096 bytes with two-byte UTF-8 passes the cap", multibyte_caps[0], forged_keys2,
+         PARTIALLY_VERIFIED),
+        ("v2: 4097 bytes with two-byte UTF-8 is REJECTED", multibyte_caps[1], forged_keys2, REJECTED),
+        ("v2: exactly 4096 bytes with four-byte UTF-8 passes the cap", multibyte_caps[2], forged_keys2,
+         PARTIALLY_VERIFIED),
+        ("v2: 4097 bytes with four-byte UTF-8 is REJECTED", multibyte_caps[3], forged_keys2, REJECTED),
         ("v2: approvedAt outside the ML-DSA key's own window is REJECTED", receipt2,
          {"keys": [es2, ml2 | {"notBefore": "2026-12-03T00:00:00Z"}]}, REJECTED),
         ("v2: an unknown mlDsaKid is UNVERIFIABLE", receipt2 | {"mlDsaKid": "nobody"}, keys2, UNVERIFIABLE),
@@ -561,6 +754,27 @@ def self_test() -> int:
         elif rec == "backend":
             ok = _load_mldsa() is not None
             detail = "present" if ok else "MISSING: pip install --require-hashes -r .github/scripts/receipt-verifier-requirements.txt"
+        elif rec in ("cli-v1", "cli-v2"):
+            ok = _cli_surrogate_subject(*ks)
+            detail = "high/low receipt + key-set outcomes" if ok else "wrong CLI outcome or exit"
+        elif rec in ("depth-ok", "depth-over"):
+            try:
+                jcs(ks)
+                code = VERIFIED
+            except Outcome as outcome:
+                code = outcome.code
+            except RecursionError:
+                code = -1
+            ok = code == (VERIFIED if rec == "depth-ok" else expected)
+            detail = f"exit {code}"
+        elif rec == "output-bound":
+            try:
+                jcs({"x": "too large"}, max_chars=4)
+                code = VERIFIED
+            except Outcome as outcome:
+                code = outcome.code
+            ok = code == expected
+            detail = f"exit {code}"
         else:
             provider = _mldsa_provider
             if isinstance(rec, tuple):

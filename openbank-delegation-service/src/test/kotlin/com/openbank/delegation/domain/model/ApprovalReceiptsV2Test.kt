@@ -88,6 +88,47 @@ class ApprovalReceiptsV2Test {
         sign()
     }
 
+    private fun freshStatement() = ApprovalReceiptStatement(
+        receiptId = UUID.fromString("01938a3e-0000-7000-8000-000000000003"),
+        proposalId = UUID.fromString("01938a3e-0000-7000-8000-0000000000aa"),
+        payloadSha256 = "a".repeat(64),
+        mcpClientId = "test-client",
+        grantId = UUID.fromString("01938a3e-0000-7000-8000-0000000000bb"),
+        approvedAt = Instant.parse("2026-12-02T10:15:30Z"),
+        auditProducer = "delegation-service",
+        auditSeq = 7,
+        auditHash = "b".repeat(64),
+    )
+
+    private fun freshKeys(es: KeyPair, ml: KeyPair) = listOf(
+        ReceiptKey(
+            "es-kid",
+            "ES256",
+            es.public,
+            receiptVersion = 2,
+            notBefore = Instant.parse("2026-01-01T00:00:00Z"),
+            notAfter = Instant.parse("2027-01-01T00:00:00Z"),
+        ),
+        ReceiptKey(
+            "ml-kid",
+            "ML-DSA-87",
+            ml.public,
+            notBefore = Instant.parse("2026-01-01T00:00:00Z"),
+            notAfter = Instant.parse("2027-01-01T00:00:00Z"),
+            use = "sig",
+        ),
+    )
+
+    private fun dualSigned(body: Map<String, Any>, es: KeyPair, ml: KeyPair): Map<String, Any> {
+        val input = "openbank.mcp.proposal.receipt.v2".toByteArray(Charsets.US_ASCII) + byteArrayOf(0) +
+            Jcs.canonicalize(body).toByteArray(Charsets.UTF_8)
+        return body + mapOf(
+            "signature" to ApprovalReceipts.derToJose(sign("SHA256withECDSA", es.private, input)),
+            "mlDsaSignature" to
+                Base64.getUrlEncoder().withoutPadding().encodeToString(sign("ML-DSA", ml.private, input)),
+        )
+    }
+
     @Test
     fun `the committed dual-signed vector verifies and its signing input matches byte for byte`() {
         val receipt = json("receipt.json")
@@ -200,21 +241,6 @@ class ApprovalReceiptsV2Test {
         assertThatThrownBy { ApprovalReceiptsV2.signingInput(body) }.isInstanceOf(IllegalArgumentException::class.java)
         val receipt = json("receipt.json") + ("mcpClientId" to "é".repeat(2000))
         assertThat(ApprovalReceiptsV2.verify(receipt, esKey(), mlKey())).isFalse()
-        // Validly dual-signed over > 4096 bytes (fewer than 4096 chars): only the byte check rejects it.
-        val big = json("receipt.json") - "signature" - "mlDsaSignature" + ("mcpClientId" to "é".repeat(2000))
-        val input = "openbank.mcp.proposal.receipt.v2".toByteArray(Charsets.US_ASCII) + byteArrayOf(0) +
-            Jcs.canonicalize(big).toByteArray(Charsets.UTF_8)
-        assertThat(input.size).isGreaterThan(ApprovalReceiptsV2.MAX_SIGNING_INPUT_BYTES)
-        val es = ec()
-        val pq = KeyPairGenerator.getInstance("ML-DSA").apply {
-            initialize(NamedParameterSpec.ML_DSA_87)
-        }.generateKeyPair()
-        val signed = big + mapOf(
-            "signature" to ApprovalReceipts.derToJose(sign("SHA256withECDSA", es.private, input)),
-            "mlDsaSignature" to
-                Base64.getUrlEncoder().withoutPadding().encodeToString(sign("ML-DSA", pq.private, input)),
-        )
-        assertThat(ApprovalReceiptsV2.verify(signed, es.public, pq.public)).isFalse()
     }
 
     @Test
@@ -315,6 +341,70 @@ class ApprovalReceiptsV2Test {
             "2026-12-02T10:15:30.1234567890Z",
         ).forEach { approvedAt ->
             assertThat(ApprovalReceiptsV2.verify(receipt + ("approvedAt" to approvedAt), keySet())).isFalse()
+        }
+    }
+
+    @Test
+    fun `every required v1 statement field is mandatory in a dual-signed v2 body`() {
+        val es = ec()
+        val ml = KeyPairGenerator.getInstance("ML-DSA").apply { initialize(NamedParameterSpec.ML_DSA_87) }
+            .generateKeyPair()
+        val body = ApprovalReceiptsV2.body(freshStatement(), "es-kid", "ml-kid")
+        assertThat(ApprovalReceiptsV2.verify(dualSigned(body, es, ml), freshKeys(es, ml))).isTrue()
+        listOf("receiptId", "proposalId", "payloadSha256", "mcpClientId", "grantId", "approvedAt", "auditRef")
+            .forEach { field ->
+                val malformed = dualSigned(body - field, es, ml)
+                assertThat(ApprovalReceiptsV2.verify(malformed, es.public, ml.public)).describedAs(field).isFalse()
+                assertThat(ApprovalReceiptsV2.verify(malformed, freshKeys(es, ml))).describedAs(field).isFalse()
+            }
+    }
+
+    @Test
+    fun `dual-signed exact UTF-8 cap pairs decide both verify overloads`() {
+        val es = ec()
+        val ml = KeyPairGenerator.getInstance("ML-DSA").apply { initialize(NamedParameterSpec.ML_DSA_87) }
+            .generateKeyPair()
+        val body = ApprovalReceiptsV2.body(freshStatement(), "es-kid", "ml-kid")
+        fun withClient(clientId: String) = body + ("mcpClientId" to clientId)
+        val emptySize = ApprovalReceiptsV2.signingInput(withClient("")).size
+        val remaining = ApprovalReceiptsV2.MAX_SIGNING_INPUT_BYTES - emptySize
+        val exactValues = listOf(
+            "a".repeat(remaining),
+            "é".repeat(remaining / 2) + "x".repeat(remaining % 2),
+            "😀".repeat(remaining / 4) + "x".repeat(remaining % 4),
+        )
+        exactValues.forEach { exact ->
+            val accepted = dualSigned(withClient(exact), es, ml)
+            assertThat(ApprovalReceiptsV2.signingInput(withClient(exact))).hasSize(4096)
+            assertThat(ApprovalReceiptsV2.verify(accepted, es.public, ml.public)).isTrue()
+            assertThat(ApprovalReceiptsV2.verify(accepted, freshKeys(es, ml))).isTrue()
+            val overBody = withClient(exact + "x")
+            val overInput = "openbank.mcp.proposal.receipt.v2".toByteArray(Charsets.US_ASCII) + byteArrayOf(0) +
+                Jcs.canonicalize(overBody).toByteArray(Charsets.UTF_8)
+            assertThat(overInput).hasSize(4097)
+            val rejected = dualSigned(overBody, es, ml)
+            assertThat(ApprovalReceiptsV2.verify(rejected, es.public, ml.public)).isFalse()
+            assertThat(ApprovalReceiptsV2.verify(rejected, freshKeys(es, ml))).isFalse()
+        }
+    }
+
+    @Test
+    fun `dual-signed approvedAt mutations prove canonical UTC grammar`() {
+        val es = ec()
+        val ml = KeyPairGenerator.getInstance("ML-DSA").apply { initialize(NamedParameterSpec.ML_DSA_87) }
+            .generateKeyPair()
+        val body = ApprovalReceiptsV2.body(freshStatement(), "es-kid", "ml-kid")
+        listOf("2026-12-02T10:15:30.1Z", "2026-12-02T10:15:30.123456789Z").forEach { approvedAt ->
+            val accepted = dualSigned(body + ("approvedAt" to approvedAt), es, ml)
+            assertThat(ApprovalReceiptsV2.verify(accepted, freshKeys(es, ml))).isTrue()
+        }
+        listOf(
+            "2026-12-02T11:15:30+01:00",
+            "2026-12-02T10:15Z",
+            "2026-12-02T10:15:30.1234567890Z",
+        ).forEach { approvedAt ->
+            val rejected = dualSigned(body + ("approvedAt" to approvedAt), es, ml)
+            assertThat(ApprovalReceiptsV2.verify(rejected, freshKeys(es, ml))).isFalse()
         }
     }
 
