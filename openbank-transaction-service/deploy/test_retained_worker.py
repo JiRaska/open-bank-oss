@@ -58,11 +58,13 @@ class RetainedWorkerTest(unittest.TestCase):
         self.assertEqual(env["OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED"]["value"], "false")
         self.assertNotIn("OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID", env)
         self.assertEqual(env["MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED"]["value"], "false")
+        self.assertEqual(env["QUARKUS_FLYWAY_MIGRATE_AT_START"]["value"], "false")
 
-    def test_candidate_does_not_receive_the_legacy_channel_override(self):
+    def test_candidate_does_not_receive_legacy_runtime_overrides(self):
         resources = renderer.render(self.source, self.image)
         env = {e["name"]: e for e in resources[0]["spec"]["template"]["spec"]["containers"][0]["env"]}
         self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", env)
+        self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", env)
 
     def test_different_images_have_separate_retained_deployments(self):
         a = renderer.render(self.source, self.image)[0]
@@ -186,7 +188,9 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                                  "false" if legacy else "true")
                 if legacy:
                     self.assertNotIn("OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID", values)
+                    self.assertEqual(values["QUARKUS_FLYWAY_MIGRATE_AT_START"], "false")
                 else:
+                    self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", values)
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME"],
                                      "payment-execution")
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)
