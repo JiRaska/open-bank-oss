@@ -39,6 +39,13 @@ dependencies {
     testImplementation(libs.pact.provider)
 }
 
+// The consumerPactTest source set (build-logic convention) includes only **/*PactConsumerTest.kt
+// from src/test — the shared fixtures file must be included explicitly, same pattern as
+// customer-edge / pension-service / delegation-service.
+kotlin.sourceSets.named("consumerPactTest") {
+    kotlin.include("com/openbank/securityscanner/contract/SecurityScannerPactFixtures.kt")
+}
+
 // Coverage floor (ADR-0020, ratchet-only — sweep #466: this module previously had NO
 // koverVerify gate at all). Floor = measured LINE coverage at introduction minus ~5 pt
 // headroom; raise-only from here. Same excludes rationale as ledger/billing: thin REST
