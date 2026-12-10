@@ -234,7 +234,9 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
         api_env = self.env(self.rollout)
         self.assertNotIn("OPENBANK_TRANSACTION_WORKER_ENABLED", api_env)
         self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")
-        self.assertNotIn("OPENBANK_OUTBOX_DISPATCH_ENABLED", api_env)
+        self.assertEqual(api_env["OPENBANK_OUTBOX_DISPATCH_ENABLED"], "false")
+        self.assertEqual(sum(e.get("name") == "OPENBANK_OUTBOX_DISPATCH_ENABLED"
+                             for e in self.container(self.rollout).get("env", [])), 1)
 
     def test_committed_workers_match_renderer_for_current_api_template(self):
         expected = []
