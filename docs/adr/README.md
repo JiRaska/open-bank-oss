@@ -407,7 +407,7 @@ is whether the decision stands, **Delivery** is whether it was built.
 | [0400](0400-customer-spending-mandates-per-account-time-boxed-scopes-and-agent-origin-marking-for-customer-mcp-connections.md) | Customer spending mandates, per-account time-boxed scopes and agent-origin marking for customer MCP connections | Proposed | Partial | ai-agents,payments,authz,sca | — |
 | [0401](0401-signed-approval-receipts-for-customer-mcp-payment-proposals.md) | Signed approval receipts for customer MCP payment proposals | Proposed | Partial | payments,audit,crypto-keys,ai-agents | — |
 | [0402](0402-trusted-payment-contacts-one-sca-bound-payee-directory-for-retail-and-business-serving-ordinary-payments-and-mcp-mandates.md) | Trusted payment contacts: one SCA-bound payee directory for retail and business, serving ordinary payments and MCP mandates | Proposed | Planned | payments,sca,fraud,customer-edge | — |
-| [0403](0403-ml-dsa-post-quantum-signatures-for-bank-owned-signing.md) | ML-DSA post-quantum signatures for bank-owned signing | Proposed | Planned | security,crypto-keys,payments,compliance | — |
+| [0403](0403-ml-dsa-post-quantum-signatures-for-bank-owned-signing.md) | ML-DSA post-quantum signatures for bank-owned signing | Proposed | Partial | security,crypto-keys,payments,compliance | — |
 
 ## By tag
 

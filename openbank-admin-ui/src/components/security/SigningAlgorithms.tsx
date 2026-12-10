@@ -17,14 +17,25 @@ import { FileSignature } from 'lucide-react'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { COMPLIANT_FAMILIES, type Family } from '@/lib/security/keys/families'
-import type { AlgorithmsReport, InventoryEntry } from '@/lib/security/keys/algorithms'
+import type { AlgorithmsReport, InventoryEntry, PqStatus } from '@/lib/security/keys/algorithms'
 
 const FAMILY_TONE: Record<Family, { color: string; bg: string; border: string }> = {
   EC:       { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
   RSA:      { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
+  EdDSA:    { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
+  'ML-DSA': { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
   HMAC:     { color: 'var(--info-text)',    bg: 'var(--info-bg)',    border: 'var(--info-border)' },
   unpinned: { color: 'var(--danger-text)',  bg: 'var(--danger-bg)',  border: 'var(--danger-border)' },
   other:    { color: 'var(--text-secondary)', bg: 'var(--surface-3)', border: 'var(--border-strong)' },
+}
+
+const PQ_TONE: Record<PqStatus | 'none', { color: string; bg: string; border: string }> = {
+  dual:                  { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
+  'pending-dual':        { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
+  'classical-exception': { color: 'var(--warning-text)', bg: 'var(--warning-bg)', border: 'var(--warning-border)' },
+  'pending-issuer':      { color: 'var(--info-text)',    bg: 'var(--info-bg)',    border: 'var(--info-border)' },
+  symmetric:             { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
+  none:                  { color: 'var(--danger-text)',  bg: 'var(--danger-bg)',  border: 'var(--danger-border)' },
 }
 
 export function SigningAlgorithms() {
@@ -59,12 +70,29 @@ export function SigningAlgorithms() {
     'client-token-signing': t('Token pro klienta (podepisuje banka)', 'Token for a client (bank signs)'),
     'client-assertion': t('Ověření klienta (podepisuje klient)', 'Client authentication (client signs)'),
     'verifier-pin': t('Ověřovatel tokenů (služba)', 'Token verifier (service)'),
+    'code-signer': t('Podepisování v kódu služby', 'Signer in service code'),
   }[e.kind])
   const Alg = ({ e }: { e: InventoryEntry }) => (
     <span style={{ fontSize: 12, fontWeight: 600, padding: '2px 10px', borderRadius: 999, whiteSpace: 'nowrap', color: FAMILY_TONE[e.family].color, background: FAMILY_TONE[e.family].bg, border: `1px solid ${FAMILY_TONE[e.family].border}` }}>
       {e.algorithm ?? t('nepřipnuto', 'not pinned')}{e.implicit && e.algorithm ? ` (${t('výchozí Keycloak', 'Keycloak default')})` : ''}
     </span>
   )
+
+  const pqLabel = (st: PqStatus | null) => st == null ? t('NEZAŘAZENO', 'UNCLASSIFIED') : ({
+    dual: t('duální (ML-DSA)', 'dual (ML-DSA)'),
+    'pending-dual': t('čeká na duální podpis', 'pending dual'),
+    'classical-exception': t('klasická výjimka', 'classical exception'),
+    'pending-issuer': t('čeká na vydavatele', 'pending issuer'),
+    symmetric: t('symetrické (HMAC)', 'symmetric (HMAC)'),
+  }[st])
+  const Pq = ({ e }: { e: InventoryEntry }) => {
+    const tone = PQ_TONE[e.pqStatus ?? 'none']
+    return (
+      <span data-testid="pq-status" style={{ fontSize: 12, fontWeight: 600, padding: '2px 10px', borderRadius: 999, whiteSpace: 'nowrap', color: tone.color, background: tone.bg, border: `1px solid ${tone.border}` }}>
+        {pqLabel(e.pqStatus)}
+      </span>
+    )
+  }
 
   const groups: Array<{ exposure: 'external' | 'internal'; title: string }> = [
     { exposure: 'external', title: t('Externí (zákazníci a třetí strany)', 'External (customers and third parties)') },
@@ -98,6 +126,12 @@ export function SigningAlgorithms() {
               {' · '}{t('Interní výjimky', 'Internal exceptions')}: {s.internalExceptions}
               {' · '}{t('Externí výjimky', 'External exceptions')}: {s.externalExceptions}
             </strong>
+            <span data-testid="pq-summary">
+              {' · '}{t('Post-kvantově', 'Post-quantum')}: {s.pqDual} {t('duálních', 'dual')}, {s.pqPendingDual} {t('čeká na duální', 'pending dual')}, {s.pqClassicalException} {t('klasických výjimek', 'classical exceptions')}, {s.pqPendingIssuer} {t('čeká na vydavatele', 'pending issuer')}, {s.pqSymmetric} {t('symetrických', 'symmetric')}
+            </span>
+            {s.pqUnclassified > 0 && (
+              <span style={{ color: 'var(--danger-text)' }}>{' · '}{t(`${s.pqUnclassified} řádků bez stavu`, `${s.pqUnclassified} rows without a status`)}</span>
+            )}
             {s.unpinnedVerifiers > 0 && (
               <span style={{ color: 'var(--danger-text)' }}>
                 {' · '}{t(`${s.unpinnedVerifiers} ověřovatelů bez připnutého algoritmu`, `${s.unpinnedVerifiers} verifiers without a pinned algorithm`)}
@@ -133,7 +167,7 @@ export function SigningAlgorithms() {
 
           {/* ── Deklarováno: inventář podle expozice ───────────────────── */}
           {groups.map((g) => {
-            const rows = report.entries.filter((e) => e.exposure === g.exposure)
+            const rows = report.entries.filter((e) => e.exposure === g.exposure && e.kind !== 'code-signer')
             if (rows.length === 0) return null
             return (
               <div key={g.exposure} style={{ marginBottom: 14 }}>
@@ -143,7 +177,7 @@ export function SigningAlgorithms() {
                     <thead>
                       <tr>
                         <th>{t('Kde', 'Where')}</th><th>{t('Co', 'What')}</th><th>{t('Algoritmus', 'Algorithm')}</th>
-                        <th>{t('Zdroj', 'Source')}</th><th>{t('Výjimka', 'Exception')}</th>
+                        <th>{t('Zdroj', 'Source')}</th><th>{t('Post-kvantový stav', 'Post-quantum status')}</th><th>{t('Výjimka', 'Exception')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -153,6 +187,7 @@ export function SigningAlgorithms() {
                           <td>{kind(e)}</td>
                           <td><Alg e={e} /></td>
                           <td title={e.file}>{t('deklarováno (repo)', 'declared (repo)')}</td>
+                          <td><Pq e={e} /></td>
                           <td>
                             {e.exception
                               ? <>{e.exception.reason} <span style={{ color: 'var(--text-tertiary)' }}>· {t('Vlastník', 'Owner')}: {e.exception.owner} · {e.exception.issue}</span></>
@@ -166,6 +201,43 @@ export function SigningAlgorithms() {
               </div>
             )
           })}
+
+          {/* ── Podepisování v kódu (ADR-0403) ─────────────────────────── */}
+          {(() => {
+            const code = report.entries.filter((e) => e.kind === 'code-signer')
+            if (code.length === 0) return null
+            return (
+              <div style={{ marginBottom: 14 }} data-testid="code-signers">
+                <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>
+                  {t('Podepisování v kódu služeb', 'Signers in service code')} <span style={{ color: 'var(--text-tertiary)' }}>({code.length})</span>
+                </h3>
+                <p style={{ margin: '0 0 6px', fontSize: 12, color: 'var(--text-tertiary)' }}>
+                  {t('Každá klasická výjimka uvádí protistranu, která algoritmus určuje, a datum přezkumu; po jeho uplynutí CI selže.', 'Every classical exception names the counterparty that fixes the algorithm and a review date; CI fails once it passes.')}
+                </p>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="table" style={{ width: '100%', fontSize: 13 }}>
+                    <thead>
+                      <tr>
+                        <th>{t('Kde', 'Where')}</th><th>{t('Algoritmus', 'Algorithm')}</th><th>{t('Post-kvantový stav', 'Post-quantum status')}</th>
+                        <th>{t('Protistrana / důvod', 'Counterparty / reason')}</th><th>{t('Přezkum do', 'Review by')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {code.map((e) => (
+                        <tr key={e.id}>
+                          <td title={e.file}><code>{e.subject}</code></td>
+                          <td><Alg e={e} /></td>
+                          <td><Pq e={e} /></td>
+                          <td>{e.pq?.counterparty ?? '—'}{e.pq?.reason ? <span style={{ color: 'var(--text-tertiary)' }}> · {e.pq.reason}</span> : null}</td>
+                          <td>{e.pq?.reviewDate ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
+          })()}
         </>
       )}
     </section>
