@@ -47,8 +47,8 @@ class CustomerDiscoveryObservationTest {
         auditor = mockk(relaxed = true)
         tools = mockk {
             every { totalTools } returns 1
-            every { list(eq(listOf(grant)), eq(false), any()) } returns listOf(tool)
-            every { list(eq(emptyList()), eq(false), any()) } returns emptyList()
+            every { list(eq(listOf(grant)), eq(false)) } returns listOf(tool)
+            every { list(eq(emptyList()), eq(false)) } returns emptyList()
         }
         taint = SyntheticTaintContext()
     }

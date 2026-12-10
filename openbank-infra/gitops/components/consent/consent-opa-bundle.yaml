@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: consent-service
     app.kubernetes.io/part-of: consent
   annotations:
-    openbank.tech/policy-checksum: "d54796366c59f539"
+    openbank.tech/policy-checksum: "5fcfd4fd19384089"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2356,6 +2356,8 @@ data:
       acr: passkey-stepup
       actions:
         - catalog.publish-ir               # ADR-0352 §7 / ADR-0399 D1. Market activation joins when it exists.
+        - balance.legal.release.request    # ADR-0397 maker; shadow only until staff re-authentication is ready.
+        - balance.legal.release.approve    # ADR-0397 checker; shadow only until staff re-authentication is ready.
 
     feature_flags:
       # Disabling any of these via a flag flip is never permitted — they guard SCA (ADR-0021),
@@ -2590,6 +2592,16 @@ data:
         ROLE_SUPERVISOR:
           grant:
             - balance.overdraftLimit
+        # ADR-0397: maker/checker release of a permitted legal debit that never booked. These are the
+        # only legal grants: integration apply/authorize and Ledger inspection/permit/revocation stay
+        # ungranted until their verified callers are provisioned. Base rest.rego excludes machines
+        # from matrix grants and balance_rest_ext.rego adds an explicit machine veto.
+        ROLE_LEGAL_SUPERVISOR:
+          grant:
+            - balance.legal.release.request
+        ROLE_LEGAL_APPROVER:
+          grant:
+            - balance.legal.release.approve
         ROLE_LENDING_OFFICER:
           grant:
             - lending.create

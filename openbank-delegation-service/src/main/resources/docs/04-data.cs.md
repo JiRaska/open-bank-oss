@@ -115,14 +115,23 @@ a jeho transakční outbox i při pádu procesu mezi potvrzením transakce a zá
 
 ## Pevná platnost souhlasu pro čtení zůstatku
 
-Po výslovném zapnutí může vydavatel V2 aktivovat souhlas na 90 dní pro jeden ze dvou
-bankovních adaptérů. Aktivace dál vyžaduje potvrzené SCA a ověření vlastnictví účtů.
-Delegation požaduje vyhrazený rozsah v potvrzené žádosti, odpovídající klíč DPoP a výběr
-pouze s oprávněním číst zůstatky. Připojení i jeho oprávnění k účtům získají stejný
-pevný konec platnosti v jedné transakci. Vydavatel získá čas aktivace a konce platnosti
-v objektu `grantLifetime`. U odvolaného nebo vypršelého připojení nelze potvrdit aktivní
-rodinu tokenů. Příznak `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` zůstává
-vypnutý do zavedení nezávislého bankovního vydavatele a obnovy pověření.
+Po zapnutí nezávislého souhlasu může zákazník v aplikaci udělit přístup ke čtení
+zůstatků vybraných účtů na 90 dní. Banka při každém novém souhlasu ověřuje vlastnictví
+účtů a podpis v aplikaci.
+
+### Souhlas s návrhy plateb
+
+U kombinovaného souhlasu zákazník povolí čtení zůstatků u všech vybraných účtů
+a návrhy plateb alespoň u jednoho. Přístup k údajům o účtu a možnost navrhnout
+platbu vybírá pro každý účet zvlášť. Každá platba vyžaduje samostatný podpis v aplikaci.
+
+### Obnova obou typů souhlasu
+
+Delegation předá v objektu `grantLifetime` čas aktivace a pevný konec souhlasu za 90 dní.
+Nově vydaná připojení vyprší také po 30 dnech bez úspěšné obnovy. Obnova zachovává
+původní konec platnosti i po odhlášení z mobilní aplikace. Dříve vydaným souhlasům
+pro samotné čtení zůstávají původní platnost a oprávnění. Po odvolání už připojení
+nelze obnovit. Zapnutí vyžaduje připravený bankovní adaptér, vydavatele i mobilní aplikaci.
 
 ## Aktivní souhlasy pro klientské MCP
 

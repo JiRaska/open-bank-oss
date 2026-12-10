@@ -902,9 +902,11 @@ execution boundaries.
 
 The hosted status read is machine-authenticated under a separate MCP-only OPA action.
 It checks the approved connection and the original active proposal grant, matching party,
-client, connection, grant ID and source account. Unknown proposals and out-of-scope
-proposals return the same response. One query checks that the original grant still covers
-the source account while reading lifecycle metadata. It does not load the payment instruction.
+client, connection, grant ID and source account. Bearer-hosted reads require a stored null
+DPoP thumbprint; combined DPoP reads require the exact non-null thumbprint, and neither form
+can substitute for the other. Unknown proposals and out-of-scope proposals return the same
+response. One query checks that the original grant still covers the source account while
+reading lifecycle metadata. It does not load the payment instruction.
 Only the proposal ID, effective lifecycle status and
 expiry are returned. The read never writes a transition or triggers payment execution.
 An EXECUTED status acknowledges execution and conveys no settlement guarantee.
@@ -917,7 +919,19 @@ An assistant may save a pending transfer only through the machine-authenticated 
 
 The resolver reads the account only when MCP explicitly requests its type or identifiers and the active grant includes account details. It verifies the account ID and owner and returns an allowlisted personal account type. When identifiers were requested, it validates the authoritative IBAN and derives its BBAN using the shared account-number model. It omits details for a mismatched or unavailable record. A malformed IBAN yields no identifiers. Labels, owners and other account fields are excluded.
 
-## Independent hosted MCP balance consent
+## Independent hosted MCP consent
+
+The authority binds the signed lifecycle to the exact bank client, DPoP key, original
+scope set and selection presented in the SCA challenge. The combined profile requires
+balance access on every selected account and proposal access on at least one. Only
+explicitly selected accounts grant proposal or account-detail access. Every proposal
+requires a separate payment SCA to move funds. Rotating a new credential updates the
+stored last-use timestamp atomically, retaining its original 90-day deadline. Every new
+activation of either hosted profile requires the explicit 30-day idle timeout. The no-idle
+exception applies only to independent read-only families already stored before V66; it is
+not an activation mode and cannot be used to create a new family. A family idle for 30 days
+cannot rotate. Earlier balance-only credentials retain their original lifetime and can never
+acquire proposals by refreshing.
 
 The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.
 

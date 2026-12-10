@@ -39,6 +39,7 @@ class HostedProposalStatusResource(
         @QueryParam("partyId") partyId: UUID?,
         @QueryParam("mcpClientId") mcpClientId: String?,
         @QueryParam("connectionId") connectionId: UUID?,
+        @QueryParam("keyThumbprint") keyThumbprint: String?,
     ): HostedProposalStatus {
         if (!ServiceAccountIdentity.isPrincipal(identity, "service-account-openbank-mcp")) {
             throw ForbiddenException("this payment-proposal operation is not available to the caller")
@@ -47,13 +48,14 @@ class HostedProposalStatusResource(
         val client = requireNotNull(mcpClientId) { "mcpClientId is required" }
         require(client.isNotBlank() && client.length <= CLIENT_ID_MAX) { "invalid mcpClientId" }
         val connection = requireNotNull(connectionId) { "connectionId is required" }
-        requireHostedAccess(party, client, connection)
-        return proposals.get(id, party, client, connection)
+        require(keyThumbprint == null || JKT.matches(keyThumbprint)) { "invalid keyThumbprint" }
+        requireHostedAccess(party, client, connection, keyThumbprint)
+        return proposals.get(id, party, client, connection, keyThumbprint)
     }
 
     /** 409 CLIENT_SUSPENDED for a suspended client's connection; 404 for any other connection that may not read. */
-    private suspend fun requireHostedAccess(party: UUID, client: String, connection: UUID) {
-        when (connectRequests.hostedPaymentProposalAccess(party, client, connection)) {
+    private suspend fun requireHostedAccess(party: UUID, client: String, connection: UUID, keyThumbprint: String?) {
+        when (connectRequests.hostedPaymentProposalAccess(party, client, connection, keyThumbprint)) {
             HostedProposalAccess.ALLOWED -> Unit
             HostedProposalAccess.CLIENT_SUSPENDED -> throw HostedConnectionClientSuspendedException(connection)
             HostedProposalAccess.DENIED -> throw PaymentProposalNotFoundException()
@@ -62,5 +64,6 @@ class HostedProposalStatusResource(
 
     private companion object {
         const val CLIENT_ID_MAX = 255
+        val JKT = Regex("^[A-Za-z0-9_-]{43}$")
     }
 }

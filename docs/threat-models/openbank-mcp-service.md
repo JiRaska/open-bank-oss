@@ -473,8 +473,15 @@ customer channel.
   successor's signed access token and requires the same approved connection, vendor client,
   subject, session and DPoP binding. Keycloak validates the exact online refresh family before
   issuing that successor and Delegation confirms the live balance grant before use.
-  The optional independent balance grant has a signed, immutable 90-day window from
-  activation after SCA. Keycloak accepts its separately typed refresh credential only
+  Independent hosted consent uses distinct signed lifecycle profiles for balance access
+  and balance access with payment drafts. The bank's private authorization request
+  and encrypted browser transaction bind the profile requested before SCA. The bank
+  ties the signed profile to the customer's approved accounts and capabilities.
+  Both profiles have a fixed 90-day deadline after SCA. A new receipt also carries
+  a signed 30-day inactivity limit on refresh. Legacy read-only receipts retain
+  their verified deadline. A refresh preserves the lifecycle profile, the original
+  consent deadline, the signed inactivity policy and the customer connection. Each
+  payment needs a separate signature in OpenBank. Keycloak accepts its separately typed refresh credential only
   for the original bank adapter and DPoP key. Delegation stores a digest and checks the
   active consent, expiry and one-use rotation. Neither bank nor vendor rotation may
   extend the signed window. The public vendor never receives the bank credential.

@@ -60,6 +60,22 @@ class PgHostedOAuthTransactionsIT {
                         SCOPED,
                         consentExpiresAt = Instant.now().truncatedTo(ChronoUnit.SECONDS),
                     )
+                    verifyApprovedCallback(
+                        pool,
+                        SCOPED,
+                        Scope.BALANCE_AND_PROPOSAL,
+                        signedScope = Scope.BALANCE_AND_PROPOSAL,
+                    )
+                    verifyApprovedCallback(pool, SCOPED, Scope.BALANCE_AND_PROPOSAL, signedScope = Scope.BALANCE)
+                    verifyApprovedCallback(pool, SCOPED, Scope.BALANCE, signedScope = Scope.BALANCE_AND_PROPOSAL)
+                    verifyApprovedCallback(pool, SCOPED, Scope.BALANCE_AND_PROPOSAL, independent = true)
+                    verifyApprovedCallback(
+                        pool,
+                        SCOPED,
+                        Scope.BALANCE,
+                        signedScope = Scope.BALANCE,
+                        independent = false,
+                    )
                     verifyGrantRotation(pool)
                     verifyProposalRefresh(pool)
                     verifyAbsoluteConsent(pool)
@@ -200,14 +216,72 @@ class PgHostedOAuthTransactionsIT {
             TokenAuthentication.PRIVATE_KEY_JWT,
             "verified",
         )
-        assertThat(grants.issue(vendor, connection, vendor.clientId, Scope.BALANCE, Instant.EPOCH)).isNull()
-        val tokens = checkNotNull(grants.issue(vendor, connection, vendor.clientId, Scope.BALANCE, deadline))
+        assertThat(
+            grants.issue(
+                vendor,
+                connection,
+                vendor.clientId,
+                Scope.BALANCE,
+                HostedConsentDeadline(Instant.EPOCH, false),
+            ),
+        ).isNull()
+        val tokens =
+            checkNotNull(
+                grants.issue(
+                    vendor,
+                    connection,
+                    vendor.clientId,
+                    Scope.BALANCE,
+                    HostedConsentDeadline(deadline, false),
+                ),
+            )
         assertThat(grants.refresh(tokens.refreshToken, credentials, HostedOAuthAdmission.RESOURCE, null)).isNotNull()
         val row = pool.preparedQuery(
             "SELECT expires_at, consent_expires_at FROM mcp_hosted_vendor_families WHERE connection_id = $1",
         ).execute(Tuple.of(connection)).awaitSuspending().single()
         assertThat(row.getOffsetDateTime("expires_at").toInstant()).isEqualTo(deadline)
         assertThat(row.getOffsetDateTime("consent_expires_at").toInstant()).isEqualTo(deadline)
+        verifyIdleLimitedConsent(pool, vendor, deadline)
+    }
+
+    private suspend fun verifyIdleLimitedConsent(pool: PgPool, vendor: Vendor, absoluteEnd: Instant) {
+        val store = PgHostedVendorGrants(pool)
+        for (requestScope in Scope.entries) {
+            val identity = PgHostedVendorGrants.Identity(vendor, UUID.randomUUID(), scope = requestScope)
+            val access = digest("access-" + identity.connectionId)
+            val refresh = digest("refresh-" + identity.connectionId)
+            val absolute = HostedConsentDeadline(absoluteEnd, idleLimited = true)
+            assertThat(store.create(identity, access, refresh, absolute)).isTrue()
+            val thirtyDays = Instant.now().plus(30, ChronoUnit.DAYS)
+            val query = pool.preparedQuery(
+                "SELECT expires_at, consent_expires_at FROM mcp_hosted_vendor_families WHERE connection_id = $1",
+            )
+            val params = Tuple.of(identity.connectionId)
+            val original = query.execute(params).awaitSuspending().single()
+            assertThat(
+                original.getOffsetDateTime("expires_at").toInstant(),
+            ).isBetween(thirtyDays.minusSeconds(5), thirtyDays)
+            val remaining = absoluteEnd.minus(80, ChronoUnit.DAYS)
+            pool.preparedQuery(
+                """
+                UPDATE mcp_hosted_vendor_families SET consent_expires_at = $2,
+                    expires_at = statement_timestamp() + interval '1 day' WHERE connection_id = $1
+                """.trimIndent(),
+            )
+                .execute(
+                    Tuple.of(identity.connectionId, remaining.atOffset(java.time.ZoneOffset.UTC)),
+                ).awaitSuspending()
+            val nextRefresh = digest("next" + refresh)
+            assertThat(store.rotate(refresh, identity, digest("next" + access), nextRefresh)).isTrue()
+            val rotated = query.execute(params).awaitSuspending().single()
+            assertThat(rotated.getOffsetDateTime("expires_at").toInstant()).isEqualTo(remaining)
+            assertThat(rotated.getOffsetDateTime("consent_expires_at").toInstant()).isEqualTo(remaining)
+            pool.preparedQuery(
+                "UPDATE mcp_hosted_vendor_families SET expires_at = statement_timestamp() WHERE connection_id = $1",
+            )
+                .execute(params).awaitSuspending()
+            assertThat(store.refreshIdentity(nextRefresh, vendor, vendor.clientId)).isNull()
+        }
     }
 
     private suspend fun verifyScopedRefresh(
@@ -232,6 +306,8 @@ class PgHostedOAuthTransactionsIT {
         registration: HostedOAuthAdmission.Registration,
         scope: Scope = Scope.BALANCE,
         consentExpiresAt: Instant? = null,
+        signedScope: Scope? = consentExpiresAt?.let { scope },
+        independent: Boolean = signedScope != null,
     ) {
         val store = PgHostedOAuthTransactions(pool)
         val protector = LocalAesGcmFieldProtector(mapOf(1 to ByteArray(32) { 9 }), ByteArray(32) { 7 })
@@ -242,7 +318,7 @@ class PgHostedOAuthTransactionsIT {
         val par = mockk<HostedBankParClient>()
         var bankState = ""
         var bankChallenge = ""
-        coEvery { par.push(vendor, any(), any(), scope) } answers {
+        coEvery { par.push(vendor, any(), any(), scope, independent) } answers {
             bankState = secondArg()
             bankChallenge = thirdArg()
             expectedAuthorize
@@ -257,6 +333,7 @@ class PgHostedOAuthTransactionsIT {
             setOf(vendor),
             registrations,
             proposalsEnabled = true,
+            independentScopes = if (independent) setOf(scope) else emptySet(),
         )
         val pending = checkNotNull(start.authorize(requestToStart, null))
         val browser = pending.browserBinding
@@ -265,32 +342,56 @@ class PgHostedOAuthTransactionsIT {
         assertThat(bankChallenge).hasSize(43).isNotEqualTo(digest(vendorVerifier))
 
         val connection = UUID.randomUUID()
-        val complete = HostedOAuthComplete(
-            store,
-            { vendor, _, verifier ->
-                assertThat(digest(verifier)).isEqualTo(bankChallenge)
-                HostedBankCodeExchange.VerifiedConnection(connection, vendor, consentExpiresAt)
-            },
-            { credentials -> Vendor.CHATGPT.takeIf { credentials.proof == "verified-assertion" } },
-            { vendor, id, clientId, approved, expiry ->
-                assertThat(approved).isEqualTo(scope)
-                assertThat(expiry).isEqualTo(consentExpiresAt)
-                HostedVendorTokens("synthetic-opaque-grant", "synthetic-refresh", approved)
-                    .takeIf { vendor == Vendor.CHATGPT && id == connection && clientId == registration.clientId }
-            },
-            protector,
-            mapper,
-            setOf(Vendor.CHATGPT),
-            registrations,
-            requireIndependentConsent = consentExpiresAt != null,
-        )
+        val window = signedScope?.let { signedWindow(it, consentExpiresAt) }
+        val complete =
+            verifiedExchange(store, protector, mapper, registration, scope, connection, bankChallenge, window)
         assertThat(complete.callback(bankState, "D".repeat(43), "approved-bank-code")).isNull()
-        val redirect = checkNotNull(complete.callback(bankState, browser, "approved-bank-code"))
+        val callback = complete.callback(bankState, browser, "approved-bank-code")
+        if (independent != (signedScope != null) || (signedScope != null && signedScope != scope)) {
+            assertThat(callback).isNull()
+            return
+        }
+        val redirect = checkNotNull(callback)
         assertThat(redirect.query).contains("state=vendor-state")
         assertThat(redirect.toString()).startsWith(registration.callback + "?")
         verifyRedemption(complete, redirect, vendorVerifier, registration)
         assertThat(complete.callback(bankState, browser, "approved-bank-code")).isNull()
     }
+
+    private fun signedWindow(scope: Scope, consentExpiresAt: Instant?): HostedConsentWindow {
+        val activated = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+        val deadline =
+            HostedConsentDeadline(consentExpiresAt ?: activated.plus(90, ChronoUnit.DAYS), idleLimited = true)
+        return HostedConsentWindow(scope, activated, deadline)
+    }
+
+    private fun verifiedExchange(
+        store: PgHostedOAuthTransactions,
+        protector: LocalAesGcmFieldProtector,
+        mapper: ObjectMapper,
+        registration: HostedOAuthAdmission.Registration,
+        requestedScope: Scope,
+        connection: UUID,
+        bankChallenge: String,
+        window: HostedConsentWindow?,
+    ) = HostedOAuthComplete(
+        store,
+        { vendor, _, verifier ->
+            assertThat(digest(verifier)).isEqualTo(bankChallenge)
+            HostedBankCodeExchange.VerifiedConnection(connection, vendor, window)
+        },
+        { credentials -> Vendor.CHATGPT.takeIf { credentials.proof == "verified-assertion" } },
+        { vendor, id, clientId, approved, expiry ->
+            assertThat(approved).isEqualTo(requestedScope)
+            assertThat(expiry).isEqualTo(window?.deadline)
+            HostedVendorTokens("synthetic-opaque-grant", "synthetic-refresh", approved)
+                .takeIf { vendor == Vendor.CHATGPT && id == connection && clientId == registration.clientId }
+        },
+        protector,
+        mapper,
+        setOf(Vendor.CHATGPT),
+        HostedOAuthAdmission.Registrations(SCOPED),
+    )
 
     private fun authorizationRequest(registration: HostedOAuthAdmission.Registration, verifier: String, scope: Scope) =
         AuthorizationRequest(

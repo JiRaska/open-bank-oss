@@ -135,8 +135,10 @@ Run `npm run journey -- --verify-proposal` to verify V2 proposal creation with t
 software device and Customer Edge settings. Keep the scope at `openid` for online authorization.
 Provide `MCP_HARNESS_PROPOSE_ARGS` with the synthetic instruction described above, using the same
 debtor account as `MCP_HARNESS_READ_TOOL_ARGS`. This mode consents to balance and proposal access
-for that one account, checks the actual balance, then creates a `PENDING` proposal. It reads the
-same pending, unexecuted instruction from the owner's app endpoint and stops there.
+for that one account, checks the actual balance, then creates a `PENDING` proposal. It requires
+and calls `get_payment_proposal_status` for the same proposal ID and requires `PENDING` through
+the same MCP connection and DPoP grant. It then reads the same pending, unexecuted instruction
+from the owner's app endpoint and stops there.
 
 In an isolated synthetic fixture, append `--verify-revocation` to verify that the new connection can
 be revoked. Set `MCP_HARNESS_SYNTHETIC_SANDBOX=true`, `MCP_HARNESS_READ_TOOL=get_balance` and provide

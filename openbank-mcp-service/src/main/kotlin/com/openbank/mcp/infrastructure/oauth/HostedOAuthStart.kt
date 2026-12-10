@@ -27,6 +27,7 @@ internal class HostedOAuthStart(
     private val enabled: Set<Vendor> = emptySet(),
     private val registrations: HostedOAuthAdmission.Registrations = HostedOAuthAdmission.Registrations(),
     private val proposalsEnabled: Boolean = false,
+    private val independentScopes: Set<HostedOAuthAdmission.Scope> = emptySet(),
 ) {
     private val random = SecureRandom()
 
@@ -44,12 +45,14 @@ internal class HostedOAuthStart(
         val bankVerifier = newHandle()
         val stateDigest = digest(bankState)
         val bindingDigest = digest(binding)
+        val independentConsent = vendorRequest.scope in independentScopes
         val data = mapper.createObjectNode()
             .put("vendorClientId", vendorRequest.registration.clientId)
             .put("vendorCallback", vendorRequest.registration.callback)
             .put("vendorState", vendorRequest.state)
             .put("vendorChallenge", vendorRequest.challenge)
             .put("scope", vendorRequest.scope.wire)
+            .put("independentConsent", independentConsent)
             .put("bankVerifier", bankVerifier)
         val aad = associatedData(Kind.BANK_CALLBACK, stateDigest, vendorRequest.vendor, bindingDigest)
         val value = withContext(Dispatchers.IO) { protector.encrypt(mapper.writeValueAsBytes(data), aad) }
@@ -66,7 +69,13 @@ internal class HostedOAuthStart(
             vendorRequest.vendor,
             correlation(stateDigest),
         )
-        val redirect = bank.push(vendorRequest.vendor, bankState, digest(bankVerifier), vendorRequest.scope)
+        val redirect = bank.push(
+            vendorRequest.vendor,
+            bankState,
+            digest(bankVerifier),
+            vendorRequest.scope,
+            independentConsent,
+        )
         log.infof(
             "Hosted OAuth stage=bank_par_accepted vendor=%s flow=%s",
             vendorRequest.vendor,

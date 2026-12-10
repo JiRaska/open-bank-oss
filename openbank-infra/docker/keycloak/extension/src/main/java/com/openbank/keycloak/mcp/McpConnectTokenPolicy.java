@@ -60,8 +60,7 @@ final class McpConnectTokenPolicy {
                 throw deny();
             }
             var tokens = context.getAccessTokenResponseBuilder();
-            if (java.util.List.of(staged.request().base().scopes().split(" "))
-                    .contains(McpConnectAuthorityClient.HOSTED_READ_SCOPE)) {
+            if (McpHostedConsentProfile.requested(staged.request().base().scopes())) {
                 if (!McpHostedRefreshGrantFactory.enabled() || !McpConnectPolicy.bankAdapterAllowed(client)) throw deny();
                 McpHostedRefreshGrant.activate(authority, staged, bound.family(), tokens.getAccessToken(), tokens.getRefreshToken());
             } else {

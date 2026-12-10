@@ -102,6 +102,7 @@ class McpConnectCustomerResource(
         require(canPropose || accounts.none { "ACCOUNT_PROPOSE_PAYMENT" in it.capabilities }) {
             "hosted connection did not request payment proposal permission"
         }
+        validateHostedSelection(request, accounts)
         for (account in accounts) {
             require(account.capabilities.isNotEmpty() && allowedCapabilities.containsAll(account.capabilities)) {
                 "unsupported account capability"
@@ -115,6 +116,36 @@ class McpConnectCustomerResource(
             throw ClientErrorException("selection is unavailable", Response.Status.CONFLICT)
         }
         return Review.from(find(party, requestRef, includeHosted))
+    }
+
+    private fun validateHostedSelection(
+        request: McpConnectRequestStore.Request,
+        accounts: List<McpConnectRequestStore.AccountSelection>,
+    ) {
+        val scopes = request.scopes
+        if (HOSTED_READ_SCOPE !in scopes && HOSTED_READ_PROPOSE_SCOPE !in scopes) return
+        require(request.clientId in BANK_HOSTED_CLIENTS && request.parJkt != null) {
+            "hosted profile requires a bound bank client"
+        }
+        if (HOSTED_READ_SCOPE in scopes) {
+            require(
+                scopes == setOf("openid", HOSTED_READ_SCOPE) &&
+                    accounts.all { it.capabilities == setOf("ACCOUNT_READ_BALANCES") },
+            ) {
+                "select balance access for every account in this read-only connection"
+            }
+        } else {
+            require(scopes == setOf("openid", HOSTED_READ_PROPOSE_SCOPE, HOSTED_PAYMENT_PROPOSAL_SCOPE)) {
+                "unsupported hosted proposal profile"
+            }
+            require(
+                accounts.all {
+                    "ACCOUNT_READ_BALANCES" in it.capabilities &&
+                        proposalCapabilities.containsAll(it.capabilities)
+                } &&
+                    accounts.any { "ACCOUNT_PROPOSE_PAYMENT" in it.capabilities },
+            ) { "select balance access for every account and payment proposals for at least one account" }
+        }
     }
 
     private suspend fun find(party: UUID, requestRef: String, includeHosted: Boolean): McpConnectRequestStore.Review {
@@ -170,6 +201,9 @@ class McpConnectCustomerResource(
 
     private companion object {
         const val MAX_ACCOUNTS = 20
+        const val HOSTED_READ_SCOPE = "mcp:hosted:read:90d"
+        const val HOSTED_READ_PROPOSE_SCOPE = "mcp:hosted:read-propose:90d"
+        val proposalCapabilities = setOf("ACCOUNT_READ_BALANCES", "ACCOUNT_VIEW_DETAILS", "ACCOUNT_PROPOSE_PAYMENT")
         val BANK_HOSTED_CLIENTS = setOf("mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude")
         val REQUEST_REF = Regex("^[0-9a-f]{64}$")
         val allowedCapabilities = DelegationGrant.MCP_CLIENT_PERMITTED_CAPABILITIES

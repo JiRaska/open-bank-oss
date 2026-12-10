@@ -35,6 +35,9 @@ internal interface HostedOAuthConfiguration {
 
     @WithDefault("false")
     fun absoluteLifetimeEnabled(): Boolean
+
+    @WithDefault("false")
+    fun proposalAbsoluteLifetimeEnabled(): Boolean
 }
 
 @Startup
@@ -48,7 +51,14 @@ internal class HostedOAuthRuntimeProducer(
     private val authority: DelegationGrantSource,
 ) : HostedOAuthRuntime {
     override val proposalsEnabled = config.proposalsEnabled()
-    private val independentLifetime = config.absoluteLifetimeEnabled()
+    private val independentScopes = buildSet {
+        if (config.absoluteLifetimeEnabled()) add(HostedOAuthAdmission.Scope.BALANCE)
+        if (proposalsEnabled &&
+            config.proposalAbsoluteLifetimeEnabled()
+        ) {
+            add(HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL)
+        }
+    }
     override val enabledVendors = HostedOAuthSiteConfiguration.vendors(config.vendors())
 
     private val runtime = if (enabledVendors.isEmpty()) {
@@ -127,7 +137,7 @@ internal class HostedOAuthRuntimeProducer(
             proposals,
         )
         val transactions = PgHostedOAuthTransactions(pool)
-        val bankPar = HostedBankParClient(http, mapper, openBao.signer, independentLifetime)
+        val bankPar = HostedBankParClient(http, mapper, openBao.signer)
         val start = HostedOAuthStart(
             transactions,
             bankPar,
@@ -136,6 +146,7 @@ internal class HostedOAuthRuntimeProducer(
             enabledVendors,
             registrations,
             proposalsEnabled,
+            independentScopes,
         )
         val complete = HostedOAuthComplete(
             transactions,
@@ -146,7 +157,7 @@ internal class HostedOAuthRuntimeProducer(
             mapper,
             enabledVendors,
             registrations,
-            requireIndependentConsent = independentLifetime,
+            legacyIndependentRead = HostedOAuthAdmission.Scope.BALANCE in independentScopes,
         )
         return ComposedHostedOAuthRuntime(
             enabledVendors,

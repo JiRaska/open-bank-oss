@@ -163,11 +163,7 @@ class CustomerReadTools @Inject constructor(
     ).associateBy { it.definition.name }
 
     /** Tools whose capability at least one active grant carries. No grant ⇒ no tools. */
-    fun list(
-        grants: List<CustomerGrant>,
-        connectionBound: Boolean = false,
-        hosted: Boolean = false,
-    ): List<ToolDefinition> {
+    fun list(grants: List<CustomerGrant>, connectionBound: Boolean = false): List<ToolDefinition> {
         val balanceDiscoveryEnabled = connectionBound && boundBalance?.enabled == true
         return tools.values.filter { tool ->
             val name = tool.definition.name
@@ -175,7 +171,7 @@ class CustomerReadTools @Inject constructor(
                 val balanceSelector = name == LIST_ACCOUNTS && grant.balanceSelector(balanceDiscoveryEnabled)
                 grant.allows(tool.capability) || balanceSelector
             }
-            toolAvailable(name, connectionBound, hosted) && granted
+            toolAvailable(name, connectionBound) && granted
         }.map { it.definition }
     }
 
@@ -187,11 +183,10 @@ class CustomerReadTools @Inject constructor(
         val spec = tools[tool] ?: return Outcome.Refused("tool not available on the customer channel", null)
         val capability = spec.capability
         val connectionBound = caller.grantKey?.connectionId != null
-        val hosted = connectionBound && caller.grantKey.keyThumbprint == null
-        if (!toolAvailable(tool, connectionBound, hosted)) {
+        if (!toolAvailable(tool, connectionBound)) {
             return Outcome.Refused("tool not available for an MCP connection", capability)
         }
-        if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound, hosted)
+        if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound)
         if (tool == PROPOSE_PAYMENT) return propose(spec, arguments, caller, grants)
         if (tool == GET_PAYMENT_PROPOSAL_STATUS) {
             return readProposalStatus(
@@ -222,7 +217,6 @@ class CustomerReadTools @Inject constructor(
         caller: Caller,
         grants: List<CustomerGrant>,
         connectionBound: Boolean,
-        hosted: Boolean,
     ): Outcome {
         val detailed = grants.filter { it.allows(spec.capability) }
         // Connect V2 creates one grant per selected account, with all of its approved capabilities.
@@ -241,7 +235,7 @@ class CustomerReadTools @Inject constructor(
         }
         val capability = if (detailed.isEmpty()) CustomerCapabilities.READ_BALANCES else spec.capability
         val accounts = accountSelectors(mapper, detailed, balanceOnly) { grant ->
-            list(listOf(grant), connectionBound, hosted).map { it.name }
+            list(listOf(grant), connectionBound).map { it.name }
         }
         // Discovery serializes only the consented selector fields constructed above, and like every
         // other customer result it passes the masker: the own IBAN leaves as its last four characters
@@ -250,8 +244,10 @@ class CustomerReadTools @Inject constructor(
         return Outcome.Allowed(render(accounts), capability, null)
     }
 
-    private fun toolAvailable(tool: String, connectionBound: Boolean, hosted: Boolean): Boolean {
-        if (tool == GET_PAYMENT_PROPOSAL_STATUS) return hosted && boundProposalEnabled && proposalStatus != null
+    private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean {
+        if (tool == GET_PAYMENT_PROPOSAL_STATUS) {
+            return connectionBound && boundProposalEnabled && proposalStatus != null
+        }
         if (!connectionBound) return true
         return when (tool) {
             LIST_ACCOUNTS -> true
