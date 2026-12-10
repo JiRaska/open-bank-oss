@@ -111,4 +111,9 @@ object SecurityScannerPactFixtures {
     fun reportJson(): String = MAPPER.writeValueAsString(REPORT)
 
     fun incidentsJson(): String = MAPPER.writeValueAsString(INCIDENTS)
+
+    // Byte-exact serialization of SecurityScannerResource's 404 entity for "no scan completed
+    // yet" — the consumer pact's negative case (ADR-0279) pins this literal body.
+    const val NO_REPORT_JSON =
+        """{"message":"No scan completed yet. POST /api/v1/security/scan to trigger."}"""
 }

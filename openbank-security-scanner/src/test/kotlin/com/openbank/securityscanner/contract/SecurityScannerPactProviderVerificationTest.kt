@@ -41,7 +41,8 @@ import org.junit.jupiter.api.extension.ExtendWith
  *
  * The 401/no-identity shape is NOT part of this pact: `%test` runs with OIDC disabled (the
  * Admin UI never 401s in this lane), so an anonymous interaction could not be replayed here.
- * Endpoint role gating is pinned by SecurityScannerAuthzTest instead.
+ * The negative boundary the pact does pin is the resource's real 404 — "no scan report exists
+ * yet" — served by [noReportYet]. Endpoint role gating is pinned by SecurityScannerAuthzTest.
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
@@ -54,11 +55,9 @@ class SecurityScannerPactProviderVerificationTest {
     @ConfigProperty(name = "quarkus.http.test-port")
     lateinit var port: String
 
-    private lateinit var scanner: SecurityScannerService
-
     @BeforeEach
     fun before(context: PactVerificationContext) {
-        scanner = mockk<SecurityScannerService>()
+        val scanner = mockk<SecurityScannerService>()
         every { scanner.getLastReport() } returns SecurityScannerPactFixtures.REPORT
         // The 30-minute scheduledScan can fire during a slow verification run; an unstubbed
         // call would log a MockKException from the scheduler thread.
@@ -77,9 +76,14 @@ class SecurityScannerPactProviderVerificationTest {
     @State("a completed platform scan report is available")
     fun reportAvailable() = Unit
 
-    @State("no platform scan has completed")
-    fun noReportAvailable() {
+    @State("no scan report exists yet")
+    fun noReportYet() {
+        // Re-install the mock with an empty store: the resource's 404 branch (ADR-0279 negative
+        // case). Runs after @BeforeEach, so the default stubbing above must be overridden here.
+        val scanner = mockk<SecurityScannerService>()
         every { scanner.getLastReport() } returns null
+        every { scanner.scanAll(any()) } returns SecurityScannerPactFixtures.REPORT
+        QuarkusMock.installMockForType(scanner, SecurityScannerService::class.java)
     }
 
     @State("the ICT incident register holds one open incident")

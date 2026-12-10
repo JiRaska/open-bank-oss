@@ -101,6 +101,53 @@
       }
     },
     {
+      "description": "fetch the report before any scan completed",
+      "providerStates": [
+        {
+          "name": "no scan report exists yet"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer pact-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Accept": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json"
+                }
+              ]
+            },
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "Bearer [A-Za-z0-9._-]+"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/api/v1/security/report"
+      },
+      "response": {
+        "body": {
+          "message": "No scan completed yet. POST /api/v1/security/scan to trigger."
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 404
+      }
+    },
+    {
       "description": "page the ICT incident register",
       "providerStates": [
         {

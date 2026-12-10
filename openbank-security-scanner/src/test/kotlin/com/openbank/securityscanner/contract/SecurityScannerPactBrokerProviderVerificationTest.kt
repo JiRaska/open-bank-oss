@@ -35,8 +35,7 @@ import org.junit.jupiter.api.extension.ExtendWith
  * so it is skipped locally and on the PR lane (the broker has no public ingress, ADR-0056) and
  * runs on main-push. The state handlers and mocks are deliberately duplicated from the folder
  * sibling rather than inherited — a shared parent between two verification classes fails Quarkus
- * test instantiation (the shape every other pair in the fleet uses). It also replays the 404
- * response for a report requested before the first completed scan.
+ * test instantiation (the shape every other pair in the fleet uses).
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
@@ -50,11 +49,9 @@ class SecurityScannerPactBrokerProviderVerificationTest {
     @ConfigProperty(name = "quarkus.http.test-port")
     lateinit var port: String
 
-    private lateinit var scanner: SecurityScannerService
-
     @BeforeEach
     fun before(context: PactVerificationContext) {
-        scanner = mockk<SecurityScannerService>()
+        val scanner = mockk<SecurityScannerService>()
         every { scanner.getLastReport() } returns SecurityScannerPactFixtures.REPORT
         // The 30-minute scheduledScan can fire during a slow verification run; an unstubbed
         // call would log a MockKException from the scheduler thread.
@@ -73,9 +70,14 @@ class SecurityScannerPactBrokerProviderVerificationTest {
     @State("a completed platform scan report is available")
     fun reportAvailable() = Unit
 
-    @State("no platform scan has completed")
-    fun noReportAvailable() {
+    @State("no scan report exists yet")
+    fun noReportYet() {
+        // Re-install the mock with an empty store: the resource's 404 branch (ADR-0279 negative
+        // case). Runs after @BeforeEach, so the default stubbing above must be overridden here.
+        val scanner = mockk<SecurityScannerService>()
         every { scanner.getLastReport() } returns null
+        every { scanner.scanAll(any()) } returns SecurityScannerPactFixtures.REPORT
+        QuarkusMock.installMockForType(scanner, SecurityScannerService::class.java)
     }
 
     @State("the ICT incident register holds one open incident")

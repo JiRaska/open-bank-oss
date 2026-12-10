@@ -46,14 +46,6 @@ class FetchBrokerPactReplayPartitionTest {
     }
 
     @Test
-    fun `the anonymous interaction is an unauthorized response`() {
-        val anonymous = interactions.single {
-            it["description"].asText() == "the broker refuses a request without a credential"
-        }
-        assertThat(anonymous["response"]["status"].asInt()).isEqualTo(401)
-    }
-
-    @Test
     fun `every interaction carries a provider state`() {
         interactions.forEach { assertThat(states(it)).describedAs("states of %s", it["description"].asText()).isNotEmpty() }
     }
@@ -66,6 +58,17 @@ class FetchBrokerPactReplayPartitionTest {
                 .describedAs("classes selecting '%s'", i["description"].asText())
                 .isEqualTo(1)
         }
+    }
+
+    @Test
+    fun `the anonymous interaction pins the 401 rejection boundary`() {
+        // ADR-0279: a contract that only covers success stays green when the provider stops
+        // enforcing authz — the unauthenticated interaction must declare the 401 it is
+        // replayed for, not just exist in the pact file.
+        val anonymous = interactions.single { selectedBy(it, anonymousFilter) }
+        assertThat(anonymous["response"]["status"].asInt())
+            .describedAs("anonymous interaction status")
+            .isEqualTo(401)
     }
 
     private companion object {

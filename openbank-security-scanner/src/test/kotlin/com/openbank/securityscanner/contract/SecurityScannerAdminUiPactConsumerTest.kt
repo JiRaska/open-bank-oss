@@ -62,9 +62,9 @@ class SecurityScannerAdminUiPactConsumerTest {
         .toPact()
 
     @Pact(consumer = "openbank-admin-ui", provider = "openbank-security-scanner")
-    fun missingSecurityReportPact(builder: PactDslWithProvider): RequestResponsePact = builder
-        .given("no platform scan has completed")
-        .uponReceiving("fetch a platform security report before the first scan")
+    fun noReportYetPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no scan report exists yet")
+        .uponReceiving("fetch the report before any scan completed")
         .path("/api/v1/security/report")
         .method("GET")
         .matchHeader("Authorization", "Bearer [A-Za-z0-9._-]+", "Bearer pact-admin-token")
@@ -72,7 +72,21 @@ class SecurityScannerAdminUiPactConsumerTest {
         .willRespondWith()
         .status(404)
         .headers(mapOf("Content-Type" to "application/json"))
+        .body(SecurityScannerPactFixtures.NO_REPORT_JSON)
         .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "noReportYetPact")
+    fun `admin UI receives 404 when no scan has completed`(mockServer: MockServer) {
+        val message = given()
+            .header("Authorization", "Bearer pact-admin-token")
+            .header("Accept", "application/json")
+            .`when`().get("${mockServer.getUrl()}/api/v1/security/report")
+            .then().statusCode(404)
+            .extract().jsonPath().getString("message")
+
+        assertThat(message).contains("No scan completed yet")
+    }
 
     @Test
     @PactTestFor(pactMethod = "securityReportPact")
@@ -85,16 +99,6 @@ class SecurityScannerAdminUiPactConsumerTest {
             .extract().jsonPath().getString("platformGrade")
 
         assertThat(grade).isEqualTo("A")
-    }
-
-    @Test
-    @PactTestFor(pactMethod = "missingSecurityReportPact")
-    fun `admin UI receives not found before the first scan`(mockServer: MockServer) {
-        given()
-            .header("Authorization", "Bearer pact-admin-token")
-            .header("Accept", "application/json")
-            .`when`().get("${mockServer.getUrl()}/api/v1/security/report")
-            .then().statusCode(404)
     }
 
     @Test
