@@ -218,11 +218,12 @@ class OpenBaoClientSignatureAdapter(
         val response = httpClient.send(request, BodyHandlers.ofString())
         check(response.statusCode() == HTTP_OK) { "OpenBao pki issuance failed: HTTP ${response.statusCode()}" }
         val data = objectMapper.readTree(response.body())["data"]
-        val caChain = data["ca_chain"]?.map { it.asText() }.orEmpty()
+        val caChain = data["ca_chain"]?.asSequence()?.map { requireNotNull(it.asText()) }?.toList().orEmpty()
+        val certificate = requireNotNull(data["certificate"].asText()) { "OpenBao returned no certificate" }
         return SigningIdentity(
             privateKey = parsePrivateKey(data["private_key"].asText()),
-            certificate = parseCertificate(data["certificate"].asText()),
-            certificateChain = listOf(parseCertificate(data["certificate"].asText())) + caChain.map(::parseCertificate),
+            certificate = parseCertificate(certificate),
+            certificateChain = listOf(parseCertificate(certificate)) + caChain.map(::parseCertificate),
         )
     }
 
