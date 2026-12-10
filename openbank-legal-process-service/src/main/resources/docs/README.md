@@ -101,6 +101,13 @@ The internal verification response contains no evidence content. `VERIFIED` incl
 and requested court/debtor tuple. UNVERIFIED has no usable version. Account-service repeats this
 query at approval and OPENING resume; outages are retried by the operator after recovery.
 
+## Contract-test compilation
+
+The `providerPactTest` task uses a separate Kotlin compilation for the provider tests. Its
+`compileProviderPactTestKotlin` task declares main output classes as friend paths, matching the
+ordinary test compilation, so provider tests can use main's `internal` ISDS fixtures without
+making those fixtures public.
+
 ## Operations
 
 Runbook: `docs/runbooks/legal-process-alerts.md`. Configuration and invariants: the service's
