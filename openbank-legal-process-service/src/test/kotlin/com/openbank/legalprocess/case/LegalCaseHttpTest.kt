@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+
+package com.openbank.legalprocess.case
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.legalprocess.LegalInboxDatabase
+import com.openbank.legalprocess.review.LEGAL_OFFICER
+import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
+import com.openbank.libs.domain.identifiers.Ids
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.common.http.TestHTTPResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
+import jakarta.inject.Inject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.util.UUID
+import javax.sql.DataSource
+
+@QuarkusTest
+@QuarkusTestResource(
+    value = LegalInboxDatabase::class,
+    restrictToAnnotatedClass = true,
+    initArgs = [ResourceArg(name = "db", value = "openbank_legal_process")],
+)
+class LegalCaseHttpTest {
+    @Inject
+    lateinit var dataSource: DataSource
+
+    @TestHTTPResource("/api/v1/legal-cases")
+    lateinit var url: URI
+
+    private val client = HttpClient.newHttpClient()
+    private val json = jacksonObjectMapper()
+
+    @Test
+    @TestSecurity(user = "case-workflow", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "client_id",
+                value = "openbank-admin-ui",
+            ),
+            Claim(key = "sub", value = "human-subject"), Claim(key = "preferred_username", value = "case-workflow"),
+        ],
+    )
+    fun `real routes create assign revise read and timeline with transactional audit`() {
+        val createdResponse = post("", createBody(reference = "HTTP-WORKFLOW"))
+        assertEquals(201, createdResponse.statusCode(), createdResponse.body())
+        assertEquals("no-store", createdResponse.headers().firstValue("Cache-Control").orElse(null))
+        val created = tree(createdResponse)
+        val caseId = created.required("caseId").asText()
+        val instrument = created.required("instruments").single()
+        val instrumentId = instrument.required("instrumentId").asText()
+        assertEquals("REVIEW_REQUIRED", instrument.required("verification").required("status").asText())
+        assertFalse(createdResponse.body().contains("VERIFIED\""))
+        assertFalse(createdResponse.body().contains("appliedAt"))
+
+        assertEquals(200, get("/$caseId").statusCode())
+        assertEquals(200, get("").statusCode())
+        val assigned = post("/$caseId/assignment", """{"expectedRevision":1,"assignee":"legal-team"}""")
+        assertEquals(200, assigned.statusCode(), assigned.body())
+        assertEquals(2, tree(assigned).required("revision").asInt())
+
+        val revision = post(
+            "/$caseId/instruments/$instrumentId/revisions",
+            """{"expectedRevision":1,"instrument":${instrumentBody(evidenceReference = "evidence/second.zfo")}}""",
+        )
+        assertEquals(200, revision.statusCode(), revision.body())
+        assertEquals(2, tree(revision).required("revision").asInt())
+        val timeline = get("/$caseId/timeline")
+        assertEquals(200, timeline.statusCode())
+        assertEquals(2, tree(timeline).required("caseRevisions").size())
+        assertEquals(2, tree(timeline).required("instrumentRevisions").size())
+        assertTrue(
+            tree(timeline).required("instrumentRevisions").all {
+                it.required("verification").required("status").asText() ==
+                    "REVIEW_REQUIRED"
+            },
+        )
+
+        val actions = audit(caseId)
+        assertTrue(
+            actions.containsAll(listOf("CREATE", "READ_DETAIL", "ASSIGN", "REVISE_INSTRUMENT", "READ_TIMELINE")),
+            actions.toString(),
+        )
+        assertTrue(accessAudits("case-workflow").contains("LIST"))
+    }
+
+    @Test
+    @TestSecurity(user = "case-strict", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "client_id",
+                value = "openbank-admin-ui",
+            ),
+            Claim(key = "sub", value = "human-subject"), Claim(key = "preferred_username", value = "case-strict"),
+        ],
+    )
+    fun `strict DTO rejects unknown top-level and nested fields and unsupported kinds`() {
+        val topLevelUnknown = createBody(reference = "STRICT-2").removeSuffix("}") + ""","unknown":true}"""
+        assertEquals(400, post("", topLevelUnknown).statusCode())
+        val nestedUnknown = createBody(
+            reference = "STRICT-3",
+        ).replace("\"kind\":\"ENFORCEMENT\"", "\"kind\":\"ENFORCEMENT\",\"unknown\":true")
+        assertEquals(400, post("", nestedUnknown).statusCode())
+        listOf("ESTATE", "CRIMINAL_SEIZURE", "UNKNOWN").forEach { kind ->
+            assertEquals(400, post("", createBody(reference = "KIND-$kind", kind = kind)).statusCode())
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "case-timestamps", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "client_id",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "sub",
+                value = "human-subject",
+            ),
+            Claim(key = "preferred_username", value = "case-timestamps"),
+        ],
+    )
+    fun `insolvency requires publishedAt and never accepts servedAt instead`() {
+        val valid = createBody(reference = "INSOLVENCY-1", kind = "INSOLVENCY")
+        assertEquals(201, post("", valid).statusCode(), valid)
+        val servedInstead = valid
+            .replace("\"servedAt\":null", "\"servedAt\":\"2026-12-02T09:00:00Z\"")
+            .replace("\"publishedAt\":\"2026-12-02T09:00:00Z\"", "\"publishedAt\":null")
+        assertEquals(400, post("", servedInstead.replace("INSOLVENCY-1", "INSOLVENCY-2")).statusCode())
+    }
+
+    @Test
+    @TestSecurity(user = "case-conflict", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "client_id",
+                value = "openbank-admin-ui",
+            ),
+            Claim(key = "sub", value = "human-subject"), Claim(key = "preferred_username", value = "case-conflict"),
+        ],
+    )
+    fun `optimistic conflicts roll back and identical revision replay is idempotent`() {
+        val created = tree(post("", createBody(reference = "CONFLICT-1")))
+        val caseId = created.required("caseId").asText()
+        val first = """{"expectedRevision":1,"assignee":"team-a"}"""
+        assertEquals(200, post("/$caseId/assignment", first).statusCode())
+        assertEquals(200, post("/$caseId/assignment", first).statusCode())
+        assertEquals(409, post("/$caseId/assignment", """{"expectedRevision":1,"assignee":"team-b"}""").statusCode())
+        assertEquals(409, post("/$caseId/assignment", """{"expectedRevision":0,"assignee":"team-a"}""").statusCode())
+        assertEquals(2, count("SELECT count(*) FROM legal_case_revision WHERE case_id = ?", UUID.fromString(caseId)))
+    }
+
+    @Test
+    @TestSecurity(user = "case-restricted", roles = [LEGAL_OFFICER, "legal:restricted"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "client_id",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "sub",
+                value = "human-subject",
+            ),
+            Claim(key = "preferred_username", value = "case-restricted"),
+        ],
+    )
+    fun `restricted clearance permits explicit access and every read is no-store`() {
+        val created = tree(post("", createBody(reference = "RESTRICTED-HTTP", restricted = true)))
+        val caseId = created.required("caseId").asText()
+        listOf("/$caseId", "/$caseId/timeline", "").forEach { path ->
+            val response = get(path)
+            assertEquals(200, response.statusCode())
+            assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(null))
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "case-uncleared", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "client_id",
+                value = "openbank-admin-ui",
+            ),
+            Claim(key = "sub", value = "human-subject"), Claim(key = "preferred_username", value = "case-uncleared"),
+        ],
+    )
+    fun `restricted denial is indistinguishable from absence and creates no identifying audit`() {
+        val created = tree(post("", createBody(reference = "RESTRICTED-HIDDEN", restricted = true)))
+        val caseId = created.required("caseId").asText()
+        val missing = UUID.randomUUID()
+        val hiddenDetail = get("/$caseId")
+        val missingDetail = get("/$missing")
+        assertEquals(missingDetail.statusCode(), hiddenDetail.statusCode())
+        assertEquals(404, hiddenDetail.statusCode())
+        assertEquals(missingDetail.body(), hiddenDetail.body())
+        assertEquals(hiddenDetail.statusCode(), get("/$caseId/timeline").statusCode())
+        assertFalse(get("").body().contains(caseId))
+        assertEquals(
+            0,
+            count(
+                "SELECT count(*) FROM legal_case_audit WHERE case_id = ? AND action IN ('READ_DETAIL', 'READ_TIMELINE')",
+                UUID.fromString(caseId),
+            ),
+        )
+    }
+
+    @Test
+    @TestSecurity(user = "case-admin", roles = ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_AUDITOR"])
+    fun `admin operator and auditor roles have no legal-case access`() {
+        assertEquals(403, get("").statusCode())
+        assertEquals(403, post("", createBody(reference = "ADMIN-DENIED")).statusCode())
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-services", roles = [LEGAL_OFFICER, "ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-services"),
+            Claim(key = "preferred_username", value = "service-account-openbank-services"),
+            Claim(key = "client_id", value = "openbank-services"),
+            Claim(key = "sub", value = "service-account-openbank-services"),
+        ],
+    )
+    fun `machine identity with a legal role cannot write cases`() {
+        assertEquals(403, post("", createBody(reference = "MACHINE-DENIED")).statusCode())
+        assertEquals(0, count("SELECT count(*) FROM legal_case WHERE reference = 'MACHINE-DENIED'"))
+    }
+
+    @Test
+    @TestSecurity(user = "case-supervisor", roles = [LEGAL_SUPERVISOR])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "client_id",
+                value = "openbank-admin-ui",
+            ),
+            Claim(
+                key = "sub",
+                value = "human-subject",
+            ),
+            Claim(key = "preferred_username", value = "case-supervisor"),
+        ],
+    )
+    fun `unknown case and instrument paths return the documented absence`() {
+        val id = UUID.randomUUID()
+        assertEquals(404, get("/$id").statusCode())
+        assertEquals(404, post("/$id/assignment", """{"expectedRevision":1,"assignee":"team"}""").statusCode())
+        assertEquals(
+            404,
+            post(
+                "/$id/instruments/$id/revisions",
+                """{"expectedRevision":1,"instrument":${instrumentBody()}}""",
+            ).statusCode(),
+        )
+    }
+
+    private fun createBody(reference: String, kind: String = "ENFORCEMENT", restricted: Boolean = false) =
+        """{"reference":"$reference","restricted":$restricted,"instrument":${instrumentBody(kind = kind)}}"""
+
+    private fun instrumentBody(kind: String = "ENFORCEMENT", evidenceReference: String = "evidence/first.zfo") =
+        """
+        {
+          "kind":"$kind",
+          "jurisdiction":"CZ",
+          "subjectPartyId":"${Ids.randomId()}",
+          "issuedAt":"2026-12-01T08:00:00Z",
+          "servedAt":${if (kind == "INSOLVENCY") "null" else "\"2026-12-02T09:00:00Z\""},
+          "publishedAt":${if (kind == "INSOLVENCY") "\"2026-12-02T09:00:00Z\"" else "null"},
+          "triggerAt":"2026-12-02T09:00:00Z",
+          "knownAt":"2026-12-03T10:00:00Z",
+          "authorityReference":"EX-2026-1",
+          "evidenceReference":"$evidenceReference",
+          "evidenceDigest":"${"a".repeat(64)}",
+          "packRevision":"cz-2026.1",
+          "reviewData":{"authorityReference":"EX-2026-1","requestedScope":"ACCOUNT_BALANCE"}
+        }
+        """.trimIndent()
+
+    private fun get(path: String): HttpResponse<String> = client.send(
+        HttpRequest.newBuilder(URI.create("$url$path")).GET().build(),
+        HttpResponse.BodyHandlers.ofString(),
+    )
+
+    private fun post(path: String, body: String): HttpResponse<String> = client.send(
+        HttpRequest.newBuilder(URI.create("$url$path"))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build(),
+        HttpResponse.BodyHandlers.ofString(),
+    )
+
+    private fun tree(response: HttpResponse<String>): JsonNode {
+        assertTrue(response.statusCode() in 200..299, response.body())
+        return json.readTree(response.body())
+    }
+
+    private fun audit(caseId: String): List<String> = dataSource.connection.use { db ->
+        db.prepareStatement("SELECT action FROM legal_case_audit WHERE case_id = ? ORDER BY id").use { sql ->
+            sql.setObject(1, UUID.fromString(caseId))
+            sql.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+        }
+    }
+
+    private fun accessAudits(subject: String): List<String> = dataSource.connection.use { db ->
+        db.prepareStatement(
+            "SELECT action FROM legal_case_audit WHERE actor_subject = ? AND action = 'LIST'",
+        ).use { sql ->
+            sql.setString(1, subject)
+            sql.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+        }
+    }
+
+    private fun count(sql: String, vararg parameters: Any): Long = dataSource.connection.use { db ->
+        db.prepareStatement(sql).use { statement ->
+            parameters.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+            statement.executeQuery().use { row ->
+                check(row.next())
+                row.getLong(1)
+            }
+        }
+    }
+}
