@@ -1,24 +1,31 @@
 #!/usr/bin/env python3
-"""Fail unless every Karpenter subnet has contiguous free IPv4 /28 blocks.
+"""Fail closed unless every Karpenter subnet can fund the next rollout wave.
 
 AWS-backed preflight (read-only EC2 calls):
 
   python3 openbank-infra/scripts/check-vpc-cni-prefix-capacity.py \
     --cluster-name openbank-sandbox
 
-Offline fixture mode uses the same shapes as `aws ec2 describe-subnets` and
-`aws ec2 describe-network-interfaces`:
+Offline fixture mode uses the same shapes as `aws ec2 describe-subnets`,
+`describe-network-interfaces` and `describe-instances`:
 
   python3 openbank-infra/scripts/check-vpc-cni-prefix-capacity.py \
     --fixture fixture.json
 
-AvailableIpAddressCount is printed for context only. It cannot prove that an
-aligned, contiguous /28 is available. The default requirement is seven /28
-blocks (ceil(110 / 16)), enough addresses for one fully used maxPods=110 node.
-The existing one-node disruption budget therefore needs no higher default.
+For each subnet the gate reserves eight /28 blocks per current cluster node and
+for two simultaneous replacements: ceil(110 / 16) plus WARM_PREFIX_TARGET=1.
+The two replacements model the independent default and stateful NodePool
+budgets, either of which may select any discovered subnet. Existing secondary
+IPs remain allocated during mixed mode, so their blocks are not counted free.
+
+AvailableIpAddressCount is printed for context only. It cannot prove aligned,
+contiguous capacity. This is a gate for the CURRENT snapshot and next wave, not
+proof of a complete drift: re-run it before substrate apply, after substrate
+health verification, and before every subsequent default/stateful wave.
 """
 
 import argparse
+from collections import Counter
 import ipaddress
 import json
 import math
@@ -29,7 +36,16 @@ from pathlib import Path
 PREFIX_LENGTH = 28
 ADDRESSES_PER_PREFIX = 2 ** (32 - PREFIX_LENGTH)
 MAX_PODS = 110
-DEFAULT_REQUIRED_PREFIXES = math.ceil(MAX_PODS / ADDRESSES_PER_PREFIX)
+WARM_PREFIX_TARGET = 1
+PREFIXES_PER_FULL_NODE = math.ceil(MAX_PODS / ADDRESSES_PER_PREFIX) + WARM_PREFIX_TARGET
+CONCURRENT_REPLACEMENTS = 2  # Independent default and stateful NodePool budgets.
+
+
+def required_prefix_count(existing_nodes, replacements=CONCURRENT_REPLACEMENTS):
+    """Conservative per-subnet demand for current nodes and the next wave."""
+    if existing_nodes < 0 or replacements < 0:
+        raise ValueError("node and replacement counts cannot be negative")
+    return (existing_nodes + replacements) * PREFIXES_PER_FULL_NODE
 
 
 def _used_addresses(subnet, interfaces):
@@ -45,7 +61,11 @@ def _used_addresses(subnet, interfaces):
     for interface in interfaces:
         if interface.get("SubnetId") != subnet["SubnetId"]:
             continue
-        for entry in interface.get("PrivateIpAddresses", []):
+        if "PrivateIpAddresses" not in interface:
+            raise ValueError(
+                f"{subnet['SubnetId']}: ENI is missing PrivateIpAddresses allocations"
+            )
+        for entry in interface["PrivateIpAddresses"]:
             value = entry["PrivateIpAddress"]
             address = ipaddress.ip_address(value)
             if address not in network:
@@ -79,21 +99,40 @@ def free_prefix_count(subnet, interfaces):
     return count
 
 
-def evaluate(snapshot, required_per_subnet=DEFAULT_REQUIRED_PREFIXES):
-    """Evaluate describe-subnets/network-interfaces data without AWS calls."""
-    if required_per_subnet < 1:
-        raise ValueError("required_per_subnet must be at least 1")
-    subnets = snapshot.get("Subnets", [])
+def evaluate(snapshot, replacements=CONCURRENT_REPLACEMENTS):
+    """Evaluate one AWS snapshot; a later wave requires a fresh evaluation."""
+    subnets = snapshot.get("Subnets")
     if not subnets:
         raise ValueError("no Karpenter-discovered subnets found")
     subnet_ids = [item["SubnetId"] for item in subnets]
     if len(subnet_ids) != len(set(subnet_ids)):
         raise ValueError("duplicate subnet IDs in preflight input")
+    if "NetworkInterfaces" not in snapshot:
+        raise ValueError("snapshot is missing NetworkInterfaces allocations")
+    if "Instances" not in snapshot:
+        raise ValueError("snapshot is missing Instances; existing-node demand is unknown")
 
-    interfaces = snapshot.get("NetworkInterfaces", [])
+    instances = snapshot["Instances"]
+    instance_ids = [item["InstanceId"] for item in instances]
+    if len(instance_ids) != len(set(instance_ids)):
+        raise ValueError("duplicate instance IDs in preflight input")
+    existing_by_subnet = Counter()
+    for item in instances:
+        subnet_id = item.get("SubnetId")
+        if not subnet_id:
+            raise ValueError(f"{item['InstanceId']}: instance is missing SubnetId")
+        if subnet_id not in subnet_ids:
+            raise ValueError(
+                f"{item['InstanceId']}: instance subnet {subnet_id} is not Karpenter-discovered"
+            )
+        existing_by_subnet[subnet_id] += 1
+
+    interfaces = snapshot["NetworkInterfaces"]
     rows = []
     for item in sorted(subnets, key=lambda row: row["SubnetId"]):
         free = free_prefix_count(item, interfaces)
+        existing = existing_by_subnet[item["SubnetId"]]
+        required = required_prefix_count(existing, replacements)
         rows.append(
             {
                 "SubnetId": item["SubnetId"],
@@ -101,8 +140,10 @@ def evaluate(snapshot, required_per_subnet=DEFAULT_REQUIRED_PREFIXES):
                 "CidrBlock": item["CidrBlock"],
                 "AvailableIpAddressCount": item.get("AvailableIpAddressCount", "unknown"),
                 "FreePrefixCount": free,
-                "RequiredPrefixCount": required_per_subnet,
-                "Ok": free >= required_per_subnet,
+                "ExistingNodeCount": existing,
+                "ConcurrentReplacementCount": replacements,
+                "RequiredPrefixCount": required,
+                "Ok": free >= required,
             }
         )
     return rows
@@ -151,7 +192,22 @@ def load_aws_snapshot(args):
         "describe-network-interfaces",
         ["--filters", f"Name=subnet-id,Values={','.join(subnet_ids)}"],
     ).get("NetworkInterfaces", [])
-    return {"Subnets": subnets, "NetworkInterfaces": interfaces}
+    instances = _aws_json(
+        args,
+        "describe-instances",
+        [
+            "--filters",
+            f"Name=tag:kubernetes.io/cluster/{args.cluster_name},Values=owned",
+            "Name=instance-state-name,Values=pending,running",
+            "--query",
+            "Reservations[].Instances",
+        ],
+    )
+    return {
+        "Subnets": subnets,
+        "NetworkInterfaces": interfaces,
+        "Instances": instances,
+    }
 
 
 def parse_args(argv=None):
@@ -161,12 +217,6 @@ def parse_args(argv=None):
     source.add_argument("--fixture", type=Path, help="offline AWS-shaped JSON fixture")
     parser.add_argument("--region", help="AWS region for live preflight")
     parser.add_argument("--profile", help="AWS CLI profile for live preflight")
-    parser.add_argument(
-        "--required-per-subnet",
-        type=int,
-        default=DEFAULT_REQUIRED_PREFIXES,
-        help="free aligned /28 blocks required in EVERY subnet (default: %(default)s)",
-    )
     return parser.parse_args(argv)
 
 
@@ -179,8 +229,8 @@ def main(argv=None):
             snapshot = json.loads(args.fixture.read_text(encoding="utf-8"))
         else:
             snapshot = load_aws_snapshot(args)
-        rows = evaluate(snapshot, args.required_per_subnet)
-    except (OSError, ValueError, KeyError, json.JSONDecodeError, RuntimeError) as error:
+        rows = evaluate(snapshot)
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError, RuntimeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
 
@@ -189,18 +239,19 @@ def main(argv=None):
         print(
             f"{verdict} {row['SubnetId']} {row['AvailabilityZone']} "
             f"{row['CidrBlock']} free /28={row['FreePrefixCount']} "
-            f"required={row['RequiredPrefixCount']} "
+            f"required={row['RequiredPrefixCount']} existing-nodes={row['ExistingNodeCount']} "
+            f"replacements={row['ConcurrentReplacementCount']} "
             f"available-IPs={row['AvailableIpAddressCount']}"
         )
     if all(row["Ok"] for row in rows):
         print(
-            "PASS: every discovered subnet has the required contiguous /28 capacity "
-            "at this snapshot; re-run immediately before the manual apply."
+            "PASS: every discovered subnet funds the current nodes and next replacement "
+            "wave at this snapshot; re-run before every later wave."
         )
         return 0
     print(
-        "FAIL: do not enable prefix delegation until each subnet has enough "
-        "contiguous /28 blocks; AvailableIpAddressCount alone is not capacity proof.",
+        "FAIL: stop this wave. Every subnet needs 8 free /28 blocks per existing node "
+        "plus 16 for the two allowed replacements; re-run the gate before the next wave.",
         file=sys.stderr,
     )
     return 1

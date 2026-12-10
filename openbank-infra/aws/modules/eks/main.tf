@@ -269,17 +269,19 @@ resource "aws_eks_addon" "vpc_cni" {
   # "waitForENIAndIPsAttached: giving up") leaves the node with half its IPs and
   # every further pod stuck in ContainerCreating on
   # "AttachmentLimitExceeded". Prefixes decouple pod capacity from that secondary-
-  # IP ceiling. Applies to newly attached ENIs; existing nodes keep their secondary
-  # IPs until Karpenter replaces them. maxPods on the default EC2NodeClass
-  # (sandbox-platform/main.tf) must be raised afterwards, or Karpenter keeps the
-  # ENI-derived pod count.
+  # IP ceiling. Existing secondary IPs remain allocated; new prefixes can be
+  # assigned to free slots on existing as well as newly attached ENIs. This creates
+  # immediate mixed-mode demand on existing nodes, not only on replacements.
+  # maxPods on the default EC2NodeClass (sandbox-platform/main.tf) must be raised
+  # afterwards, or Karpenter keeps the ENI-derived pod count.
   #
-  # BEFORE the manual substrate apply, run the read-only preflight
+  # BEFORE the manual substrate apply and again before every replacement wave, run
   # scripts/check-vpc-cni-prefix-capacity.py against the Karpenter discovery tag.
-  # It inspects real ENI secondary-IP and prefix allocations; a subnet's aggregate
-  # AvailableIpAddressCount cannot prove that a contiguous aligned /28 is free.
-  # The default seven-block requirement covers one fully used maxPods=110 node in
-  # EACH discovered subnet. Live capacity is deliberately not asserted in this file.
+  # It inspects real ENI allocations and current cluster instances. Every subnet
+  # must retain 8 free /28 blocks per existing node (7 for 110 pods + 1 warm), plus
+  # 16 for the two independently budgeted default/stateful replacements. This is a
+  # fail-closed gate for one snapshot and the next wave, not proof of a full drift.
+  # Live capacity is deliberately not asserted in this file.
   configuration_values = jsonencode({
     enableNetworkPolicy = "true"
     env = {

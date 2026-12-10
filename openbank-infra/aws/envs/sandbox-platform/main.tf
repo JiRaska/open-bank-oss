@@ -187,8 +187,11 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
       # BEFORE applying this platform NodeClass drift. The required pre-apply
       # subnet-capacity check is scripts/check-vpc-cni-prefix-capacity.py; do not
       # infer contiguous /28 availability from the subnet CIDR or free-IP count.
-      # Both default-class NodePools replace at most one node at a time; default
-      # drift is additionally confined to its existing 07:00-09:00 UTC window.
+      # Each default-class NodePool has its own one-node budget, so default and
+      # stateful may replace two nodes simultaneously in the same subnet. Re-run
+      # the fail-closed gate before every wave; one pre-apply snapshot cannot prove
+      # the complete drift. Default drift additionally retains its 07:00-09:00 UTC
+      # window; stateful has no equivalent window.
       kubelet = {
         maxPods                   = 110
         evictionHard              = { "memory.available" = "300Mi" }
