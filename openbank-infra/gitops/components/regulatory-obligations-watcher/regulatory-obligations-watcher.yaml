@@ -91,7 +91,7 @@ spec:
               value: "0 30 6 ? * MON"
             # Kill switch (charter limits.kill_switch): "false" skips every run.
             - name: OPENBANK_REGULATORY_WATCHER_ENABLED
-              value: "true"
+              value: "false"
             - name: OPENBANK_REGULATORY_WATCHER_IDENTITY_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
