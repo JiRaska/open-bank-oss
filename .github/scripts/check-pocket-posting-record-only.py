@@ -17,7 +17,8 @@ Nothing at runtime says which module forgot, so this gate makes the omission a d
        record_only:     required for `true` — `client` (calls RecordOnlyTransactionClient) or
                         `owner` (the module IS transaction-service and writes the transaction itself)
        baseline:        issue ref for a KNOWN gap; a baseline whose gap is closed is itself a finding
-  3. `client` needs a RecordOnlyTransactionClient declaration in src/main AND a use in another file.
+  3. `client` needs a RecordOnlyTransactionClient declaration in src/main AND a method call on a
+     client-typed instance in another file. `owner` is valid only for transaction-service itself.
   4. Cross-check of `false`: a journal-building file (it names PostJournalRequest / JournalLineRequest
      / LedgerPostJournalRequest / LedgerLine*) that assigns a non-null `subAccountId = …` or names
      deposit-control GL 2100-2103 has a customer-pocket leg — the sub-ledger dimension exists only on
@@ -56,6 +57,8 @@ SUB_RE = re.compile(r"\bsubAccountId\s*=\s*(?!null\b)[A-Za-z_(]")
 GL_RE = re.compile(r"(?<![\w.])210[0-3](?![\w])")
 CLIENT = "RecordOnlyTransactionClient"
 CLIENT_DECL_RE = re.compile(r"\b(?:class|interface)\s+" + CLIENT + r"\b")
+CLIENT_VAR_RE = re.compile(r"\b(\w+)\s*:\s*" + CLIENT + r"\b")
+TRANSACTION_OWNER = "openbank-transaction-service"
 RECORD_ONLY = {"client", "owner"}
 
 
@@ -94,13 +97,16 @@ def pocket_signals(module: Path) -> list[str]:
 
 def calls_record_only(module: Path) -> bool:
     declared = False
-    used = False
+    called = False
     for _, text in kotlin(module):
         if CLIENT_DECL_RE.search(text):
             declared = True
-        elif CLIENT in text:
-            used = True
-    return declared and used
+            continue
+        variables = CLIENT_VAR_RE.findall(text)
+        if any(re.search(r"\b" + re.escape(variable) + r"\s*\.\s*\w+\s*\(", text)
+               for variable in variables):
+            called = True
+    return declared and called
 
 
 def declarations(root: Path) -> dict[str, dict]:
@@ -147,9 +153,12 @@ def findings(root: Path) -> tuple[list[str], int]:
             elif mode == "client":
                 ok = calls_record_only(module)
                 if not ok:
-                    gap(name, cfg, f"declares customer_pocket: true but never calls {CLIENT} (declaration + use in src/main)")
+                    gap(name, cfg, f"declares customer_pocket: true but never calls {CLIENT} "
+                        "(declaration + client-typed instance method call in another src/main file)")
                 elif baseline:
                     out.append(f"{name}: baseline {baseline} is stale — {CLIENT} is now called; remove it")
+            elif name != TRANSACTION_OWNER:
+                out.append(f"{name}: record_only: owner is allowed only for {TRANSACTION_OWNER}")
             elif baseline:
                 out.append(f"{name}: baseline on an owner entry has no meaning; remove it")
     return out, len(found)
@@ -168,11 +177,12 @@ def run(root: Path, enforce: bool) -> int:
 
 
 def _fixture(tmp: Path, decl: str, *, factory: str = "val l = JournalLineRequest(subAccountId = null)\n",
-             record_only: tuple[str, ...] = (), post: bool = True) -> Path:
+             record_only: tuple[str, ...] = (), post: bool = True,
+             module: str = "openbank-interest-service") -> Path:
     root = tmp / f"case-{len(list(tmp.iterdir()))}"
     (root / "openbank-libs/governance").mkdir(parents=True)
     (root / RULES_YAML).write_text("pocket_posting_modules:\n  modules:\n" + decl)
-    src = root / "openbank-interest-service/src/main/kotlin"
+    src = root / module / "src/main/kotlin"
     src.mkdir(parents=True)
     client = '@Path("/api/v1/journals")\ninterface LedgerRestClient {\n    @POST\n    fun postJournal()\n}\n' if post else "// POST /api/v1/journals\n"
     (src / "LedgerRestClient.kt").write_text(client)
@@ -188,8 +198,11 @@ def self_test() -> int:
     false_ok = "    openbank-interest-service:\n      customer_pocket: false\n      reason: gl only\n"
     true_client = "    openbank-interest-service:\n      customer_pocket: true\n      record_only: client\n"
     sub = "val l = JournalLineRequest(subAccountId = accountId)\n"
-    decl_rec = f"interface {CLIENT} {{ }}\n"
-    use_rec = f"class U(val c: {CLIENT})\n"
+    decl_rec = f"interface {CLIENT} {{ fun recordOnly() }}\n"
+    use_rec = f"class U {{ fun record(c: {CLIENT}) {{ c.recordOnly() }} }}\n"
+    inject_rec = f"class U(val c: {CLIENT})\n"
+    true_owner = "    openbank-transaction-service:\n      customer_pocket: true\n      record_only: owner\n"
+    wrong_owner = "    openbank-interest-service:\n      customer_pocket: true\n      record_only: owner\n"
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         cases = [
@@ -200,13 +213,18 @@ def self_test() -> int:
             ("false but deposit-control GL", _fixture(tmp, false_ok, factory="val l = JournalLineRequest(gl = 2101)\n"), True),
             ("false + leg + baseline", _fixture(tmp, false_ok + "      baseline: '#1'\n", factory=sub), False),
             ("stale false baseline", _fixture(tmp, false_ok + "      baseline: '#1'\n"), True),
-            ("true, client declared AND used", _fixture(tmp, true_client, factory=sub, record_only=(decl_rec, use_rec)), False),
+            ("true, client declared AND called", _fixture(tmp, true_client, factory=sub, record_only=(decl_rec, use_rec)), False),
             ("true, client declared only", _fixture(tmp, true_client, factory=sub, record_only=(decl_rec,)), True),
+            ("true, client injected but never called", _fixture(tmp, true_client, factory=sub,
+                                                                 record_only=(decl_rec, inject_rec)), True),
             ("true, no client", _fixture(tmp, true_client, factory=sub), True),
             ("true, no client + baseline", _fixture(tmp, true_client + "      baseline: '#1'\n", factory=sub), False),
             ("stale true baseline", _fixture(tmp, true_client + "      baseline: '#1'\n", factory=sub,
                                              record_only=(decl_rec, use_rec)), True),
             ("true without record_only", _fixture(tmp, "    openbank-interest-service:\n      customer_pocket: true\n", factory=sub), True),
+            ("true, transaction-service owner", _fixture(tmp, true_owner, factory=sub,
+                                                          module="openbank-transaction-service"), False),
+            ("true, owner outside transaction-service", _fixture(tmp, wrong_owner, factory=sub), True),
             ("path only in a comment", _fixture(tmp, "", post=False), False),
         ]
         ok = True
@@ -219,12 +237,16 @@ def self_test() -> int:
                 continue
             if label == "path only in a comment":
                 good = subjects == 0 and not out
+                enforce_exit = None
             else:
-                good = bool(out) == expect_findings and subjects == 1
+                enforce_exit = run(root, enforce=True)
+                good = (bool(out) == expect_findings and subjects == 1
+                        and enforce_exit == (1 if expect_findings else 0))
+            print(f"SELF-TEST {'PASS' if good else 'FAIL'}: {label} (enforce_exit={enforce_exit})")
             if not good:
-                print(f"SELF-TEST FAIL: {label}: expected {'findings' if expect_findings else 'clean'}, got {out} (subjects={subjects})")
+                print(f"  expected {'findings' if expect_findings else 'clean'}, got {out} (subjects={subjects})")
                 ok = False
-        print("self-test: " + ("pass" if ok else "FAIL"))
+        print(f"self-test: {len(cases)} cases, " + ("pass" if ok else "FAIL"))
         return 0 if ok else 1
 
 
