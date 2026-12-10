@@ -142,8 +142,7 @@ class BrokerWebFetchPactConsumerTest {
         return builder
     }
 
-    private fun fetchRequest(url: String): String =
-        """{"jsonrpc":"2.0","id":1,"method":"tools/call",""" +
+    private fun fetchRequest(url: String): String = """{"jsonrpc":"2.0","id":1,"method":"tools/call",""" +
             """"params":{"name":"web.fetch","arguments":{"url":"$url","mode":"text"}}}"""
 
     private fun rpcResult(textRegex: String, textExample: String, isError: Boolean): PactDslJsonBody {
