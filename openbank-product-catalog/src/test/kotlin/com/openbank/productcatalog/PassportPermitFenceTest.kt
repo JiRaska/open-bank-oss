@@ -177,7 +177,7 @@ class PassportPermitFenceTest {
         assertEquals(request.establishment.toString(), route.getString("establishmentId"))
         assertEquals("WEB", route.getString("channel"))
         assertEquals("RETAIL", route.getString("customerSegment"))
-        assertEquals(HASH, route.getString("packSetDigest"))
+        assertEquals(request.packSetDigest, route.getString("packSetDigest"))
         callRoute(request.copy(contentHash = "2".repeat(64))).then().statusCode(409)
         callRoute(request.copy(party = UUID.randomUUID())).then().statusCode(409)
         dataSource.connection.use { db ->
@@ -239,7 +239,7 @@ class PassportPermitFenceTest {
                 "establishmentId" to request.establishment,
                 "channel" to "WEB",
                 "customerSegment" to "RETAIL",
-                "packSetDigest" to HASH,
+                "packSetDigest" to request.packSetDigest,
             ) + explicitBranch(request),
         ).post("/api/v2/internal/passport-commitments$suffix").then().statusCode(status)
 
@@ -270,7 +270,7 @@ class PassportPermitFenceTest {
         request.establishment,
         "WEB",
         "RETAIL",
-        HASH,
+        request.packSetDigest,
         request.contentHash,
         "org.openbank.banking.loan",
         request.mode,
@@ -559,7 +559,7 @@ class PassportPermitFenceTest {
                 request.country,
                 request.mode,
                 offering,
-                HASH,
+                request.packSetDigest,
                 request.maker,
             )
             db.execute(
@@ -569,7 +569,7 @@ class PassportPermitFenceTest {
                 VALUES (?, ?, ?, ?, ?, ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, CURRENT_TIMESTAMP)
                 """.trimIndent(),
                 request.grant, request.bank, request.establishment, request.country, request.mode, offering,
-                HASH, request.maker, UUID.randomUUID(),
+                request.packSetDigest, request.maker, UUID.randomUUID(),
             )
             if (approved) {
                 assertEquals(
@@ -608,7 +608,7 @@ class PassportPermitFenceTest {
         request.mode,
         "WEB",
         "RETAIL",
-        HASH,
+        request.packSetDigest,
     ) as? UUID
 
     private fun Connection.consume(request: PermitRequest): OffsetDateTime? =
@@ -656,6 +656,7 @@ class PassportPermitFenceTest {
         val country: String = "SK",
         val mode: String = "FOS",
         val maker: UUID = UUID.randomUUID(),
+        val packSetDigest: String = UUID.randomUUID().toString().replace("-", "").repeat(2),
     )
 
     private companion object {

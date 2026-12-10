@@ -147,7 +147,7 @@ class PassportGrantReadSimulateContractTest {
                 val json = given().get("/api/v2/passport-grants/${seeded.grant}").then().statusCode(200)
                     .extract().jsonPath()
                 assertEquals(state, json.getString("state"))
-                assertEquals(HASH, json.getString("packSetDigest"))
+                assertEquals(seeded.fixture.packSetDigest, json.getString("packSetDigest"))
             }
         assertRedacted(revoked.grant)
     }
@@ -333,6 +333,7 @@ class PassportGrantReadSimulateContractTest {
         val revisionToHours: Long? = null,
         val askCountry: String = "SK",
         val askChannel: String = "WEB",
+        val packSetDigest: String = UUID.randomUUID().toString().replace("-", "").repeat(2),
     )
 
     private data class Seeded(
@@ -379,7 +380,7 @@ class PassportGrantReadSimulateContractTest {
                 CASE WHEN ? THEN CURRENT_TIMESTAMP - interval '1 second' END, CAST(? AS UUID),
                 CASE WHEN ? THEN 'synthetic revoke' END)
             """.trimIndent(),
-            grant, bank, establishment, fixture.mode, offeringId, HASH, UUID.randomUUID(),
+            grant, bank, establishment, fixture.mode, offeringId, fixture.packSetDigest, UUID.randomUUID(),
             if (fixture.approved) UUID.randomUUID() else null, fixture.approved, fixture.approved,
             fixture.grantFromHours.toInt(), fixture.grantUntilHours.toInt(),
             fixture.revoked, if (fixture.revoked) UUID.randomUUID() else null, fixture.revoked,
@@ -390,7 +391,8 @@ class PassportGrantReadSimulateContractTest {
                 channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at)
             VALUES (?, ?, ?, 'SK', ?, ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, CURRENT_TIMESTAMP)
             """.trimIndent(),
-            grant, bank, establishment, fixture.mode, offeringId, HASH, UUID.randomUUID(), UUID.randomUUID(),
+            grant, bank, establishment, fixture.mode, offeringId, fixture.packSetDigest,
+            UUID.randomUUID(), UUID.randomUUID(),
         )
         fixture.evidenceHours?.let { hours ->
             db.execute(
@@ -489,7 +491,7 @@ class PassportGrantReadSimulateContractTest {
                 db.scalar(
                     "SELECT admit_passport_commitment(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     seeded.grant, f.operation, UUID.randomUUID(), seeded.party, seeded.revision, HASH,
-                    f.askCountry, seeded.bank, seeded.establishment, f.askChannel, "RETAIL", HASH,
+                    f.askCountry, seeded.bank, seeded.establishment, f.askChannel, "RETAIL", f.packSetDigest,
                     CONTENT_HASH, LOAN_SCHEMA, f.mode,
                 )
             }
