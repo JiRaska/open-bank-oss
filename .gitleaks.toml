@@ -175,6 +175,10 @@ regexes = [
   # Descending-digit placeholder account number in consumer Pact fixtures
   # (pacts/openbank-customer-edge-openbank-domestic-payment.json) — not a rodné číslo
   '''9876543210''',
+  # The first revision of the protected-account Pact used these two nine-digit synthetic
+  # ISDS message ids. They are not birth numbers, but remain in PR commit history after the
+  # fixture moved to shorter valid ISDS ids, so the range-scoped scan must recognise them.
+  '''98765432[12]''',
   # MCP-proposal consumer pact (pacts/openbank-customer-edge-openbank-delegation-service.json):
   # the Idempotency-Key fixtures are `mcp-proposal-<verb>-` + the c0ffee00-... placeholder UUIDs
   # (never a real credential). Their length/entropy next to the word "Key" trips generic-api-key.

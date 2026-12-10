@@ -25,9 +25,21 @@ dependencies {
 
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.quarkus.test.security)
+    testImplementation(libs.quarkus.test.security.oidc)
+    testImplementation(libs.pact.provider)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.testcontainers.postgresql)
+}
+
+tasks.withType<Test>().configureEach {
+    val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
+    val opaBundle = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-opa-bundle.yaml")
+    val legalDeployment = rootProject.file("openbank-infra/gitops/components/legal-process/legal-process-service.yaml")
+    inputs.files(keycloakDockerfile, opaBundle, legalDeployment).withPropertyName("legalSecurityInfrastructure")
+    systemProperty("openbank.test.keycloak-dockerfile", keycloakDockerfile.absolutePath)
+    systemProperty("openbank.test.opa-bundle", opaBundle.absolutePath)
+    systemProperty("openbank.test.legal-deployment", legalDeployment.absolutePath)
 }
 
 kover {

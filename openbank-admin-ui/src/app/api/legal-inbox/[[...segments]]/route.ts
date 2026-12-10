@@ -40,12 +40,14 @@ async function forward(req: NextRequest, { params }: Context) {
   const list = !post && segments.length === 0
   const history = !post && segments.length === 1 && id === 'isds-runs'
   const detail = !post && validId && segments.length === 1
-  const action = post && validId && segments.length === 2 && (operation === 'extract' || operation === 'assignment')
+  const action = post && validId && segments.length === 2 &&
+    (operation === 'extract' || operation === 'assignment' || operation === 'court-notice-attestation')
   if (!(list || history || detail || original || action)) return NextResponse.json({ error: 'not_found' }, { status: 404 })
   // Fail closed before any upstream call, mirroring LegalInboxResource (ADR-0397 D5): originals and
-  // extraction need evidence access, assignment needs intake. The service still decides; this only
-  // stops a request the service would refuse from ever leaving the console.
-  const needed = operation === 'assignment' ? 'legal:intake' : (original || operation === 'extract') ? 'legal:evidence' : null
+  // extraction need evidence access, assignment and attestation need intake. The service still decides.
+  const needed = ['assignment', 'court-notice-attestation'].includes(operation)
+    ? 'legal:intake'
+    : (original || operation === 'extract') ? 'legal:evidence' : null
   if (needed && !hasPermission(roles, needed)) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
@@ -70,20 +72,27 @@ async function forward(req: NextRequest, { params }: Context) {
     ? override + path + (list ? '?offset=' + offset : '')
     : serverSvcUrl('legal-process-service', 'legal-process', 8191, path, query)
 
-  let body: { team: string; expectedRevision: number } | undefined
-  if (post && operation === 'assignment') {
+  let body: { team?: string; debtorPartyId?: string; expectedRevision: number } | undefined
+  if (post && (operation === 'assignment' || operation === 'court-notice-attestation')) {
     const length = req.headers.get('content-length')
     if (!length || !/^\d{1,4}$/.test(length) || Number(length) > 1024) {
       return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
     }
     try {
       const input = await req.json()
-      if (!['ENFORCEMENT_CZ', 'LEGAL_REVIEW_CZ'].includes(input?.team) ||
-          !Number.isSafeInteger(input?.expectedRevision) || input.expectedRevision < 0 ||
+      if (!Number.isSafeInteger(input?.expectedRevision) || input.expectedRevision < 0 ||
           input.expectedRevision > 2_147_483_647) {
         return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
       }
-      body = { team: input.team, expectedRevision: input.expectedRevision }
+      if (operation === 'assignment') {
+        if (!['ENFORCEMENT_CZ', 'LEGAL_REVIEW_CZ'].includes(input?.team)) throw new Error('invalid team')
+        body = { team: input.team, expectedRevision: input.expectedRevision }
+      } else {
+        if (typeof input?.debtorPartyId !== 'string' || !idPattern.test(input.debtorPartyId)) {
+          throw new Error('invalid debtor')
+        }
+        body = { debtorPartyId: input.debtorPartyId, expectedRevision: input.expectedRevision }
+      }
     } catch {
       return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
     }

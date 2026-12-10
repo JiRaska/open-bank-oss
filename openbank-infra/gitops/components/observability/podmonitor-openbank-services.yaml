@@ -85,6 +85,7 @@ spec:
       - ledger
       - ledger-pension-co
       - lending
+      - legal-process
       - loyalty
       - kyb
       - notifications

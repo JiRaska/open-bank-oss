@@ -235,6 +235,12 @@ spec:
         - record: openbank:cnpg_cluster_expected
           expr: vector(1)
           labels:
+            namespace: legal-process
+            cluster: legal-process-db
+            origin: manifest
+        - record: openbank:cnpg_cluster_expected
+          expr: vector(1)
+          labels:
             namespace: lending
             cluster: lending-db
             origin: manifest
@@ -669,6 +675,11 @@ spec:
           labels:
             namespace: ledger
             cluster: ledger-db
+        - record: openbank:cnpg_cluster_instances_declared
+          expr: vector(2)
+          labels:
+            namespace: legal-process
+            cluster: legal-process-db
         - record: openbank:cnpg_cluster_instances_declared
           expr: vector(2)
           labels:
