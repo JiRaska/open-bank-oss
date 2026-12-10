@@ -268,11 +268,18 @@ resource "aws_eks_addon" "vpc_cni" {
   # attaches but then loses track of (IMDS did not report it in time:
   # "waitForENIAndIPsAttached: giving up") leaves the node with half its IPs and
   # every further pod stuck in ContainerCreating on
-  # "AttachmentLimitExceeded". With prefixes one ENI already carries ~200 IPs, so
-  # the ENI attachment limit stops being the ceiling. Applies to newly attached
-  # ENIs; existing nodes keep their secondary IPs until Karpenter replaces them.
-  # maxPods on the default EC2NodeClass (sandbox-platform/main.tf) must be raised
-  # in the same change, or Karpenter keeps the ENI-derived pod count.
+  # "AttachmentLimitExceeded". Prefixes decouple pod capacity from that secondary-
+  # IP ceiling. Applies to newly attached ENIs; existing nodes keep their secondary
+  # IPs until Karpenter replaces them. maxPods on the default EC2NodeClass
+  # (sandbox-platform/main.tf) must be raised afterwards, or Karpenter keeps the
+  # ENI-derived pod count.
+  #
+  # BEFORE the manual substrate apply, run the read-only preflight
+  # scripts/check-vpc-cni-prefix-capacity.py against the Karpenter discovery tag.
+  # It inspects real ENI secondary-IP and prefix allocations; a subnet's aggregate
+  # AvailableIpAddressCount cannot prove that a contiguous aligned /28 is free.
+  # The default seven-block requirement covers one fully used maxPods=110 node in
+  # EACH discovered subnet. Live capacity is deliberately not asserted in this file.
   configuration_values = jsonencode({
     enableNetworkPolicy = "true"
     env = {

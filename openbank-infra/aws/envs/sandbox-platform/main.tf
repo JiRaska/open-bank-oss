@@ -183,8 +183,12 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
       # maxPods 110 (EKS-recommended ceiling for <30 vCPU with VPC CNI prefix
       # delegation, enabled in modules/eks). Without it Karpenter derives maxPods
       # from ENI x secondary-IP limits, which no longer bounds pod IPs once
-      # prefixes are on. Every instance size in the default/stateful NodePools
-      # (large..4xlarge) holds well over 110 prefix-backed IPs.
+      # prefixes are on. Apply the substrate addon change and verify its health
+      # BEFORE applying this platform NodeClass drift. The required pre-apply
+      # subnet-capacity check is scripts/check-vpc-cni-prefix-capacity.py; do not
+      # infer contiguous /28 availability from the subnet CIDR or free-IP count.
+      # Both default-class NodePools replace at most one node at a time; default
+      # drift is additionally confined to its existing 07:00-09:00 UTC window.
       kubelet = {
         maxPods                   = 110
         evictionHard              = { "memory.available" = "300Mi" }
