@@ -162,7 +162,11 @@ def pins_at(root: str, rev: str, path: str) -> dict[str, str]:
 def placeholder_pins_at(root: str, rev: str) -> set[tuple[str, str, str]] | None:
     """Exact pins independently recorded as never-built first-deploy placeholders on live main."""
     r = git(root, "show", f"{rev}:{FIRST_DEPLOY_PLACEHOLDERS}", check=False)
-    return set(full_pins_in_text(r.stdout).values()) if r.returncode == 0 else None
+    if r.returncode != 0:
+        return None
+    # The evidence file carries one bare image reference per line, unlike a GitOps `image:` entry.
+    evidence = "\n".join(line if PIN_RE.match(line) else "image: " + line for line in r.stdout.splitlines())
+    return set(full_pins_in_text(evidence).values())
 
 
 def count_subjects(root: str) -> int:
@@ -625,16 +629,22 @@ def self_test() -> int:
         write_pins(c2[:8], raw_a=f"      image: {placeholder_ref}\n")
         g("add", "-A"); g("commit", "-q", "-m", "first-deploy placeholder")
         placeholder = ("ac656ace", "", "registry.example/openbank-svc-a")
-        evidenced = {"live_placeholders": lambda: {placeholder}}
-        pr(c3[:8]); check("evidenced first-deploy placeholder advances to a commit on live main", gate(**evidenced) == 0)
-        pr(side[:8]); check("evidenced placeholder still rejects a source divergent from live main", gate(**evidenced) == 1)
+        allowlist = pathlib.Path(root, FIRST_DEPLOY_PLACEHOLDERS)
+        allowlist.parent.mkdir(parents=True, exist_ok=True)
+        allowlist.write_text("# exact production allowlist shape: a bare image reference\n" + placeholder_ref + "\n")
+        g("add", "-A"); g("commit", "-q", "-m", "first-deploy placeholder evidence")
+        check("placeholder parser reads a bare image reference from the live-main allowlist",
+              placeholder_pins_at(root, "main") == {placeholder}, str(placeholder_pins_at(root, "main")))
+        pr(c3[:8]); check("evidenced first-deploy placeholder advances to a commit on live main", gate() == 0)
+        pr(side[:8]); check("evidenced placeholder still rejects a source divergent from live main", gate() == 1)
         altered_placeholder = ("ac656ace", "@sha256:" + "1" * 64, "registry.example/openbank-svc-a")
         pr(c3[:8]); check("an allowlist entry does not cover a different old digest",
                            gate(live_placeholders=lambda: {altered_placeholder}) == 1)
-        pr(c3[:8]); check("an unevidenced first-deploy placeholder remains blocked", gate() == 1)
+        pr(c3[:8]); check("an unevidenced first-deploy placeholder remains blocked",
+                           gate(live_placeholders=lambda: set()) == 1)
         pr(c3[:8]); check("an unreadable live main does not admit an evidenced placeholder",
                            gate(live_placeholders=lambda: {placeholder}, live_main_sha="") == 1)
-        check("an unreadable placeholder allowlist fails closed", placeholder_pins_at(root, "main") is None)
+        check("an unreadable placeholder allowlist fails closed", placeholder_pins_at(root, base) is None)
         g("checkout", "-q", "main"); g("reset", "-q", "--hard", base)
         pr(c2[:12]);  check("same commit, longer abbreviation, is not a move", gate() == 0)
         # BYPASS 2a: same sha, different digest — a different image under an unchanged source sha.
