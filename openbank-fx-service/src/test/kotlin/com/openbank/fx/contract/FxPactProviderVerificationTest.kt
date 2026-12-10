@@ -118,7 +118,7 @@ class FxPactProviderVerificationTest {
 
     @Test
     @ExtendWith(NoFxPactContext::class)
-    @TestSecurity(user = "fx-api-client", roles = ["ROLE_API"])
+    @TestSecurity(user = "fx-unauthorized-client", roles = ["ROLE_AUDITOR"])
     fun `rate lookup rejects an identity without an allowed role`() {
         given().get("/api/v1/fx/rates/EUR/CZK").then().statusCode(403)
     }
