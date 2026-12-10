@@ -5,6 +5,7 @@
 import copy
 import importlib.util
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -177,6 +178,15 @@ class RendererPreparationContractTest(unittest.TestCase):
 
 
 class CandidateApiBootContractTest(unittest.TestCase):
+    image_pattern = re.compile(rf"^{re.escape(REGISTRY)}:sandbox-[0-9a-f]{{8}}@sha256:[0-9a-f]{{64}}$")
+
+    def assert_boot_contract(self, container):
+        # Auto-deploy advances the API pin independently of the retained worker images.
+        self.assertRegex(container["image"], self.image_pattern)
+        flyway = [entry for entry in container.get("env", [])
+                  if entry.get("name") == "QUARKUS_FLYWAY_MIGRATE_AT_START"]
+        self.assertEqual(flyway, [])
+
     def test_compatible_v1_api_owns_the_current_migration_history(self):
         payments = ROOT / "openbank-infra/gitops/components/payments/payments-services.yaml"
         documents = list(yaml.safe_load_all(payments.read_text()))
@@ -184,10 +194,19 @@ class CandidateApiBootContractTest(unittest.TestCase):
                        and d.get("metadata", {}).get("name") == "transaction-service")
         container = next(c for c in rollout["spec"]["template"]["spec"]["containers"]
                          if c["name"] == "transaction-service")
-        self.assertIn(f":sandbox-cb1141ed@sha256:{CANDIDATE}", container["image"])
-        flyway = [entry for entry in container.get("env", [])
-                  if entry.get("name") == "QUARKUS_FLYWAY_MIGRATE_AT_START"]
-        self.assertEqual(flyway, [])
+        self.assert_boot_contract(container)
+
+    def test_successor_image_keeps_the_boot_contract_and_invalid_states_fail(self):
+        digest = "2c5377a08735e1bf56c0020e2365c1dc7baa7129eedc8f7e239eba35b7625263"
+        valid = {"image": f"{REGISTRY}:sandbox-35e54f32@sha256:{digest}", "env": []}
+        self.assert_boot_contract(valid)
+        for image in (f"{REGISTRY}:sandbox-35e54f32", f"{REGISTRY}@sha256:{digest}"):
+            with self.subTest(image=image), self.assertRaises(AssertionError):
+                self.assert_boot_contract({**valid, "image": image})
+        with self.assertRaises(AssertionError):
+            self.assert_boot_contract({**valid, "env": [{
+                "name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "false",
+            }]})
 
 
 if __name__ == "__main__":
