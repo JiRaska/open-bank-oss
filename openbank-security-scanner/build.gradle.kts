@@ -32,9 +32,9 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
-    // ADR-0063 git-pact for the Admin UI Security screen: SecurityScannerAdminUiPactConsumerTest
-    // declares the UI's read-only HTTP shape; the provider replay verifies pacts/ naming
-    // openbank-security-scanner as provider.
+    // ADR-0063 git-pact for the Admin UI Security screen: the Admin UI PactJS consumer test
+    // drives the production BFF handlers and declares the read-only HTTP shape; this module's
+    // provider replay verifies pacts/ naming openbank-security-scanner as provider.
     testImplementation(libs.pact.consumer)
     testImplementation(libs.pact.provider)
 }

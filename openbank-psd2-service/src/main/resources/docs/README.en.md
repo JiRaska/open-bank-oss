@@ -27,4 +27,4 @@ This documentation is published directly by the service at the management endpoi
 
 ## Mutation-test scope
 
-The advisory `pitest` lane mutates only the domain model and selects application-use-case unit suites that exercise its invariants. Payment-decision logic outside the domain model is not covered by this mutation score.
+The advisory `pitest` lane mutates the domain model together with `PaymentInitiationService*`, `DomesticCzCurrency*` and `Psd2ServicesKt*`, and selects application-use-case unit suites for those targets. Its mutation score covers the selected payment, consent, currency and symbol decisions; application logic outside `targetClasses` remains outside its scope.

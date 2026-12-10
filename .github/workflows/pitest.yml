@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# Mutation testing — pitest on money-path domain layers (ADR-0063, ADR-0030 D3).
+# Mutation testing — pitest on configured money-path domain and application/workflow targets
+# (ADR-0063, ADR-0030 D3).
 # Run: weekly on Sunday 03:00 UTC (low-traffic window) + manual dispatch.
 # NOT part of the per-PR gate (cost); advisory alert on score < 70%.
 
@@ -161,7 +162,7 @@ jobs:
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      - name: Run pitest on domain layer
+      - name: Run pitest on configured targets
         run: ./gradlew :${{ matrix.service }}:pitest
         env:
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Xmx2g"
@@ -184,18 +185,19 @@ jobs:
           path: ${{ matrix.service }}/build/reports/pitest/
           retention-days: 30
 
-      # Advisory, not blocking, ON PURPOSE: true baselines at rollout (2026-07-06 run,
-      # after fixing the quote bug below) — account 49%, transaction 46%, balance 55%,
-      # ledger 65%, fx 73%. Flip to blocking per service only after it sustains >=70%
-      # (rules.yaml money_path_depth; raising kill scores is tracked with the coverage
-      # ratchet roadmap).
-      - name: Check mutation threshold (advisory)
+      # A missing/empty report is missing execution evidence and fails closed. The mutation
+      # SCORE remains advisory, not blocking, ON PURPOSE: true baselines at rollout (2026-07-06
+      # run, after fixing the quote bug below) — account 49%, transaction 46%, balance 55%,
+      # ledger 65%, fx 73%. Flip the score to blocking per service only after it sustains >=70%
+      # (rules.yaml money_path_depth; raising kill scores is tracked with the coverage ratchet
+      # roadmap).
+      - name: Require mutation report and check advisory threshold
         if: always()
         run: |
           XML="${{ matrix.service }}/build/reports/pitest/mutations.xml"
-          if [ ! -f "$XML" ]; then
-            echo "::warning file=$XML::pitest XML report not found — no mutations detected or pitest failed"
-            exit 0
+          if [ ! -s "$XML" ]; then
+            echo "::error file=$XML::pitest XML report is missing or empty — mutation execution evidence is unavailable"
+            exit 1
           fi
           TOTAL=$(grep -o '<mutation ' "$XML" | wc -l | tr -d ' ')
           # pitest writes SINGLE-quoted XML attributes (status='KILLED'); the original
@@ -205,8 +207,8 @@ jobs:
           # PIT counts a timed-out mutant as detected, matching the enforced authz lane below.
           DETECTED=$(grep -oE "status=['\"](KILLED|TIMED_OUT)['\"]" "$XML" | wc -l | tr -d ' ')
           if [ "$TOTAL" -eq "0" ]; then
-            echo "::warning::No mutations generated for ${{ matrix.service }} domain layer — check targetClasses config"
-            exit 0
+            echo "::error::No mutations generated for ${{ matrix.service }} configured targets — check targetClasses config"
+            exit 1
           fi
           SCORE=$(( (DETECTED * 100 + TOTAL / 2) / TOTAL ))
           echo "Mutation score: ${SCORE}% (${DETECTED}/${TOTAL} detected)"
@@ -217,7 +219,7 @@ jobs:
           fi
 
   # Targeted mutation testing of the authorization decision path (ADR-0279 item #7).
-  # Unlike the advisory domain lanes above this job is ENFORCED: com.openbank.libs.authz
+  # Unlike the advisory configured-target lanes above this job is ENFORCED: com.openbank.libs.authz
   # (AuthorizeInterceptor scope derivation + OPA PDP call) is the fleet's security-critical
   # decision code — a surviving mutant there is an authorization check no test could tell
   # from its negation. The package is small (3 files, ~40s), so a blocking lane costs

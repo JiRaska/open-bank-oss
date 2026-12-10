@@ -14,7 +14,7 @@ The deployed default for `quarkus.datasource.password` is a non-working sentinel
 
 ## Mutation-test scope
 
-The advisory `pitest` lane mutates only the domain model and runs application-use-case and workflow unit suites. Settlement-decision logic outside `domain.model` is not represented by its mutation score.
+The advisory `pitest` lane mutates the domain model together with `SettlementService*`, `SettlementWorkflowImpl*` and `LedgerSettlementWorkflowImpl*`, and runs the corresponding application-use-case and workflow unit suites. Its mutation score covers the selected origination, protocol and saga/compensation decisions; application or workflow logic outside `targetClasses` remains outside its scope.
 
 ## Telemetry export settings
 

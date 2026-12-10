@@ -35,7 +35,7 @@ This service's `application.yaml` does not declare the HTTP security response he
 
 ## Mutation-test scope
 
-The advisory `pitest` lane mutates `billing.domain` and explicitly selects root-package unit suites, keeping Quarkus integration suites outside the PIT minion. Its report is not evidence for application/use-case fee-waiver logic; that logic remains outside `targetClasses`.
+The advisory `pitest` lane mutates `billing.domain` and `billing.application.usecase.FeeAssessmentService*`, and explicitly selects root-package unit suites while keeping Quarkus integration suites outside the PIT minion. Its mutation score therefore covers fee-waiver decisions in the selected use case as well as the domain model; it is not evidence for application classes outside `targetClasses`.
 
 ## Shared build dependencies
 
