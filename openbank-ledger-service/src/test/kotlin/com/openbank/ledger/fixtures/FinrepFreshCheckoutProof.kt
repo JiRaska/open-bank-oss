@@ -45,7 +45,7 @@ internal object FinrepFreshCheckoutProof {
             require(process.exitValue() == 0 && bytes.size <= 1_048_576) { "Fresh checkout proof failed" }
             return try {
                 val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(
-                    tools.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION,
+                    tools.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION,
                 ).build()
                 requireNotNull(mapper.readTree(bytes)).also {
                     require(it.isObject) { "Fresh checkout proof is invalid" }

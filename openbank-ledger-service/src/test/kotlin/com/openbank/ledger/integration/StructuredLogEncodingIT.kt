@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.ledger.integration
 
-import tools.jackson.core.JsonParser
+import tools.jackson.core.StreamReadFeature
 import tools.jackson.databind.JsonNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.bootstrap.logging.InitialConfigurator
@@ -73,7 +73,7 @@ class StructuredLogEncodingIT {
 
     // Rejects a document that repeats a key: a reader that keeps the LAST of two "level" keys
     // would otherwise see a different level than the one written first.
-    private val strict = tools.jackson.databind.json.JsonMapper.builder().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).build()
+    private val strict = tools.jackson.databind.json.JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()
 
     @AfterEach
     fun clearMdc() {

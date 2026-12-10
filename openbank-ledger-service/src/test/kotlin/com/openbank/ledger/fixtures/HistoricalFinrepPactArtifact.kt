@@ -3,7 +3,7 @@
 
 package com.openbank.ledger.fixtures
 
-import tools.jackson.core.JsonParser
+import tools.jackson.core.StreamReadFeature
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -35,7 +35,7 @@ internal data class HistoricalFinrepPactArtifact(
         private const val MAX_BYTES = 10 * 1024 * 1024
         private val COMMIT = Regex("[0-9a-f]{40}")
         private val DIGEST = Regex("[0-9a-f]{64}")
-        private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).build()
+        private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()
 
         fun validate(
             file: Path,

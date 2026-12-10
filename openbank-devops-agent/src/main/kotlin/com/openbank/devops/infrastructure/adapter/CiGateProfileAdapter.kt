@@ -2,7 +2,7 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import tools.jackson.core.JsonParser
+import tools.jackson.core.StreamReadFeature
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
@@ -35,7 +35,7 @@ class CiGateProfileAdapter(
     private val clock: Clock,
 ) : CiGateProfilePort {
     private val json = (mapper as tools.jackson.databind.json.JsonMapper).rebuild()
-        .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+        .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build()
 
     @Suppress("TooGenericExceptionCaught")
