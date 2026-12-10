@@ -253,7 +253,7 @@ class RendererSelectionTest(unittest.TestCase):
             with self.subTest(paths=paths), self.assertRaises(ValueError):
                 results.renderer_selected(paths, 'pull_request')
 
-    def test_cli_selection_and_missing_environment(self):
+    def test_cli_selection_by_environment_or_unbounded_stdin(self):
         import os
         import subprocess
         import sys
@@ -268,9 +268,12 @@ class RendererSelectionTest(unittest.TestCase):
         self.assertEqual(unselected.returncode, 0, unselected.stderr)
         self.assertEqual(unselected.stdout, 'renderer-changed=false\n')
         del env['FILES']
-        missing = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertNotIn('renderer-changed=', missing.stdout)
+        paths = [f'docs/guide-{index}.md' for index in range(5000)]
+        paths.append('openbank-document-renderer/tests/test_woff2.py')
+        streamed = subprocess.run(command, env=env, input='\n'.join(paths), capture_output=True,
+                                  text=True, check=False)
+        self.assertEqual(streamed.returncode, 0, streamed.stderr)
+        self.assertEqual(streamed.stdout, 'renderer-changed=true\n')
 
 
 class GraphTest(unittest.TestCase):
