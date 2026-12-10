@@ -8,7 +8,6 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.AccountType
 import com.openbank.account.domain.model.PocketStatus
-import com.openbank.account.domain.model.StandingReason
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -63,15 +62,34 @@ data class AccountResponse(
     val bookingContext: com.openbank.account.domain.model.AccountBookingContext? = null,
     /**
      * Whether money may leave or enter the account now (ADR-0374 D4). Payment rails read this
-     * instead of interpreting [status] themselves. Null means UNKNOWN: restriction storage or
-     * coverage could not prove standing, so callers must fail closed rather than infer a permit.
+     * instead of interpreting [status] themselves. Restriction outages deny both directions and
+     * report `ACCOUNT_RESTRICTION_UNKNOWN` rather than implying a permit.
      */
-    @JsonInclude(JsonInclude.Include.ALWAYS)
-    val standing: AccountStandingResponse?,
+    val standing: AccountStandingResponse,
 )
 
-/** `reason` is null exactly when the account is in good standing. */
-data class AccountStandingResponse(val mayDebit: Boolean, val mayCredit: Boolean, val reason: StandingReason?)
+/**
+ * `reason` retains the legacy account-state vocabulary. `restrictionReason` distinguishes a
+ * durable restriction from an UNKNOWN projection without extending the legacy response enum.
+ */
+data class AccountStandingResponse(
+    val mayDebit: Boolean,
+    val mayCredit: Boolean,
+    val reason: AccountStandingReason?,
+    val restrictionReason: AccountRestrictionReason? = null,
+)
+
+enum class AccountStandingReason {
+    ACCOUNT_PENDING_ACTIVATION,
+    ACCOUNT_DORMANT,
+    ACCOUNT_FROZEN,
+    ACCOUNT_CLOSED,
+}
+
+enum class AccountRestrictionReason {
+    ACCOUNT_RESTRICTED,
+    ACCOUNT_RESTRICTION_UNKNOWN,
+}
 
 /** The pinned revision; `irRevisionHash`/`irVersion` are absent for a revision that carries no product IR. */
 @JsonInclude(JsonInclude.Include.NON_NULL)

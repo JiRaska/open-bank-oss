@@ -21,9 +21,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.mockito.ArgumentMatchers.any
-import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -49,6 +48,7 @@ class AccountRestrictionStandingRestIT {
     fun `GET account returns restricted standing from the projection`() {
         val accountId = openAccount()
         stubStanding(
+            accountId,
             AccountRestrictionStanding(
                 standing = AccountStanding(false, true, StandingReason.ACCOUNT_RESTRICTED),
                 activeRestrictionIds = setOf(UUID.randomUUID()),
@@ -62,7 +62,8 @@ class AccountRestrictionStandingRestIT {
         assertThat(response.statusCode).isEqualTo(200)
         assertThat(response.jsonPath().getBoolean("standing.mayDebit")).isFalse()
         assertThat(response.jsonPath().getBoolean("standing.mayCredit")).isTrue()
-        assertThat(response.jsonPath().getString("standing.reason")).isEqualTo("ACCOUNT_RESTRICTED")
+        assertThat(response.jsonPath().getString("standing.reason")).isEqualTo("ACCOUNT_FROZEN")
+        assertThat(response.jsonPath().getString("standing.restrictionReason")).isEqualTo("ACCOUNT_RESTRICTED")
         verifyStandingRead(accountId)
     }
 
@@ -71,6 +72,7 @@ class AccountRestrictionStandingRestIT {
     fun `GET account preserves original standing when fresh projection is unrestricted`() {
         val accountId = openAccount()
         stubStanding(
+            accountId,
             AccountRestrictionStanding(
                 standing = AccountStanding(true, true, null),
                 activeRestrictionIds = emptySet(),
@@ -94,6 +96,7 @@ class AccountRestrictionStandingRestIT {
     fun `GET account returns explicit unknown standing during projection outage`() {
         val accountId = openAccount()
         stubStanding(
+            accountId,
             AccountRestrictionStanding(
                 standing = null,
                 activeRestrictionIds = emptySet(),
@@ -105,18 +108,27 @@ class AccountRestrictionStandingRestIT {
         val response = getAccount(accountId)
 
         assertThat(response.statusCode).isEqualTo(200)
-        val body = response.jsonPath().getMap<String, Any?>("")
-        assertThat(body).containsKey("standing")
-        assertThat(body["standing"]).isNull()
+        assertThat(response.jsonPath().getBoolean("standing.mayDebit")).isFalse()
+        assertThat(response.jsonPath().getBoolean("standing.mayCredit")).isFalse()
+        assertThat(response.jsonPath().getString("standing.reason")).isEqualTo("ACCOUNT_FROZEN")
+        assertThat(response.jsonPath().getString("standing.restrictionReason")).isEqualTo("ACCOUNT_RESTRICTION_UNKNOWN")
         verifyStandingRead(accountId)
     }
 
-    private fun stubStanding(standing: AccountRestrictionStanding) = runBlocking {
-        Mockito.`when`(standingService.standing(any(), any(), any())).thenReturn(standing)
+    private fun stubStanding(accountId: String, standing: AccountRestrictionStanding): Unit = runBlocking {
+        Mockito.doReturn(standing).`when`(standingService).standing(
+            UUID.fromString(accountId),
+            partyId,
+            Duration.ofMinutes(5),
+        )
     }
 
-    private fun verifyStandingRead(accountId: String) = runBlocking {
-        Mockito.verify(standingService).standing(eq(UUID.fromString(accountId)), eq(partyId), any())
+    private fun verifyStandingRead(accountId: String): Unit = runBlocking {
+        Mockito.verify(standingService).standing(
+            UUID.fromString(accountId),
+            partyId,
+            Duration.ofMinutes(5),
+        )
     }
 
     private fun getAccount(accountId: String) = given()

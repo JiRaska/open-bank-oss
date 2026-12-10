@@ -26,6 +26,8 @@ import com.openbank.account.application.usecase.AccountRestrictionStandingServic
 import com.openbank.account.application.usecase.PROTECTED_ACCOUNT_KEY_PREFIX
 import com.openbank.account.infrastructure.rest.dto.AccountBalanceResponse
 import com.openbank.account.infrastructure.rest.dto.AccountResponse
+import com.openbank.account.infrastructure.rest.dto.AccountRestrictionReason
+import com.openbank.account.infrastructure.rest.dto.AccountStandingReason
 import com.openbank.account.infrastructure.rest.dto.AccountStandingResponse
 import com.openbank.account.infrastructure.rest.dto.AddPocketRequest
 import com.openbank.account.infrastructure.rest.dto.CloseAccountRequest
@@ -218,13 +220,23 @@ class AccountResource(
         val account = accountUseCase.getAccount(GetAccountQuery(accountId))
         ownershipRefusal(account.id, customerContext.scope(customerPartyId), account.partyId)?.let { return it }
         val response = account.toResponse()
-        val restriction = restrictionStandingService.standing(account.id, account.partyId, restrictionFreshness).standing
+        val restriction = restrictionStandingService.standing(
+            account.id,
+            account.partyId,
+            restrictionFreshness,
+        ).standing
         val effectiveStanding = when {
-            restriction == null -> null
+            restriction == null -> AccountStandingResponse(
+                mayDebit = false,
+                mayCredit = false,
+                reason = AccountStandingReason.ACCOUNT_FROZEN,
+                restrictionReason = AccountRestrictionReason.ACCOUNT_RESTRICTION_UNKNOWN,
+            )
             !restriction.mayDebit -> AccountStandingResponse(
                 mayDebit = false,
-                mayCredit = response.standing?.mayCredit == true && restriction.mayCredit,
-                reason = restriction.reason,
+                mayCredit = response.standing.mayCredit && restriction.mayCredit,
+                reason = AccountStandingReason.ACCOUNT_FROZEN,
+                restrictionReason = restriction.reason?.let { AccountRestrictionReason.valueOf(it.name) },
             )
             else -> response.standing
         }
@@ -577,7 +589,13 @@ private fun com.openbank.account.domain.model.Account.toResponse() = AccountResp
             pinnedAt = it.pinnedAt,
         )
     },
-    standing = standing.let { AccountStandingResponse(it.mayDebit, it.mayCredit, it.reason) },
+    standing = standing.let {
+        AccountStandingResponse(
+            mayDebit = it.mayDebit,
+            mayCredit = it.mayCredit,
+            reason = it.reason?.let { reason -> AccountStandingReason.valueOf(reason.name) },
+        )
+    },
 )
 
 private fun CursorPage<com.openbank.account.domain.model.Account>.toResponse() =

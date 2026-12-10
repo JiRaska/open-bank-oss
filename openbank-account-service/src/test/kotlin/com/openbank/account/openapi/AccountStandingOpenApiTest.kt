@@ -3,7 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.account.openapi
 
-import com.openbank.account.domain.model.StandingReason
+import com.openbank.account.infrastructure.rest.dto.AccountRestrictionReason
+import com.openbank.account.infrastructure.rest.dto.AccountStandingReason
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -11,11 +12,14 @@ import java.io.File
 class AccountStandingOpenApiTest {
 
     @Test
-    fun `account standing publishes every domain reason including restrictions`() {
+    fun `account standing keeps legacy reasons and publishes restriction reasons separately`() {
         val openApi = File("src/main/resources/openapi.yaml").readText()
-        val enumLine = openApi.lineSequence().single { it.trim().startsWith("enum: [ACCOUNT_PENDING_ACTIVATION,") }
-        val published = enumLine.substringAfter('[').substringBefore(']').split(',').map { it.trim() }
+        val legacyLine = openApi.lineSequence().single { it.trim().startsWith("enum: [ACCOUNT_PENDING_ACTIVATION,") }
+        val restrictionLine = openApi.lineSequence().single { it.trim().startsWith("enum: [ACCOUNT_RESTRICTED,") }
+        val legacy = legacyLine.substringAfter('[').substringBefore(']').split(',').map { it.trim() }
+        val restrictions = restrictionLine.substringAfter('[').substringBefore(']').split(',').map { it.trim() }
 
-        assertThat(published).containsExactlyInAnyOrderElementsOf(StandingReason.entries.map(Enum<*>::name))
+        assertThat(legacy).containsExactlyInAnyOrderElementsOf(AccountStandingReason.entries.map(Enum<*>::name))
+        assertThat(restrictions).containsExactlyInAnyOrderElementsOf(AccountRestrictionReason.entries.map(Enum<*>::name))
     }
 }
