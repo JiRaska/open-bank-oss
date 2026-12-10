@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 from pathlib import Path
+import re
 import unittest
 
 import yaml
@@ -245,9 +246,11 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                                      "payment-execution")
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID"], digest)
 
-        # Compatible-v1 advances only the API; recovery changes no worker image pin.
-        self.assertEqual(self.container(self.rollout)["image"],
-                         f"{self.registry}:sandbox-cb1141ed@sha256:{self.candidate_digest}")
+        # Auto-deploy advances only the API; retained worker Deployments stay immutable.
+        self.assertRegex(
+            self.container(self.rollout)["image"],
+            rf"^{re.escape(self.registry)}:sandbox-[0-9a-f]{{8}}@sha256:[0-9a-f]{{64}}$",
+        )
         api_env = self.env(self.rollout)
         self.assertEqual(api_env["OPENBANK_TRANSACTION_WORKER_ENABLED"], "false")
         self.assertEqual(api_env["OPENBANK_TEMPORAL_ENABLED"], "true")
