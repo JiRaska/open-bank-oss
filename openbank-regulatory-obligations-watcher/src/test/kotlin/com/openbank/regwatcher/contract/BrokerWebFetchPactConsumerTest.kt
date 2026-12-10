@@ -17,7 +17,9 @@ import com.openbank.regwatcher.domain.SourceOutcome
 import com.openbank.regwatcher.infrastructure.broker.AgentTokenSource
 import com.openbank.regwatcher.infrastructure.broker.BrokerWebFetchAdapter
 import com.openbank.regwatcher.infrastructure.config.WatcherConfig
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -25,6 +27,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 
 /**
  * Consumer contract for the watcher's ONLY web egress: `web.fetch` over the fetch-broker's MCP
@@ -39,8 +42,9 @@ import java.net.http.HttpResponse
  * with a human reason. The provider replay in openbank-fetch-broker asserts the same regexes
  * against the real MCP endpoint.
  *
- * Responses are parsed with the production [BrokerWebFetchAdapter.parse], not a test-local copy,
- * so a wire shape the real adapter cannot read reddens this test.
+ * Authenticated interactions execute the production [BrokerWebFetchAdapter.fetch] against the Pact
+ * mock server, including its URL, bearer token and JSON-RPC request construction. Only the anonymous
+ * probe uses a handcrafted request, because bypassing authentication is precisely its subject.
  */
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-fetch-broker", pactVersion = PactSpecVersion.V3)
@@ -90,10 +94,10 @@ class BrokerWebFetchPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "fetchedPagePact")
-    fun `a FETCHED envelope parses into a trusted source fetch`(mockServer: MockServer) {
-        val body = post(mockServer, fetchRequest(READABLE_URL), authorized = true)
-        val fetch = adapter().parse(READABLE_URL, body)
+    fun `a FETCHED envelope parses into a trusted source fetch`(mockServer: MockServer): Unit = runBlocking {
+        val fetch = adapter(mockServer).fetch(READABLE_URL)
 
+        assertThat(fetch.url).isEqualTo(READABLE_URL)
         assertThat(fetch.outcome).isEqualTo(SourceOutcome.FETCHED)
         assertThat(fetch.sha256).isEqualTo(SHA256)
         assertThat(fetch.content).contains("Regulation (EU) fixture text")
@@ -102,10 +106,10 @@ class BrokerWebFetchPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "deniedHostPact")
-    fun `a DENIED envelope stays a refusal with the broker's reason`(mockServer: MockServer) {
-        val body = post(mockServer, fetchRequest(OFF_CHARTER_URL), authorized = true)
-        val fetch = adapter().parse(OFF_CHARTER_URL, body)
+    fun `a DENIED envelope stays a refusal with the broker's reason`(mockServer: MockServer): Unit = runBlocking {
+        val fetch = adapter(mockServer).fetch(OFF_CHARTER_URL)
 
+        assertThat(fetch.url).isEqualTo(OFF_CHARTER_URL)
         assertThat(fetch.outcome).isEqualTo(SourceOutcome.DENIED)
         assertThat(fetch.sha256).isNull()
         assertThat(fetch.content).isNull()
@@ -115,35 +119,27 @@ class BrokerWebFetchPactConsumerTest {
     @Test
     @PactTestFor(pactMethod = "anonymousRefusedPact")
     fun `an anonymous request is refused before any tool runs`(mockServer: MockServer) {
-        val status = postStatus(mockServer, fetchRequest(READABLE_URL), authorized = false)
+        val request = HttpRequest.newBuilder(URI.create("${mockServer.getUrl()}/mcp"))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(fetchRequest(READABLE_URL)))
+            .build()
+
+        val status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+
         assertThat(status).isEqualTo(401)
     }
 
-    /** The production parser under test; [BrokerWebFetchAdapter.parse] uses no config or tokens. */
-    private fun adapter() = BrokerWebFetchAdapter(mockk<WatcherConfig>(relaxed = true), mockk<AgentTokenSource>())
-
-    private fun post(mockServer: MockServer, body: String, authorized: Boolean): String {
-        val request = newRequest(mockServer, body, authorized).build()
-        val response = http.send(request, HttpResponse.BodyHandlers.ofString())
-        assertThat(response.statusCode()).isEqualTo(200)
-        return response.body()
-    }
-
-    private fun postStatus(mockServer: MockServer, body: String, authorized: Boolean): Int {
-        val request = newRequest(mockServer, body, authorized).build()
-        return http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
-    }
-
-    private fun newRequest(mockServer: MockServer, body: String, authorized: Boolean): HttpRequest.Builder {
-        val builder = HttpRequest.newBuilder(URI.create("${mockServer.getUrl()}/mcp"))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-        if (authorized) builder.header("Authorization", "Bearer pact-agent-token")
-        return builder
+    private fun adapter(mockServer: MockServer): BrokerWebFetchAdapter {
+        val broker = mockk<WatcherConfig.Broker>()
+        every { broker.mcpUrl() } returns "${mockServer.getUrl()}/mcp"
+        every { broker.timeout() } returns Duration.ofSeconds(5)
+        val config = mockk<WatcherConfig>()
+        every { config.broker() } returns broker
+        return BrokerWebFetchAdapter(config, AgentTokenSource { "pact-agent-token" })
     }
 
     private fun fetchRequest(url: String): String = """{"jsonrpc":"2.0","id":1,"method":"tools/call",""" +
-            """"params":{"name":"web.fetch","arguments":{"url":"$url","mode":"text"}}}"""
+        """"params":{"name":"web.fetch","arguments":{"url":"$url","mode":"text"}}}"""
 
     private fun rpcResult(textRegex: String, textExample: String, isError: Boolean): PactDslJsonBody {
         val body = PactDslJsonBody()

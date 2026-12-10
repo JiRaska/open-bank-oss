@@ -80,13 +80,14 @@ tasks.withType<Test> {
 // Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
 // pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.
 //
-// clearing's domain is data models (ClearingModels / ReconciliationReport — 1 measured
-// branch site), the thin-domain exclusion it carried until the 2026-12-10 Test Intelligence
-// evidence-gap closure; it enters the matrix with the rest of the fleet so the EXCLUDED
-// list in check-pitest-money-path-coverage.py can shrink to empty.
+// Mutate the domain invariants together with ClearingService's money-path decisions: idempotent
+// submission, settleable-currency batching, netting, settlement state and reconciliation.
 pitest {
     junit5PluginVersion = "1.2.3"
-    targetClasses = setOf("com.openbank.clearing.domain.model.*")
+    targetClasses = setOf(
+        "com.openbank.clearing.domain.model.*",
+        "com.openbank.clearing.application.usecase.ClearingService*",
+    )
     // Select only the domain-model and application-use-case unit suites. A broader root-package
     // glob also crosses into Quarkus/contract/integration suites, which cannot boot in a PIT minion.
     targetTests = setOf(

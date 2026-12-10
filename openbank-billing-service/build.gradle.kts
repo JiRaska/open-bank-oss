@@ -118,16 +118,15 @@ tasks.test {
 // Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
 // pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.
 //
-// billing's domain layer is data models (5 files, 0 measured branch sites — the
-// thin-domain exclusion it carried until the 2026-12-10 Test Intelligence evidence-gap
-// closure). The real fee-waiver math (ADR-0143 phase 2) lives in application/usecase,
-// OUTSIDE the domain.* targetClasses — widening the target there is the recorded follow-up,
-// not this block (rules.yaml: coverage.money_path_depth). The model invariants
-// (AnnualFeeSummary totals, BillingCycle/FeeAssessment state transitions) are still worth
-// mutating: a surviving mutant there is a totals or state check no test distinguishes.
+// billing's domain layer is data models; its money-path decisions live in FeeAssessmentService.
+// Mutate both the model invariants (AnnualFeeSummary totals and state transitions) and the real
+// fail-closed fee-waiver/skip decisions (ADR-0143 phase 2), not merely the data holders.
 pitest {
     junit5PluginVersion = "1.2.3"
-    targetClasses = setOf("com.openbank.billing.domain.*")
+    targetClasses = setOf(
+        "com.openbank.billing.domain.*",
+        "com.openbank.billing.application.usecase.FeeAssessmentService*",
+    )
     // The unit tests exercising the domain live in the ROOT billing package (this module has
     // no domain/ or application/usecase/ test dirs). PIT's `*` glob DOES cross package
     // boundaries — measured 2026-12-10: "com.openbank.billing.*" also selected the contract/,

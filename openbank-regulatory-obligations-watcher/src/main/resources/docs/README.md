@@ -45,7 +45,7 @@ or forge the dedup marker.
 
 ## Contract-test evidence
 
-`RegulatoryWatcherFetchBrokerPactConsumerTest` records the fetch-broker request and response envelope in the committed `pacts/` contract. Regeneration must preserve the committed interaction set; fetch-broker replays it against real Quarkus HTTP.
+`BrokerWebFetchPactConsumerTest` records the fetch-broker request and response envelope in the committed `pacts/` contract. Regeneration must preserve the committed interaction set; fetch-broker replays it against real Quarkus HTTP.
 
 ## Evidence and metrics
 

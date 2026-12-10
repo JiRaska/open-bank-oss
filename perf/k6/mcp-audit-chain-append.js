@@ -13,8 +13,8 @@
 // appends through that path (and the run verifies chain integrity afterwards, #16605), it refuses
 // to run rather than report a zero-sample chain as healthy.
 //
-// What it will measure once D0 lands (the contract this file reserves, so the scenario is catalogued
-// and visible in Test Intelligence as blocked, not absent):
+// What it will measure once the append driver and verification land (the contract this file
+// reserves, so the scenario is catalogued and visible in Test Intelligence as blocked, not absent):
 //   - sustained append rate with N concurrent producers contending for the one chain-head lock;
 //   - p95/p99 append latency including lock wait, and the time a tool call spends waiting on it;
 //   - chain integrity after the run: every row links to its predecessor, no gap, no fork
@@ -46,5 +46,5 @@ export function setup() {
 
 // `k6 run --no-setup` skips setup(), so the refusal must also live here: this never measures anything.
 export default function () {
-  exec.test.abort("mcp-audit-chain-append is pending ADR-0384 D0; refusing to run without setup() and record nothing");
+  exec.test.abort("mcp-audit-chain-append is pending its append driver and verification; refusing to run without setup() and record nothing");
 }

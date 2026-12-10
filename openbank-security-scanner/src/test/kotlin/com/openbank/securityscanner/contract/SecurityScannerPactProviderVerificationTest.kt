@@ -30,8 +30,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 /**
  * Replays the committed `openbank-admin-ui → openbank-security-scanner` pact against the real
  * application (issue #2327: a committed pact nobody replays cannot catch a wrong request path).
- * The pact's provider states are the two Admin UI read paths: the latest scan report and one
- * page of the ICT incident register.
+ * The pact's provider states cover the latest scan report, the state where no scan report exists
+ * yet, and one page of the ICT incident register.
  *
  * Boot mirrors IctIncidentDurabilityIT: Flyway `migrate-at-start` needs a real Postgres and the
  * `ict-incident-outbox-out` channel runs on the in-memory connector. The scan and incident

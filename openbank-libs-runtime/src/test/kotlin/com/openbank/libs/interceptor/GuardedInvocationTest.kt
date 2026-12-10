@@ -5,9 +5,12 @@
 package com.openbank.libs.interceptor
 
 import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import jakarta.interceptor.InvocationContext
 import org.assertj.core.api.Assertions.assertThat
@@ -56,12 +59,16 @@ class GuardedInvocationTest {
         // proceedSuspending swaps the continuation out of the parameters before proceeding; our
         // stub returns COROUTINE_SUSPENDED and lets the test resume the replacement.
         every { ctx.proceed() } answers { COROUTINE_SUSPENDED }
-        var guardRan = false
+        val guard = mockk<suspend () -> Unit>()
+        coEvery { guard() } just Runs
 
-        val immediate = GuardedInvocation.proceed(ctx) { guardRan = true }
+        val immediate = GuardedInvocation.proceed(ctx, guard)
 
         assertThat(immediate).isEqualTo(COROUTINE_SUSPENDED)
-        assertThat(guardRan).isTrue()
+        coVerifyOrder {
+            guard()
+            ctx.proceed()
+        }
         @Suppress("UNCHECKED_CAST")
         val replacement = parameters[0] as Continuation<Any?>
         replacement.resumeWith(Result.success("done"))
@@ -97,6 +104,7 @@ class GuardedInvocationTest {
         assertThatThrownBy { (result as Uni<*>).await().indefinitely() }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessage("denied by guard")
+        verify(exactly = 0) { ctx.proceed() }
     }
 
     @Test

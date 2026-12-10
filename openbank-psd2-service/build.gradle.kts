@@ -85,15 +85,16 @@ tasks.withType<Test>().configureEach {
 // Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
 // pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.
 //
-// psd2's domain is a single data-model file (ObModels — 0 measured branch sites), the
-// thin-domain exclusion it carried until the 2026-12-10 Test Intelligence evidence-gap
-// closure; it enters the matrix with the rest of the fleet so the EXCLUDED list in
-// check-pitest-money-path-coverage.py can shrink to empty. The payment-decision logic
-// itself (currency/symbol validation) lives in application/usecase, outside the
-// domain.* targetClasses.
+// Mutate the domain invariants together with the actual payment-initiation decisions: product
+// dispatch, consent gates, CZK normalisation and Czech payment-symbol validation.
 pitest {
     junit5PluginVersion = "1.2.3"
-    targetClasses = setOf("com.openbank.psd2.domain.model.*")
+    targetClasses = setOf(
+        "com.openbank.psd2.domain.model.*",
+        "com.openbank.psd2.application.usecase.PaymentInitiationService*",
+        "com.openbank.psd2.application.usecase.DomesticCzCurrency*",
+        "com.openbank.psd2.application.usecase.Psd2ServicesKt*",
+    )
     // No domain/ test dir exists; select only the use-case unit suites exercising the models'
     // invariants, rather than a root-package glob that also crosses into Quarkus suites.
     targetTests = setOf("com.openbank.psd2.application.usecase.*")
