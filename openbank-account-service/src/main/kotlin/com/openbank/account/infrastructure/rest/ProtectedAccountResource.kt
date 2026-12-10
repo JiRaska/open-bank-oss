@@ -4,7 +4,6 @@
 
 package com.openbank.account.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.usecase.CourtNoticeInput
 import com.openbank.account.application.usecase.ProtectedAccountService
 import com.openbank.account.application.usecase.ProtectedAccountWithdrawalService
@@ -35,6 +34,7 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.openapi.annotations.Operation
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID

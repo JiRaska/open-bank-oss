@@ -28,19 +28,15 @@ import java.util.concurrent.Executors
  * header, this test goes red instead of the onboarding path silently degrading again — the
  * interceptor would see the proxy's own host, match no HTTPScaledObject, and 404 every read.
  *
- * The stub answers EVERY product id with a valid ACTIVE product, not just this test's one: its
- * config map leaks `quarkus.rest-client.product-catalog-api.url` into the shared test-JVM
- * config (no per-class isolation exists without a @TestProfile, and a profile boots a second
- * full app context — which OOM'd the CI runner's test JVM), so every later catalog call in the
- * suite lands here, and it must read as a working catalog, not a 404 — the earlier single-id
- * stub produced deterministic 'product does not exist' failures in AccountApiIT.
+ * The stub is restricted to this class and binds an ephemeral port: Quarkus 4 otherwise
+ * rediscovers the nested resource for unrelated integration tests and collides on a fixed port.
  */
 @QuarkusTest
 @QuarkusTestResource(
     value = com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
 )
-@QuarkusTestResource(ProductCatalogHostHeaderIT.CatalogStub::class)
+@QuarkusTestResource(value = ProductCatalogHostHeaderIT.CatalogStub::class, restrictToAnnotatedClass = true)
 class ProductCatalogHostHeaderIT {
 
     @Inject
@@ -90,7 +86,8 @@ class ProductCatalogHostHeaderIT {
             authorizations.clear()
             tokenClients.clear()
             revisionAuthorizations.clear()
-            http = HttpServer.create(InetSocketAddress("127.0.0.1", STUB_PORT), 0)
+            http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            val stubPort = http.address.port
             http.createContext("/token") { ex ->
                 val form = ex.requestBody.bufferedReader().use { it.readText() }
                 val basic = ex.requestHeaders.getFirst("Authorization")?.removePrefix("Basic ")
@@ -106,9 +103,7 @@ class ProductCatalogHostHeaderIT {
                 ex.sendResponseHeaders(200, body.size.toLong())
                 ex.responseBody.use { it.write(body) }
             }
-            // Wildcard route: ANY product id gets a valid ACTIVE product. The class doc explains
-            // why a single-id stub is a trap here — this is the only shape that is safe against
-            // the config-map leak that redirects the rest of the suite to this stub.
+            // Wildcard route: every product id gets a valid ACTIVE product.
             http.createContext("/api/v1/products") { ex ->
                 hosts += ex.requestHeaders.getFirst("Host") ?: ""
                 authorizations += ex.requestHeaders.getFirst("Authorization") ?: ""
@@ -135,15 +130,15 @@ class ProductCatalogHostHeaderIT {
             http.executor = Executors.newSingleThreadExecutor()
             http.start()
             return mapOf(
-                "quarkus.rest-client.product-catalog-api.url" to "http://127.0.0.1:$STUB_PORT",
+                "quarkus.rest-client.product-catalog-api.url" to "http://127.0.0.1:$stubPort",
                 "product-catalog-api.host-override" to EXPECTED_HOST,
-                "quarkus.oidc-client.m2m.auth-server-url" to "http://127.0.0.1:$STUB_PORT",
+                "quarkus.oidc-client.m2m.auth-server-url" to "http://127.0.0.1:$stubPort",
                 "quarkus.oidc-client.m2m.discovery-enabled" to "false",
                 "quarkus.oidc-client.m2m.token-path" to "/token",
-                "quarkus.oidc-client.auth-server-url" to "http://127.0.0.1:$STUB_PORT",
+                "quarkus.oidc-client.auth-server-url" to "http://127.0.0.1:$stubPort",
                 "quarkus.oidc-client.discovery-enabled" to "false",
                 "quarkus.oidc-client.token-path" to "/token",
-                "quarkus.oidc.auth-server-url" to "http://127.0.0.1:$STUB_PORT",
+                "quarkus.oidc.auth-server-url" to "http://127.0.0.1:$stubPort",
             )
         }
 
@@ -154,7 +149,6 @@ class ProductCatalogHostHeaderIT {
 
     companion object {
         private const val EXPECTED_HOST = "product-catalog.accounts.svc"
-        private const val STUB_PORT = 18106
         private const val PRODUCT_ID = "11111111-1111-1111-1111-111111111111"
         private const val EUR_PRODUCT_ID = "00000000-2222-0000-0000-000000000002"
     }
