@@ -138,6 +138,8 @@ spec:
           value: 'false'
         - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED
           value: 'false'
+        - name: MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED
+          value: 'false'
         startupProbe:
           tcpSocket:
             port: management
