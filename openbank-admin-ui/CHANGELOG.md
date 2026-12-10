@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.37.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.37.0...admin-ui-v4.37.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **account:** revalidate protected-account court evidence ([#18440](https://github.com/JiRaska/open-bank-oss/issues/18440)) ([9cb57f5](https://github.com/JiRaska/open-bank-oss/commit/9cb57f5eb2ae954785791aec36f88b55428d0338))
+
 ## [4.37.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.36.0...admin-ui-v4.37.0) (2026-12-10)
 
 
