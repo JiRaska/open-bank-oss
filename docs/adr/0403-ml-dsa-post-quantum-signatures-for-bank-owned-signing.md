@@ -111,7 +111,9 @@ keeps its existing ADR-0401 outcome. We do not hand-write FIPS 204 in Python: a 
 verifier is more risk than the dependency.
 
 **D5 — Scope now.** Receipts first, then audit chain anchors (same KMS pattern, the longest
-retention in the estate), then `CountShadowEpoch`. Receipts signed before D3 step (2)
+retention in the estate), then `CountShadowEpoch`, then product IR revision signatures
+(`OpenBaoTransitIrSigner`, ADR-0352; a pinned revision binds contracts for their whole life,
+and Transit ML-DSA support is confirmed first). Receipts signed before D3 step (2)
 keep only ES256; re-signing or timestamping them is out of scope.
 
 **D6 — Everything else is a declared exception**, registered like ADR-0391's RSA exceptions with
@@ -198,7 +200,7 @@ tokens, and no new paid service for this ADR: KMS keys at standard rates and the
 
 ## References
 
-- ADR-0031, ADR-0095, ADR-0121, ADR-0133, ADR-0172, ADR-0391, ADR-0401
+- ADR-0031, ADR-0095, ADR-0121, ADR-0133, ADR-0172, ADR-0352, ADR-0391, ADR-0401
 - FIPS 204 — Module-Lattice-Based Digital Signature Standard (ML-DSA)
 - JEP 497 — Quantum-Resistant Module-Lattice-Based Digital Signature Algorithm
 - AWS KMS developer guide — ML-DSA keys
