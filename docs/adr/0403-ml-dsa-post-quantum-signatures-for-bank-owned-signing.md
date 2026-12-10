@@ -57,7 +57,7 @@ Measured on `origin/main` (2026-12-10):
   library has no ML-DSA. It is held to its rejection paths by the enforced gate
   `approval-receipt-offline-verifier`.
 - AWS KMS offers ML-DSA-44/65/87 keys with `ML_DSA_SHAKE_256`; a RAW message is capped at
-  4,096 bytes, larger inputs use the pre-hashed `EXTERNAL_MU` form.
+  4,096 bytes, while `EXTERNAL_MU` accepts a separately computed 64-byte message representative.
 
 To confirm before the step that depends on each: ML-DSA availability and per-request price in
 the receipt key's region; which Keycloak release signs with ML-DSA; OpenBao Transit ML-DSA.
@@ -72,21 +72,43 @@ use **ML-DSA-65** when issuer and verifiers support it: ML-DSA-87's 4,627-byte s
 every request buys nothing for a credential that expires in minutes.
 
 **D2 — Dual signature, not replacement.** Bank evidence carries the existing classical signature
-AND an ML-DSA-87 signature over the same canonical bytes. A verifier that knows ML-DSA requires
-both. ML-DSA implementations are young; with two signatures a flaw in either scheme alone does
-not make a record forgeable, and verifiers that know only ES256 keep working. Dropping the
-classical half is a later, separate decision.
+AND an ML-DSA-87 signature over the same canonical bytes. Once D3 step (3) is reached, a verifier
+requires both, so a flaw in either scheme alone does not make a record forgeable. ML-DSA
+implementations are young, and verifiers that know only ES256 keep working during the migration.
+Dropping the classical half is a later, separate decision.
 
-**D3 — Order: verify, then sign, then require.** (1) Verifiers check the ML-DSA signature when
-present; (2) the signer emits both; (3) verifiers require both. The receipt format moves to
-`v: 2`, because the signed body names its algorithms and a v1 verifier must reject, not
-misread, a v2 receipt.
+For an approval receipt, `v: 2` has this exact wire format:
+
+- The signed body keeps the v1 fields, with `v: 2`, `alg: "ES256"` and the classical `kid`, and
+  adds `mlDsaAlg: "ML-DSA-87"` plus a distinct `mlDsaKid`. The envelope keeps the v1 `signature`
+  and adds `mlDsaSignature`: unpadded base64url of the raw 4,627-byte FIPS 204 signature.
+- The signing input is the ASCII bytes `openbank.mcp.proposal.receipt.v2`, one `0x00` byte, then
+  the RFC 8785 JCS bytes of the body with BOTH `signature` and `mlDsaSignature` removed. ES256
+  and ML-DSA-87 sign those identical bytes; ML-DSA uses the pure form with an empty context.
+- The key set carries the ML-DSA key as a separate entry: `kid` equal to `mlDsaKid`,
+  `alg: "ML-DSA-87"`, `use: "sig"`, `publicKey` as unpadded base64url of the raw 2,592-byte public
+  key, and the same `notBefore`/`notAfter` rules as the EC entry. A v2 verifier resolves and checks
+  the validity windows of both keys independently.
+- The complete signing input MUST be at most 4,096 bytes. The signer uses KMS
+  `ML_DSA_SHAKE_256` with `MessageType: RAW`; an oversized v2 receipt is rejected rather than
+  silently switching to `EXTERNAL_MU`. This keeps JDK 25 and offline verification interoperable.
+  A future evidence format that needs `EXTERNAL_MU` must specify that mode and its μ computation
+  explicitly instead of reusing the receipt rule.
+
+**D3 — Order: verify, then sign, then require.** (1) Verifiers accept v1 and verify both
+signatures on v2 without yet refusing v1; a v2 receipt missing either signature is malformed.
+(2) The signer emits both on every new v2 receipt. (3) Verifiers require v2 with both valid
+signatures at a declared cutover instant, while v1 receipts approved before that instant remain
+verifiable as v1. A v1 verifier must reject, not misread, a v2 receipt.
 
 **D4 — The offline verifier stays installable-free for ES256.** The ES256 half keeps verifying
-with the standard library alone. The ML-DSA half is checked when the `cryptography` package
-with ML-DSA support is present; without it the verifier reports a distinct
-`PARTIALLY VERIFIED (classical only)` outcome, never VERIFIED. We do not hand-write FIPS 204 in
-Python: a hand-rolled lattice verifier is more risk than the dependency.
+with the standard library alone. The ML-DSA half uses `cryptography` 47 or newer AND a backend
+that implements ML-DSA-87; merely installing the package is not sufficient because some builds
+and wheels do not provide that backend. The verifier detects the actual capability, not just the
+package version. Without it, a v2 receipt gets the distinct `PARTIALLY VERIFIED (classical only)`
+outcome and exit code 3, never VERIFIED; exit 0 remains exclusive to full VERIFIED. A v1 receipt
+keeps its existing ADR-0401 outcome. We do not hand-write FIPS 204 in Python: a hand-rolled lattice
+verifier is more risk than the dependency.
 
 **D5 — Scope now.** Receipts first, then audit chain anchors (same KMS pattern, the longest
 retention in the estate), then `CountShadowEpoch`. Receipts signed before D3 step (2)
@@ -131,14 +153,16 @@ tokens, and no new paid service for this ADR: KMS keys at standard rates and the
   it they get the classical one, stated as such.
 - Two keys, two signer failure modes and two rotation schedules to monitor per surface.
 - delegation-service is money-path: its threat model is amended in the same PR as D3 step (2),
-  and that PR needs two approvals.
+  and that PR needs two approvals. That PR also adds the dedicated ML-DSA key's custody and
+  rotation to ADR-0172's key inventory before the key is created.
 
 **Neutral**
 - Receipts already issued stay ES256-only. Token signing keeps the ADR-0391 ES256 pin.
 
 **Performance and cost** (receipt volume is one signature per approved proposal)
-- Signing runs after commit via the outbox (ADR-0401), so the extra KMS call never adds latency
-  to an approval. In-process ML-DSA verification is on the order of milliseconds.
+- Signing runs after commit via the receipt work queue (ADR-0401 as built), so the extra KMS call
+  never adds latency to an approval. The delivery PR measures in-process ML-DSA verification on
+  the supported runtime rather than assuming a latency budget.
 - One additional KMS asymmetric key (single-digit USD per month) plus per-request charges;
   ML-DSA request pricing differs from ECC and is to be read from the KMS price list before
   step (2). At thousands of receipts a month this stays in the cents-to-dollars range.
@@ -148,14 +172,15 @@ tokens, and no new paid service for this ADR: KMS keys at standard rates and the
 **Gates**
 - `approval-receipt-offline-verifier` (enforced) gains a committed v2 test vector: dual-signed
   must verify; ES256-valid with a tampered ML-DSA half must be REJECTED; ML-DSA absent from the
-  environment must give PARTIALLY VERIFIED, never VERIFIED.
+  environment must give PARTIALLY VERIFIED and exit 3, never VERIFIED or exit 0.
 - The signing-algorithm inventory (#17922, enforced) gains a post-quantum status per row
   (`dual`, `classical-exception`, `pending-issuer`); a row without one fails.
 
 ### Delivery check
 
 - `python3 .github/scripts/verify-approval-receipt.py --self-test` lists the three v2 cases above
-  and exits 0; with the ML-DSA half of the vector flipped, it exits 1.
+  and exits 0; with the ML-DSA half of the vector flipped, it exits 1. With the ML-DSA backend
+  absent, verifying the otherwise valid dual-signed v2 vector reports PARTIALLY VERIFIED and exits 3.
 - `git grep -n 'ML_DSA_87' openbank-delegation-service/src/main` is non-empty, and the receipt
   signer's boot check rejects a KMS key whose spec is not `ML_DSA_87`.
 - Every row of `openbank-admin-ui/signing-algorithm-inventory.json` carries a post-quantum
