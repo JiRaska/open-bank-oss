@@ -163,8 +163,20 @@ spec:
         operations: [Write, Describe]
         host: "*"
       - resource:
+          type: topic
+          name: openbank.dlq.notification.mcp-assistant-events-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      - resource:
           type: group
           name: notification-service-mcp-payment-proposal
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      - resource:
+          type: group
+          name: notification-service-mcp-assistant
           patternType: literal
         operations: [Read]
         host: "*"

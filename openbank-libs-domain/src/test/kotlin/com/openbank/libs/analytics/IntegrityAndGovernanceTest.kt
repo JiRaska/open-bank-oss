@@ -191,6 +191,14 @@ class IntegrityAndGovernanceTest {
     }
 
     @Test
+    fun `MCP_PARTY is erasable behavioural data while PARTY remains under the KYC hold`() {
+        assertThat(RetentionPolicies.categoryForAggregateType("MCP_PARTY")).isEqualTo(DataCategory.BEHAVIOURAL)
+        assertThat(RetentionPolicies.of(DataCategory.BEHAVIOURAL).erasable).isTrue()
+        assertThat(RetentionPolicies.categoryForAggregateType("PARTY")).isEqualTo(DataCategory.KYC)
+        assertThat(RetentionPolicies.of(DataCategory.KYC).erasable).isFalse()
+    }
+
+    @Test
     fun `policy expiry is created-at plus retention`() {
         val policy =
             CategoryPolicy(DataCategory.OPERATIONAL, LegalBasis.LEGITIMATE_INTEREST, Period.ofYears(1), erasable = true)

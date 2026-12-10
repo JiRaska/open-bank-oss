@@ -38,7 +38,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Must match case-coordinator-opa-bundle's openbank.tech/policy-checksum (CI verifies).
-        openbank.tech/policy-checksum: "b66409f3a57b3428"
+        openbank.tech/policy-checksum: "133a6c0d892bd9ff"
     spec:
       securityContext:
         runAsNonRoot: true

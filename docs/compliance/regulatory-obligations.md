@@ -31,7 +31,7 @@ kódu (CEÚ, GSFT) nebyly vidět. Registr to obrací — každá povinnost je ř
 
 ## Souhrn
 
-Celkem povinností: **70**.
+Celkem povinností: **74**.
 
 | Stav | Počet |
 |---|---|
@@ -39,7 +39,7 @@ Celkem povinností: **70**.
 | `computed-preview` — backend počítá náhled, nelze podat (chybí podací dokument a transport) | 7 |
 | `bff-only` — výkaz v katalogu, počítá jen admin-ui (dluh ADR-0367) | 5 |
 | `data-only` — data existují, výkaz chybí | 10 |
-| `missing` — chybí | 31 |
+| `missing` — chybí | 35 |
 | `external` — mimo platformu záměrně | 6 |
 | `conditional` — jen za podmínky | 11 |
 
@@ -752,7 +752,55 @@ Celkem povinností: **70**.
 - **Lhůta:** Při žádosti; lhůty neověřeny. *(NEOVĚŘENO)*
 - **Druh / kanál:** event · datová schránka / elektronické rozhraní exekutorů
 - **Osobní údaje:** yes
-- **Pokrytí:** `missing` — chybí
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0395
+
+### Výkon rozhodnutí přikázáním pohledávky z účtu
+
+*Account attachment orders* · `cz-account-attachment-order`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** zákon č. 99/1963 Sb. § 304–309
+- **Zdroj:** [znění předpisu](https://www.e-sbirka.cz/sb/1963/99)
+- **Lhůta:** Blokace od doručení nařízení (§ 304 odst. 1); výplata den po doručení vyrozumění o právní moci (§ 307 odst. 2); pořadí podle dne doručení (§ 309 odst. 2). *(ověřeno)*
+- **Druh / kanál:** event · datová schránka
+- **Osobní údaje:** yes
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0395
+
+### Chráněný účet
+
+*Protected account* · `cz-protected-account`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** zákon č. 99/1963 Sb. § 304c–304e
+- **Zdroj:** [znění předpisu](https://www.e-sbirka.cz/sb/1963/99) · [specifikace úřadu](https://www.cnb.cz/cs/casto-kladene-dotazy/Co-je-chraneny-ucet-a-jak-jej-zridit-a-uzivat)
+- **Lhůta:** Zřízení do 5 pracovních dnů od žádosti, bez úplaty (§ 304c odst. 1); nejvýše jeden na povinného (§ 304e odst. 1). *(ověřeno)*
+- **Druh / kanál:** event · na žádost klienta
+- **Osobní údaje:** yes
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0395
+
+### Daňová exekuce na účet a součinnost správci daně
+
+*Tax enforcement against accounts* · `cz-tax-enforcement-account`
+
+- **Adresát:** Finanční správa ČR
+- **Právní základ:** zákon č. 280/2009 Sb. § 57, § 191–193
+- **Zdroj:** [znění předpisu](https://www.e-sbirka.cz/sb/2009/280)
+- **Lhůta:** Při doručení; lhůty neověřeny. *(NEOVĚŘENO)*
+- **Druh / kanál:** event · datová schránka
+- **Osobní údaje:** yes
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0395
+
+### Svéprávnost a zastoupení při nakládání s účtem
+
+*Legal capacity and representation* · `cz-legal-capacity-representation`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** zákon č. 89/2012 Sb. § 31, § 64
+- **Zdroj:** [znění předpisu](https://www.e-sbirka.cz/sb/2012/89)
+- **Lhůta:** Průběžně; rozsah podle rozhodnutí soudu (neověřeno). *(NEOVĚŘENO)*
+- **Druh / kanál:** event · rozhodnutí soudu
+- **Osobní údaje:** yes
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0395
 
 ### Součinnost ČSSZ, zdravotním pojišťovnám a úřadům práce
 

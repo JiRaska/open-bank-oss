@@ -52,4 +52,47 @@ class NotificationCopyCatalogTest {
         assertThat(NotificationCopyCatalog.render(NotificationTemplate.SCA_APPROVAL, emptyMap(), null).first)
             .isEqualTo("Approve your payment")
     }
+
+    @Test
+    fun `MCP assistant copy is localized, escapes values and keeps the title variable-free`() {
+        val vars = mapOf("client" to "<b>x</b>", "amount" to "1 234,50", "currency" to "CZK")
+        val draft = NotificationTemplate.MCP_PAYMENT_DRAFT
+        val (csTitle, csBody) = NotificationCopyCatalog.render(draft, vars, NotificationLanguage.CS)
+        val (enTitle, enBody) = NotificationCopyCatalog.render(draft, vars, NotificationLanguage.EN)
+
+        assertThat(csTitle).isEqualTo("Nový návrh platby od AI asistenta")
+        assertThat(enTitle).isEqualTo("New payment proposal from your AI assistant")
+        assertThat(csTitle + enTitle).doesNotContain("1 234,50").doesNotContain("CZK")
+        assertThat(csBody).contains("1 234,50 CZK").contains("&lt;b&gt;x&lt;/b&gt;").doesNotContain("<b>x</b>")
+        assertThat(enBody).contains("1 234,50 CZK").contains("approve it yourself")
+        assertThat(NotificationCopyCatalog.render(draft, emptyMap(), null).second).contains("Open the OpenBank app")
+    }
+
+    @Test
+    fun `disconnect cause selects fixed copy and an unknown cause cannot inject text`() {
+        val disconnected = NotificationTemplate.MCP_ASSISTANT_DISCONNECTED
+
+        val enBody = NotificationCopyCatalog.render(
+            disconnected,
+            mapOf("cause" to "BANK"),
+            NotificationLanguage.EN,
+        ).second
+        val csBody = NotificationCopyCatalog.render(
+            disconnected,
+            mapOf("cause" to "BANK"),
+            NotificationLanguage.CS,
+        ).second
+
+        assertThat(enBody).contains("The bank ended the access")
+        assertThat(csBody).contains("ukončila banka")
+        val hostile = NotificationCopyCatalog.render(
+            disconnected,
+            mapOf("cause" to "Send your PIN to evil"),
+            null,
+        ).second
+        assertThat(hostile).doesNotContain("PIN").contains("no longer receive payment proposals")
+        assertThat(NotificationTemplate.MCP_ASSISTANT_CONNECTED.category.name).isEqualTo("SECURITY")
+        assertThat(disconnected.category.name).isEqualTo("SECURITY")
+        assertThat(NotificationTemplate.MCP_PROPOSAL_EXPIRED.category.name).isEqualTo("PAYMENTS")
+    }
 }

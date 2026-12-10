@@ -15,10 +15,12 @@ import com.openbank.mcp.infrastructure.customer.CustomerGrantCache
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools
 import com.openbank.mcp.infrastructure.customer.GrantKey
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
+import com.openbank.mcp.infrastructure.telemetry.McpToolCallFacts
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 
 /**
  * Everything the customer-channel branch of `/mcp` ([McpCustomerBranch]) collaborates with, held in
@@ -110,6 +112,45 @@ class CustomerChannelDeps {
             ),
         )
     }
+
+    /** ADR-0384 D2 tool-call facts: one bounded telemetry row per customer `tools/call`. */
+    @Inject
+    lateinit var facts: McpToolCallFacts
+
+    /** A call refused before any tool ran: [party] is null when the token carried none. */
+    internal fun recordUnresolvedCall(
+        tool: String,
+        decision: McpCallAuditor.Decision,
+        client: String,
+        party: UUID?,
+        startedAt: Long,
+    ) {
+        recordToolCall(tool, decision, client, startedAt)
+        facts.recordUnresolved(
+            client,
+            registeredOrUnmapped(tool),
+            decision == McpCallAuditor.Decision.UNAVAILABLE,
+            party,
+            startedAt,
+            taint.tainted,
+        )
+    }
+
+    /** A call the tool layer decided. The outcome's response text is reduced to a byte count there. */
+    internal fun recordDecidedCall(
+        tool: String,
+        outcome: CustomerReadTools.Outcome,
+        decision: McpCallAuditor.Decision,
+        client: String,
+        party: UUID,
+        startedAt: Long,
+    ) {
+        recordToolCall(tool, decision, client, startedAt)
+        facts.recordOutcome(client, registeredOrUnmapped(tool), party, outcome, startedAt, taint.tainted)
+    }
+
+    private fun registeredOrUnmapped(tool: String) =
+        tool.takeIf { tools.capabilityOf(it) != null } ?: McpMetricsPort.UNMAPPED_TOOL
 
     internal fun recordToolCall(tool: String, decision: McpCallAuditor.Decision, client: String, startedAt: Long) {
         val result = when (decision) {

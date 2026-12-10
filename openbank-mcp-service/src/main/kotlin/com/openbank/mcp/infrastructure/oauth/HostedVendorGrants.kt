@@ -8,7 +8,6 @@ import com.openbank.mcp.infrastructure.oauth.HostedOAuthStart.Companion.HANDLE_B
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthStart.Companion.digest
 import com.openbank.mcp.infrastructure.oauth.PgHostedVendorGrants.Identity
 import java.security.SecureRandom
-import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
@@ -52,13 +51,13 @@ internal class HostedVendorGrants(
         connectionId: UUID,
         clientId: String,
         scope: Scope,
-        consentExpiresAt: Instant?,
+        deadline: HostedConsentDeadline?,
     ): HostedVendorTokens? {
         val identity = Identity(vendor, connectionId, clientId, scope)
         if (!active(identity) || !scopeIsActive(identity)) return null
         val tokens = newTokens(identity)
         return tokens.takeIf {
-            store.create(identity, digest(it.accessToken), digest(it.refreshToken), consentExpiresAt)
+            store.create(identity, digest(it.accessToken), digest(it.refreshToken), deadline)
         }
     }
 

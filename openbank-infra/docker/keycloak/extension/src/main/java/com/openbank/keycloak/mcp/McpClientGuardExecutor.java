@@ -155,10 +155,10 @@ public class McpClientGuardExecutor implements ClientPolicyExecutorProvider<Clie
             throw new ClientPolicyException(OAuthErrorException.INVALID_SCOPE, "MCP scope is not available");
         }
         String normalized = McpConnectContext.canonicalScopes(scopes == null ? null : scopes.getFirst());
-        if (List.of(normalized.split(" ")).contains(McpConnectAuthorityClient.HOSTED_READ_SCOPE)
+        if (McpHostedConsentProfile.requested(normalized)
                 && (!McpHostedRefreshGrantFactory.enabled() || !McpConnectPolicy.bankAdapterAllowed(client)
-                || !(McpConnectAuthorityClient.HOSTED_READ_SCOPE + " openid").equals(normalized))) {
-            throw new ClientPolicyException("invalid_scope", "hosted balance consent scope is unavailable");
+                || McpHostedConsentProfile.forScopes(normalized) == null)) {
+            throw new ClientPolicyException("invalid_scope", "hosted consent scope is unavailable");
         }
         var prompts = parameters == null ? null : parameters.get("prompt");
         if (prompts != null && prompts.stream().anyMatch(McpConnectPolicy::promptRequestsRegistration)) {

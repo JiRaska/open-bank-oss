@@ -37,9 +37,10 @@
 #     It is the edge the admin-ui compliance hub joins on; gate `compliance-trace` fails on an
 #     unknown id. An obligation with no control is shown as a gap, not rejected.
 #
-# A watcher charter (`regulatory-obligations-watcher`) is PROPOSED separately and lands disabled
-# until a source fetcher is wired; nothing watches the cited sources today. Changes to this file
-# happen only through a reviewed PR.
+# The `regulatory-obligations-watcher` agent (ADR-0367 decision 6, ADR-0387 S4) re-reads every
+# cited source weekly through the fetch broker and files governance issues; it never writes this
+# file. Its host allowlist (agents.yaml data_scope.public_web.hosts) must cover every host cited
+# under `sources:`. Changes to this file happen only through a reviewed PR.
 # `personal_data` values are QUOTED on purpose: unquoted yes/no are YAML 1.1 booleans to PyYAML
 # and would render as True/False (the checker rejects a non-string value).
 
@@ -954,7 +955,72 @@ obligations:
     transport: datová schránka / elektronické rozhraní exekutorů
     personal_data: "yes"
     applicability: always
-    coverage: { status: missing, reports: [], services: [], tracking: null }
+    controls: [legal-disclosure-scope, legal-order-enforcement]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0395 }
+  - id: cz-account-attachment-order
+    area: requests
+    name: { cs: "Výkon rozhodnutí přikázáním pohledávky z účtu", en: Account attachment orders }
+    authority: courts
+    legal_basis: zákon č. 99/1963 Sb. § 304–309
+    sources:
+      law: https://www.e-sbirka.cz/sb/1963/99
+      spec: null
+    cadence: "Blokace od doručení nařízení (§ 304 odst. 1); výplata den po doručení vyrozumění o právní moci (§ 307 odst. 2); pořadí podle dne doručení (§ 309 odst. 2)."
+    cadence_confidence: verified
+    kind: event
+    transport: datová schránka
+    personal_data: "yes"
+    applicability: always
+    controls: [legal-order-enforcement, protected-funds]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0395 }
+  - id: cz-protected-account
+    area: requests
+    name: { cs: Chráněný účet, en: Protected account }
+    authority: courts
+    legal_basis: zákon č. 99/1963 Sb. § 304c–304e
+    sources:
+      law: https://www.e-sbirka.cz/sb/1963/99
+      spec: https://www.cnb.cz/cs/casto-kladene-dotazy/Co-je-chraneny-ucet-a-jak-jej-zridit-a-uzivat
+    cadence: "Zřízení do 5 pracovních dnů od žádosti, bez úplaty (§ 304c odst. 1); nejvýše jeden na povinného (§ 304e odst. 1)."
+    cadence_confidence: verified
+    kind: event
+    transport: na žádost klienta
+    personal_data: "yes"
+    applicability: always
+    controls: [protected-funds]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0395 }
+  - id: cz-tax-enforcement-account
+    area: requests
+    name: { cs: "Daňová exekuce na účet a součinnost správci daně", en: Tax enforcement against accounts }
+    authority: fs
+    legal_basis: zákon č. 280/2009 Sb. § 57, § 191–193
+    sources:
+      law: https://www.e-sbirka.cz/sb/2009/280
+      spec: null
+    cadence: Při doručení; lhůty neověřeny.
+    cadence_confidence: unverified
+    kind: event
+    transport: datová schránka
+    personal_data: "yes"
+    applicability: always
+    controls: [legal-order-enforcement]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0395 }
+  - id: cz-legal-capacity-representation
+    area: requests
+    name: { cs: "Svéprávnost a zastoupení při nakládání s účtem", en: Legal capacity and representation }
+    authority: courts
+    legal_basis: zákon č. 89/2012 Sb. § 31, § 64
+    sources:
+      law: https://www.e-sbirka.cz/sb/2012/89
+      spec: null
+    cadence: Průběžně; rozsah podle rozhodnutí soudu (neověřeno).
+    cadence_confidence: unverified
+    kind: event
+    transport: rozhodnutí soudu
+    personal_data: "yes"
+    applicability: always
+    controls: [legal-capacity-authority]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0395 }
   - id: social-body-requests
     area: requests
     name: { cs: "Součinnost ČSSZ, zdravotním pojišťovnám a úřadům práce", en: Social security and health insurer requests }

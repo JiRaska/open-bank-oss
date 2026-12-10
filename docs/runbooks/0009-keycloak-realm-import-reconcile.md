@@ -123,13 +123,13 @@ survives in it.
    ACCOUNT_CLIENT_SECRET=... SDD_CLIENT_SECRET=... STANDING_ORDER_CLIENT_SECRET=... \
    SEPA_PAYMENT_CLIENT_SECRET=... LENDING_CLIENT_SECRET=... CLEARING_CLIENT_SECRET=... \
    DOMESTIC_PAYMENT_CLIENT_SECRET=... SEPA_INSTANT_CLIENT_SECRET=... SWIFT_CLIENT_SECRET=... \
-   TRANSACTION_CLIENT_SECRET=... SETTLEMENT_CLIENT_SECRET=... FX_CLIENT_SECRET=... KYB_CLIENT_SECRET=... \
+   TRANSACTION_CLIENT_SECRET=... SETTLEMENT_CLIENT_SECRET=... FX_CLIENT_SECRET=... KYB_CLIENT_SECRET=... KYC_CLIENT_SECRET=... \
    ANALYTICS_SINK_CLIENT_SECRET=... BILLING_CLIENT_SECRET=... DOCUMENT_CLIENT_SECRET=... PARTY_CLIENT_SECRET=... \
    COPILOT_CLIENT_SECRET=... CAMPAIGN_CLIENT_SECRET=... DELEGATION_CLIENT_SECRET=... \
    AGENT_CLIENT_SECRET=... MCP_CLIENT_SECRET=... STATEMENT_CLIENT_SECRET=... \
    SYNTHETIC_CATALOG_READ_CLIENT_SECRET=... SYNTHETIC_FX_READ_CLIENT_SECRET=... TREASURY_CLIENT_SECRET=... FINREP_CLIENT_SECRET=... \
    TAX_REPORTING_CLIENT_SECRET=... LEDGER_PENSION_CO_CLIENT_SECRET=... PENSION_FUND_CLIENT_SECRET=... \
-   SYNTHETIC_LEDGER_SEED_CLIENT_SECRET=... MERGE_RECORDER_CI_CLIENT_SECRET=... \
+   SYNTHETIC_LEDGER_SEED_CLIENT_SECRET=... MERGE_RECORDER_CI_CLIENT_SECRET=... REGULATORY_WATCHER_CLIENT_SECRET=... \
    DEMO_USER_PASSWORD=... COMPLIANCE_USER_PASSWORD=... COMPLIANCE2_USER_PASSWORD=... \
    MARKETING_USER_PASSWORD=... \
    ADMIN_HOST=admin.openbank.local \
@@ -380,6 +380,16 @@ pension-fund-service admits `pension-fund.reporting.read` and pension-service ad
 `pension.reporting.aggregate` for this identity alone among machines; it reaches nothing else on
 either service.
 
+### Regulatory obligations watcher (agent identity)
+
+Same recipe, one client. It is the agent's own identity for the fetch broker (ADR-0387 S4): its
+mappers set `sub` to `agent:regulatory-obligations-watcher` and add `openbank-fetch-broker` to
+`aud`, and it holds no realm role. After the import, mint one token and check both claims.
+
+| Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
+|---|---|---|---|
+| `openbank-regulatory-obligations-watcher` | `keycloak/regulatory-obligations-watcher` | `regulatory-obligations-watcher-oidc` (`regulatory-obligations-watcher`) | `REGULATORY_WATCHER_CLIENT_SECRET` |
+
 ### Pension company ledger instance (ledger-pension-co)
 
 Same recipe, one client, with one difference: **no `add-roles` step**. The instance used to project
@@ -436,6 +446,32 @@ document-service admits this caller only by `input.principal.id ==
 "service-account-openbank-delegation-disclosure"`, so the client needs the `profile` scope like
 every other per-service client. Without it the token has no `preferred_username` and the export
 is denied with a 403.
+
+### kyc-service — sanctions screens and party register read (#15723)
+
+Same recipe, same script, one more client. The named oidc-client `m2m` consumes it in the `kyc`
+namespace. kyc-service's case-open call to the case coordinator stays on the shared client: that
+route is `ROLE_OPERATOR`-gated and the dedicated client holds `ROLE_API` only.
+
+| Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
+|---|---|---|---|
+| `openbank-kyc` | `keycloak/kyc-service` | `kyc-service-m2m-oidc` (kyc) | `KYC_CLIENT_SECRET` |
+
+**Rollout gate:** before the kyc-service manifest or image rolls, the owner must create
+`openbank-kyc` in the LIVE realm, give `service-account-openbank-kyc` exactly `ROLE_API`, and
+write Keycloak's generated secret to `openbank/keycloak/kyc-service` as `client_id` and
+`client_secret` without printing it. Then sync `kyc-service-m2m-oidc` and confirm `SecretSynced`.
+Only then roll the pod. A missing client or KV secret makes token acquisition fail; a missing
+`ROLE_API` makes the callees answer 403. In either case both party reads and v1/v3 sanctions
+screening fail — screening fails closed and the party reconciliation does not report a successful
+pass. The required env ref keeps a missing Kubernetes Secret visible as
+`CreateContainerConfigError` rather than starting with an empty credential.
+
+Rollback is the reverse of the consumer only: revert the consuming change and the pod returns to
+the shared client for every call. The Keycloak client and Vault entry can stay, since nothing else
+presents them. At the next realm-import reconcile, pass the same secret as `KYC_CLIENT_SECRET` and
+add this client to the OpenBao import artifact by additive merge; until then the nightly drift job
+deliberately reports the new template client as absent from that artifact.
 
 ### Synthetic journey identity: Product Catalog read (#7324)
 

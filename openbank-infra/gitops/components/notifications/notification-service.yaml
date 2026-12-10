@@ -48,7 +48,7 @@ spec:
       annotations:
         # Rolls the Deployment when the OPA policy bundle changes (subPath mounts don't
         # hot-reload). Kept in sync by gen-notification-opa-bundle.sh.
-        openbank.tech/policy-checksum: "e05c1340d9a2968e"
+        openbank.tech/policy-checksum: "30baf5bd4dd24f35"
       labels:
         app.kubernetes.io/name: notification-service
         app.kubernetes.io/part-of: notifications
@@ -67,7 +67,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: notification-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-notification-service:sandbox-40e48fb4@sha256:ba5197cd7baae66c476817556e25405d9a4aa76528783c9ee832cfa8f1c9a8c1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-notification-service:sandbox-5fc56439@sha256:1ed5447b596c7bb9946bcfc7d267eb72d96b14608335abb14cd1bf923b22e8fd
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -192,6 +192,8 @@ spec:
             - name: APNS_ENABLED
               value: "true"
             - name: OPENBANK_NOTIFICATION_MCP_PAYMENT_DRAFT_ENABLED
+              value: "true"
+            - name: OPENBANK_NOTIFICATION_MCP_ASSISTANT_ENABLED
               value: "true"
             - name: APNS_SANDBOX
               value: "false"

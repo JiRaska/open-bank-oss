@@ -15,10 +15,14 @@ import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.ProposalActor
+import com.openbank.delegation.domain.model.ProposalFraudEvidence
+import com.openbank.delegation.infrastructure.client.FraudProposalAssessmentAdapter
 import com.openbank.delegation.infrastructure.client.RestResourceOwnershipClient
 import com.openbank.delegation.it.PostgresTestResource
+import com.openbank.libs.fincrime.FraudVerdict
 import io.micrometer.core.instrument.MeterRegistry
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusMock
@@ -363,6 +367,55 @@ class PaymentProposalApiIT {
         }
         createHosted(connection, key).statusCode(403)
         hostedStatus(proposalId, connection).statusCode(404)
+        assertThat(rowStatus(proposalId)).isEqualTo("PENDING")
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `combined DPoP create and status use the exact connection grant and key`() {
+        val ownership = mockk<RestResourceOwnershipClient>()
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
+            OwnershipVerdict.OWNED
+        QuarkusMock.installMockForType(ownership, RestResourceOwnershipClient::class.java)
+        val connection = seedConnection(thumbprint = JKT, proposalScope = true)
+        val grant = seedGrant(connection)
+        seedSelectedOrigin(connection, grant, false)
+        val id = create(connectionId = connection).statusCode(201).body("status", equalTo("PENDING"))
+            .extract().path<String>("proposalId")
+        val proposalId = UUID.fromString(id)
+        assertThat(grantOf(proposalId)).isEqualTo(grant)
+
+        hostedStatus(proposalId, connection, keyThumbprint = JKT).statusCode(200)
+            .body("proposalId", equalTo(id)).body("status", equalTo("PENDING"))
+        val missing = hostedStatus(UUID.randomUUID(), connection, keyThumbprint = JKT)
+            .statusCode(404).extract().asString()
+        assertThat(hostedStatus(proposalId, connection).statusCode(404).extract().asString()).isEqualTo(missing)
+        assertThat(
+            hostedStatus(proposalId, connection, keyThumbprint = "A".repeat(43))
+                .statusCode(404).extract().asString(),
+        ).isEqualTo(missing)
+        hostedStatus(proposalId, connection, keyThumbprint = "not-a-jkt").statusCode(400)
+        val otherConnection = seedConnection(thumbprint = JKT, proposalScope = true)
+        seedGrant(otherConnection)
+        assertThat(
+            hostedStatus(proposalId, otherConnection, keyThumbprint = JKT).statusCode(404).extract().asString(),
+        ).isEqualTo(missing)
+        hostedStatus(proposalId, connection, asParty = UUID.randomUUID(), keyThumbprint = JKT).statusCode(404)
+        hostedStatus(proposalId, connection, client = "unrelated", keyThumbprint = JKT).statusCode(404)
+
+        create(connectionId = connection, debtor = UUID.randomUUID()).statusCode(403)
+        val readOnlyConnection = seedConnection(thumbprint = JKT, proposalScope = true)
+        seedGrant(readOnlyConnection, capability = "ACCOUNT_READ_BALANCES")
+        create(connectionId = readOnlyConnection).statusCode(403)
+        decide(proposalId, "approve", hashOf(proposalId), party).statusCode(403)
+        decide(proposalId, "execution", hashOf(proposalId), party, UUID.randomUUID()).statusCode(403)
         assertThat(rowStatus(proposalId)).isEqualTo("PENDING")
     }
 
@@ -1094,6 +1147,59 @@ class PaymentProposalApiIT {
             Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `approval commits checked mandate and fraud evidence with one outbox event`() {
+        val evidence = ProposalFraudEvidence.Assessed(
+            FraudVerdict.ALLOW,
+            "v4",
+            FraudVerdict.CHALLENGE,
+            40,
+            listOf("NEW_PAYEE", "HASTY_APPROVAL"),
+            "mcp-channel-rules-v1",
+        )
+        val fraud = mockk<FraudProposalAssessmentAdapter>()
+        coEvery { fraud.assess(any(), any()) } returns evidence
+        QuarkusMock.installMockForType(fraud, FraudProposalAssessmentAdapter::class.java)
+        val id = seedProposal(grant = seedGrant().also { seedMandate(it) })
+        val hash = hashOf(id)
+
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+
+        jdbc().use { connection ->
+            connection.prepareStatement(
+                """
+                select p.status, p.checked_mandate_id is not null, p.fraud_evidence_status,
+                       p.fraud_verdict, p.fraud_shadow_verdict, p.fraud_shadow_score, o.payload
+                  from delegation_payment_proposals p
+                  join delegation_outbox o on o.aggregate_id = p.id and o.event_type = 'PaymentProposalApproved'
+                 where p.id = ?
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setObject(1, id)
+                statement.executeQuery().use { row ->
+                    assertThat(row.next()).isTrue()
+                    assertThat(row.getString(1)).isEqualTo("APPROVED")
+                    assertThat(row.getBoolean(2)).isTrue()
+                    assertThat(row.getString(3)).isEqualTo("ASSESSED")
+                    assertThat(row.getString(4)).isEqualTo("ALLOW")
+                    assertThat(row.getString(5)).isEqualTo("CHALLENGE")
+                    assertThat(row.getInt(6)).isEqualTo(40)
+                    assertThat(row.getString(7)).contains("\"fraudEvidence\"").contains("\"shadowScore\":40")
+                    assertThat(row.next()).isFalse()
+                }
+            }
+        }
+        coVerify(exactly = 1) { fraud.assess(any(), any()) }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `customer rejection uses creation taint and counts only after commit`() {
         val id = seedProposal(synthetic = true)
         val before = count("rejected", synthetic = true)
@@ -1475,9 +1581,15 @@ class PaymentProposalApiIT {
                 ) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
         ).header("Idempotency-Key", key).post("/api/v1/payment-proposals/hosted").then()
 
-    private fun hostedStatus(id: UUID, connection: UUID, asParty: UUID = party, client: String = CLIENT) =
-        given().queryParam("partyId", asParty).queryParam("mcpClientId", client).queryParam("connectionId", connection)
-            .get("/api/v1/payment-proposals/hosted/$id/status").then()
+    private fun hostedStatus(
+        id: UUID,
+        connection: UUID,
+        asParty: UUID = party,
+        client: String = CLIENT,
+        keyThumbprint: String? = null,
+    ) = given().queryParam("partyId", asParty).queryParam("mcpClientId", client).queryParam("connectionId", connection)
+        .apply { keyThumbprint?.let { queryParam("keyThumbprint", it) } }
+        .get("/api/v1/payment-proposals/hosted/$id/status").then()
 
     private fun decide(
         id: UUID,
