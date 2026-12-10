@@ -5890,6 +5890,12 @@ signing_algorithm_exceptions:
       reason: "ADR-0403 D5: the receipt signing input names its algorithms; moves to v2 with ES256 + ML-DSA-87."
       owner: platform-security
       issue: "#18533"
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Fdomain%2Fmodel%2FApprovalReceiptsV2.kt"
+      pq_status: dual
+      evidence: "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceiptsV2.kt"
+      reason: "ADR-0403 D3: receipt v2 verifies the ES256 and ML-DSA-87 signatures over the same JCS signing input."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt"
       pq_status: pending-dual
       review_date: "2027-03-31"
