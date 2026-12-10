@@ -54,7 +54,9 @@ class PassportGrantResource(
                 .addOffsetDateTime(request.effectiveFrom).addOffsetDateTime(request.effectiveUntil)
                 .addString(homeCountry),
         ).awaitSuspending().also {
-            if (it.rowCount() != 1) throw CatalogConflictException("an approved exact-scope country-pack digest is required")
+            if (it.rowCount() != 1) {
+                throw CatalogConflictException("an approved exact-scope country-pack digest is required")
+            }
         }
         return Response.status(Response.Status.CREATED).type(MediaType.APPLICATION_JSON_TYPE)
             .entity(PassportGrantCreated(grant)).build()

@@ -8,7 +8,6 @@ import com.openbank.libs.market.CountryPackManifest
 import com.openbank.libs.market.MarketKey
 import com.openbank.libs.market.PackReference
 import com.openbank.libs.market.PassportMode
-import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -18,8 +17,13 @@ import java.util.UUID
 class CountryPackServiceTest {
     private val manifest = CountryPackManifest(
         MarketKey(
-            UUID.randomUUID(), UUID.randomUUID(), "CZ", PassportMode.FOS,
-            UUID.randomUUID(), "ONLINE", "RETAIL",
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "CZ",
+            PassportMode.FOS,
+            UUID.randomUUID(),
+            "ONLINE",
+            "RETAIL",
         ),
         listOf(PackReference("cz-core", "1", "a".repeat(64))),
         mapOf("rule" to "value"),
@@ -63,6 +67,8 @@ class CountryPackServiceTest {
             require(!rows.containsKey(record.id)) { "approved snapshots are immutable" }
             rows[record.id] = record
         }
-        fun replaceForTamperTest(record: ApprovedCountryPack) { rows[record.id] = record }
+        fun replaceForTamperTest(record: ApprovedCountryPack) {
+            rows[record.id] = record
+        }
     }
 }

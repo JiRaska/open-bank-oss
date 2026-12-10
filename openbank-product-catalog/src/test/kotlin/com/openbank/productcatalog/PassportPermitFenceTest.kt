@@ -562,15 +562,7 @@ class PassportPermitFenceTest {
                 request.packSetDigest,
                 request.maker,
             )
-            db.execute(
-                """
-                INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
-                    channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, CURRENT_TIMESTAMP)
-                """.trimIndent(),
-                request.grant, request.bank, request.establishment, request.country, request.mode, offering,
-                request.packSetDigest, request.maker, UUID.randomUUID(),
-            )
+            db.seedApprovedCountryPack(request, offering)
             if (approved) {
                 assertEquals(
                     true,
@@ -581,6 +573,16 @@ class PassportPermitFenceTest {
         }
         return request
     }
+
+    private fun Connection.seedApprovedCountryPack(request: PermitRequest, offering: UUID) = execute(
+        """
+        INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
+            channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, CURRENT_TIMESTAMP)
+        """.trimIndent(),
+        request.grant, request.bank, request.establishment, request.country, request.mode, offering,
+        request.packSetDigest, request.maker, UUID.randomUUID(),
+    )
 
     private fun Connection.seedSpecification(specification: UUID, loan: Boolean) = execute(
         """

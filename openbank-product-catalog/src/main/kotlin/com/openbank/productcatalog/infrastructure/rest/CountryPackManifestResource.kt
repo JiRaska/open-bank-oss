@@ -49,7 +49,9 @@ class CountryPackManifestResource(
         val manifest = request.manifest()
         val id = Ids.newId()
         repository.insert(id, manifest, maker)
-        return Response.status(Response.Status.CREATED).entity(CountryPackManifestCreated(id, manifest.digest())).build()
+        return Response.status(Response.Status.CREATED)
+            .entity(CountryPackManifestCreated(id, manifest.digest()))
+            .build()
     }
 
     @POST
@@ -76,13 +78,15 @@ class CountryPackManifestResource(
         val token = identity.principal as? JsonWebToken
         val staff = StaffIdentities.from(token)
         val person = staff.person
-        val allowed = token != null && token.getClaim<String>("azp") == "openbank-admin-ui" &&
-            "ROLE_API" !in identity.roles && staff.strongAuth && person != null &&
+        val allowed = token != null &&
+            token.getClaim<String>("azp") == "openbank-admin-ui" &&
+            "ROLE_API" !in identity.roles &&
+            staff.strongAuth &&
+            person != null &&
             role in scopeMapper.roles(token.getClaim<Any?>(scopeClaim), identity.roles)
         if (!allowed) throw CatalogForbiddenException("staff identity, catalogue authority and MFA are required")
         return UUID.nameUUIDFromBytes("passport-staff:${requireNotNull(person)}".toByteArray(Charsets.UTF_8))
     }
-
 }
 
 data class CountryPackManifestRequest(
@@ -97,11 +101,24 @@ data class CountryPackManifestRequest(
     val content: Map<String, Any?>,
 ) {
     fun manifest() = CountryPackManifest(
-        MarketKey(bankId, establishmentId, hostCountry, PassportMode.valueOf(mode), offeringId, channel, customerSegment),
+        MarketKey(
+            bankId,
+            establishmentId,
+            hostCountry,
+            PassportMode.valueOf(mode),
+            offeringId,
+            channel,
+            customerSegment,
+        ),
         packs,
         content,
     )
 }
 
 data class CountryPackManifestCreated(val manifestId: UUID, val digest: String)
-data class CountryPackManifestView(val manifestId: UUID, val digest: String, val snapshot: String, val approved: Boolean)
+data class CountryPackManifestView(
+    val manifestId: UUID,
+    val digest: String,
+    val snapshot: String,
+    val approved: Boolean,
+)
