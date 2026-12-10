@@ -2,14 +2,16 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-// DECLARED, NOT RUNNABLE YET (ADR-0384 D0, #16617 layer 6).
+// DECLARED, NOT RUNNABLE YET — append driver missing (ADR-0384, #16617 layer 6).
 //
 // The customer MCP channel appends every audited call to a hash-linked chain under a per-producer
 // advisory lock, so the chain's append rate is a CEILING on audited calls per deployment. ADR-0384
-// requires that ceiling to be measured before the route opens. Until mcp-service opts in to the
-// hash-linked audit publisher (`openbank.audit.publisher=hash-linked-outbox`, with an
-// `AuditChainOutbox` over its own database) there is no append path to drive, so this script
-// refuses to run rather than measure the logging fallback and report it as a chain.
+// requires that ceiling to be measured before the route opens. The original precondition — the
+// hash-linked audit publisher itself (`openbank.audit.publisher=hash-linked-outbox`, an
+// `AuditChainOutbox` over mcp-service's own database) — has landed on main (#18009). What this
+// script still lacks is its append driver: until the default function drives real concurrent
+// appends through that path (and the run verifies chain integrity afterwards, #16605), it refuses
+// to run rather than report a zero-sample chain as healthy.
 //
 // What it will measure once D0 lands (the contract this file reserves, so the scenario is catalogued
 // and visible in Test Intelligence as blocked, not absent):
@@ -39,7 +41,7 @@ export const options = {
 };
 
 export function setup() {
-  fail("mcp-audit-chain-append is pending ADR-0384 D0 (mcp-service has no hash-linked audit publisher yet); nothing to measure");
+  fail("mcp-audit-chain-append has no append driver yet (hash-linked publisher landed in #18009; implement the driver and end-to-end chain verification #16605 before measuring)");
 }
 
 // `k6 run --no-setup` skips setup(), so the refusal must also live here: this never measures anything.

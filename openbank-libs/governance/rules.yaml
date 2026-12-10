@@ -2055,6 +2055,14 @@ coverage:
     # count alone is not the trigger, and re-measure before repeating any claim in this block.
     # (Historical note: settlement and sanctions were both added to money_path_services after the
     # 2026-07-07 note above; settlement re-confirmed thin, sanctions was the one that wasn't.)
+    # 2026-12-10 (Test Intelligence evidence-gap closure): the last four exclusions pay down —
+    # billing, clearing, psd2 and settlement enter the pitest.yml weekly matrix with their own
+    # pitest {} blocks, and check-pitest-money-path-coverage.py's EXCLUDED is empty (a true
+    # partition again). The thin-domain judgement itself is UNCHANGED: their domains still
+    # measure 0-1 branch sites (billing 5 files of data models; its fee-waiver math stays in
+    # application/usecase per ADR-0143 — the recorded follow-up is widening billing's
+    # targetClasses, not re-excluding it). They are wired for partition completeness, the same
+    # reason sca/consent/swift/lending/card-processing carry pitest blocks today.
     # True baselines at rollout (after fixing the KILLED-quote parsing bug): account 49%,
     # transaction 46%, balance 55%, ledger 65%, fx 73%.
     # Re-measured 2026-09-03 against the last weekly run (33289385445, 2026-08-30). The previous

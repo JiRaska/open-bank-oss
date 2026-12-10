@@ -4,6 +4,9 @@
 
 plugins {
     id("openbank.quarkus-service")
+    // Inline version (not the shared catalog) so enabling mutation testing stays path-scoped to
+    // this service and does not trigger a fleet-wide rebuild. 1.19.0 supports Gradle 9.
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 dependencies {
@@ -102,4 +105,30 @@ tasks.withType<Test>().configureEach {
     inputs.file(deployment).withPropertyName("settlementDeployment").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("openbank.test.opa-bundle", opaBundle.absolutePath)
     systemProperty("openbank.test.settlement-deployment", deployment.absolutePath)
+}
+
+// Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
+// pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.
+//
+// settlement's domain is a single data-model file (Settlement — 0 measured branch sites),
+// the thin-domain exclusion it carried until the 2026-12-10 Test Intelligence evidence-gap
+// closure; it enters the matrix with the rest of the fleet so the EXCLUDED list in
+// check-pitest-money-path-coverage.py can shrink to empty. The settlement-decision logic
+// lives in application/usecase + the Temporal workflow, outside the domain.* targetClasses.
+pitest {
+    junit5PluginVersion = "1.2.3"
+    targetClasses = setOf("com.openbank.settlement.domain.model.*")
+    // No domain/ test dir exists; the use-case and workflow tests exercise the model's
+    // invariants. PIT's `*` glob does NOT cross package boundaries (swift-service's note).
+    targetTests = setOf(
+        "com.openbank.settlement.application.usecase.*",
+        "com.openbank.settlement.application.workflow.*",
+    )
+    // Advisory (ADR-0063): pitest.yml reports the score; the Gradle task itself must not
+    // fail the run, so the threshold is 0. Raise to block later.
+    mutationThreshold = 0
+    outputFormats = setOf("XML", "HTML")
+    timestampedReports = false
+    threads = 4
+    excludedClasses = setOf("com.openbank.settlement.domain.model.*Kt")
 }

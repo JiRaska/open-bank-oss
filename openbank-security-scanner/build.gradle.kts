@@ -32,6 +32,11 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
+    // ADR-0063 git-pact for the Admin UI Security screen: SecurityScannerAdminUiPactConsumerTest
+    // declares the UI's read-only HTTP shape; the provider replay verifies pacts/ naming
+    // openbank-security-scanner as provider.
+    testImplementation(libs.pact.consumer)
+    testImplementation(libs.pact.provider)
 }
 
 // Coverage floor (ADR-0020, ratchet-only — sweep #466: this module previously had NO

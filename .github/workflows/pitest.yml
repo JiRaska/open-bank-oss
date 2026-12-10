@@ -13,7 +13,7 @@ on:
       services:
         description: "Space-separated list of service modules to run pitest on (the matrix below is the source of truth)"
         required: false
-        default: "openbank-ledger-service openbank-balance-service openbank-account-service openbank-transaction-service openbank-fx-service openbank-sepa-payment openbank-sepa-instant openbank-domestic-payment openbank-fraud-service openbank-sanctions-service openbank-sdd-service openbank-interest-service openbank-delegation-service openbank-vop-service openbank-standing-order-service openbank-sca-service openbank-consent-service openbank-card-issuance-service openbank-treasury-service openbank-pension-service openbank-pension-fund-service"
+        default: "openbank-ledger-service openbank-balance-service openbank-account-service openbank-transaction-service openbank-fx-service openbank-sepa-payment openbank-sepa-instant openbank-domestic-payment openbank-fraud-service openbank-sanctions-service openbank-sdd-service openbank-interest-service openbank-delegation-service openbank-vop-service openbank-standing-order-service openbank-sca-service openbank-consent-service openbank-card-issuance-service openbank-treasury-service openbank-pension-service openbank-pension-fund-service openbank-swift-service openbank-lending-service openbank-card-processing-service openbank-billing-service openbank-clearing-service openbank-psd2-service openbank-settlement-service"
 
 # Restrictive top-level default (Scorecard Token-Permissions wants an explicit top-level
 # block); the pitest job below already declares contents: read too, belt-and-suspenders.
@@ -126,6 +126,18 @@ jobs:
           - openbank-swift-service
           - openbank-lending-service
           - openbank-card-processing-service
+          # 2026-12-10 (ADR-0063): the four remaining EXCLUDED money-path debts close — billing,
+          # clearing, psd2 and settlement were the last entries in
+          # check-pitest-money-path-coverage.py's EXCLUDED (the thin-domain criterion). Their
+          # domains stay thin (0-1 measured branch sites), which is exactly why the exclusion
+          # existed; the Test Intelligence evidence-gap closure wires them like the rest of the
+          # fleet so EXCLUDED is empty and the check is a true partition again. billing's real
+          # fee-waiver math (ADR-0143) lives in application/usecase, outside domain.* targets —
+          # widening the target is the recorded follow-up, in its build.gradle.kts.
+          - openbank-billing-service
+          - openbank-clearing-service
+          - openbank-psd2-service
+          - openbank-settlement-service
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

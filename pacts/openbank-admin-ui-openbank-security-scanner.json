@@ -1,0 +1,193 @@
+{
+  "consumer": {
+    "name": "openbank-admin-ui"
+  },
+  "interactions": [
+    {
+      "description": "fetch the latest platform security report",
+      "providerStates": [
+        {
+          "name": "a completed platform scan report is available"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer pact-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Accept": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json"
+                }
+              ]
+            },
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "Bearer [A-Za-z0-9._-]+"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/api/v1/security/report"
+      },
+      "response": {
+        "body": {
+          "complianceStatus": {
+            "EBA": true,
+            "GDPR": true,
+            "PSD2": true
+          },
+          "criticalFindings": 0,
+          "generatedAt": "2026-12-10T09:00:00Z",
+          "highFindings": 0,
+          "owaspCoverage": {
+            "A05_SECURITY_MISCONFIGURATION": 1
+          },
+          "platformGrade": "A",
+          "platformScore": 87,
+          "reachableServices": 1,
+          "reportId": "pact-report-2026-12-10",
+          "serviceResults": [
+            {
+              "criticalCount": 0,
+              "durationMs": 1200,
+              "findings": [
+                {
+                  "category": "A05_SECURITY_MISCONFIGURATION",
+                  "cvssScore": 5.3,
+                  "cweId": "CWE-693",
+                  "description": "The service does not send a Content-Security-Policy header.",
+                  "endpoint": "/api/v1/accounts",
+                  "evidence": "header content-security-policy absent",
+                  "id": "finding-pact-1",
+                  "remediation": "Add a restrictive Content-Security-Policy header.",
+                  "severity": "MEDIUM",
+                  "title": "Content-Security-Policy header missing"
+                }
+              ],
+              "grade": "A",
+              "headersPresent": {
+                "content-security-policy": false,
+                "strict-transport-security": true
+              },
+              "healthEndpointSecured": true,
+              "highCount": 0,
+              "mediumCount": 1,
+              "openApiAvailable": true,
+              "reachable": true,
+              "scannedAt": "2026-12-10T08:58:11Z",
+              "score": 87,
+              "serviceName": "account-service",
+              "serviceUrl": "http://account-service.accounts.svc:8100",
+              "tlsVersion": "TLSv1.3"
+            }
+          ],
+          "totalServices": 1
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "page the ICT incident register",
+      "providerStates": [
+        {
+          "name": "the ICT incident register holds one open incident"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer pact-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Accept": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json"
+                }
+              ]
+            },
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "Bearer [A-Za-z0-9._-]+"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/api/v1/ict-incidents",
+        "query": {
+          "limit": [
+            "200"
+          ],
+          "offset": [
+            "0"
+          ]
+        }
+      },
+      "response": {
+        "body": [
+          {
+            "affectedServices": [
+              "ledger",
+              "transaction"
+            ],
+            "aggregateRevision": 1,
+            "assignedTo": "soc-oncall",
+            "category": "AVAILABILITY",
+            "containedAt": null,
+            "createdAt": "2026-12-09T22:15:31Z",
+            "description": "The payments-namespace services cannot reach the Kafka broker.",
+            "detectedAt": "2026-12-09T22:14:05Z",
+            "id": "2f6c9a1e-7b3d-4e5a-9c8f-1a2b3c4d5e6f",
+            "regulatoryReportId": null,
+            "reportedAt": "2026-12-09T22:15:31Z",
+            "reportedToRegulator": false,
+            "resolvedAt": null,
+            "rpoMinutes": null,
+            "rtoMinutes": null,
+            "severity": "P2_HIGH",
+            "status": "OPEN",
+            "title": "Kafka broker unreachable from payments namespace",
+            "updatedAt": "2026-12-09T22:15:31Z"
+          }
+        ],
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-security-scanner"
+  }
+}

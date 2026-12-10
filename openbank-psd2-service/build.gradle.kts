@@ -4,6 +4,9 @@
 
 plugins {
     id("openbank.quarkus-service")
+    // Inline version (not the shared catalog) so enabling mutation testing stays path-scoped to
+    // this service and does not trigger a fleet-wide rebuild. 1.19.0 supports Gradle 9.
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 dependencies {
@@ -77,4 +80,28 @@ kover {
 // see its comment for why this is not a fleet default.
 tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
+}
+
+// Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
+// pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.
+//
+// psd2's domain is a single data-model file (ObModels — 0 measured branch sites), the
+// thin-domain exclusion it carried until the 2026-12-10 Test Intelligence evidence-gap
+// closure; it enters the matrix with the rest of the fleet so the EXCLUDED list in
+// check-pitest-money-path-coverage.py can shrink to empty. The payment-decision logic
+// itself (currency/symbol validation) lives in application/usecase, outside the
+// domain.* targetClasses.
+pitest {
+    junit5PluginVersion = "1.2.3"
+    targetClasses = setOf("com.openbank.psd2.domain.model.*")
+    // No domain/ test dir exists; the use-case tests exercise the models' invariants.
+    // PIT's `*` glob does NOT cross package boundaries (swift-service's note).
+    targetTests = setOf("com.openbank.psd2.application.usecase.*")
+    // Advisory (ADR-0063): pitest.yml reports the score; the Gradle task itself must not
+    // fail the run, so the threshold is 0. Raise to block later.
+    mutationThreshold = 0
+    outputFormats = setOf("XML", "HTML")
+    timestampedReports = false
+    threads = 4
+    excludedClasses = setOf("com.openbank.psd2.domain.model.*Kt")
 }

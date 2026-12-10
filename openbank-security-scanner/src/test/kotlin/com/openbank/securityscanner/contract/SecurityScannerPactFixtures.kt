@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.securityscanner.contract
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import com.openbank.securityscanner.domain.IctIncident
+import com.openbank.securityscanner.domain.IncidentCategory
+import com.openbank.securityscanner.domain.IncidentSeverity
+import com.openbank.securityscanner.domain.IncidentStatus
+import com.openbank.securityscanner.domain.OwaspCategory
+import com.openbank.securityscanner.domain.PlatformSecurityReport
+import com.openbank.securityscanner.domain.SecurityFinding
+import com.openbank.securityscanner.domain.ServiceScanResult
+import com.openbank.securityscanner.domain.Severity
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * Shared fixtures for the Admin UI consumer pact and its provider replay.
+ *
+ * Both sides of the contract MUST see byte-identical JSON: the consumer test embeds
+ * [MAPPER]'s serialization of these objects in the committed pact, and the provider replay
+ * returns the same objects from the mocked services, so the app serializes with the same
+ * Quarkus-default Jackson config the fixture mapper mirrors (ISO-8601 instants, nulls included,
+ * declaration order). A private copy on either side would let the pact and the replay drift
+ * apart silently.
+ */
+object SecurityScannerPactFixtures {
+
+    val MAPPER: ObjectMapper = ObjectMapper()
+        .registerModule(JavaTimeModule())
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+
+    val GENERATED_AT: Instant = Instant.parse("2026-12-10T09:00:00Z")
+    val SCANNED_AT: Instant = Instant.parse("2026-12-10T08:58:11Z")
+    val INCIDENT_ID: UUID = UUID.fromString("2f6c9a1e-7b3d-4e5a-9c8f-1a2b3c4d5e6f")
+
+    val REPORT = PlatformSecurityReport(
+        reportId = "pact-report-2026-12-10",
+        generatedAt = GENERATED_AT,
+        totalServices = 1,
+        reachableServices = 1,
+        serviceResults = listOf(
+            ServiceScanResult(
+                serviceName = "account-service",
+                serviceUrl = "http://account-service.accounts.svc:8100",
+                scannedAt = SCANNED_AT,
+                durationMs = 1200,
+                reachable = true,
+                findings = listOf(
+                    SecurityFinding(
+                        id = "finding-pact-1",
+                        category = OwaspCategory.A05_SECURITY_MISCONFIGURATION,
+                        severity = Severity.MEDIUM,
+                        title = "Content-Security-Policy header missing",
+                        description = "The service does not send a Content-Security-Policy header.",
+                        remediation = "Add a restrictive Content-Security-Policy header.",
+                        cweId = "CWE-693",
+                        cvssScore = 5.3,
+                        endpoint = "/api/v1/accounts",
+                        evidence = "header content-security-policy absent",
+                    ),
+                ),
+                score = 87,
+                grade = "A",
+                tlsVersion = "TLSv1.3",
+                headersPresent = linkedMapOf(
+                    "strict-transport-security" to true,
+                    "content-security-policy" to false,
+                ),
+                openApiAvailable = true,
+                healthEndpointSecured = true,
+            ),
+        ),
+        platformScore = 87,
+        platformGrade = "A",
+        criticalFindings = 0,
+        highFindings = 0,
+        owaspCoverage = linkedMapOf(OwaspCategory.A05_SECURITY_MISCONFIGURATION to 1),
+        complianceStatus = linkedMapOf("PSD2" to true, "EBA" to true, "GDPR" to true),
+    )
+
+    val INCIDENTS = listOf(
+        IctIncident(
+            id = INCIDENT_ID,
+            title = "Kafka broker unreachable from payments namespace",
+            description = "The payments-namespace services cannot reach the Kafka broker.",
+            category = IncidentCategory.AVAILABILITY,
+            severity = IncidentSeverity.P2_HIGH,
+            status = IncidentStatus.OPEN,
+            affectedServices = listOf("ledger", "transaction"),
+            detectedAt = Instant.parse("2026-12-09T22:14:05Z"),
+            reportedAt = Instant.parse("2026-12-09T22:15:31Z"),
+            containedAt = null,
+            resolvedAt = null,
+            rtoMinutes = null,
+            rpoMinutes = null,
+            reportedToRegulator = false,
+            regulatoryReportId = null,
+            assignedTo = "soc-oncall",
+            createdAt = Instant.parse("2026-12-09T22:15:31Z"),
+            updatedAt = Instant.parse("2026-12-09T22:15:31Z"),
+            aggregateRevision = 1,
+        ),
+    )
+
+    fun reportJson(): String = MAPPER.writeValueAsString(REPORT)
+
+    fun incidentsJson(): String = MAPPER.writeValueAsString(INCIDENTS)
+}
