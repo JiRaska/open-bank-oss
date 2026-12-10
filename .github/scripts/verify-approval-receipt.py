@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""Offline verifier for ADR-0401 signed approval receipts. Python standard library ONLY.
+"""Offline verifier for ADR-0401 signed approval receipts (v1 ES256, v2 ES256 + ML-DSA-87).
 
 A receipt is the bank's signed statement of an approved customer MCP payment proposal. Anyone
 holding it and the published key set can check it here, without trusting the bank's systems and
@@ -15,9 +15,30 @@ What VERIFIED means, exactly (ADR-0401 D1/D2):
         b"openbank.mcp.proposal.receipt.v1" + b"\\x00" + JCS(receipt without "signature")
     with JCS = RFC 8785 for the value kinds a receipt uses (objects, strings, integers).
 
+Receipt format v2 (ADR-0403 D2/D3; the KDoc of ApprovalReceiptsV2 states the same, verbatim):
+  * the body is v1's with `v` = 2, `alg` = "ES256+ML-DSA-87", `kid` naming the ES256 key and
+    `pqKid` naming the ML-DSA-87 key; the receipt adds two members, `signature` and `pqSignature`;
+  * signing input = b"openbank.mcp.proposal.receipt.v2" + b"\x00" + JCS(receipt without
+    "signature" and without "pqSignature"); BOTH signatures are over these same bytes;
+  * `signature` is ES256, JOSE r||s (64 bytes), base64url without padding;
+  * `pqSignature` is ML-DSA-87 (FIPS 204, pure, empty context), the raw 4627-byte signature,
+    base64url without padding;
+  * key set: the `kid` entry is {"kty":"EC","crv":"P-256","alg":"ES256",x,y,...}; the `pqKid`
+    entry is {"kty":"AKP","alg":"ML-DSA-87","pub":<raw 2592-byte public key, base64url>,...};
+    each carries notBefore/notAfter and `approvedAt` must lie in BOTH windows.
+  A v1 check never accepts a v2 body (it requires v == 1 and alg ES256, both inside the signed
+  bytes), and a v2 body is never checked as v1 (the domain string differs).
+
+ES256 is checked with the standard library alone, always. ML-DSA-87 is checked only when the
+`cryptography` package with ML-DSA support is importable (first released in cryptography 47.0.0
+on AWS-LC/BoringSSL builds, OpenSSL >= 3.5 builds from 48.0.0; the import below probes the
+backend, so an older or ML-DSA-less build counts as absent). FIPS 204 is NOT implemented here.
+
 Every other result is a distinct, non-zero outcome (never the same exit as success):
   exit 0 VERIFIED | 1 REJECTED (bad signature, tampered, wrong encoding, outside key window,
-  wrong type/version/alg) | 2 UNVERIFIABLE (no signature, unknown kid, unreadable input).
+  wrong type/version/alg) | 2 UNVERIFIABLE (no signature, unknown kid, unreadable input)
+  | 3 PARTIALLY VERIFIED (classical only): a v2 receipt whose ES256 half verifies and whose
+  ML-DSA half could not be checked here because no ML-DSA library is available.
 
 Usage:
   python3 .github/scripts/verify-approval-receipt.py RECEIPT.json --keys KEYS.json
@@ -36,8 +57,32 @@ import secrets
 import sys
 
 PREFIX = b"openbank.mcp.proposal.receipt.v1\x00"
+PREFIX_V2 = b"openbank.mcp.proposal.receipt.v2\x00"
 TYPE, VERSION, ALG = "openbank.mcp.proposal.receipt", 1, "ES256"
-VERIFIED, REJECTED, UNVERIFIABLE = 0, 1, 2
+VERSION_V2, ALG_V2, PQ_ALG = 2, "ES256+ML-DSA-87", "ML-DSA-87"
+ML_DSA_87_SIGNATURE_BYTES, ML_DSA_87_PUBLIC_KEY_BYTES = 4627, 2592
+VERIFIED, REJECTED, UNVERIFIABLE, PARTIALLY_VERIFIED = 0, 1, 2, 3
+
+
+def _load_mldsa():
+    """The ML-DSA-87 public-key class, or None when no usable ML-DSA implementation is installed."""
+    try:
+        from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA87PublicKey
+    except ImportError:
+        return None
+    try:
+        # A build without ML-DSA in its backend imports fine and fails here instead.
+        MLDSA87PublicKey.from_public_bytes(b"\x00" * ML_DSA_87_PUBLIC_KEY_BYTES)
+    except UnsupportedAlgorithm:
+        return None
+    except ValueError:
+        pass
+    return MLDSA87PublicKey, InvalidSignature
+
+
+# Resolved lazily; the self-test replaces it to simulate an environment with no ML-DSA library.
+_mldsa_provider = _load_mldsa
 
 # NIST P-256 (secp256r1) domain parameters, FIPS 186-4 D.1.2.3.
 P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
@@ -170,6 +215,8 @@ def _timestamp_key(value: object) -> tuple[datetime.datetime, int]:
 def verify(receipt: dict, keys: dict) -> str:
     if not isinstance(receipt, dict):
         raise Outcome(UNVERIFIABLE, "receipt is not a JSON object")
+    if receipt.get("v") == VERSION_V2:
+        return _verify_v2(receipt, keys)
     if "signature" not in receipt:
         raise Outcome(UNVERIFIABLE, "receipt carries no signature")
     body = {k: v for k, v in receipt.items() if k != "signature"}
@@ -178,6 +225,51 @@ def verify(receipt: dict, keys: dict) -> str:
     kid = body.get("kid")
     if not isinstance(kid, str) or not kid:
         raise Outcome(REJECTED, "receipt kid must be a non-empty string")
+    jwk = _key_in_window(keys, kid, body.get("approvedAt"))
+    _check_es256(receipt["signature"], jwk, PREFIX + jcs(body).encode("utf-8"))
+    return f"VERIFIED receipt {body.get('receiptId')} for proposal {body.get('proposalId')} (kid {jwk['kid']})"
+
+
+def _verify_v2(receipt: dict, keys: dict) -> str:
+    if "signature" not in receipt or "pqSignature" not in receipt:
+        raise Outcome(UNVERIFIABLE, "v2 receipt lacks signature or pqSignature")
+    body = {k: v for k, v in receipt.items() if k not in ("signature", "pqSignature")}
+    if body.get("type") != TYPE or body.get("alg") != ALG_V2:
+        raise Outcome(REJECTED, "type or alg is not openbank.mcp.proposal.receipt v2 ES256+ML-DSA-87")
+    kid, pq_kid = body.get("kid"), body.get("pqKid")
+    if not isinstance(kid, str) or not kid or not isinstance(pq_kid, str) or not pq_kid or kid == pq_kid:
+        raise Outcome(REJECTED, "receipt kid and pqKid must be distinct non-empty strings")
+    jwk = _key_in_window(keys, kid, body.get("approvedAt"))
+    pq_jwk = _key_in_window(keys, pq_kid, body.get("approvedAt"))
+    if jwk.get("alg") != ALG:
+        raise Outcome(UNVERIFIABLE, f"key {kid} is not declared alg ES256")
+    if pq_jwk.get("kty") != "AKP" or pq_jwk.get("alg") != PQ_ALG:
+        raise Outcome(UNVERIFIABLE, f"key {pq_kid} is not declared kty AKP, alg ML-DSA-87")
+    pq_pub = _b64u_decode(pq_jwk.get("pub"), code=UNVERIFIABLE)
+    if len(pq_pub) != ML_DSA_87_PUBLIC_KEY_BYTES:
+        raise Outcome(UNVERIFIABLE, f"key {pq_kid} is not a {ML_DSA_87_PUBLIC_KEY_BYTES}-byte ML-DSA-87 key")
+    pq_sig = _b64u_decode(receipt["pqSignature"])
+    if len(pq_sig) != ML_DSA_87_SIGNATURE_BYTES:
+        raise Outcome(REJECTED, f"pqSignature is not a {ML_DSA_87_SIGNATURE_BYTES}-byte ML-DSA-87 signature")
+    message = PREFIX_V2 + jcs(body).encode("utf-8")
+    # The classical half first: a bad ES256 signature is REJECTED whether or not ML-DSA is available.
+    _check_es256(receipt["signature"], jwk, message)
+    who = f"receipt {body.get('receiptId')} for proposal {body.get('proposalId')} (kid {kid}, pqKid {pq_kid})"
+    mldsa = _mldsa_provider()
+    if mldsa is None:
+        raise Outcome(PARTIALLY_VERIFIED, f"ES256 verifies for {who}; ML-DSA-87 NOT checked: no ML-DSA "
+                                          "library here (pip install 'cryptography>=48')")
+    public_key_class, invalid_signature = mldsa
+    try:
+        public_key_class.from_public_bytes(pq_pub).verify(pq_sig, message)
+    except ValueError as error:
+        raise Outcome(UNVERIFIABLE, f"key {pq_kid} is not a valid ML-DSA-87 public key") from error
+    except invalid_signature as error:
+        raise Outcome(REJECTED, "pqSignature does not verify over the domain-separated JCS body") from error
+    return f"VERIFIED {who} (ES256 + ML-DSA-87)"
+
+
+def _key_in_window(keys: dict, kid: str, approved: object) -> dict:
     key_entries = keys.get("keys") if isinstance(keys, dict) else None
     if not isinstance(key_entries, list):
         raise Outcome(UNVERIFIABLE, "key set must contain a keys array")
@@ -189,8 +281,7 @@ def verify(receipt: dict, keys: dict) -> str:
         by_kid[entry_kid] = entry
     jwk = by_kid.get(kid)
     if jwk is None:
-        raise Outcome(UNVERIFIABLE, f"kid {body.get('kid')!r} is not in the key set")
-    approved = body.get("approvedAt")
+        raise Outcome(UNVERIFIABLE, f"kid {kid!r} is not in the key set")
     try:
         approval_time = _timestamp_key(approved)
     except ValueError as error:
@@ -204,13 +295,16 @@ def verify(receipt: dict, keys: dict) -> str:
         raise Outcome(UNVERIFIABLE, f"key {jwk['kid']} has an empty validity window")
     if not (not_before <= approval_time < not_after):
         raise Outcome(REJECTED, f"approvedAt {approved} is outside key {jwk['kid']}'s validity window")
-    raw = _b64u_decode(receipt["signature"])
+    return jwk
+
+
+def _check_es256(signature: object, jwk: dict, message: bytes) -> None:
+    raw = _b64u_decode(signature)
     if len(raw) != 64:
         raise Outcome(REJECTED, "signature is not a 64-byte JOSE r||s value (DER is not accepted)")
     r, s = int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")
-    if not _ecdsa_verify(_public_key(jwk), PREFIX + jcs(body).encode("utf-8"), r, s):
+    if not _ecdsa_verify(_public_key(jwk), message, r, s):
         raise Outcome(REJECTED, "signature does not verify over the domain-separated JCS body")
-    return f"VERIFIED receipt {body.get('receiptId')} for proposal {body.get('proposalId')} (kid {jwk['kid']})"
 
 
 def _read_json(path: str, duplicate_code: int):
@@ -232,7 +326,9 @@ def _run(receipt_path: str, keys_path: str) -> int:
         print(verify(receipt, keys))
         return VERIFIED
     except Outcome as o:
-        print(("REJECTED: " if o.code == REJECTED else "UNVERIFIABLE: ") + o.reason)
+        label = {REJECTED: "REJECTED: ", UNVERIFIABLE: "UNVERIFIABLE: ",
+                 PARTIALLY_VERIFIED: "PARTIALLY VERIFIED (classical only): "}[o.code]
+        print(label + o.reason)
         return o.code
     except (OSError, ValueError) as e:
         print(f"UNVERIFIABLE: cannot read input ({type(e).__name__})")
@@ -241,6 +337,7 @@ def _run(receipt_path: str, keys_path: str) -> int:
 
 # ---- self-test: the committed ADR-0401 vector plus generated rejection cases ----
 VECTOR = pathlib.Path(__file__).resolve().parents[2] / "openbank-contracts/openbank-delegation-service/receipt-test-vector"
+VECTOR_V2 = VECTOR.with_name("receipt-test-vector-v2")
 
 
 def _sign_receipt(body: dict, d: int, prefix: bytes = PREFIX, der: bool = False) -> dict:
@@ -271,6 +368,16 @@ def self_test() -> int:
     body = {k: v for k, v in receipt.items() if k != "signature"} | {"kid": own_kid}
     good_own = _sign_receipt(body, d)
     foreign = secrets.randbelow(N - 1) + 1
+
+    receipt2 = json.loads((VECTOR_V2 / "receipt.json").read_text())
+    pq_tampered = json.loads((VECTOR_V2 / "receipt.pq-tampered.json").read_text())
+    keys2 = json.loads((VECTOR_V2 / "receipt-keys.json").read_text())
+    signing_input2 = bytes.fromhex((VECTOR_V2 / "signing-input.txt").read_text().strip())
+    body2 = {k: v for k, v in receipt2.items() if k not in ("signature", "pqSignature")}
+    # The genuine ML-DSA half, with an ES256 half re-made by a key the receipt's kid does not hold.
+    es_forged2 = _sign_receipt(body2, d, prefix=PREFIX_V2) | {"pqSignature": receipt2["pqSignature"]}
+    no_mldsa = ("simulate: no ML-DSA library", None)
+    mldsa_present = _load_mldsa() is not None
 
     cases = [
         ("the committed ADR-0401 vector verifies", receipt, keys, VERIFIED),
@@ -307,24 +414,65 @@ def self_test() -> int:
         ("a duplicate kid is unverifiable", good_own, {"keys": own_keys["keys"] * 2}, UNVERIFIABLE),
         ("a signature with a non-base64url character is rejected",
          good_own | {"signature": good_own["signature"] + "!"}, own_keys, REJECTED),
+        # ---- ADR-0403 receipt v2 (ES256 + ML-DSA-87) ----
+        ("v2: the vector's JCS + v2 prefix equals its committed signing input", "v2-input", None, None),
+        ("v2: the dual-signed vector verifies (ML-DSA library present)", receipt2, keys2,
+         VERIFIED if mldsa_present else "skip"),
+        ("v2: ES256-valid with a tampered ML-DSA half is REJECTED", pq_tampered, keys2,
+         REJECTED if mldsa_present else "skip"),
+        ("v2: no ML-DSA library => PARTIALLY VERIFIED, never VERIFIED", (receipt2, no_mldsa), keys2,
+         PARTIALLY_VERIFIED),
+        ("v2: no ML-DSA library and tampered ML-DSA half => still not VERIFIED", (pq_tampered, no_mldsa), keys2,
+         PARTIALLY_VERIFIED),
+        ("v2: a forged ES256 half is REJECTED even without an ML-DSA library", (es_forged2, no_mldsa), keys2,
+         REJECTED),
+        ("v2: an ES256 half by the wrong key is REJECTED", es_forged2, keys2, REJECTED),
+        ("v2: a v2 body relabelled v1 is rejected", receipt2 | {"v": 1}, keys2, REJECTED),
+        ("v2: a v2 body stripped of pqSignature and relabelled v1 is rejected",
+         {k: v for k, v in receipt2.items() if k != "pqSignature"} | {"v": 1}, keys2, REJECTED),
+        ("v2: a v2 receipt without pqSignature is UNVERIFIABLE",
+         {k: v for k, v in receipt2.items() if k != "pqSignature"}, keys2, UNVERIFIABLE),
+        ("v2: the v1 alg in a v2 body is rejected", receipt2 | {"alg": "ES256"}, keys2, REJECTED),
+        ("v2: a truncated pqSignature is rejected",
+         receipt2 | {"pqSignature": receipt2["pqSignature"][:-4]}, keys2, REJECTED),
+        ("v2: a pqKid whose entry is not ML-DSA-87 is UNVERIFIABLE", receipt2,
+         {"keys": [keys2["keys"][0], keys2["keys"][1] | {"alg": "ML-DSA-65"}]}, UNVERIFIABLE),
+        ("v2: an ES256 key used as pqKid is rejected", receipt2 | {"pqKid": receipt2["kid"]}, keys2, REJECTED),
+        ("v2: an unknown pqKid is UNVERIFIABLE", receipt2 | {"pqKid": "nobody"}, keys2, UNVERIFIABLE),
+        ("v2: a v1 receipt still verifies unchanged next to v2 keys", receipt,
+         {"keys": keys["keys"] + [keys2["keys"][1]]}, VERIFIED),
     ]
     failures = 0
+    global _mldsa_provider
     for name, rec, ks, expected in cases:
         if rec is None:
             got_input = PREFIX + jcs({k: v for k, v in receipt.items() if k != "signature"}).encode()
             ok = got_input == signing_input
             detail = "match" if ok else "differs"
+        elif rec == "v2-input":
+            ok = PREFIX_V2 + jcs(body2).encode() == signing_input2
+            detail = "match" if ok else "differs"
+        elif expected == "skip":
+            print(f"  [skip] {name} (no ML-DSA library: install cryptography>=48 to run it)")
+            continue
         else:
+            provider = _mldsa_provider
+            if isinstance(rec, tuple):
+                rec, (_, simulated) = rec
+                _mldsa_provider = lambda: simulated  # noqa: E731 - the simulated absence
             try:
                 verify(rec, ks)
                 code = VERIFIED
             except Outcome as o:
                 code = o.code
+            finally:
+                _mldsa_provider = provider
             ok = code == expected
             detail = f"exit {code}, expected {expected}"
         print(f"  [{'ok ' if ok else 'BAD'}] {name} ({detail})")
         failures += not ok
-    print(f"SUBJECTS={len(cases)}  # acceptance, rejection and UNVERIFIABLE cases")
+    ran = sum(1 for case in cases if case[3] != "skip")
+    print(f"SUBJECTS={ran}  # acceptance, rejection, UNVERIFIABLE and PARTIALLY VERIFIED cases")
     return 1 if failures else 0
 
 
