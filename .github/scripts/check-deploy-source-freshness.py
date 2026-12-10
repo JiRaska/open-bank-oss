@@ -21,9 +21,11 @@ _SPEC.loader.exec_module(_DEPLOY_WINDOW)
 
 verify_pins = _DEPLOY_WINDOW.verify_pins
 image_source_is_current = _DEPLOY_WINDOW.image_source_is_current
+pin_transitions = _DEPLOY_WINDOW.pin_transitions
 PIN_RE = _DEPLOY_WINDOW.PIN_RE
 SHA = re.compile(r"[0-9a-f]{40}")
 GITOPS_ROOT = "openbank-infra/gitops/"
+PLACEHOLDERS = ".github/scripts/fleet-attestation-placeholders.txt"
 
 
 def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -59,11 +61,22 @@ def verify(root: Path, base: str, head: str,
     if not paths:
         return ["selected commits contain no changed GitOps image pins"]
     outside = [p for p in paths if not p.startswith(GITOPS_ROOT)]
+    patch = _git(root, "diff", "--no-ext-diff", "--no-color", base, head,
+                 "--", GITOPS_ROOT).stdout
+    if PLACEHOLDERS in outside:
+        placeholder_patch = _git(root, "diff", "--no-ext-diff", "--no-color", base, head,
+                                 "--", PLACEHOLDERS).stdout
+        removed = {line[1:] for line in placeholder_patch.splitlines()
+                   if line.startswith("-") and not line.startswith("---")}
+        added = [line for line in placeholder_patch.splitlines()
+                 if line.startswith("+") and not line.startswith("+++")]
+        replaced = {f"{image}:{old_tag}" for _file, image, old_tag, _old_digest, _new_tag,
+                    _new_digest in pin_transitions(patch)}
+        if removed and not added and removed <= replaced:
+            outside.remove(PLACEHOLDERS)
     if outside:
         return [f"deploy candidate changes a path outside {GITOPS_ROOT}: {outside[0]}"]
 
-    patch = _git(root, "diff", "--no-ext-diff", "--no-color", base, head,
-                 "--", GITOPS_ROOT).stdout
     source_is_current = fresh or (
         lambda image, tag: image_source_is_current(str(root), image, tag)
     )
