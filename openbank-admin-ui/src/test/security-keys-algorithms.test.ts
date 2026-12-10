@@ -15,7 +15,7 @@ vi.mock('@/auth', () => ({ auth: mocks.auth }))
 
 const row = (o: Partial<InventoryEntry>): InventoryEntry => ({
   id: o.id ?? 'x', kind: 'realm-signing-key', realm: 'openbank-customers', subject: 's', algorithm: 'ES256',
-  implicit: false, signer: 'bank', exposure: 'external', file: 'f', family: 'EC', exception: null, ...o,
+  implicit: false, signer: 'bank', exposure: 'external', file: 'f', family: 'EC', exception: null, pqStatus: 'pending-issuer', pq: null, ...o,
 })
 
 const JWKS = {
@@ -47,6 +47,7 @@ describe('summarize', () => {
     expect(s).toEqual({
       externalBankSigned: 2, externalBankSignedEc: 1, externalEcPercent: 50,
       externalExceptions: 1, internalExceptions: 1, unpinnedVerifiers: 1,
+      pqDual: 0, pqClassicalException: 0, pqPendingIssuer: 6, pqUnclassified: 0,
     })
   })
 
@@ -97,6 +98,30 @@ describe('the committed derived inventory', () => {
     for (const e of inv.entries.filter((x) => x.exception)) {
       expect(e.exception?.reason && e.exception.owner && e.exception.issue).toBeTruthy()
     }
+  })
+
+  it('gives EVERY row a post-quantum status, and a counterparty + review date to every classical exception (ADR-0403)', () => {
+    expect(inv.entries.filter((e) => !e.pqStatus)).toEqual([])
+    for (const e of inv.entries) {
+      expect(['dual', 'classical-exception', 'pending-issuer']).toContain(e.pqStatus)
+      // Tokens wait for the issuer (D7); only in-code signers can be anything else.
+      if (e.kind !== 'code-signer') expect(e.pqStatus).toBe('pending-issuer')
+    }
+    const exceptions = inv.entries.filter((e) => e.pqStatus === 'classical-exception')
+    expect(exceptions.length).toBeGreaterThan(0)
+    for (const e of exceptions) {
+      expect(e.pq?.counterparty).toBeTruthy()
+      expect(e.pq?.reviewDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    }
+  })
+
+  it('keeps code signers out of the external EC share', () => {
+    const withoutCode = summarize(inv.entries.filter((e) => e.kind !== 'code-signer'))
+    const all = summarize(inv.entries)
+    expect(all.externalBankSigned).toBe(withoutCode.externalBankSigned)
+    expect(all.externalEcPercent).toBe(withoutCode.externalEcPercent)
+    expect(all.pqUnclassified).toBe(0)
+    expect(all.pqClassicalException).toBe(inv.entries.filter((e) => e.kind === 'code-signer').length)
   })
 
   it('carries no key material or Secret reference', () => {
