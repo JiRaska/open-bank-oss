@@ -67,7 +67,8 @@ class PartyChangeMaterialityContractTest {
 
         assertThat(json.get("eventType").asText()).isEqualTo("PARTY_UPDATED")
         assertThat(json.get("materiality").asText()).isEqualTo("MATERIAL")
-        assertThat(json.get("materialFields").map { it.asText() }).containsExactly("legalName")
+        val materialFields: List<String> = json.get("materialFields").asSequence().map { it.asText() }.toList()
+        assertThat(materialFields).containsExactly("legalName")
     }
 
     @Test
