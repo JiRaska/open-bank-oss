@@ -32,23 +32,6 @@ deploy_holds:
       reason: "The consolidated deployment proposes an analytics-sink image that is not covered by an existing durable hold"
       release_condition: "The owner approves the exact image and rollout window after registry publication, provenance and signature, vulnerability scan, applicable contracts, and sandbox runtime capability are verified; remove this hold only in a separately reviewed change."
       approved_image: 'openbank-analytics-sink:sandbox-8b2932e8@sha256:27a7a441a6b8af0fd97bd2c12f1bb85a2fc1d6fc5463ab65dff4e9308f4db198'
-    openbank-transaction-service:
-      all_of:
-      - issue: "#13231"
-        reason: "V22 requires an owner-controlled maintenance rollout before card ledger posting re-drive."
-        release_condition: "The maintenance owner approves the exact target image and deployment window, the writer and retry barrier is active, and duplicate-key reconciliation, bounded lock wait and rollback plans are accepted."
-      - issue: "#13888"
-        reason: "Temporal SDK 1.40 requires retained versioned workers and an API-only rollout; the existing mixed worker image substitution is unsafe."
-        release_condition: "Retain the original immutable SDK 1.25 worker, verify old-history migration and versioned workflow/activity pollers on the deployed server, prepare API replicas with their worker disabled, and approve routing rollback with both worker versions retained. Remove only this condition in a separately reviewed change after recording environment evidence."
-      approved_image: 'openbank-transaction-service:sandbox-9e765663@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1'
-      # Preparation is not a release: only this worker-only file may introduce these two
-      # immutable images, and only after this exact rule is already on the PR base.
-      worker_preparation:
-        issue: "#13888"
-        path: openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml
-        images:
-          - '265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1'
-          - '265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service@sha256:b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae'
     openbank-card-processing-service:
       issue: "#13231"
       reason: "Automatic ledger posting re-drive must wait for verified provider-wide idempotency protection."

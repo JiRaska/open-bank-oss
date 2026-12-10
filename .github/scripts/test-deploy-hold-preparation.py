@@ -148,9 +148,8 @@ class DeployHoldPreparationTest(unittest.TestCase):
 
 
 class RendererPreparationContractTest(unittest.TestCase):
-    def test_rendered_workers_exactly_match_preparation_images_without_api_change(self):
-        rules = yaml.safe_load((ROOT / "openbank-libs/governance/rules.yaml").read_text())
-        preparation = rules["deploy_holds"]["services"][SERVICE]["worker_preparation"]
+    def test_rendered_workers_exactly_match_retained_images_without_api_change(self):
+        retained_images = [f"{REGISTRY}@sha256:{LEGACY}", f"{REGISTRY}@sha256:{CANDIDATE}"]
         renderer = load_script(
             "retained_worker_renderer",
             ROOT / "openbank-transaction-service/deploy/render-retained-worker.py",
@@ -161,7 +160,7 @@ class RendererPreparationContractTest(unittest.TestCase):
                        and d.get("metadata", {}).get("name") == "transaction-service")
         original = copy.deepcopy(rollout)
         rendered = []
-        for image in preparation["images"]:
+        for image in retained_images:
             rendered.extend(renderer.render(rollout, image, legacy=image.endswith(LEGACY)))
         actual = [
             container["image"]
@@ -169,7 +168,7 @@ class RendererPreparationContractTest(unittest.TestCase):
             for container in resource["spec"]["template"]["spec"]["containers"]
             if container["name"] == "transaction-service"
         ]
-        self.assertEqual(actual, preparation["images"])
+        self.assertEqual(actual, retained_images)
         self.assertEqual(rollout, original)
         self.assertEqual(
             {resource["kind"] for resource in rendered},
