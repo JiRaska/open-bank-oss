@@ -50,17 +50,16 @@ class AccountCustomerScopeTest {
     private val edge = caller("openbank-edge", "service-account-openbank-edge")
     private val staff = caller("openbank-admin-ui", "alice")
 
-    private fun resource(useCase: AccountUseCase, who: SecurityIdentity) =
-        AccountResource(
-            useCase,
-            mockk(relaxed = true),
-            mockk(relaxed = true),
-            mockk<AccountRestrictionStandingService>(relaxed = true),
-            Duration.ofMinutes(5),
-        ).also {
-            it.identity = who
-            it.customerContext = CustomerContextResolver(who, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
-        }
+    private fun resource(useCase: AccountUseCase, who: SecurityIdentity) = AccountResource(
+        useCase,
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+        mockk<AccountRestrictionStandingService>(relaxed = true),
+        Duration.ofMinutes(5),
+    ).also {
+        it.identity = who
+        it.customerContext = CustomerContextResolver(who, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
+    }
 
     private fun useCase(): AccountUseCase = mockk(relaxed = true) {
         coEvery { getAccount(any()) } returns mockk<Account>(relaxed = true) {

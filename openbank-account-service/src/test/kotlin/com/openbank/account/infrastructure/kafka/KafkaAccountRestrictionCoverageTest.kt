@@ -5,6 +5,7 @@
 package com.openbank.account.infrastructure.kafka
 
 import com.openbank.account.application.port.out.AccountRestrictionFailureStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.DescribeTopicsResult
@@ -76,6 +77,25 @@ class KafkaAccountRestrictionCoverageTest {
         )
 
         assertThat(coverage.verifiedAt()).isNull()
+    }
+
+    @Test
+    fun `failure store cancellation is propagated`() {
+        val coverage = KafkaAccountRestrictionCoverage(
+            Mockito.mock(Config::class.java),
+            object : AccountRestrictionFailureStore {
+                override suspend fun record(topic: String, partition: Int, offset: Long) = Unit
+                override suspend fun hasFailures(): Boolean = throw CancellationException("cancelled")
+            },
+            Clock.fixed(NOW, ZoneOffset.UTC),
+        )
+
+        val thrown = runBlocking {
+            runCatching { coverage.verifiedAt() }.exceptionOrNull()
+        }
+
+        assertThat(thrown).isInstanceOf(CancellationException::class.java)
+            .hasMessage("cancelled")
     }
 
     private fun coversAllPartitions(

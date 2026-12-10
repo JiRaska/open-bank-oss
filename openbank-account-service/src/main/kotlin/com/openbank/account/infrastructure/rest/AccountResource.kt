@@ -219,28 +219,7 @@ class AccountResource(
     ): Response {
         val account = accountUseCase.getAccount(GetAccountQuery(accountId))
         ownershipRefusal(account.id, customerContext.scope(customerPartyId), account.partyId)?.let { return it }
-        val response = account.toResponse()
-        val restriction = restrictionStandingService.standing(
-            account.id,
-            account.partyId,
-            restrictionFreshness,
-        ).standing
-        val effectiveStanding = when {
-            restriction == null -> AccountStandingResponse(
-                mayDebit = false,
-                mayCredit = false,
-                reason = AccountStandingReason.ACCOUNT_FROZEN,
-                restrictionReason = AccountRestrictionReason.ACCOUNT_RESTRICTION_UNKNOWN,
-            )
-            !restriction.mayDebit -> AccountStandingResponse(
-                mayDebit = false,
-                mayCredit = response.standing.mayCredit && restriction.mayCredit,
-                reason = AccountStandingReason.ACCOUNT_FROZEN,
-                restrictionReason = restriction.reason?.let { AccountRestrictionReason.valueOf(it.name) },
-            )
-            else -> response.standing
-        }
-        return Response.ok(response.copy(standing = effectiveStanding)).build()
+        return Response.ok(account.toRestrictionAwareResponse()).build()
     }
 
     @GET
@@ -254,7 +233,7 @@ class AccountResource(
     ): Response {
         val account = accountUseCase.getAccountByIban(GetAccountByIbanQuery(iban))
         ownershipRefusal(account.id, customerContext.scope(customerPartyId), account.partyId)?.let { return it }
-        return Response.ok(account.toResponse()).build()
+        return Response.ok(account.toRestrictionAwareResponse()).build()
     }
 
     @GET
@@ -272,7 +251,7 @@ class AccountResource(
         // answers 404 without touching the use case, matching the per-account routes.
         if (!customerContext.scope(customerPartyId).permits(partyId)) return accountNotFound()
         val page = accountUseCase.listAccounts(ListAccountsQuery(partyId, limit, cursor))
-        return Response.ok(page.toResponse()).build()
+        return Response.ok(page.toRestrictionAwareResponse()).build()
     }
 
     @GET
@@ -295,7 +274,7 @@ class AccountResource(
         // pagination (hasNextPage, cursor) never derive from another party's accounts.
         val ownParty = (scope as? CustomerScope.Customer)?.partyId
         val page = accountUseCase.searchAccounts(SearchAccountsQuery(q, limit, cursor, ownParty))
-        return Response.ok(page.toResponse()).build()
+        return Response.ok(page.toRestrictionAwareResponse()).build()
     }
 
     // ADR-0143: the fleet-wide "list every billable account" read billing-service's cycle
@@ -312,7 +291,7 @@ class AccountResource(
         @QueryParam("cursor") cursor: String?,
     ): Response {
         val page = accountUseCase.listActiveAccounts(ListActiveAccountsQuery(limit, cursor))
-        return Response.ok(page.toResponse()).build()
+        return Response.ok(page.toRestrictionAwareResponse()).build()
     }
 
     @GET
@@ -534,6 +513,27 @@ class AccountResource(
         return Response.ok(account.toResponse()).build()
     }
 
+    private suspend fun com.openbank.account.domain.model.Account.toRestrictionAwareResponse(): AccountResponse {
+        val restriction = restrictionStandingService.standing(id, partyId, restrictionFreshness).standing
+        val response = toResponse()
+        return response.copy(standing = response.standing.withRestriction(restriction))
+    }
+
+    private suspend fun CursorPage<com.openbank.account.domain.model.Account>.toRestrictionAwareResponse():
+        CursorPage<AccountResponse> {
+        val standings = restrictionStandingService.standings(
+            data.map { it.id to it.partyId },
+            restrictionFreshness,
+        )
+        return CursorPage(
+            data = data.map { account ->
+                val response = account.toResponse()
+                response.copy(standing = response.standing.withRestriction(standings[account.id]?.standing))
+            },
+            pagination = pagination,
+        )
+    }
+
     // Single source of the acting operator's identity for audit/requestedBy: the
     // OIDC `sub` claim (a stable Keycloak user id, UUID). Read from the injected
     // SecurityIdentity's principal — for an OIDC bearer that principal is the
@@ -598,8 +598,22 @@ private fun com.openbank.account.domain.model.Account.toResponse() = AccountResp
     },
 )
 
-private fun CursorPage<com.openbank.account.domain.model.Account>.toResponse() =
-    CursorPage(data = data.map { it.toResponse() }, pagination = pagination)
+private fun AccountStandingResponse.withRestriction(restriction: com.openbank.account.domain.model.AccountStanding?) =
+    when {
+        restriction == null -> AccountStandingResponse(
+            mayDebit = false,
+            mayCredit = false,
+            reason = AccountStandingReason.ACCOUNT_FROZEN,
+            restrictionReason = AccountRestrictionReason.ACCOUNT_RESTRICTION_UNKNOWN,
+        )
+        !restriction.mayDebit -> AccountStandingResponse(
+            mayDebit = false,
+            mayCredit = mayCredit && restriction.mayCredit,
+            reason = AccountStandingReason.ACCOUNT_FROZEN,
+            restrictionReason = restriction.reason?.let { AccountRestrictionReason.valueOf(it.name) },
+        )
+        else -> this
+    }
 
 private fun com.openbank.account.domain.model.CurrencyPocket.toResponse() = PocketResponse(
     id = id,

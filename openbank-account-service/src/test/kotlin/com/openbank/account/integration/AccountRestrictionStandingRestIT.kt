@@ -8,6 +8,7 @@ import com.openbank.account.application.usecase.AccountRestrictionStandingServic
 import com.openbank.account.domain.model.AccountStanding
 import com.openbank.account.domain.model.StandingReason
 import com.openbank.account.domain.model.restriction.AccountRestrictionStanding
+import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.security.Roles
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.quarkus.test.InjectMock
@@ -15,12 +16,16 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mockito
 import java.time.Duration
 import java.time.Instant
@@ -115,6 +120,136 @@ class AccountRestrictionStandingRestIT {
         verifyStandingRead(accountId)
     }
 
+    @ParameterizedTest
+    @EnumSource(value = ReadRoute::class, names = ["ID", "IBAN"])
+    @TestSecurity(user = "service-account-openbank-edge", roles = [Roles.OPERATOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "00000000-0000-0000-0000-0000000000ed"),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        ],
+    )
+    fun `ownership refusal happens before restriction read`(route: ReadRoute) {
+        val account = openAccountFixture()
+
+        val response = given()
+            .accept(ContentType.JSON)
+            .header(CustomerContext.HEADER, UUID.randomUUID().toString())
+            .get(route.path(account))
+            .andReturn()
+
+        assertThat(response.statusCode).isEqualTo(404)
+        Mockito.verifyNoInteractions(standingService)
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReadRoute::class, names = ["ID", "IBAN"])
+    @TestSecurity(user = OPERATOR, roles = [Roles.OPERATOR])
+    fun `restricted standing is composed for every account read route`(route: ReadRoute) {
+        val account = openAccountFixture()
+        stubStanding(account.id, restricted())
+
+        val response = readAccount(route, account)
+
+        assertThat(response.statusCode).isEqualTo(200)
+        assertThat(response.jsonPath().getBoolean("${route.standingPath(account)}.mayDebit")).isFalse()
+        assertThat(response.jsonPath().getBoolean("${route.standingPath(account)}.mayCredit")).isTrue()
+        assertThat(response.jsonPath().getString("${route.standingPath(account)}.reason"))
+            .isEqualTo("ACCOUNT_FROZEN")
+        assertThat(response.jsonPath().getString("${route.standingPath(account)}.restrictionReason"))
+            .isEqualTo("ACCOUNT_RESTRICTED")
+        verifyStandingRead(account.id)
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReadRoute::class, names = ["ID", "IBAN"])
+    @TestSecurity(user = OPERATOR, roles = [Roles.OPERATOR])
+    fun `fresh unrestricted standing preserves the original response`(route: ReadRoute) {
+        val account = openAccountFixture()
+        stubStanding(account.id, unrestricted())
+
+        val response = readAccount(route, account)
+
+        assertThat(response.statusCode).isEqualTo(200)
+        assertThat(response.jsonPath().getBoolean("${route.standingPath(account)}.mayDebit")).isTrue()
+        assertThat(response.jsonPath().getBoolean("${route.standingPath(account)}.mayCredit")).isTrue()
+        assertThat(response.jsonPath().getString("${route.standingPath(account)}.reason")).isNull()
+        assertThat(response.jsonPath().getString("${route.standingPath(account)}.restrictionReason")).isNull()
+        verifyStandingRead(account.id)
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReadRoute::class, names = ["ID", "IBAN"])
+    @TestSecurity(user = OPERATOR, roles = [Roles.OPERATOR])
+    fun `stale standing fails closed for every account read route`(route: ReadRoute) {
+        val account = openAccountFixture()
+        stubStanding(account.id, unknown(Instant.now().minus(Duration.ofMinutes(10))))
+
+        assertUnknown(readAccount(route, account), route, account)
+        verifyStandingRead(account.id)
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReadRoute::class, names = ["ID", "IBAN"])
+    @TestSecurity(user = OPERATOR, roles = [Roles.OPERATOR])
+    fun `projection outage fails closed for every account read route`(route: ReadRoute) {
+        val account = openAccountFixture()
+        stubStanding(account.id, unknown(null))
+
+        assertUnknown(readAccount(route, account), route, account)
+        verifyStandingRead(account.id)
+    }
+
+    private fun assertUnknown(response: io.restassured.response.Response, route: ReadRoute, account: OpenedAccount) {
+        val path = route.standingPath(account)
+        assertThat(response.statusCode).isEqualTo(200)
+        assertThat(response.jsonPath().getBoolean("$path.mayDebit")).isFalse()
+        assertThat(response.jsonPath().getBoolean("$path.mayCredit")).isFalse()
+        assertThat(response.jsonPath().getString("$path.reason")).isEqualTo("ACCOUNT_FROZEN")
+        assertThat(response.jsonPath().getString("$path.restrictionReason")).isEqualTo("ACCOUNT_RESTRICTION_UNKNOWN")
+    }
+
+    private fun readAccount(route: ReadRoute, account: OpenedAccount) = given()
+        .accept(ContentType.JSON)
+        .get(route.path(account))
+        .andReturn()
+
+    private fun ReadRoute.path(account: OpenedAccount): String = when (this) {
+        ReadRoute.ID -> "/api/v1/accounts/${account.id}"
+        ReadRoute.IBAN -> "/api/v1/accounts/iban/${account.iban}"
+        ReadRoute.PARTY -> "/api/v1/accounts?partyId=$partyId"
+        ReadRoute.SEARCH -> "/api/v1/accounts/search?q=${account.iban.take(12)}"
+        ReadRoute.ACTIVE -> "/api/v1/accounts/active"
+    }
+
+    private fun ReadRoute.standingPath(account: OpenedAccount): String = when (this) {
+        ReadRoute.ID, ReadRoute.IBAN -> "standing"
+        ReadRoute.PARTY, ReadRoute.SEARCH, ReadRoute.ACTIVE ->
+            "data.find { it.id == '${account.id}' }.standing"
+    }
+
+    private fun restricted() = AccountRestrictionStanding(
+        standing = AccountStanding(false, true, StandingReason.ACCOUNT_RESTRICTED),
+        activeRestrictionIds = setOf(UUID.randomUUID()),
+        watermark = Instant.now(),
+        fresh = true,
+    )
+
+    private fun unrestricted() = AccountRestrictionStanding(
+        standing = AccountStanding(true, true, null),
+        activeRestrictionIds = emptySet(),
+        watermark = Instant.now(),
+        fresh = true,
+    )
+
+    private fun unknown(watermark: Instant?) = AccountRestrictionStanding(
+        standing = null,
+        activeRestrictionIds = emptySet(),
+        watermark = watermark,
+        fresh = false,
+    )
+
     private fun stubStanding(accountId: String, standing: AccountRestrictionStanding): Unit = runBlocking {
         Mockito.doReturn(standing).`when`(standingService).standing(
             UUID.fromString(accountId),
@@ -136,7 +271,9 @@ class AccountRestrictionStandingRestIT {
         .get("/api/v1/accounts/$accountId")
         .andReturn()
 
-    private fun openAccount(): String = given()
+    private fun openAccount(): String = openAccountFixture().id
+
+    private fun openAccountFixture(): OpenedAccount = given()
         .contentType(ContentType.JSON)
         .header("Idempotency-Key", UUID.randomUUID().toString())
         .body(
@@ -153,7 +290,17 @@ class AccountRestrictionStandingRestIT {
         .statusCode(201)
         .extract()
         .jsonPath()
-        .getString("id")
+        .let { OpenedAccount(it.getString("id"), it.getString("accountNumber")) }
+
+    private data class OpenedAccount(val id: String, val iban: String)
+
+    enum class ReadRoute {
+        ID,
+        IBAN,
+        PARTY,
+        SEARCH,
+        ACTIVE,
+    }
 
     private companion object {
         const val OPERATOR = "00000000-0000-0000-0000-000000000099"

@@ -25,44 +25,56 @@ class AccountRestrictionStandingService(
     private val coverage: AccountRestrictionCoverage,
     private val clock: Clock,
 ) {
+    suspend fun standing(accountId: UUID, partyId: UUID, freshness: Duration): AccountRestrictionStanding =
+        standings(listOf(accountId to partyId), freshness).getValue(accountId)
+
     @Suppress("TooGenericExceptionCaught")
-    suspend fun standing(accountId: UUID, partyId: UUID, freshness: Duration): AccountRestrictionStanding {
+    suspend fun standings(
+        accounts: List<Pair<UUID, UUID>>,
+        freshness: Duration,
+    ): Map<UUID, AccountRestrictionStanding> {
         require(!freshness.isNegative && !freshness.isZero) { "freshness must be positive" }
+        if (accounts.isEmpty()) return emptyMap()
         val verifiedAt = coverage.verifiedAt()
         val fresh = verifiedAt != null && !clock.instant().isAfter(verifiedAt.plus(freshness))
-        val active = try {
-            projection.findForAccount(accountId, partyId)
-                .filter { projected ->
-                    val restriction = projected.restriction
-                    val standingScope = restriction.identity.scope is RestrictionScope.Account ||
-                        restriction.identity.scope is RestrictionScope.Party
-                    restriction.active &&
-                        standingScope &&
-                        (
-                            restriction.disposition == RestrictionDisposition.PENDING ||
-                                restriction.amount == RestrictionAmount.Full
-                            )
-                }
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Exception) {
-            return AccountRestrictionStanding(null, emptySet(), verifiedAt, false)
-        }
-        val standing = when {
-            active.isNotEmpty() -> AccountStanding(
-                mayDebit = false,
-                mayCredit = true,
-                reason = StandingReason.ACCOUNT_RESTRICTED,
+        return accounts.associate { (accountId, partyId) ->
+            val active = try {
+                projection.findForAccount(accountId, partyId)
+                    .filter { projected ->
+                        val restriction = projected.restriction
+                        val standingScope = restriction.identity.scope is RestrictionScope.Account ||
+                            restriction.identity.scope is RestrictionScope.Party
+                        restriction.active &&
+                            standingScope &&
+                            (
+                                restriction.disposition == RestrictionDisposition.PENDING ||
+                                    restriction.amount == RestrictionAmount.Full
+                                )
+                    }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                null
+            }
+            if (active == null) {
+                return@associate accountId to AccountRestrictionStanding(null, emptySet(), verifiedAt, false)
+            }
+            val standing = when {
+                active.isNotEmpty() -> AccountStanding(
+                    mayDebit = false,
+                    mayCredit = true,
+                    reason = StandingReason.ACCOUNT_RESTRICTED,
+                )
+                !fresh -> null
+                else -> AccountStanding(mayDebit = true, mayCredit = true, reason = null)
+            }
+            accountId to AccountRestrictionStanding(
+                standing = standing,
+                activeRestrictionIds = active.mapTo(linkedSetOf()) { it.restriction.restrictionId },
+                watermark = verifiedAt,
+                fresh = fresh,
             )
-            !fresh -> null
-            else -> AccountStanding(mayDebit = true, mayCredit = true, reason = null)
         }
-        return AccountRestrictionStanding(
-            standing = standing,
-            activeRestrictionIds = active.mapTo(linkedSetOf()) { it.restriction.restrictionId },
-            watermark = verifiedAt,
-            fresh = fresh,
-        )
     }
 }
 

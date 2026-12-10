@@ -8,6 +8,7 @@ import com.openbank.account.application.port.out.AccountRestrictionCoverage
 import com.openbank.account.application.port.out.AccountRestrictionFailureStore
 import io.vertx.core.Vertx
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.OffsetSpec
@@ -27,7 +28,7 @@ class KafkaAccountRestrictionCoverage(
     private val clock: Clock,
 ) : AccountRestrictionCoverage {
     override suspend fun verifiedAt(): Instant? {
-        if (runCatching { failures.hasFailures() }.getOrElse { return null }) return null
+        if (hasFailures() != false) return null
         val context = Vertx.currentContext() ?: return null
         val covered = context.executeBlocking(
             Callable {
@@ -42,8 +43,17 @@ class KafkaAccountRestrictionCoverage(
             },
             false,
         ).toCompletionStage().await()
-        if (!covered || runCatching { failures.hasFailures() }.getOrElse { return null }) return null
+        if (!covered || hasFailures() != false) return null
         return clock.instant()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun hasFailures(): Boolean? = try {
+        failures.hasFailures()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        null
     }
 
     private fun connectorConfig(): Map<String, Any> {

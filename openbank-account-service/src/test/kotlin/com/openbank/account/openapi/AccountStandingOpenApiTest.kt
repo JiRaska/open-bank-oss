@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.account.openapi
 
+import com.openbank.account.domain.model.StandingReason
 import com.openbank.account.infrastructure.rest.dto.AccountRestrictionReason
 import com.openbank.account.infrastructure.rest.dto.AccountStandingReason
 import org.assertj.core.api.Assertions.assertThat
@@ -19,7 +20,12 @@ class AccountStandingOpenApiTest {
         val legacy = legacyLine.substringAfter('[').substringBefore(']').split(',').map { it.trim() }
         val restrictions = restrictionLine.substringAfter('[').substringBefore(']').split(',').map { it.trim() }
 
-        assertThat(legacy).containsExactlyInAnyOrderElementsOf(AccountStandingReason.entries.map(Enum<*>::name))
-        assertThat(restrictions).containsExactlyInAnyOrderElementsOf(AccountRestrictionReason.entries.map(Enum<*>::name))
+        val legacyReasons = AccountStandingReason.entries.map(Enum<*>::name)
+        val restrictionReasons = AccountRestrictionReason.entries.map(Enum<*>::name)
+        assertThat(legacy).containsExactlyInAnyOrderElementsOf(legacyReasons)
+        assertThat(restrictions).containsExactlyInAnyOrderElementsOf(restrictionReasons)
+        assertThat(StandingReason.entries.map(Enum<*>::name)).containsExactlyInAnyOrderElementsOf(
+            legacyReasons + restrictionReasons,
+        )
     }
 }

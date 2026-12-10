@@ -41,6 +41,41 @@ class AccountRestrictionStandingServiceTest {
     }
 
     @Test
+    fun `page standing reads coverage once and projects every account`(): Unit = runBlocking {
+        var coverageReads = 0
+        val projectedAccounts = mutableListOf<Pair<UUID, UUID>>()
+        val pageCoverage = object : AccountRestrictionCoverage {
+            override suspend fun verifiedAt(): Instant {
+                coverageReads += 1
+                return now
+            }
+        }
+        val pageProjection = object : AccountRestrictionProjection {
+            override suspend fun project(incoming: AccountRestriction): RevisionOutcome = RevisionOutcome.APPLY
+            override suspend fun findById(restrictionId: UUID): AccountRestriction? = null
+            override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> {
+                projectedAccounts += accountId to partyId
+                return emptyList()
+            }
+
+            override suspend fun watermark(): AccountRestrictionWatermark? = null
+        }
+        val service = AccountRestrictionStandingService(
+            pageProjection,
+            pageCoverage,
+            Clock.fixed(now, ZoneOffset.UTC),
+        )
+        val accounts = listOf(UUID.randomUUID() to UUID.randomUUID(), UUID.randomUUID() to UUID.randomUUID())
+
+        val result = service.standings(accounts, Duration.ofMinutes(5))
+
+        assertThat(coverageReads).isEqualTo(1)
+        assertThat(projectedAccounts).containsExactlyElementsOf(accounts)
+        assertThat(result.keys).containsExactlyInAnyOrderElementsOf(accounts.map { it.first })
+        assertThat(result.values).allMatch { it.standing?.mayDebit == true && it.fresh }
+    }
+
+    @Test
     fun `invalid freshness remains a programming error during projection outage`(): Unit = runBlocking {
         val service = AccountRestrictionStandingService(
             FailingProjection,
