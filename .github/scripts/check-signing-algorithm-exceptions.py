@@ -22,6 +22,9 @@ FAILS on:
     `pending-issuer` is allowed on a code row (a verify-only signer of an issuer's tokens, such as
     McpReadDelegationEvidence) ONLY with reason, owner, issue and a valid review_date, and only when
     the row is not in `d5_scope_files` (D5 signers must be `dual` or `pending-dual`).
+    `symmetric` (HMAC, not a post-quantum risk: Grover halves the strength, HMAC-SHA256 keeps 128 bits)
+    is valid ONLY on a row whose family is HMAC, needs reason (naming the hash), owner and issue, and
+    can never be a D5-scope row.
     `dual` needs `evidence`: the row's own file, or a src/main file in the same module (top-level
     directory), naming ML-DSA in code; evidence from an unrelated module is rejected.
     Token rows are `pending-issuer` by derivation (D7) and need no entry.
@@ -56,6 +59,7 @@ ISSUE_RE = re.compile(r"^#\d+$")
 MAX_REVIEW_MONTHS = 18
 MIN_CODE_SIGNER_ROWS = 20  # floor for the code-signer rows (the gates.yaml floor covers token rows)
 EVIDENCE_RE = re.compile(r"ML[-_]DSA", re.IGNORECASE)
+HASH_RE = re.compile(r"\bSHA[-_]?(?:1|224|256|384|512)\b|\bSHA3[-_]\d+\b", re.IGNORECASE)
 SELF_COUNTERPARTY_RE = re.compile(r"^\s*bank\s*\(\s*self", re.IGNORECASE)
 
 
@@ -158,6 +162,15 @@ def pq_findings(rows: list[dict], root: pathlib.Path, today: datetime.date, min_
             if issue_bad:
                 out.append(f"{status} {rid_} needs an issue ref like '#123'")
             out += _review_date_findings(rid_, status, d.get("review_date"), today)
+        elif status == "symmetric":
+            out += _missing(rid_, status, d, ("reason", "owner"))
+            if issue_bad:
+                out.append(f"symmetric {rid_} needs an issue ref like '#123'")
+            if r["family"] != "HMAC":
+                out.append(f"symmetric {rid_} is only valid on an HMAC row, this one is {r['family']} ({r['algorithm']}) — "
+                           "asymmetric signatures are never symmetric")
+            if not HASH_RE.search(str(d.get("reason") or "")):
+                out.append(f"symmetric {rid_}: the reason must state the hash, e.g. HMAC-SHA256")
         elif status == "classical-exception":
             out += _missing(rid_, status, d, ("counterparty", "reason", "owner", "issue"))
             if SELF_COUNTERPARTY_RE.match(str(d.get("counterparty") or "")):
@@ -223,6 +236,7 @@ def self_test() -> int:
             if fam not in gen.COMPLIANT_FAMILIES and not k.startswith("code-signer:")]
     KP = "openbank-svcsig/src/main/kotlin/p"
     CA, CB, CC = (rid("code-signer", f"{KP}/{n}.kt") for n in "ABC")
+    CR, CP8 = (rid("code-signer", f"{KP}/{n}.kt") for n in ("R", "P8"))
     CX = rid("code-signer", "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java")
     CODE_IDS = [k for k in gen.FIXTURE_EXPECT if k.startswith("code-signer:")]
     TODAY = today_utc()
@@ -233,6 +247,8 @@ def self_test() -> int:
         for i in CODE_IDS:
             if i == CB:
                 lines.append(f"    - {{id: '{i}', pq_status: dual, evidence: {KP}/O.kt, issue: '#2'}}\n")
+            elif i in (CR, CP8):
+                lines.append(f"    - {{id: '{i}', pq_status: symmetric, reason: 'HMAC-SHA256 MAC, symmetric', owner: o, issue: '#2'}}\n")
             elif i == CX:
                 lines.append(f"    - {{id: '{i}', pq_status: pending-issuer, review_date: '{SOON}', reason: r, owner: o, issue: '#2'}}\n")
             elif i == CC:
@@ -379,6 +395,16 @@ def self_test() -> int:
     run("pending-issuer code row without review_date", edit_rules(PI, PI.replace(f"review_date: '{SOON}', ", "")), "is missing review_date")
     run("pending-issuer code row with a past review_date", edit_rules(PI, PI.replace(SOON, "2020-01-01")), "EXPIRED pending-issuer")
     run("D5 scope signer declared pending-issuer", edit_rules(f"{CC}', pq_status: pending-dual", f"{CC}', pq_status: pending-issuer"), "must be dual or pending-dual")
+    # symmetric: only on an HMAC row, never on a D5 file, reason must name the hash
+    SY = f"{CR}', pq_status: symmetric, reason: 'HMAC-SHA256 MAC, symmetric', owner: o, issue: '#2'"
+    run("symmetric on an HMAC row is fine (baseline), without its hash is not", edit_rules(SY, SY.replace("HMAC-SHA256 MAC, symmetric", "just a MAC")), "must state the hash")
+    run("symmetric on an EC row", edit_rules(f"{CA}', pq_status: classical-exception, counterparty: cp, review_date: '{SOON}', reason: r, owner: o, issue: '#2'",
+        f"{CA}', pq_status: symmetric, reason: 'HMAC-SHA256', owner: o, issue: '#2'"), "only valid on an HMAC row")
+    run("symmetric on an unresolved (other) row", edit_rules(f"{CC}', pq_status: pending-dual, review_date: '{SOON}', reason: r, owner: o, issue: '#2'",
+        f"{CC}', pq_status: symmetric, reason: 'HMAC-SHA256', owner: o, issue: '#2'"), "only valid on an HMAC row")
+    run("symmetric without owner", edit_rules(SY, SY.replace("owner: o, ", "")), "is missing owner")
+    # a D5 file can never be symmetric, even when its family IS HMAC (R.kt joins the D5 list)
+    run("symmetric on a D5-scope file", edit_rules("  d5_scope_files:\n", f"  d5_scope_files:\n    - {KP}/R.kt\n"), "must be dual or pending-dual")
     # dual evidence: own file or same module only
     run("dual with its own file as evidence", edit_rules(f"evidence: {KP}/O.kt", f"evidence: {KP}/B.kt"), "never names ML-DSA")  # own file exists but names no ML-DSA
     run("dual with evidence from an unrelated module", edit_rules(f"evidence: {KP}/O.kt", "evidence: openbank-other/src/main/resources/ml.txt"), "another module")

@@ -5855,11 +5855,10 @@ signing_algorithm_exceptions:
   # that cannot sign post-quantum yet. review_date is YYYY-MM-DD, must not be past (UTC) and at most
   # 18 months out. Token rows are `pending-issuer` by derivation and need no entry. Stale entries fail.
   # d5_scope_files = the signers ADR-0403 D5 puts in scope: each must be `dual` or `pending-dual`.
+  # `symmetric` = HMAC only (Grover halves the strength; HMAC-SHA256 keeps 128 bits): valid on an HMAC row,
+  # reason must name the hash, never a D5 file.
   d5_scope_files:
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AnchorSignerProducer.kt"
-    - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/LocalHmacAnchorSigner.kt"
-    - "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/IrSigning.kt"
-    - "openbank-products/src/main/kotlin/com/openbank/products/cli/Obp.kt"
     - "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/AuditAnchorService.kt"
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AwsKmsAnchorSigner.kt"
@@ -6087,7 +6086,7 @@ signing_algorithm_exceptions:
       pq_status: classical-exception
       counterparty: "AP2 protocol (mandate signers)"
       review_date: "2027-06-30"
-      reason: "Verifies AP2 mandates signed by the counterparty's key in the algorithm the protocol names; the bank only verifies."
+      reason: "Computes the mandate digest and delegates signature verification to JcaSignatureVerifier; the counterparty signs in the algorithm AP2 names and the bank only verifies."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAnchorSignerProducer.kt"
@@ -6097,9 +6096,8 @@ signing_algorithm_exceptions:
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FLocalHmacAnchorSigner.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "Local HMAC anchor signer (non-production fallback); follows the ADR-0403 D5 audit-anchor rollout."
+      pq_status: symmetric
+      reason: "HMAC-SHA256 with a symmetric key (non-production anchor fallback); Grover halves the strength, so HMAC-SHA256 keeps 128 bits and there is nothing to dual-sign."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-card-processing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardprocessing%2Finfrastructure%2Fscheme%2FMastercardSignerProducer.kt"
@@ -6110,14 +6108,12 @@ signing_algorithm_exceptions:
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FIrSigning.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "HMAC IR signer, the non-OpenBao variant; follows the ADR-0403 D5 IR-revision rollout of OpenBaoTransitIrSigner."
+      pq_status: symmetric
+      reason: "HmacIrSigner is HMAC-SHA256 with a shared secret (development and tests); Grover halves the strength, so HMAC-SHA256 keeps 128 bits. The asymmetric production signer is OpenBaoTransitIrSigner, in D5."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-products%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproducts%2Fcli%2FObp.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "Product CLI that signs IR revisions through the HMAC IR signer; follows the ADR-0403 D5 IR-revision rollout."
+      pq_status: symmetric
+      reason: "Signs IR revisions only through HmacIrSigner (HMAC-SHA256, offline test secret); it never calls the OpenBao Transit signer, so there is no asymmetric signature to dual-sign."
       owner: platform-security
       issue: "#18533"

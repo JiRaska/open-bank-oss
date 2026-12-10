@@ -701,7 +701,7 @@ def load_exceptions(root: pathlib.Path) -> list[dict]:
     return list(block.get("allowed") or [])
 
 
-PQ_STATUSES = ("dual", "pending-dual", "classical-exception", "pending-issuer")
+PQ_STATUSES = ("dual", "pending-dual", "classical-exception", "pending-issuer", "symmetric")
 CODE_KIND = "code-signer"
 CODE_EXCLUDED_MODULES = {"openbank-libs-testing"}  # test material (throwaway listener certs), not a signer
 # Source roots scanned for in-code signers. The Keycloak extension is not an `openbank-*/src/main`
@@ -775,6 +775,7 @@ _SIGNING_MARKERS = [
     re.compile(r"\borg\.bouncycastle\.crypto\.signers\b|\b(?:Ed25519|Ed448|ECDSA|DSA|RSADigest|PSS|ECNR|ISO9796d2|SM2|GOST3410)\w*Signer\b"),
     re.compile(r"\bcom\.google\.crypto\.tink\b|\bPublicKey(?:Sign|Verify)\b"),   # Tink
     re.compile(r"\bkms\s*\.\s*(?:sign|verify)\s*\("),                              # AWS KMS without a spec
+    re.compile(r"\basymmetricSign\b|\bAsymmetricSign\w*|\bcom\.google\.cloud\.kms\b"),  # GCP Cloud KMS
 ]
 # KMS request types are only a signer when the KMS SDK is imported (a domain `SignRequest` DTO is not).
 _KMS_IMPORT = re.compile(r"\bimport\s+software\.amazon\.awssdk\.services\.kms\b")
@@ -794,6 +795,7 @@ _ALG_TOKENS = [
     re.compile(r"\b(?:JWSAlgorithm|SignatureAlgorithm)\s*\.\s*(\w+)"),
     re.compile(r"\bAlgorithm\s*\.\s*((?:RSA|ECDSA|HMAC)\d+)\s*\("),
     re.compile(r"\b(ECDSA_USING\w+)\b"),
+    re.compile(r"\b(Hmac(?:SHA\d+|MD5))\b|\b(Hmac\w*(?:Signer|Verifier))\b", re.IGNORECASE),  # symmetric: MAC, not a signature scheme
 ]
 
 
@@ -843,8 +845,11 @@ def code_signal(text: str) -> tuple[set[str], bool]:
         marked = True
     for rx in _ALG_TOKENS:
         for m in rx.finditer(text):
-            labels.add(_code_label(m.group(1)))
-            marked = True
+            label = _code_label(next(g for g in m.groups() if g))
+            labels.add(label)
+            # An HMAC mention only LABELS a file some other marker already caught: a MAC is not a
+            # signature scheme, and marking every keyed hash would drown the inventory in non-signers.
+            marked = marked or label != "HMAC"
     return labels, marked
 
 
@@ -865,7 +870,7 @@ def _cheap_hit(raw: str) -> bool:
     if any(k in raw for k in _CHEAP_ANY):
         return True
     low = raw.lower()
-    return (("signature" in low and "getinstance" in low) or ("algorithm" in low and ("rsa" in low or "hmac" in low))
+    return ("asymmetricsign" in low or "hmac" in low or ("signature" in low and "getinstance" in low) or ("algorithm" in low and ("rsa" in low or "hmac" in low))
             or ("kms" in low and ("sign" in low or "verify" in low))
             or ("transit" in low and ("sign" in low or "verify" in low)) or ("exchange" in low and "sign" in low)
             or ("jwt" in low and ("claims" in low or "issuer" in low or "subject" in low)))
@@ -1180,13 +1185,16 @@ quarkus:
     _w(tmp / f"{S}/N.kt", 'val a = "ES256K"\n')
     _w(tmp / f"{S}/O.kt", 'val a = "ML-DSA-87"\n')                      # post-quantum: its own family
     _w(tmp / f"{S}/Q.kt", "val a = JWSAlgorithm.FOOBAR\n")             # a name the scanner cannot place
-    _w(tmp / f"{S}/R.kt", 'val a = "HS256"\n')
+    _w(tmp / f"{S}/R.kt", 'import io.jsonwebtoken.Jwts\nval a = "HS256"\n')
     _w(tmp / f"{S}/P1.kt", "import org.bouncycastle.crypto.signers.Ed25519Signer\nval s = Ed25519Signer()\n")   # BC lightweight
     _w(tmp / f"{S}/P2.kt", "import com.google.crypto.tink.PublicKeySign\nval s: PublicKeySign = h\n")             # Tink
     _w(tmp / f"{S}/P3.kt", "val r = kms.sign(req)\n")                                                              # KMS, no spec
     _w(tmp / f"{S}/P4.kt", "import java.security.PublicKey\nval v = HomeGrownSignatureVerifier(key)\n")          # catch-all
     _w(tmp / f"{S}/P6.kt", "val r = SignRequest(id)\n")                                                             # domain DTO: NOT a hit
     _w(tmp / f"{S}/P7.kt", "import software.amazon.awssdk.services.kms.model.SignRequest\nval r = SignRequest.builder()\n")  # KMS SDK request
+    _w(tmp / f"{S}/P8.kt", 'import javax.crypto.Mac\nval s = AnchorHmacSigner(k)\nval m = Mac.getInstance("HmacSHA256")\n')  # symmetric signer
+    _w(tmp / f"{S}/P10.kt", 'val m = Mac.getInstance("HmacSHA256")\n')                                          # a bare keyed hash: NOT a hit
+    _w(tmp / f"{S}/P9.kt", "val r = client.asymmetricSign(req)\n")                                                # GCP Cloud KMS
     _w(tmp / f"{S}/P5.kt", "val v = HomeGrownSigner(key)\n")                                                       # no crypto import: NOT a hit
     _w(tmp / "openbank-other/src/main/resources/ml.txt", 'val a = "ML-DSA-87"\n')                                  # evidence in another module
     _w(tmp / "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java", 'class X { String a = "ES256"; }\n')
@@ -1291,6 +1299,8 @@ FIXTURE_EXPECT = {
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P3.kt"): ("unresolved", "other", "internal"),
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P4.kt"): ("unresolved", "other", "internal"),
     rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P7.kt"): ("unresolved", "other", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P8.kt"): ("HMAC", "HMAC", "internal"),
+    rid("code-signer", "openbank-svcsig/src/main/kotlin/p/P9.kt"): ("unresolved", "other", "internal"),
     rid("code-signer", "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java"): ("ECDSA", "EC", "internal"),
 }
 
