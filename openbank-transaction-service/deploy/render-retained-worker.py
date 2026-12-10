@@ -63,6 +63,9 @@ def render(source, image, legacy=False):
         # The retained SDK 1.25.1 image still contains the payment-scheme-accepted consumer.
         # ADR-0108 removed that unused rail-settlement path and its ACL; do not revive either.
         values["MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED"] = "false"
+        # Within this retained pair only the candidate owns schema migration. The legacy image
+        # must neither alter nor validate its older history against the newer compatible schema.
+        values["QUARKUS_FLYWAY_MIGRATE_AT_START"] = "false"
     else:
         values.update({
             "OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME": "payment-execution",

@@ -140,6 +140,8 @@ spec:
           value: 'false'
         - name: MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED
           value: 'false'
+        - name: QUARKUS_FLYWAY_MIGRATE_AT_START
+          value: 'false'
         startupProbe:
           tcpSocket:
             port: management
