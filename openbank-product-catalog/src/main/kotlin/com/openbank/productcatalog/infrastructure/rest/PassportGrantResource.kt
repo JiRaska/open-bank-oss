@@ -53,7 +53,9 @@ class PassportGrantResource(
                 .addString(request.packSetDigest).addString(request.evidenceRef).addUUID(maker)
                 .addOffsetDateTime(request.effectiveFrom).addOffsetDateTime(request.effectiveUntil)
                 .addString(homeCountry),
-        ).awaitSuspending()
+        ).awaitSuspending().also {
+            if (it.rowCount() != 1) throw CatalogConflictException("an approved exact-scope country-pack digest is required")
+        }
         return Response.status(Response.Status.CREATED).type(MediaType.APPLICATION_JSON_TYPE)
             .entity(PassportGrantCreated(grant)).build()
     }
@@ -101,7 +103,8 @@ class PassportGrantResource(
             INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
                 channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, effective_from, effective_until,
                 home_country, distribution_arrangement)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DIRECT')
+            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DIRECT'
+            WHERE approved_country_pack_scope($2, $3, $4, $5, $6, $7, $8, $9)
         """.trimIndent()
     }
 }

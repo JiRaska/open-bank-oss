@@ -384,6 +384,14 @@ class PassportGrantReadSimulateContractTest {
             fixture.grantFromHours.toInt(), fixture.grantUntilHours.toInt(),
             fixture.revoked, if (fixture.revoked) UUID.randomUUID() else null, fixture.revoked,
         )
+        db.execute(
+            """
+            INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
+                channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at)
+            VALUES (?, ?, ?, 'SK', ?, ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, CURRENT_TIMESTAMP)
+            """.trimIndent(),
+            grant, bank, establishment, fixture.mode, offeringId, HASH, UUID.randomUUID(), UUID.randomUUID(),
+        )
         fixture.evidenceHours?.let { hours ->
             db.execute(
                 """

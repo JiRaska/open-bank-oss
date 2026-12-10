@@ -562,6 +562,15 @@ class PassportPermitFenceTest {
                 HASH,
                 request.maker,
             )
+            db.execute(
+                """
+                INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
+                    channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, CURRENT_TIMESTAMP)
+                """.trimIndent(),
+                request.grant, request.bank, request.establishment, request.country, request.mode, offering,
+                HASH, request.maker, UUID.randomUUID(),
+            )
             if (approved) {
                 assertEquals(
                     true,

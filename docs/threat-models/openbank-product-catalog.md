@@ -78,6 +78,17 @@ Residual: the dry run does not model an exact-operation replay or a retained com
 (both keyed by an operation id the dry run does not take), and it reads the revision's current
 state even for a past `evaluationTime`.
 
+## Canonical country-pack manifests
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| T14 | A grant names an arbitrary digest or a digest approved for another market scope | `approve_passport_grant` and the permit-insert fence require an approved manifest whose bank, establishment, host, mode, offering, channel, segment and digest all match exactly. | `CountryPackServiceTest`, V24 `approved_country_pack_scope` |
+| T15 | A maker approves their own manifest or an approved snapshot is edited | Manifest approval requires a distinct actor; the V24 trigger rejects every update or deletion after approval. | `CountryPackServiceTest`, V24 `preserve_approved_country_pack` |
+| T16 | Serialization differences or Unicode normalization change the approved bytes | `CanonicalPackHash` uses the platform RFC 8785 implementation, orders pack references explicitly and hashes canonical UTF-8 with SHA-256. An independent Python/hashlib vector pins the result; Unicode is not normalized. | `CountryPackManifestTest` |
+| T17 | A corrupt or historically unreadable snapshot activates a grant | Approval reads fail closed on non-canonical or altered snapshots; SQL activation requires a persisted approved exact-scope row. | `CountryPackServiceTest`, V24 permit fence |
+
+Residual: this task provides no ACTIVE seed, runtime activation or external approval attestation.
+
 ## Residual risk / follow-ups
 - **No subject-evidence writer exists yet.** `admit_passport_account` requires an unexpired row
   in `passport_grant_subject_evidence`, and nothing in this change writes one. In production,

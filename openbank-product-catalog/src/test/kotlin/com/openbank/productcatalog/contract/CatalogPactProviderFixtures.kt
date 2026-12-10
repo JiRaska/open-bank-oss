@@ -353,6 +353,21 @@ class CatalogPactProviderFixtures(
             statement.executeUpdate()
         }
         connection.prepareStatement(
+            "INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id, " +
+                "channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at) " +
+                "VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+        ).use { statement ->
+            statement.setObject(1, PASSPORT_GRANT_ID)
+            statement.setObject(2, PASSPORT_BANK_ID)
+            statement.setObject(3, PASSPORT_ESTABLISHMENT_ID)
+            statement.setObject(4, PASSPORT_OFFERING_ID)
+            statement.setString(5, "c".repeat(64))
+            statement.setObject(6, UUID.fromString("0191c0de-0000-7000-8000-00000000c007"))
+            statement.setObject(7, UUID.fromString("0191c0de-0000-7000-8000-00000000c008"))
+            statement.setObject(8, LOAN_FIXTURE_TIME)
+            statement.executeUpdate()
+        }
+        connection.prepareStatement(
             "INSERT INTO passport_account_permits (id, grant_id, operation, operation_id, party_id, " +
                 "product_revision_id, binding_digest, expires_at, consumed_at) " +
                 "VALUES (?, ?, 'OPEN', ?, ?, ?, ?, ?, ?) ON CONFLICT (operation, operation_id) DO NOTHING",
