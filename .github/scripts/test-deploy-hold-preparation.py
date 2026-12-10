@@ -171,7 +171,24 @@ class RendererPreparationContractTest(unittest.TestCase):
         ]
         self.assertEqual(actual, preparation["images"])
         self.assertEqual(rollout, original)
-        self.assertEqual({resource["kind"] for resource in rendered}, {"Deployment", "NetworkPolicy"})
+        self.assertEqual(
+            {resource["kind"] for resource in rendered},
+            {"ConfigMap", "Deployment", "NetworkPolicy"},
+        )
+
+
+class OriginalApiBootContractTest(unittest.TestCase):
+    def test_legacy_api_does_not_validate_newer_backward_compatible_schema(self):
+        payments = ROOT / "openbank-infra/gitops/components/payments/payments-services.yaml"
+        documents = list(yaml.safe_load_all(payments.read_text()))
+        rollout = next(d for d in documents if d and d.get("kind") == "Rollout"
+                       and d.get("metadata", {}).get("name") == "transaction-service")
+        container = next(c for c in rollout["spec"]["template"]["spec"]["containers"]
+                         if c["name"] == "transaction-service")
+        self.assertIn(":sandbox-9e765663", container["image"])
+        flyway = [entry for entry in container.get("env", [])
+                  if entry.get("name") == "QUARKUS_FLYWAY_MIGRATE_AT_START"]
+        self.assertEqual(flyway, [{"name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "false"}])
 
 
 if __name__ == "__main__":

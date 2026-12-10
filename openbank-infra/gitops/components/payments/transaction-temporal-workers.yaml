@@ -138,8 +138,8 @@ spec:
           value: 'false'
         - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED
           value: 'false'
-        - name: MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED
-          value: 'false'
+        - name: QUARKUS_CONFIG_LOCATIONS
+          value: /mnt/legacy-msg-config/override.properties
         - name: QUARKUS_FLYWAY_MIGRATE_AT_START
           value: 'false'
         startupProbe:
@@ -179,6 +179,9 @@ spec:
           readOnly: true
         - name: kafka-truststore
           mountPath: /mnt/kafka/truststore
+          readOnly: true
+        - name: legacy-msg-override
+          mountPath: /mnt/legacy-msg-config
           readOnly: true
         resources:
           requests:
@@ -276,6 +279,9 @@ spec:
       - name: kafka-truststore
         secret:
           secretName: kafka-cluster-ca-truststore
+      - name: legacy-msg-override
+        configMap:
+          name: transaction-worker-legacy-4098cd84fd6c-msg-override
       terminationGracePeriodSeconds: 60
 ---
 apiVersion: networking.k8s.io/v1
@@ -297,6 +303,20 @@ spec:
     ports:
     - protocol: TCP
       port: 8085
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: transaction-worker-legacy-4098cd84fd6c-msg-override
+  namespace: payments
+  labels:
+    app.kubernetes.io/name: transaction-worker-legacy-4098cd84fd6c
+data:
+  override.properties: 'config_ordinal=500
+
+    mp.messaging.incoming.payment-scheme-accepted.enabled=false
+
+    '
 ---
 apiVersion: apps/v1
 kind: Deployment
