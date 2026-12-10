@@ -69,7 +69,11 @@ workloads directly, or execute a V22/application rollback as a substitute.
    `QUARKUS_FLYWAY_MIGRATE_AT_START=false` only on this legacy worker: within the retained pair only
    the candidate owns startup schema migration, while the retained older image must neither migrate
    nor validate its shorter migration history against the candidate's newer backward-compatible
-   schema. Do not use Flyway repair to hide those newer rows.
+   schema. Do not use Flyway repair to hide those newer rows. The same restart boundary applies to
+   the original mixed API/worker while it retains the SDK 1.25.1 image after V22–V28 have committed:
+   keep `QUARKUS_FLYWAY_MIGRATE_AT_START=false` on that old Rollout until its reviewed replacement.
+   The renderer removes any inherited Flyway override from the candidate, which remains the sole
+   schema-migration owner in the retained pair.
 3. Render a second worker from the new SDK 1.40 image, omitting `--legacy`. Confirm
    its deployment version and both task-queue pollers in Temporal before routing.
    This worker has no API Service, disables scheduled/outbox work and uses the
