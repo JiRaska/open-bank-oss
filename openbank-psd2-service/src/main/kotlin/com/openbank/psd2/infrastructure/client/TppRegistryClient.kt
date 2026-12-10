@@ -22,8 +22,8 @@ import org.eclipse.microprofile.rest.client.inject.RestClient
 import tools.jackson.core.JsonParser
 import tools.jackson.core.JsonToken
 import tools.jackson.databind.DeserializationContext
-import tools.jackson.databind.JsonDeserializer
 import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.ValueDeserializer
 import tools.jackson.databind.annotation.JsonDeserialize
 import java.io.InputStream
 
@@ -32,8 +32,8 @@ import java.io.InputStream
  * maps the string "true" (and 0/1) onto a Kotlin Boolean, which would let a malformed 200 body
  * grant access; here any other token is a decode failure and the guard stays fail-closed (503).
  */
-class StrictBooleanDeserializer : JsonDeserializer<Boolean>() {
-    override fun deserialize(p: JsonParser, ctxt: DeserializationContext): Boolean = when (p.currentToken) {
+class StrictBooleanDeserializer : ValueDeserializer<Boolean>() {
+    override fun deserialize(p: JsonParser, ctxt: DeserializationContext): Boolean = when (p.currentToken()) {
         JsonToken.VALUE_TRUE -> true
         JsonToken.VALUE_FALSE -> false
         else -> ctxt.handleUnexpectedToken(Boolean::class.javaObjectType, p) as Boolean
@@ -111,13 +111,13 @@ class TppAuthorizationGuard @Inject constructor(@RestClient private val client: 
             authorized?.isBoolean == true &&
             !authorized.booleanValue() &&
             roles?.isArray == true &&
-            roles.elements().asSequence().all { it.isTextual } &&
+            roles.asSequence().all { it.isTextual } &&
             (reason == null || reason.isNull || reason.isTextual)
         if (!validShape || responseTppId.asText() != tppId) return null
         return TppAuthorizationResponse(
             tppId = responseTppId.asText(),
             authorized = false,
-            roles = roles.elements().asSequence().map { it.asText() }.toSet(),
+            roles = roles.asSequence().map { it.asText() }.toSet(),
             reason = reason?.takeUnless { it.isNull }?.asText(),
         )
     }
