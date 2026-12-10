@@ -54,12 +54,13 @@ class TransactionOutboxClaimIT {
     }
 
     private fun seedPending(count: Int, aggregateId: UUID? = null): List<OutboxMessage> {
-        val messages = (1..count).map {
+        val base = Instant.parse("2026-01-01T00:00:00Z")
+        val messages = (0 until count).map { i ->
             OutboxMessage(
                 aggregateId = aggregateId ?: Ids.newId(),
                 eventType = "test.event.claim",
-                payload = """{"seq":$it}""",
-                createdAt = Instant.now(),
+                payload = """{"seq":${i + 1}}""",
+                createdAt = base.plusMillis(i.toLong()),
             )
         }
         // TransactionOutboxRepositoryImpl.persistInTransaction is `override suspend fun
@@ -96,8 +97,8 @@ class TransactionOutboxClaimIT {
             .describedAs("no row may be claimed by both concurrent calls")
             .isEmpty()
         assertThat(firstIds + secondIds)
-            .describedAs("every claimed row came from this test's own seed")
-            .isSubsetOf(seededIds)
+            .describedAs("the two claims cover every one of the 50 seeded rows exactly once")
+            .isEqualTo(seededIds)
         assertThat((first + second)).allSatisfy { assertThat(it.entry.status).isEqualTo(OutboxStatus.DISPATCHING) }
     }
 
