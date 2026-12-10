@@ -258,6 +258,13 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                    if isinstance(token, (yaml.AliasToken, yaml.AnchorToken))]
         self.assertEqual(aliases, [])
 
+    def test_owner_activation_preserves_the_separate_outbox_pause(self):
+        runbook = (self.repo / "openbank-transaction-service/src/main/resources/docs" /
+                   "temporal-worker-versioning.en.md").read_text(encoding="utf-8")
+        self.assertNotIn("OPENBANK_OUTBOX_DISPATCH_ENABLED=true", runbook)
+        self.assertIn("exactly one effective `OPENBANK_OUTBOX_DISPATCH_ENABLED=false`", runbook)
+        self.assertIn("separate re-enable PR", runbook)
+
     def test_workers_are_not_api_endpoints_and_rollout_waits_for_owner(self):
         self.assertEqual(len(self.api_services), 2)
         for name, worker in self.workers.items():
