@@ -171,6 +171,53 @@ class ApprovalReceiptsV2Test {
     }
 
     @Test
+    fun `DOWNGRADE - a v2 body re-signed as v1 under the v2 kid is REJECTED, cutover by key`() {
+        // The attacker who can forge ES256 is simulated by owning the ES256 key the kid names.
+        val attacker = ec()
+        val body = json("receipt.json") - "signature" - "mlDsaSignature" - "mlDsaAlg" - "mlDsaKid" + ("v" to 1)
+        val downgraded = body +
+            (
+                "signature" to
+                    ApprovalReceipts.derToJose(
+                        sign("SHA256withECDSA", attacker.private, ApprovalReceipts.signingInput(body)),
+                    )
+                )
+        val keys = keySet(esKey = attacker.public)
+        assertThat(ApprovalReceiptsV2.verify(downgraded, keys)).isFalse()
+        val legacy = keys.first().copy(receiptVersion = null, notAfter = Instant.parse("2027-12-01T00:00:00Z"))
+        assertThat(
+            ApprovalReceiptsV2.verify(downgraded, listOf(legacy), v2CutoverAt = Instant.parse("2027-01-01T00:00:00Z")),
+        )
+            .isFalse()
+        // Control: the same bytes under an unmarked legacy key ending before the cutover verify,
+        // so the guards above are what rejects.
+        val ended = legacy.copy(notAfter = Instant.parse("2026-12-31T00:00:00Z"))
+        assertThat(
+            ApprovalReceiptsV2.verify(downgraded, listOf(ended), v2CutoverAt = Instant.parse("2027-01-01T00:00:00Z")),
+        )
+            .isTrue()
+        assertThat(ApprovalReceiptsV2.verify(downgraded, listOf(legacy))).isTrue()
+        val reusedAttackerKey = keys.first().copy(kid = "legacy-reused", receiptVersion = null)
+        val downgradedUnderLegacyKid = downgraded - "kid" + ("kid" to "legacy-reused")
+        assertThat(
+            ApprovalReceiptsV2.verify(downgradedUnderLegacyKid, listOf(reusedAttackerKey, keys.first())),
+        ).isFalse()
+        val reusedVectorKey = keys.first().copy(kid = "legacy-reused", receiptVersion = null)
+        assertThat(ApprovalReceiptsV2.verify(json("receipt.json"), listOf(reusedVectorKey) + keySet())).isFalse()
+    }
+
+    @Test
+    fun `malformed JCS values return false instead of escaping the Boolean verifier`() {
+        val v2 = json("receipt.json") + ("mcpClientId" to listOf("not-a-jcs-receipt-value"))
+        assertThat(ApprovalReceiptsV2.verify(v2, keySet())).isFalse()
+        assertThat(ApprovalReceiptsV2.verify(v2, esKey(), mlKey())).isFalse()
+        val v1 = mapper.readValue<Map<String, Any>>(
+            File("../openbank-contracts/openbank-delegation-service/receipt-test-vector/receipt.json"),
+        ) + ("mcpClientId" to listOf("not-a-jcs-receipt-value"))
+        assertThat(ApprovalReceiptsV2.verify(v1, keySet(receiptVersion = null))).isFalse()
+    }
+
+    @Test
     fun `a receipt dual-signed with fresh JDK keys verifies, and either key swapped for a stranger's fails`() {
         val statement = ApprovalReceiptStatement(
             receiptId = UUID.fromString("01938a3e-0000-7000-8000-000000000003"),

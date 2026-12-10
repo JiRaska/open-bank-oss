@@ -27,6 +27,7 @@ import java.util.HexFormat
  * Receipt format v2 (ADR-0403 D2/D3; the KDoc of ApprovalReceiptsV2 states the same, verbatim):
  *   * the signed body keeps every v1 field, with `v` = 2, `alg` = "ES256" and `kid` naming a FRESH
  *     ES256 key, and adds `mlDsaAlg` = "ML-DSA-87" and `mlDsaKid` (!= `kid`) naming the ML-DSA key;
+ *     distinct kids MUST NOT carry the same EC public key, because that would bypass the downgrade guard;
  *   * the envelope keeps `signature` and adds `mlDsaSignature`;
  *   * signing input = b"openbank.mcp.proposal.receipt.v2" + b"\x00" + JCS(receipt without
  *     "signature" and without "mlDsaSignature"); BOTH signatures are over these same bytes, and the
@@ -96,21 +97,23 @@ object ApprovalReceiptsV2 {
      * rejected even by someone who can forge ES256. Each key must match the role it is resolved for.
      * Validity windows are the key-set loader's concern.
      */
-    fun verify(receipt: Map<String, Any>, keys: List<ReceiptKey>, v2CutoverAt: Instant? = null): Boolean {
+    fun verify(receipt: Map<String, Any>, keys: List<ReceiptKey>, v2CutoverAt: Instant? = null): Boolean = runCatching {
         val byKid = keys.associateBy { it.kid }
-        if (byKid.size != keys.size) return false
-        val es = byKid[receipt["kid"] as? String] ?: return false
-        if (!es.servesEs256()) return false
-        return when (receipt["v"]) {
+        if (byKid.size != keys.size) return@runCatching false
+        val esIdentities = keys.filter { it.servesEs256() }.map { it.publicKey.encoded.toList() }
+        if (esIdentities.toSet().size != esIdentities.size) return@runCatching false
+        val es = byKid[receipt["kid"] as? String] ?: return@runCatching false
+        if (!es.servesEs256()) return@runCatching false
+        return@runCatching when (receipt["v"]) {
             ApprovalReceipts.VERSION ->
                 v1MaySign(es, keys, v2CutoverAt, receipt["approvedAt"] as? String) && verifyV1(receipt, es.publicKey)
             VERSION -> {
-                val ml = byKid[receipt["mlDsaKid"] as? String] ?: return false
+                val ml = byKid[receipt["mlDsaKid"] as? String] ?: return@runCatching false
                 es.receiptVersion == VERSION && ml.servesMlDsa87() && verify(receipt, es.publicKey, ml.publicKey)
             }
             else -> false
         }
-    }
+    }.getOrDefault(false)
 
     /**
      * The downgrade guard, fail closed. A set holding any receiptVersion-2 key must publish
@@ -141,19 +144,19 @@ object ApprovalReceiptsV2 {
      * false: there is no partial success on this path, because the JDK always has ML-DSA. Key
      * binding (receiptVersion, roles) is the key-set [verify]'s job, not this overload's.
      */
-    fun verify(receipt: Map<String, Any>, es256Key: PublicKey, mlDsa87Key: PublicKey): Boolean {
+    fun verify(receipt: Map<String, Any>, es256Key: PublicKey, mlDsa87Key: PublicKey): Boolean = runCatching {
         val body = receipt - SIGNATURE_FIELD - ML_DSA_SIGNATURE_FIELD
         val esRaw = (receipt[SIGNATURE_FIELD] as? String)?.let(::decode)
         val mlRaw = (receipt[ML_DSA_SIGNATURE_FIELD] as? String)?.let(::decode)
         if (!isV2Body(body) || esRaw?.size != ES256_SIGNATURE_BYTES || mlRaw?.size != ML_DSA_87_SIGNATURE_BYTES) {
-            return false
+            return@runCatching false
         }
         val input = PREFIX + Jcs.canonicalize(body).toByteArray(Charsets.UTF_8)
-        if (input.size > MAX_SIGNING_INPUT_BYTES) return false
+        if (input.size > MAX_SIGNING_INPUT_BYTES) return@runCatching false
         val esJose = receipt[SIGNATURE_FIELD] as String
-        return check("SHA256withECDSA", es256Key, input, ApprovalReceipts.joseToDer(esJose)) &&
+        return@runCatching check("SHA256withECDSA", es256Key, input, ApprovalReceipts.joseToDer(esJose)) &&
             check("ML-DSA", mlDsa87Key, input, mlRaw)
-    }
+    }.getOrDefault(false)
 
     private fun isV2Body(body: Map<String, Any>): Boolean {
         val kid = body["kid"] as? String

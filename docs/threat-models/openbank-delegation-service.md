@@ -299,6 +299,9 @@ markers. Entries recorded before this section adopted fragments follow the block
     `notAfter` is at or before `v2CutoverAt`, with `approvedAt` before it; a set with a v2 key and
     no cutover rejects every v1 receipt (fail closed). Same rule in the Python verifier and the
     Kotlin helper; tests run the downgrade, expect REJECTED, and fail when the guard is removed.
+    Reusing the same EC public key under distinct kids is refused, so renaming a v2 key to a legacy
+    kid cannot bypass that guard. Kotlin verification returns false on malformed JCS rather than
+    throwing through the Boolean decision boundary.
   - *Algorithm confusion:* `alg` and `mlDsaAlg` are pinned, `mlDsaKid` must differ from `kid`,
     each key entry must match the role it is resolved for (an EC entry never serves the ML-DSA
     check and vice versa), and signature and key lengths are fixed.
