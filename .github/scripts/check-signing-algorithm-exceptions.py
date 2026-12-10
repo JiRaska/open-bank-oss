@@ -60,7 +60,7 @@ MAX_REVIEW_MONTHS = 18
 MIN_CODE_SIGNER_ROWS = 20  # floor for the code-signer rows (the gates.yaml floor covers token rows)
 EVIDENCE_RE = re.compile(r"ML[-_]DSA", re.IGNORECASE)
 HASH_RE = re.compile(r"\bSHA[-_]?(?:1|224|256|384|512)\b|\bSHA3[-_]\d+\b", re.IGNORECASE)
-SELF_COUNTERPARTY_RE = re.compile(r"^\s*bank\s*\(\s*self", re.IGNORECASE)
+SELF_COUNTERPARTY_RE = re.compile(r"\b(?:openbank|open-bank)|^\s*bank\s*\(\s*self", re.IGNORECASE)
 
 
 def today_utc() -> datetime.date:
@@ -173,7 +173,7 @@ def pq_findings(rows: list[dict], root: pathlib.Path, today: datetime.date, min_
                 out.append(f"symmetric {rid_}: the reason must state the hash, e.g. HMAC-SHA256")
         elif status == "classical-exception":
             out += _missing(rid_, status, d, ("counterparty", "reason", "owner", "issue"))
-            if SELF_COUNTERPARTY_RE.match(str(d.get("counterparty") or "")):
+            if SELF_COUNTERPARTY_RE.search(str(d.get("counterparty") or "")):
                 out.append(f"classical-exception {rid_}: counterparty {d.get('counterparty')!r} is the bank itself — "
                            "a self-referential exception excuses nothing; use pending-dual with an issue")
             out += _review_date_findings(rid_, status, d.get("review_date"), today)
@@ -381,6 +381,7 @@ def self_test() -> int:
     run("same date, clock one day later", lambda t: None, "EXPIRED", today=datetime.date.fromisoformat(SOON) + datetime.timedelta(days=1))
     run("unknown pq_status", edit_rules("pq_status: dual", "pq_status: quantum-safe"), "unknown pq_status")
     run("self-referential counterparty", edit_rules("counterparty: cp,", "counterparty: 'bank (self)',"), "is the bank itself")
+    run("counterparty naming the bank's own stack", edit_rules("counterparty: cp,", "counterparty: 'OpenBank Keycloak',"), "is the bank itself")
     run("stale code_signers declaration", edit_rules("  code_signers:\n", "  code_signers:\n    - {id: 'code-signer:gone', pq_status: dual}\n"), "STALE code_signers declaration")
     run("duplicate code_signers declaration", edit_rules("  code_signers:\n", f"  code_signers:\n    - {{id: '{CB}', pq_status: dual}}\n"), "duplicate code_signers declaration")
     run("code signer excused via the RSA list", edit_rules("  allowed:\n", f"  allowed:\n    - {{id: '{CB}', reason: r, owner: o, issue: '#1'}}\n"), "excuses nothing")

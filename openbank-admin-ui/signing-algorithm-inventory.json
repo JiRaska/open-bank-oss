@@ -842,11 +842,11 @@
       "implicit": false,
       "family": "EC",
       "exception": null,
-      "pqStatus": "classical-exception",
+      "pqStatus": "pending-issuer",
       "pq": {
-        "counterparty": "OpenBank Keycloak client-assertion/DPoP verification and OpenBao Transit ES256 support",
+        "counterparty": null,
         "reviewDate": "2027-06-30",
-        "reason": "Signs ES256 client assertions and DPoP proofs through OpenBao Transit for OpenBank Keycloak verification; migration requires ML-DSA support in both Transit and the verification endpoints.",
+        "reason": "short-lived client assertion/DPoP to the bank's own Keycloak; waits for Keycloak + OpenBao Transit ML-DSA (ADR-0403 D7)",
         "owner": "platform-security",
         "issue": "#18533",
         "evidence": null

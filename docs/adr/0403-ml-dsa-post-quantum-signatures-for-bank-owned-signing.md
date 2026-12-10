@@ -49,11 +49,12 @@ Measured on `origin/main` (2026-12-10):
   - **Fixed by a counterparty or standard**: Mastercard OAuth signing (scheme), APNs (Apple),
     PAdES seal and PSD2 QSeal (eIDAS qualified certificates), mdoc (ISO 18013-5), SCA device
     assertions and staff/customer passkeys (WebAuthn authenticators), AP2 (protocol), agent
-    SVIDs (SPIFFE), DPoP proofs from external clients, the hosted-bank client assertions and DPoP
-    proofs in `HostedBankTransitProof` (OpenBao Transit ES256 support and OpenBank Keycloak
-    verification), QRlessPay descriptors (ADR-0095; signed by keys on customer phones).
+    SVIDs (SPIFFE), DPoP proofs from external clients, QRlessPay descriptors (ADR-0095; signed by keys on customer phones).
   - **Token issuance**: Keycloak 26.6.3 to 26.8.2 in this tree. None signs tokens with ML-DSA.
     `HostedBankCustody` verifies customer-realm tokens and waits for the bank-owned issuer under D7.
+    The hosted-bank client assertions and DPoP proofs in `HostedBankTransitProof` are short-lived
+    authentication material to the bank's own Keycloak (signed via OpenBao Transit ES256), so they
+    wait for Keycloak and Transit ML-DSA under D7 as well.
 - The receipt verifier is **Python standard library only, by design** (its own docstring: "a
   customer, a proposing client or a dispute handler runs on their own machine"). The standard
   library has no ML-DSA. It is held to its rejection paths by the enforced gate
