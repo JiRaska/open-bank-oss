@@ -54,17 +54,42 @@ class RetainedWorkerTest(unittest.TestCase):
 
     def test_legacy_worker_keeps_unversioned_polling(self):
         resources = renderer.render(self.source, self.image, legacy=True)
-        env = {e["name"]: e for e in resources[0]["spec"]["template"]["spec"]["containers"][0]["env"]}
+        deployment = resources[0]
+        pod = deployment["spec"]["template"]["spec"]
+        env = {e["name"]: e for e in pod["containers"][0]["env"]}
         self.assertEqual(env["OPENBANK_TRANSACTION_WORKER_VERSIONING_ENABLED"]["value"], "false")
         self.assertNotIn("OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID", env)
-        self.assertEqual(env["MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED"]["value"], "false")
+        self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", env)
+        self.assertEqual(env["QUARKUS_CONFIG_LOCATIONS"]["value"],
+                         "/mnt/legacy-msg-config/override.properties")
         self.assertEqual(env["QUARKUS_FLYWAY_MIGRATE_AT_START"]["value"], "false")
+        config_map = self.one_resource(resources, "ConfigMap")
+        self.assertEqual(config_map["metadata"]["name"], deployment["metadata"]["name"] + "-msg-override")
+        self.assertEqual(config_map["data"]["override.properties"],
+                         "config_ordinal=500\n"
+                         "mp.messaging.incoming.payment-scheme-accepted.enabled=false\n")
+        self.assertIn({"name": "legacy-msg-override", "mountPath": "/mnt/legacy-msg-config",
+                       "readOnly": True}, pod["containers"][0]["volumeMounts"])
+        self.assertIn({"name": "legacy-msg-override", "configMap": {
+            "name": deployment["metadata"]["name"] + "-msg-override",
+        }}, pod["volumes"])
+
+    @staticmethod
+    def one_resource(resources, kind):
+        matches = [resource for resource in resources if resource["kind"] == kind]
+        if len(matches) != 1:
+            raise AssertionError(f"expected one {kind}, found {len(matches)}")
+        return matches[0]
 
     def test_candidate_does_not_receive_legacy_runtime_overrides(self):
         resources = renderer.render(self.source, self.image)
-        env = {e["name"]: e for e in resources[0]["spec"]["template"]["spec"]["containers"][0]["env"]}
+        pod = resources[0]["spec"]["template"]["spec"]
+        env = {e["name"]: e for e in pod["containers"][0]["env"]}
         self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", env)
+        self.assertNotIn("QUARKUS_CONFIG_LOCATIONS", env)
         self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", env)
+        self.assertEqual(pod["volumes"], self.source["spec"]["template"]["spec"]["volumes"])
+        self.assertEqual([r["kind"] for r in resources], ["Deployment", "NetworkPolicy"])
 
     def test_different_images_have_separate_retained_deployments(self):
         a = renderer.render(self.source, self.image)[0]
@@ -168,7 +193,12 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                     "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
                 })
                 self.assertGreaterEqual(pod["terminationGracePeriodSeconds"], 60)
-                self.assertEqual(pod["volumes"], api_pod["volumes"])
+                expected_volumes = copy.deepcopy(api_pod["volumes"])
+                if legacy:
+                    expected_volumes.append({"name": "legacy-msg-override", "configMap": {
+                        "name": name + "-msg-override",
+                    }})
+                self.assertEqual(pod["volumes"], expected_volumes)
                 worker_opa = next(c for c in pod["containers"] if c["name"] == "opa")
                 api_opa = copy.deepcopy(next(c for c in api_pod["containers"] if c["name"] == "opa"))
                 api_opa["image"] = (
@@ -188,8 +218,12 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                                  "false" if legacy else "true")
                 if legacy:
                     self.assertNotIn("OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID", values)
+                    self.assertNotIn("MP_MESSAGING_INCOMING_PAYMENT_SCHEME_ACCEPTED_ENABLED", values)
+                    self.assertEqual(values["QUARKUS_CONFIG_LOCATIONS"],
+                                     "/mnt/legacy-msg-config/override.properties")
                     self.assertEqual(values["QUARKUS_FLYWAY_MIGRATE_AT_START"], "false")
                 else:
+                    self.assertNotIn("QUARKUS_CONFIG_LOCATIONS", values)
                     self.assertNotIn("QUARKUS_FLYWAY_MIGRATE_AT_START", values)
                     self.assertEqual(values["OPENBANK_TRANSACTION_WORKER_VERSIONING_DEPLOYMENT_NAME"],
                                      "payment-execution")
