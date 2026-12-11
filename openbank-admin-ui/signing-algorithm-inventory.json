@@ -548,6 +548,28 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceiptsV2.kt",
+      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Fdomain%2Fmodel%2FApprovalReceiptsV2.kt",
+      "kind": "code-signer",
+      "subject": "openbank-delegation-service: ApprovalReceiptsV2.kt",
+      "algorithm": "ECDSA+ML-DSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D3: receipt v2 verifies the ES256 and ML-DSA-87 signatures over the same JCS signing input.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceiptsV2.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt",
       "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt",
       "kind": "code-signer",

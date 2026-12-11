@@ -5046,6 +5046,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*Signature*.kt"
       - "src/main/kotlin/**/receipt/**"   # ADR-0401 approval-receipt signing, key set and signer selection
       - "src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"   # ADR-0401 signing input, JCS, DER/JOSE codec
+      - "src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceiptsV2.kt"   # ADR-0403 dual-signature verification and downgrade guard
       - "src/main/kotlin/**/*Jwt*.kt"
       - "src/main/kotlin/**/*Mtls*.kt"
       - "src/main/kotlin/**/*TransportGuard*.kt"  # ADR-0383 D3: mTLS identity pin for MCP-only routes
@@ -5928,6 +5929,12 @@ signing_algorithm_exceptions:
       pq_status: pending-dual
       review_date: "2027-03-31"
       reason: "ADR-0403 D5: the receipt signing input names its algorithms; moves to v2 with ES256 + ML-DSA-87."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Fdomain%2Fmodel%2FApprovalReceiptsV2.kt"
+      pq_status: dual
+      evidence: "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceiptsV2.kt"
+      reason: "ADR-0403 D3: receipt v2 verifies the ES256 and ML-DSA-87 signatures over the same JCS signing input."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt"
