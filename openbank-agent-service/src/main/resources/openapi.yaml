@@ -8,7 +8,7 @@ openapi: "3.1.0"
 info:
   title: OpenBank Agent Service API (MCP)
 
-  version: "1.20.0"
+  version: "1.21.0"
   description: |
     Model Context Protocol (MCP) 2.0 server exposing OpenBank domain operations as AI-callable tools.
     All requests use JSON-RPC 2.0 over HTTP POST `/mcp`.
@@ -52,6 +52,13 @@ tags:
       HITL approval queue (ADR-0031 D4). Requires an authenticated operator bearer
       (ROLE_OPERATOR, ROLE_ADMIN or ROLE_COMPLIANCE) — not documented as an OpenAPI
       security scheme yet, matching the rest of this spec.
+  - name: redteam-findings
+    description: >-
+      Red-team finding producer (ADR-0404). A confirmed finding is emitted as a PROPOSED
+      `security-finding` proposal onto the HITL approval queue; a human disposes it on
+      `/api/v1/proposals` and the ADR-0404 router files the accepted finding git-native. Emitting
+      never touches the disposition path. Requires an authenticated operator (ROLE_OPERATOR,
+      ROLE_ADMIN or ROLE_COMPLIANCE).
   - name: merge-records
     description: >-
       Recorded human merge (ADR-0031 phase 3): durable evidence of WHO merged an
@@ -397,6 +404,37 @@ paths:
           description: Proposal not found
         "409":
           description: Proposal already decided, or authenticated principal equals the author (segregation of duties)
+
+  /api/v1/redteam-findings:
+    post:
+      tags: [redteam-findings]
+      operationId: emitRedteamFinding
+      summary: Emit a confirmed red-team finding as a security-finding proposal
+      description: |
+        Materialises a confirmed red-team finding (ADR-0404) as a PROPOSED `security-finding`
+        proposal on the HITL approval queue. `exposure` is parsed fail-closed: anything other than
+        `mitigated` is treated as `exploitable` and routed to a private advisory, never a public
+        issue. The response's `routingChannel` reports the resolved channel. This endpoint only
+        proposes; a human disposes on `/api/v1/proposals/{id}/decision`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmitRedteamFindingRequest'
+      responses:
+        "201":
+          description: The PROPOSED security-finding proposal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmitRedteamFindingResponse'
+        "400":
+          description: Malformed finding (blank findingId or title)
+        "401":
+          description: Authentication required
+        "403":
+          description: Authenticated principal lacks an operator role
 
   /api/v1/agent-merge-records/app:
     post:
@@ -965,6 +1003,46 @@ components:
           additionalProperties:
             type: string
           description: Immutable non-secret proposal provenance, including catalog review context hashes where present.
+
+    EmitRedteamFindingRequest:
+      type: object
+      required: [findingId, title, rationale, exposure]
+      properties:
+        findingId:
+          type: string
+          description: Stable id of the confirmed finding (used to link issue/advisory on accept).
+        title:
+          type: string
+        rationale:
+          type: string
+        exposure:
+          type: string
+          description: "mitigated | exploitable. Parsed fail-closed: anything but `mitigated` becomes `exploitable`."
+          enum: [mitigated, exploitable]
+        severity:
+          type: string
+          nullable: true
+          description: "critical | high | medium | low. Unknown or blank defaults to medium."
+          enum: [critical, high, medium, low]
+        reproducingTest:
+          type: string
+          nullable: true
+          description: Evidence of effect (ADR-0253); closure later needs it green on the live system.
+
+    EmitRedteamFindingResponse:
+      type: object
+      required: [proposalId, state, routingChannel]
+      properties:
+        proposalId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [PROPOSED]
+        routingChannel:
+          type: string
+          description: Resolved fail-closed channel the finding routes to on accept.
+          enum: [public_issue, private_advisory]
 
     DecisionRequest:
       type: object
