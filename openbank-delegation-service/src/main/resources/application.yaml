@@ -389,6 +389,10 @@ mp:
       receipt:
         signer: ${DELEGATION_RECEIPT_SIGNER:none}
         kms-key-id: ${DELEGATION_RECEIPT_KMS_KEY_ID:}
+        # ADR-0403 D3 step 2: v1 (ES256) until the operator flips to v2 (ES256 + ML-DSA-87). Flipping
+        # needs a FRESH ES256 key in kms-key-id (published receiptVersion 2) and the ML-DSA-87 key.
+        format: ${DELEGATION_RECEIPT_FORMAT:v1}
+        ml-dsa-kms-key-id: ${DELEGATION_RECEIPT_ML_DSA_KMS_KEY_ID:}
 
 "%test":
   # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode
@@ -438,6 +442,9 @@ openbank:
     # and are counted as stuck(reason=signer_unconfigured). %prod defaults to `none`, never `local`.
     receipt:
       signer: local
+      # ADR-0403 D3 step 2: `v1` = ES256 only; `v2` = ES256 + ML-DSA-87 (a software ML-DSA key
+      # under signer=local, the managed ML_DSA_87 key under signer=kms). Default v1.
+      format: v1
     # Expand/contract rollout: enable only after account-service has replayed approval-group
     # revisions and its operation-snapshot/decision-ledger health checks are green.
     n-of-m-enabled: ${DELEGATION_N_OF_M_ENABLED:false}

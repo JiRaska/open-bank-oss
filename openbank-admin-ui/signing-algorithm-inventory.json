@@ -570,6 +570,50 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt",
+      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FMlDsaReceiptSigners.kt",
+      "kind": "code-signer",
+      "subject": "openbank-delegation-service: MlDsaReceiptSigners.kt",
+      "algorithm": "ML-DSA",
+      "implicit": false,
+      "family": "ML-DSA",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D3 step 2: the ML-DSA-87 half of receipt v2 (KMS ML_DSA_87, ML_DSA_SHAKE_256, RAW); v2 is behind openbank.delegation.receipt.format, default v1 until the operator flips it.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptEnvelopes.kt",
+      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptEnvelopes.kt",
+      "kind": "code-signer",
+      "subject": "openbank-delegation-service: ReceiptEnvelopes.kt",
+      "algorithm": "ECDSA+ML-DSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D3 step 2: builds and self-verifies receipt v2 (ES256 + ML-DSA-87 over one signing input); v2 is behind openbank.delegation.receipt.format, default v1 until the operator flips it.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptEnvelopes.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt",
       "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt",
       "kind": "code-signer",
@@ -578,36 +622,14 @@
       "implicit": false,
       "family": "EC",
       "exception": null,
-      "pqStatus": "pending-dual",
+      "pqStatus": "dual",
       "pq": {
         "counterparty": null,
-        "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5: the receipt signer emits ES256 only until the ML-DSA-87 KMS signer lands.",
+        "reviewDate": "",
+        "reason": "ADR-0403 D3 step 2: the ES256 receipt signer and the format selection that pairs it with the ML-DSA-87 key for v2; default v1 until the operator flips it.",
         "owner": "platform-security",
         "issue": "#18533",
-        "evidence": null
-      }
-    },
-    {
-      "realm": null,
-      "signer": "unknown",
-      "exposure": "internal",
-      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt",
-      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigning.kt",
-      "kind": "code-signer",
-      "subject": "openbank-delegation-service: ReceiptSigning.kt",
-      "algorithm": "ECDSA",
-      "implicit": false,
-      "family": "EC",
-      "exception": null,
-      "pqStatus": "pending-dual",
-      "pq": {
-        "counterparty": null,
-        "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5: the receipt verifier checks ES256 only until the ML-DSA half lands.",
-        "owner": "platform-security",
-        "issue": "#18533",
-        "evidence": null
+        "evidence": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt"
       }
     },
     {

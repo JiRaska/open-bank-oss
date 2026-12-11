@@ -259,6 +259,15 @@ has its own backoff, so there is no outbox table and no dispatcher cutover.
   the key's own public key and cannot be configured. `none`, the production default until a key
   is configured, signs nothing, so receipts stay `PENDING` under reason `signer_unconfigured`.
   Approvals are never blocked by it: the approval only writes the receipt row.
+- **Format v2 (ADR-0403 D3 step 2, V67).** `openbank.delegation.receipt.format` selects `v1`
+  (the default) or `v2`. A v2 receipt adds `mlDsaAlg: ML-DSA-87` and `mlDsaKid` to the signed
+  body, and both signatures cover `openbank.mcp.proposal.receipt.v2`, a `0x00` byte, and the JCS
+  body, at most 4096 bytes. The ML-DSA-87 half is stored raw (base64url) in `ml_dsa_signature`,
+  which stays `NULL` for every v1 receipt. Under `kms`, v2 needs `ml-dsa-kms-key-id`, a managed
+  `ML_DSA_87` key that signs with `ML_DSA_SHAKE_256` and message type `RAW`, never `EXTERNAL_MU`.
+  Its kid is derived from its own public key. Before flipping, point `kms-key-id` at a fresh ES256
+  key that has never signed v1, and publish it with `receiptVersion: 2` and the `v2CutoverAt`.
+  Both halves are verified with the v2 verifier before anything is stored.
 - **Cutover.** Receipts exist from the V62 deploy onward. A proposal approved before V62 has no
   receipt row, and none is created for it retroactively, so "every approval gets a receipt"
   holds for approvals made after the deploy.

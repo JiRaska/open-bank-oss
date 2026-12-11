@@ -74,3 +74,83 @@ class ReceiptSignerProducerTest {
             .isInstanceOf(IllegalStateException::class.java)
     }
 }
+
+class ReceiptFormatSelectionTest {
+    private val producer = ReceiptSignerProducer()
+    private val none = Optional.empty<String>()
+
+    private fun kms(spec: KeySpec, enabled: Boolean = true): KmsClient = mockk {
+        every { describeKey(any<DescribeKeyRequest>()) } returns DescribeKeyResponse.builder()
+            .keyMetadata(
+                KeyMetadata.builder().keySpec(spec).keyUsage(KeyUsageType.SIGN_VERIFY).enabled(enabled).build(),
+            )
+            .build()
+        every { getPublicKey(any<GetPublicKeyRequest>()) } returns GetPublicKeyResponse.builder()
+            .publicKey(SdkBytes.fromByteArray(LocalMlDsaReceiptSigner().publicKeyDer())).build()
+    }
+
+    @Test
+    fun `v1 is the default and needs no ML-DSA key at all`() {
+        assertThat(producer.selectFormat("v1", "kms", Optional.of("alias/es"), none, LaunchMode.NORMAL) { mockk() })
+            .isEqualTo(ReceiptFormat.V1)
+        assertThat(ReceiptFormat.V1.version).isEqualTo(1)
+    }
+
+    @Test
+    fun `v2 under local uses a dev-only software ML-DSA key and refuses production`() {
+        val format = producer.selectFormat("v2", "local", none, none, LaunchMode.TEST) { mockk() }
+        assertThat(format.version).isEqualTo(2)
+        assertThat(format.mlDsa!!.kid).startsWith("local-mldsa-")
+        assertThatThrownBy { producer.selectFormat("v2", "local", none, none, LaunchMode.NORMAL) { mockk() } }
+            .hasMessageContaining("dev/test only")
+    }
+
+    @Test
+    fun `v2 under none waits as signer_unconfigured`() {
+        val format = producer.selectFormat("v2", "none", none, none, LaunchMode.NORMAL) { mockk() }
+        assertThatThrownBy { format.mlDsa!!.sign(byteArrayOf(1)) }.hasMessageContaining("signer_unconfigured")
+    }
+
+    @Test
+    fun `v2 under kms needs its own ML_DSA_87 key, validated at boot`() {
+        val es = Optional.of("alias/es")
+        assertThatThrownBy { producer.selectFormat("v2", "kms", es, none, LaunchMode.NORMAL) { mockk() } }
+            .hasMessageContaining("ml-dsa-kms-key-id")
+        assertThatThrownBy { producer.selectFormat("v2", "kms", es, es, LaunchMode.NORMAL) { mockk() } }
+            .hasMessageContaining("must not be the ES256 key")
+        assertThatThrownBy {
+            producer.selectFormat("v2", "kms", es, Optional.of("alias/ml"), LaunchMode.NORMAL) {
+                kms(KeySpec.ECC_NIST_P256)
+            }
+        }.hasMessageContaining("ML_DSA_87")
+        assertThatThrownBy {
+            producer.selectFormat("v2", "kms", es, Optional.of("alias/ml"), LaunchMode.NORMAL) {
+                kms(KeySpec.ML_DSA_87, enabled = false)
+            }
+        }.hasMessageContaining("disabled")
+        val ok = producer.selectFormat("v2", "kms", es, Optional.of("alias/ml"), LaunchMode.NORMAL) {
+            kms(KeySpec.ML_DSA_87)
+        }
+        assertThat(ok.mlDsa!!.kid).matches("kms-mldsa-[0-9a-f]{16}")
+    }
+
+    @Test
+    fun `the managed ML-DSA signer sends RAW ML_DSA_SHAKE_256, never EXTERNAL_MU`() {
+        val requests = mutableListOf<software.amazon.awssdk.services.kms.model.SignRequest>()
+        val client: KmsClient = mockk {
+            every { sign(capture(requests)) } returns software.amazon.awssdk.services.kms.model.SignResponse.builder()
+                .signature(SdkBytes.fromByteArray(ByteArray(4627))).build()
+        }
+        KmsMlDsaReceiptSigner(client, "alias/ml").sign(byteArrayOf(1, 2, 3))
+        assertThat(requests.single().messageType())
+            .isEqualTo(software.amazon.awssdk.services.kms.model.MessageType.RAW)
+        assertThat(requests.single().signingAlgorithm())
+            .isEqualTo(software.amazon.awssdk.services.kms.model.SigningAlgorithmSpec.ML_DSA_SHAKE_256)
+    }
+
+    @Test
+    fun `an unknown format fails loudly`() {
+        assertThatThrownBy { producer.selectFormat("v3", "local", none, none, LaunchMode.TEST) { mockk() } }
+            .isInstanceOf(IllegalStateException::class.java)
+    }
+}

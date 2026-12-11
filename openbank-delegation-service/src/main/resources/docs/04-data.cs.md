@@ -205,6 +205,14 @@ ani přepnutí dispečera.
   z veřejné části klíče a nastavit ho nelze. `none`, výchozí hodnota pro produkci, dokud klíč není
   nastaven, nepodepisuje nic, takže doklady zůstanou `PENDING` s důvodem `signer_unconfigured`.
   Schvalování tím nikdy není blokováno: schválení jen zapíše řádek dokladu.
+- **Formát v2 (ADR-0403 D3 krok 2, V67).** `openbank.delegation.receipt.format` volí `v1`
+  (výchozí) nebo `v2`. Doklad v2 přidá do podepsaného těla `mlDsaAlg: ML-DSA-87` a `mlDsaKid`
+  a oba podpisy pokrývají `openbank.mcp.proposal.receipt.v2`, bajt `0x00` a tělo v JCS, nejvýše
+  4096 bajtů. Polovina ML-DSA-87 se ukládá surově (base64url) do `ml_dsa_signature`, která je u
+  dokladů v1 `NULL`. S `kms` vyžaduje v2 `ml-dsa-kms-key-id`, spravovaný klíč `ML_DSA_87`
+  podepisující `ML_DSA_SHAKE_256` s typem zprávy `RAW`, nikdy `EXTERNAL_MU`. Před přepnutím
+  nasměrujte `kms-key-id` na nový klíč ES256, který nikdy nepodepsal v1, a zveřejněte ho
+  s `receiptVersion: 2` a `v2CutoverAt`. Obě poloviny se před uložením ověří verifikátorem v2.
 - **Přechod.** Doklady vznikají od nasazení V62. Návrh schválený před V62 doklad nemá a zpětně se
   mu nevytvoří, takže „každé schválení má doklad“ platí pro schválení po nasazení.
 

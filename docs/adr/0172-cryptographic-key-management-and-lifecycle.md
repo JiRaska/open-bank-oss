@@ -42,6 +42,7 @@ secret rotation (ADR-0099).
 | Class | Key | Custody | Rotation |
 |---|---|---|---|
 | **Code signing** | `alias/openbank-cosign-signing` (ECC_NIST_P256) — images + SBOM attestations | AWS KMS, eu-north-1 | **Manual, undefined** |
+| **Approval receipts** | `alias/openbank-delegation-receipt` (ECC_NIST_P256) — v1 approval receipts (ADR-0401); `alias/openbank-delegation-receipt-v2-es256` (ECC_NIST_P256, fresh, `receiptVersion: 2`) and `alias/openbank-delegation-receipt-ml-dsa` (ML_DSA_87, `ML_DSA_SHAKE_256`, RAW only) — v2 dual-signed receipts (ADR-0403) | AWS KMS, OpenTofu; non-exportable, delegation-service pod identity may Sign/Verify/GetPublicKey only | **None automatic** (asymmetric KMS keys do not rotate); rotation = a new key and kid, the old one kept for every receipt's 10-year retention |
 | **Unseal** | `alias/openbank-vault-unseal` — OpenBao auto-unseal | AWS KMS | **None** |
 | **Envelope** | `aws_kms_key.secrets` (EKS etcd), `aws_kms_key.audit` (S3/CloudTrail) | AWS KMS, OpenTofu | Annual, automatic |
 | **DNSSEC** | `aws_kms_key.dnssec` (Route53 KSK) | AWS KMS, OpenTofu | **Disabled** (`enable_key_rotation = false`) |

@@ -6,11 +6,8 @@ package com.openbank.delegation.infrastructure.receipt
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.ReceiptSigner
-import com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException
 import com.openbank.delegation.domain.event.PaymentProposalReceiptSigned
 import com.openbank.delegation.domain.model.ApprovalReceiptStatement
-import com.openbank.delegation.domain.model.ApprovalReceipts
-import com.openbank.delegation.domain.model.Jcs
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
@@ -32,9 +29,6 @@ import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import org.jboss.logging.Logger
-import java.security.KeyFactory
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -94,6 +88,8 @@ class ReceiptSigningService(
     private val signer: ReceiptSigner,
     private val lifecycle: DelegationOutboxRepository,
     private val mapper: ObjectMapper,
+    // ADR-0403 D3 step 2: v1 (ES256) until the operator flips openbank.delegation.receipt.format=v2.
+    private val format: ReceiptFormat,
 ) {
     /** True when this call signed the receipt, false when there was nothing PENDING to sign. */
     suspend fun sign(proposalId: UUID, leaseOwner: UUID? = null): Boolean {
@@ -107,26 +103,21 @@ class ReceiptSigningService(
         }.awaitSuspending().singleOrNull() ?: return false
         val statement = toStatement(proposalId, pending)
         val synthetic = pending[SYNTHETIC_COLUMN] == true
-        // Every signer call can block on the managed key (the kid and public key are fetched from it
-        // once, lazily), so all of them run off the event loop.
-        val (kid, publicKey) = offEventLoop { signer.kid to signer.publicKeyDer() }
-        val body = statement.body(kid)
-        val input = ApprovalReceipts.signingInput(body)
-        val der = offEventLoop { signer.signDer(input) }
-        // Never publish a signature the published key would not verify (a wrong key behind the alias,
-        // a signer fault): the row stays PENDING under its own stuck reason instead.
-        if (!verifies(publicKey, input, der)) {
-            throw ReceiptSignerUnavailableException("signature_mismatch: the signature does not verify under the key")
-        }
-        val signature = ApprovalReceipts.derToJose(der)
+        // Every signer call can block on the managed keys (the kids and public keys are fetched from
+        // them once, lazily), so the whole envelope is built off the event loop. A signature the
+        // published key would not verify is never returned: the row stays PENDING under its own
+        // stuck reason instead (signature_mismatch).
+        val signed = offEventLoop { ReceiptEnvelopes.sign(statement, signer, format.mlDsa) }
+        val kid = signed.kid
         val now = Instant.now()
         return Panache.withTransaction {
             Panache.getSession().flatMap { s ->
                 s.createNativeQuery<Any>(MARK_SIGNED_SQL)
                     .setParameter("kid", kid)
                     // The exact signed bytes (JCS, signature excluded), so a reader can re-verify them.
-                    .setParameter("body", Jcs.canonicalize(body))
-                    .setParameter("signature", signature)
+                    .setParameter("body", signed.body)
+                    .setParameter("signature", signed.signature)
+                    .setParameter("mlDsaSignature", signed.mlDsaSignature)
                     .setParameter("proposal", proposalId)
                     .setParameter("owner", leaseOwner)
                     .executeUpdate()
@@ -157,13 +148,6 @@ class ReceiptSigningService(
                 createdAt = at,
                 synthetic = synthetic,
             )
-        }
-
-    private fun verifies(publicKey: ByteArray, input: ByteArray, der: ByteArray): Boolean =
-        Signature.getInstance(VERIFY_ALG).run {
-            initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(publicKey)))
-            update(input)
-            verify(der)
         }
 
     private suspend fun <T> offEventLoop(block: () -> T): T {
@@ -206,10 +190,10 @@ class ReceiptSigningService(
               AND r.lease_owner IS NOT DISTINCT FROM CAST(:owner AS uuid)
               AND p.status IN ('APPROVED', 'EXECUTED', 'EXECUTION_FAILED')
         """
-        const val VERIFY_ALG = "SHA256withECDSA"
         const val MARK_SIGNED_SQL = """
             UPDATE delegation_approval_receipts
-            SET status = 'SIGNED', kid = :kid, signed_body = :body, signature = :signature, signed_at = now(),
+            SET status = 'SIGNED', kid = :kid, signed_body = :body, signature = :signature,
+                ml_dsa_signature = CAST(:mlDsaSignature AS text), signed_at = now(),
                 lease_owner = NULL, lease_until = NULL, last_error = NULL
             WHERE proposal_id = :proposal AND status = 'PENDING'
               AND lease_owner IS NOT DISTINCT FROM CAST(:owner AS uuid)
