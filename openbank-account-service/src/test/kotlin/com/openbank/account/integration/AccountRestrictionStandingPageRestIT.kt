@@ -26,6 +26,7 @@ import io.restassured.http.ContentType
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mockito
@@ -60,10 +61,7 @@ class AccountRestrictionStandingPageRestIT {
         val accountId = account.id
         val now = Instant.now()
         stubCoverage(now)
-        runBlocking {
-            Mockito.doReturn(listOf(activeRestriction(accountId, now)))
-                .`when`(projection).findForAccount(accountId, partyId)
-        }
+        stubProjection(accountId, listOf(activeRestriction(accountId, now)))
 
         val standing = readStanding(route, account)
 
@@ -81,10 +79,7 @@ class AccountRestrictionStandingPageRestIT {
         val account = openAccount()
         val accountId = account.id
         stubCoverage(Instant.now())
-        runBlocking {
-            Mockito.doReturn(emptyList<AccountRestriction>())
-                .`when`(projection).findForAccount(accountId, partyId)
-        }
+        stubProjection(accountId, emptyList())
 
         val standing = readStanding(route, account)
 
@@ -102,10 +97,7 @@ class AccountRestrictionStandingPageRestIT {
         val account = openAccount()
         val accountId = account.id
         stubCoverage(Instant.now().minusSeconds(600))
-        runBlocking {
-            Mockito.doReturn(emptyList<AccountRestriction>())
-                .`when`(projection).findForAccount(accountId, partyId)
-        }
+        stubProjection(accountId, emptyList())
 
         assertUnknown(readStanding(route, account))
         verifyRestrictionRead(accountId)
@@ -120,11 +112,100 @@ class AccountRestrictionStandingPageRestIT {
         stubCoverage(Instant.now())
         runBlocking {
             Mockito.doThrow(ProjectionUnavailable("projection unavailable"))
-                .`when`(projection).findForAccount(accountId, partyId)
+                .`when`(projection).findForAccounts(Mockito.anyList())
         }
 
         assertUnknown(readStanding(route, account))
         verifyRestrictionRead(accountId)
+    }
+
+    @Test
+    @TestSecurity(user = OPERATOR, roles = [Roles.OPERATOR])
+    fun `mixed page preserves per-account standing and cursor pagination`() {
+        val opened = listOf(openAccount(), openAccount(), openAccount(), openAccount())
+        val orderedIds = given()
+            .accept(ContentType.JSON)
+            .queryParam("partyId", partyId)
+            .queryParam("limit", 4)
+            .get("/api/v1/accounts")
+            .then()
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+            .getList<String>("data.id")
+        val openedById = opened.associateBy { it.id.toString() }
+        val restricted = openedById.getValue(orderedIds[0])
+        val unrestricted = openedById.getValue(orderedIds[1])
+        val unknown = openedById.getValue(orderedIds[2])
+        val secondPageAccount = openedById.getValue(orderedIds[3])
+        resetRestrictionPorts()
+        val now = Instant.now()
+        val firstBatch = listOf(restricted, unrestricted, unknown).map { it.id to partyId }
+        val secondBatch = listOf(secondPageAccount.id to partyId)
+        stubCoverage(now)
+        runBlocking {
+            Mockito.doReturn(
+                mapOf(
+                    restricted.id to listOf(activeRestriction(restricted.id, now)),
+                    unrestricted.id to emptyList(),
+                ),
+            ).`when`(projection).findForAccounts(firstBatch)
+            Mockito.doReturn(mapOf(secondPageAccount.id to emptyList<AccountRestriction>()))
+                .`when`(projection).findForAccounts(secondBatch)
+        }
+
+        val firstPage = given()
+            .accept(ContentType.JSON)
+            .queryParam("partyId", partyId)
+            .queryParam("limit", 3)
+            .get("/api/v1/accounts")
+            .then()
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+        val standings = firstPage.getMap<String, Map<String, Any?>>(
+            "data.collectEntries { [(it.id): it.standing] }",
+        )
+
+        assertThat(standings.getValue(restricted.id.toString())["mayDebit"]).isEqualTo(false)
+        assertThat(standings.getValue(restricted.id.toString())["restrictionReason"]).isEqualTo("ACCOUNT_RESTRICTED")
+        assertThat(standings.getValue(unrestricted.id.toString())["mayDebit"]).isEqualTo(true)
+        assertThat(standings.getValue(unrestricted.id.toString())["restrictionReason"]).isNull()
+        assertUnknown(standings.getValue(unknown.id.toString()))
+        assertThat(firstPage.getBoolean("pagination.hasNextPage")).isTrue()
+        val cursor = firstPage.getString("pagination.nextCursor")
+        assertThat(cursor).isNotBlank()
+
+        val secondPage = given()
+            .accept(ContentType.JSON)
+            .queryParam("partyId", partyId)
+            .queryParam("limit", 3)
+            .queryParam("cursor", cursor)
+            .get("/api/v1/accounts")
+            .then()
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+
+        assertThat(secondPage.getList<String>("data.id")).containsExactly(secondPageAccount.id.toString())
+        assertThat(secondPage.getBoolean("pagination.hasNextPage")).isFalse()
+        assertThat(secondPage.getString("pagination.nextCursor")).isNull()
+        assertThat(secondPage.getBoolean("data[0].standing.mayDebit")).isTrue()
+        runBlocking {
+            Mockito.verify(coverage, Mockito.times(2)).verifiedAt()
+            Mockito.verify(projection).findForAccounts(firstBatch)
+            Mockito.verify(projection).findForAccounts(secondBatch)
+            Mockito.verifyNoMoreInteractions(projection)
+        }
+    }
+
+    private fun stubProjection(accountId: UUID, restrictions: List<AccountRestriction>): Unit = runBlocking {
+        Mockito.doAnswer { invocation ->
+            val accounts = invocation.getArgument<List<Pair<UUID, UUID>>>(0)
+            accounts.associate { (requestedId, _) ->
+                requestedId to if (requestedId == accountId) restrictions else emptyList()
+            }
+        }.`when`(projection).findForAccounts(Mockito.anyList())
     }
 
     private fun stubCoverage(watermark: Instant): Unit = runBlocking {
@@ -133,7 +214,16 @@ class AccountRestrictionStandingPageRestIT {
 
     private fun verifyRestrictionRead(accountId: UUID): Unit = runBlocking {
         Mockito.verify(coverage).verifiedAt()
-        Mockito.verify(projection).findForAccount(accountId, partyId)
+        Mockito.verify(projection).findForAccounts(
+            Mockito.argThat<List<Pair<UUID, UUID>>> { accounts ->
+                accounts.any { it.first == accountId }
+            } ?: emptyList(),
+        )
+        assertThat(
+            Mockito.mockingDetails(projection).invocations.none { invocation ->
+                invocation.method.name == "findForAccount"
+            },
+        ).isTrue()
     }
 
     private fun readStanding(route: ReadRoute, account: OpenedAccount) = given()
@@ -141,6 +231,7 @@ class AccountRestrictionStandingPageRestIT {
         .get(route.path(account))
         .then()
         .statusCode(200)
+        .header("Cache-Control", "no-store")
         .extract()
         .jsonPath()
         .getMap<String, Any?>("data.find { it.id == '${account.id}' }.standing")

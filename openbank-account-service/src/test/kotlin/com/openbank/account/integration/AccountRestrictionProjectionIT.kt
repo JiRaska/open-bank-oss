@@ -256,6 +256,34 @@ class AccountRestrictionProjectionIT {
         assertThat(standing().standing).isNull()
     }
 
+    @Test
+    fun `batch read maps account and party restrictions and retains empty accounts`() {
+        val otherAccount = UUID.randomUUID()
+        val emptyAccount = UUID.randomUUID()
+        val emptyParty = UUID.randomUUID()
+        val accountRestriction = UUID.randomUUID()
+        val partyRestriction = UUID.randomUUID()
+        consume(snapshot(restrictionId = accountRestriction))
+        consume(snapshot(restrictionId = partyRestriction, scopeType = "PARTY", scopeId = partyId))
+
+        val result = onEventLoop {
+            projection.findForAccounts(
+                listOf(
+                    accountId to partyId,
+                    otherAccount to partyId,
+                    emptyAccount to emptyParty,
+                ),
+            )
+        }
+
+        assertThat(result.keys).containsExactlyInAnyOrder(accountId, otherAccount, emptyAccount)
+        assertThat(result.getValue(accountId).map { it.restriction.restrictionId })
+            .containsExactlyInAnyOrder(accountRestriction, partyRestriction)
+        assertThat(result.getValue(otherAccount).map { it.restriction.restrictionId })
+            .containsExactly(partyRestriction)
+        assertThat(result.getValue(emptyAccount)).isEmpty()
+    }
+
     private fun consume(event: String): RevisionOutcome? = try {
         onEventLoop { consumer.consume(event) }.also {
             if (!coverageBlocked) {

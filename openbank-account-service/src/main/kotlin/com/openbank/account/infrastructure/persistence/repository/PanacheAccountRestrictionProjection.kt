@@ -10,6 +10,7 @@ import com.openbank.account.domain.model.restriction.AccountRestriction
 import com.openbank.account.domain.model.restriction.AccountRestrictionWatermark
 import com.openbank.account.infrastructure.persistence.entity.AccountRestrictionEntity
 import com.openbank.account.infrastructure.persistence.entity.AccountRestrictionWatermarkEntity
+import com.openbank.libs.restriction.RestrictionScope
 import com.openbank.libs.restriction.RevisionGuard
 import com.openbank.libs.restriction.RevisionOutcome
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -64,6 +65,33 @@ class PanacheAccountRestrictionProjection : AccountRestrictionProjection {
                 ).setParameter("accountId", accountId).setParameter("partyId", partyId).resultList
             }
         }.awaitSuspending().map(AccountRestrictionEntity::toDomain)
+
+    override suspend fun findForAccounts(accounts: List<Pair<UUID, UUID>>): Map<UUID, List<AccountRestriction>> {
+        if (accounts.isEmpty()) return emptyMap()
+        val accountIds = accounts.mapTo(linkedSetOf()) { it.first }
+        val partyIds = accounts.mapTo(linkedSetOf()) { it.second }
+        val projected = Panache.withSession {
+            Panache.getSession().flatMap { session ->
+                session.createQuery(
+                    "FROM AccountRestrictionEntity WHERE " +
+                        "((scopeType = 'ACCOUNT' or scopeType = 'POCKET') and scopeId in :accountIds) or " +
+                        "(scopeType = 'PARTY' and scopeId in :partyIds)",
+                    AccountRestrictionEntity::class.java,
+                ).setParameter("accountIds", accountIds).setParameter("partyIds", partyIds).resultList
+            }
+        }.awaitSuspending().map(AccountRestrictionEntity::toDomain)
+        val grouped = accounts.associate { it.first to mutableListOf<AccountRestriction>() }
+        projected.forEach { restriction ->
+            when (val scope = restriction.restriction.identity.scope) {
+                is RestrictionScope.Account -> grouped[scope.accountId]?.add(restriction)
+                is RestrictionScope.Pocket -> grouped[scope.accountId]?.add(restriction)
+                is RestrictionScope.Party -> accounts.forEach { (accountId, partyId) ->
+                    if (partyId == scope.partyId) grouped.getValue(accountId).add(restriction)
+                }
+            }
+        }
+        return grouped
+    }
 
     override suspend fun watermark(): AccountRestrictionWatermark? = Panache.withSession {
         Panache.getSession().flatMap { session ->

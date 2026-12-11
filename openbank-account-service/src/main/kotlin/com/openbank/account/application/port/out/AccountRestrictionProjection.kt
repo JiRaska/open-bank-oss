@@ -18,5 +18,8 @@ interface AccountRestrictionProjection {
     /** Includes tombstones and pocket terms; the reader decides which affect account standing. */
     suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction>
 
+    /** Reads one account page in a single query; every requested account has a map entry. */
+    suspend fun findForAccounts(accounts: List<Pair<UUID, UUID>>): Map<UUID, List<AccountRestriction>>
+
     suspend fun watermark(): AccountRestrictionWatermark?
 }

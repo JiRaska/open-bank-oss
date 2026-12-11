@@ -37,24 +37,24 @@ class AccountRestrictionStandingService(
         if (accounts.isEmpty()) return emptyMap()
         val verifiedAt = coverage.verifiedAt()
         val fresh = verifiedAt != null && !clock.instant().isAfter(verifiedAt.plus(freshness))
-        return accounts.associate { (accountId, partyId) ->
-            val active = try {
-                projection.findForAccount(accountId, partyId)
-                    .filter { projected ->
-                        val restriction = projected.restriction
-                        val standingScope = restriction.identity.scope is RestrictionScope.Account ||
-                            restriction.identity.scope is RestrictionScope.Party
-                        restriction.active &&
-                            standingScope &&
-                            (
-                                restriction.disposition == RestrictionDisposition.PENDING ||
-                                    restriction.amount == RestrictionAmount.Full
-                                )
-                    }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                null
+        val projected = try {
+            projection.findForAccounts(accounts)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            null
+        }
+        return accounts.associate { (accountId, _) ->
+            val active = projected?.get(accountId)?.filter { projectedRestriction ->
+                val restriction = projectedRestriction.restriction
+                val standingScope = restriction.identity.scope is RestrictionScope.Account ||
+                    restriction.identity.scope is RestrictionScope.Party
+                restriction.active &&
+                    standingScope &&
+                    (
+                        restriction.disposition == RestrictionDisposition.PENDING ||
+                            restriction.amount == RestrictionAmount.Full
+                        )
             }
             if (active == null) {
                 return@associate accountId to AccountRestrictionStanding(null, emptySet(), verifiedAt, false)

@@ -153,6 +153,7 @@ class AccountRestrictionStandingRestIT {
         val response = readAccount(route, account)
 
         assertThat(response.statusCode).isEqualTo(200)
+        assertThat(response.header("Cache-Control")).isEqualTo("no-store")
         assertThat(response.jsonPath().getBoolean("${route.standingPath(account)}.mayDebit")).isFalse()
         assertThat(response.jsonPath().getBoolean("${route.standingPath(account)}.mayCredit")).isTrue()
         assertThat(response.jsonPath().getString("${route.standingPath(account)}.reason"))
@@ -214,6 +215,7 @@ class AccountRestrictionStandingRestIT {
         .accept(ContentType.JSON)
         .get(route.path(account))
         .andReturn()
+        .also { assertThat(it.header("Cache-Control")).isEqualTo("no-store") }
 
     private fun ReadRoute.path(account: OpenedAccount): String = when (this) {
         ReadRoute.ID -> "/api/v1/accounts/${account.id}"
