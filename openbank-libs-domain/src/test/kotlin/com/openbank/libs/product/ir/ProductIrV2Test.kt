@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.libs.product.ir
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.networknt.schema.JsonSchemaFactory
+import com.networknt.schema.SpecVersion
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+
+/**
+ * IR v2 (#14210): capitalisation rounding mode, final residue write-off, bounded scheduled fee —
+ * and the other half of the contract, that none of it reaches a v1 revision.
+ */
+class ProductIrV2Test {
+
+    private val interpreter = IrFixtures.interpreter
+    private val clock = IrFixtures.clock
+    private val savingsV2Json = IrFixtures.resource("savings-v2.json")
+    private val termV2Json = IrFixtures.resource("term-deposit-v2.json")
+    private val savingsV2 = ProductIrParser.parse(savingsV2Json)
+    private val termV2 = ProductIrParser.parse(termV2Json)
+
+    private fun posts(i: List<Instruction>) = i.filterIsInstance<Instruction.Post>()
+
+    private fun accruedAfter(state: ProductState, out: List<Instruction>) =
+        ProductStateTransition.apply(state, out, IrFixtures.day).accruedInterest
+
+    // --- version lifecycle -----------------------------------------------------------------------
+
+    @Test
+    fun `both irVersions are supported and a third is not`() {
+        assertThat(IrVersion.SUPPORTED).containsExactlyInAnyOrder(IrVersion.V1, IrVersion.V2)
+        val v3 = savingsV2Json.replace("\"irVersion\": 2", "\"irVersion\": 3")
+        assertThatThrownBy { ProductIrParser.parse(v3) }
+            .isInstanceOf(ProductIrValidationException::class.java)
+            .hasMessageContaining("unsupported irVersion 3")
+    }
+
+    @Test
+    fun `a v1 document may not carry any v2 key`() {
+        val v1 = IrFixtures.savingsJson
+        val withCapRounding = v1.replace(
+            "\"postingRounding\": \"LEDGER_POSTING\",",
+            "\"postingRounding\": \"LEDGER_POSTING\", \"capitalisationRounding\": \"DOWN\",",
+        )
+        val withResidue = v1.replace(
+            "\"postingRounding\": \"LEDGER_POSTING\",",
+            "\"postingRounding\": \"LEDGER_POSTING\", \"finalResidue\": \"WRITE_OFF\",",
+        )
+        val withFloor = v1.replace(
+            "\"accountingClass\": \"FEE_INCOME\",",
+            "\"accountingClass\": \"FEE_INCOME\", \"floor\": \"0\",",
+        )
+        val cases = listOf(
+            withCapRounding to "capitalisationRounding",
+            withResidue to "finalResidue",
+            withFloor to "floor",
+        )
+        for ((doc, key) in cases) {
+            assertThat(doc).isNotEqualTo(v1)
+            assertThatThrownBy { ProductIrParser.parse(doc) }.hasMessageContaining("$key: unknown key")
+        }
+    }
+
+    @Test
+    fun `a v1 canonical form names no v2 key, and a v1 model holding a v2 value cannot be hashed`() {
+        val canonical = ProductIrCanonical.canonicalJson(IrFixtures.savings())
+        assertThat(canonical).doesNotContain("capitalisationRounding", "finalResidue", "\"floor\"")
+        val v1 = IrFixtures.savings()
+        val smuggled = v1.copy(interest = v1.interest!!.copy(finalResidue = FinalResidue.WRITE_OFF))
+        assertThatThrownBy { ProductIrCanonical.canonicalJson(smuggled) }.hasMessageContaining("need irVersion 2")
+        val floored = IrFixtures.savings().let { it.copy(fees = it.fees.map { f -> f.copy(floor = BigDecimal.ZERO) }) }
+        assertThatThrownBy { ProductIrCanonical.canonicalJson(floored) }.hasMessageContaining("needs irVersion 2")
+    }
+
+    @Test
+    fun `v2 canonical form writes the defaults, so an absent key and its default are one revision`() {
+        val explicit = ProductIrParser.parse(termV2Json.replace("\"capitalisationRounding\": \"HALF_UP\",", ""))
+        assertThat(explicit.revisionHash).isEqualTo(termV2.revisionHash)
+        val canonical = ProductIrCanonical.canonicalJson(termV2)
+        assertThat(canonical).contains("\"capitalisationRounding\":\"HALF_UP\"", "\"finalResidue\":\"WRITE_OFF\"")
+        assertThat(ProductIrParser.parse(canonical).revisionHash).isEqualTo(termV2.revisionHash)
+        // Authoring scale does not matter: floor 0.00 and 0 are one revision.
+        assertThat(ProductIrParser.parse(savingsV2Json.replace("\"floor\": \"0.00\"", "\"floor\": 0")).revisionHash)
+            .isEqualTo(savingsV2.revisionHash)
+    }
+
+    @Test
+    fun `v2 golden revision hashes are pinned`() {
+        assertThat(savingsV2.revisionHash).isEqualTo(SAVINGS_V2_HASH)
+        assertThat(termV2.revisionHash).isEqualTo(TERM_DEPOSIT_V2_HASH)
+    }
+
+    @Test
+    fun `the v2 schema and the parser agree on the v2 fixtures and on the v2 rejections`() {
+        val mapper = ObjectMapper()
+        val v2Schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
+            .getSchema(checkNotNull(javaClass.getResourceAsStream("/product-ir/v2.schema.json")))
+        val v1Schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
+            .getSchema(checkNotNull(javaClass.getResourceAsStream("/product-ir/v1.schema.json")))
+        for (doc in listOf(savingsV2Json, termV2Json)) {
+            assertThat(v2Schema.validate(mapper.readTree(doc))).isEmpty()
+            assertThat(v1Schema.validate(mapper.readTree(doc))).isNotEmpty()
+        }
+        val defects = listOf(
+            savingsV2Json.replace("\"DOWN\"", "\"HALF_EVEN\""),
+            savingsV2Json.replace("\"WRITE_OFF\"", "\"SWEEP\""),
+            savingsV2Json.replace("\"floor\": \"0.00\"", "\"floor\": \"0.00001\""),
+        )
+        for (d in defects) {
+            assertThat(d).isNotEqualTo(savingsV2Json)
+            assertThat(v2Schema.validate(mapper.readTree(d))).isNotEmpty()
+            assertThat(runCatching { ProductIrParser.parse(d) }.isFailure).isTrue()
+        }
+        assertThatThrownBy { ProductIrParser.parse(savingsV2Json.replace("\"floor\": \"0.00\"", "\"floor\": \"-1\"")) }
+            .hasMessageContaining("floor: must not be negative")
+    }
+
+    // --- capitalisation rounding -----------------------------------------------------------------
+
+    @Test
+    fun `DOWN capitalises whole accrued cents only and carries a non-negative remainder`() {
+        val state = IrFixtures.state(accrued = "12.345678")
+        val out = interpreter.evaluate(savingsV2, state, ProductEvent(Hook.SCHEDULED, tag = "CAPITALISATION"), clock)
+        assertThat(posts(out).single().lines.first().amount).isEqualByComparingTo("12.34")
+        assertThat(accruedAfter(state, out)).isEqualByComparingTo("0.005678")
+
+        // The same accrual under HALF_UP (v1 behaviour) posts the cent that has not accrued yet.
+        val halfUp = savingsV2.copy(
+            interest = savingsV2.interest!!.copy(capitalisationRounding = CapitalisationRounding.HALF_UP),
+        )
+        val outHalfUp = interpreter.evaluate(halfUp, state, ProductEvent(Hook.SCHEDULED, tag = "CAPITALISATION"), clock)
+        assertThat(posts(outHalfUp).single().lines.first().amount).isEqualByComparingTo("12.35")
+        assertThat(accruedAfter(state, outHalfUp)).isEqualByComparingTo("-0.004322")
+    }
+
+    @Test
+    fun `a periodic capitalisation is not final, so it never writes off`() {
+        val state = IrFixtures.state(accrued = "0.004")
+        val out = interpreter.evaluate(savingsV2, state, ProductEvent(Hook.SCHEDULED, tag = "CAPITALISATION"), clock)
+        assertThat(out).isEmpty()
+    }
+
+    // --- final residue ---------------------------------------------------------------------------
+
+    @Test
+    fun `onClose capitalisation writes off a positive residue so accrued ends at exactly zero`() {
+        val state = IrFixtures.state(accrued = "12.345678")
+        val out = interpreter.evaluate(savingsV2, state, ProductEvent(Hook.ON_CLOSE), clock)
+        assertThat(posts(out).map { it.narrative })
+            .containsExactly("interest capitalisation", "interest residue write-off")
+        val writeOff = posts(out)[1]
+        assertThat(writeOff.ruleId).isEqualTo("close.capitalise")
+        assertThat(writeOff.lines.map { Triple(it.accountingClass, it.direction, it.amount) }).containsExactly(
+            Triple(AccountingClass.ACCRUED_INTEREST_PAYABLE, PostingDirection.DEBIT, BigDecimal("0.005678")),
+            Triple(AccountingClass.INTEREST_EXPENSE, PostingDirection.CREDIT, BigDecimal("0.005678")),
+        )
+        assertThat(accruedAfter(state, out).signum()).isZero()
+    }
+
+    @Test
+    fun `maturity under HALF_UP books the over-posted residue as expense, accrued ends at zero`() {
+        val state = IrFixtures.state(accrued = "41.096", openedOn = IrFixtures.day.minusMonths(12))
+        val out = interpreter.evaluate(termV2, state, ProductEvent(Hook.SCHEDULED, tag = "MATURITY"), clock)
+        assertThat(posts(out)[0].lines.first().amount).isEqualByComparingTo("41.10")
+        assertThat(posts(out)[1].lines.map { Triple(it.accountingClass, it.direction, it.amount) }).containsExactly(
+            Triple(AccountingClass.INTEREST_EXPENSE, PostingDirection.DEBIT, BigDecimal("0.004")),
+            Triple(AccountingClass.ACCRUED_INTEREST_PAYABLE, PostingDirection.CREDIT, BigDecimal("0.004")),
+        )
+        assertThat(out).allMatch { it.irVersion == 2 && it.revisionHash == termV2.revisionHash }
+        assertThat(accruedAfter(state, out).signum()).isZero()
+    }
+
+    @Test
+    fun `a residue below one cent is still written off when nothing can be posted`() {
+        val state = IrFixtures.state(accrued = "0.003", openedOn = IrFixtures.day.minusMonths(12))
+        val out = interpreter.evaluate(termV2, state, ProductEvent(Hook.SCHEDULED, tag = "MATURITY"), clock)
+        assertThat(posts(out).map { it.narrative }).containsExactly("interest residue write-off")
+        assertThat(accruedAfter(state, out).signum()).isZero()
+    }
+
+    @Test
+    fun `a roll-over maturity is not final and carries the residue`() {
+        val rollOver = termV2.copy(termDeposit = termV2.termDeposit!!.copy(maturityAction = MaturityAction.ROLL_OVER))
+        val state = IrFixtures.state(accrued = "41.096", openedOn = IrFixtures.day.minusMonths(12))
+        val out = interpreter.evaluate(rollOver, state, ProductEvent(Hook.SCHEDULED, tag = "MATURITY"), clock)
+        assertThat(posts(out).map { it.narrative }).containsExactly("interest capitalisation")
+        assertThat(accruedAfter(state, out)).isEqualByComparingTo("-0.004")
+    }
+
+    @Test
+    fun `PAY_OUT pays the posted interest, never the written-off residue`() {
+        val payOut = termV2.copy(termDeposit = termV2.termDeposit!!.copy(maturityAction = MaturityAction.PAY_OUT))
+        val state = IrFixtures.state(accrued = "41.096", openedOn = IrFixtures.day.minusMonths(12))
+        val out = interpreter.evaluate(payOut, state, ProductEvent(Hook.SCHEDULED, tag = "MATURITY"), clock)
+        val settle = posts(out).single { it.narrative == "maturity pay-out" }
+        assertThat(settle.lines.first().amount).isEqualByComparingTo("10041.10")
+        val after = ProductStateTransition.apply(state, out, IrFixtures.day)
+        assertThat(after.accruedInterest.signum()).isZero()
+        assertThat(after.balance.signum()).isZero()
+    }
+
+    // --- bounded fee -----------------------------------------------------------------------------
+
+    @Test
+    fun `a dormant account holding less than the fee is charged down to the floor and the rest is reported`() {
+        val state = IrFixtures.state(balance = "1.20")
+        val out = interpreter.evaluate(savingsV2, state, ProductEvent(Hook.SCHEDULED, tag = "FEE_MAINT"), clock)
+        assertThat(posts(out).single().lines.first().amount).isEqualByComparingTo("1.20")
+        assertThat(out.filterIsInstance<Instruction.Notify>().single()).isEqualTo(
+            Instruction.Notify(
+                "scheduled.fee",
+                savingsV2.revisionHash,
+                2,
+                ProductInterpreter.FEE_UNCOLLECTED_TEMPLATE,
+                mapOf("feeCode" to "MAINT", "charged" to "1.2", "uncollected" to "3.8"),
+            ),
+        )
+        assertThat(ProductStateTransition.apply(state, out, IrFixtures.day).balance.signum()).isZero()
+    }
+
+    @Test
+    fun `a balance at or below the floor posts nothing and reports the whole fee`() {
+        for (balance in listOf("0.00", "-3.00")) {
+            val out = interpreter.evaluate(
+                savingsV2,
+                IrFixtures.state(balance = balance),
+                ProductEvent(Hook.SCHEDULED, tag = "FEE_MAINT"),
+                clock,
+            )
+            assertThat(posts(out)).isEmpty()
+            assertThat(out.filterIsInstance<Instruction.Notify>().single().variables)
+                .containsEntry("charged", "0").containsEntry("uncollected", "5")
+        }
+    }
+
+    @Test
+    fun `a balance that covers the fee above the floor charges it in full and reports nothing`() {
+        val event = ProductEvent(Hook.SCHEDULED, tag = "FEE_MAINT")
+        val out = interpreter.evaluate(savingsV2, IrFixtures.state(balance = "5.00"), event, clock)
+        assertThat(posts(out).single().lines.first().amount).isEqualByComparingTo("5.00")
+        assertThat(out.filterIsInstance<Instruction.Notify>()).isEmpty()
+    }
+
+    @Test
+    fun `under v1 the interpreter ignores every v2 field a model might hold`() {
+        val v1 = IrFixtures.savings()
+        val smuggled = v1.copy(
+            interest = v1.interest!!.copy(
+                capitalisationRounding = CapitalisationRounding.DOWN,
+                finalResidue = FinalResidue.WRITE_OFF,
+            ),
+            fees = v1.fees.map { it.copy(floor = BigDecimal.ZERO) },
+        )
+        val events = listOf(
+            IrFixtures.state(balance = "1.20") to ProductEvent(Hook.SCHEDULED, tag = "FEE_MAINT"),
+            IrFixtures.state(accrued = "12.345678") to ProductEvent(Hook.SCHEDULED, tag = "CAPITALISATION"),
+        )
+        for ((state, event) in events) {
+            assertThat(interpreter.evaluate(smuggled, state, event, clock))
+                .isEqualTo(interpreter.evaluate(v1, state, event, clock))
+        }
+    }
+
+    // --- cross-version equivalence ---------------------------------------------------------------
+
+    @Test
+    fun `a v1 document re-tagged as v2 with no v2 key behaves identically, modulo version and hash`() {
+        for (json in listOf(IrFixtures.savingsJson, IrFixtures.termDepositJson)) {
+            val v1 = ProductIrParser.parse(json)
+            val v2 = ProductIrParser.parse(json.replace("\"irVersion\": 1", "\"irVersion\": 2"))
+            assertThat(v2.irVersion).isEqualTo(2)
+            assertThat(v2.revisionHash).isNotEqualTo(v1.revisionHash)
+            val cases = listOf(
+                IrFixtures.state() to ProductEvent(Hook.ON_OPEN),
+                IrFixtures.state(balance = "1.20") to ProductEvent(Hook.SCHEDULED, tag = "FEE_MAINT"),
+                IrFixtures.state(accrued = "12.345678") to ProductEvent(Hook.SCHEDULED, tag = "CAPITALISATION"),
+                IrFixtures.state(accrued = "41.096", openedOn = IrFixtures.day.minusMonths(12)) to
+                    ProductEvent(Hook.SCHEDULED, tag = "MATURITY"),
+                IrFixtures.state() to ProductEvent(Hook.SCHEDULED, tag = "ACCRUAL"),
+            )
+            for ((state, event) in cases) {
+                val a = interpreter.evaluate(v1, state, event, clock)
+                val b = interpreter.evaluate(v2, state, event, clock)
+                assertThat(b).allMatch { it.irVersion == 2 && it.revisionHash == v2.revisionHash }
+                val mappedBack = InstructionCanonical.write(b)
+                    .replace("\"irVersion\":2", "\"irVersion\":1")
+                    .replace(v2.revisionHash, v1.revisionHash)
+                assertThat(mappedBack).isEqualTo(InstructionCanonical.write(a))
+            }
+        }
+    }
+
+    private companion object {
+        const val SAVINGS_V2_HASH = "44e641005241e14f7c62bf1507833e5d772fed661df39825aba7d3615ffcebd6"
+        const val TERM_DEPOSIT_V2_HASH = "b870508e2032cf538b2f8f4f436ba03e3bb0008b69a8cda5a169cad627dc38f9"
+    }
+}

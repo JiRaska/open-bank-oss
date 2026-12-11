@@ -21,8 +21,11 @@ TWO HALVES, AND WHERE EACH RUNS
 
     CROSS-irVersion HALF: with exactly one supported version there is nothing to compare, and this
     script SAYS SO on every run (`cross-irVersion equivalence: NO-OP (one supported irVersion)`)
-    instead of passing silently. The day a second version ships, the equivalence table and its
-    comparison are added here and the no-op line disappears.
+    instead of passing silently. With two, the pair must have a row in EQUIVALENCE below, and
+    GoldenDeterminismTest must carry the comparison the row names: every golden scenario authored
+    under the older version is re-tagged with the newer one and must produce the same canonical
+    instruction bytes once irVersion and revisionHash are mapped back. A supported pair with no row,
+    or a row whose comparison test is gone, is red.
 
 SCOPE is derived from the filesystem (every *.json under a product-golden/ directory) and from
 IrVersion.SUPPORTED in the Kotlin source. Prints SUBJECTS=<n scenarios>.
@@ -52,6 +55,15 @@ TESTING_BUILD = "openbank-libs-testing/build.gradle.kts"
 IR_VERSION_SOURCE = "openbank-libs-domain/src/main/kotlin/com/openbank/libs/product/ir/ProductIr.kt"
 SKIP_DIRS = {"build", "node_modules", ".git", ".gradle"}
 SUPPORTED_RE = re.compile(r"val SUPPORTED:\s*Set<Int>\s*=\s*setOf\(([^)]*)\)")
+
+# The documented equivalence table (ADR-0352 §8): for each supported (older, newer) pair, what
+# re-tagging an older golden as the newer version must do, and the test that asserts it.
+#   identical — v2 is v1 plus opt-in keys (#14210); with none of them present a re-tagged v1 revision
+#               emits byte-identical instructions modulo irVersion and revisionHash. Intentional
+#               differences exist only where a v2 key is authored, and those are v2 goldens of their own.
+EQUIVALENCE: dict[tuple[int, int], tuple[str, str]] = {
+    (1, 2): ("identical", "re-tagged as the newer irVersion"),
+}
 
 
 def golden_dirs(root: pathlib.Path) -> list[pathlib.Path]:
@@ -93,7 +105,15 @@ def static_findings(root: pathlib.Path) -> tuple[list[str], list[str], list[str]
     elif len(supported) == 1:
         notices.append(f"cross-irVersion equivalence: NO-OP (one supported irVersion: {sorted(supported)}) — nothing to compare until a second version ships")
     else:
-        findings.append(f"{IR_VERSION_SOURCE}: {len(supported)} supported irVersions but this script carries no equivalence table — add it before a second version ships")
+        pair = tuple(sorted(supported))
+        row = EQUIVALENCE.get(pair) if len(pair) == 2 else None
+        if row is None:
+            findings.append(f"{IR_VERSION_SOURCE}: supported irVersions {list(pair)} have no row in this script's equivalence table — add it before a second version ships")
+        else:
+            notices.append(f"cross-irVersion equivalence: {pair[0]} -> {pair[1]} must be {row[0]} (GoldenDeterminismTest: '{row[1]}')")
+            test = root / TEST_FILE
+            if test.is_file() and row[1] not in test.read_text(encoding="utf-8"):
+                findings.append(f"{TEST_FILE}: no test named '{row[1]}' — the {pair[0]} -> {pair[1]} equivalence row is asserted by nothing")
     dirs = golden_dirs(root)
     if not dirs:
         findings.append(f"no {GOLDEN_DIR_NAME}/ directory found — the determinism test has nothing to run")
@@ -244,7 +264,10 @@ def self_test() -> int:
     case("a name that is not the file name is red", 1, "'name' must equal the file name", {a: {**_scenario(a), "name": "other"}}, [a])
     case("a @Disabled determinism test is red", 1, "carries @Disabled", {a: _scenario(a)}, [a], test_text="@Disabled class GoldenDeterminismTest { val n = GoldenScenarios.names() }")
     case("a determinism test not scoped to the index is red", 1, "does not iterate GoldenScenarios.names()", {a: _scenario(a)}, [a], test_text="class GoldenDeterminismTest { fun x() = 1 }")
-    case("two supported versions without an equivalence table is red", 1, "2 supported irVersions but this script carries no equivalence table", {a: _scenario(a)}, [a], supported="V1, V2")
+    case("two supported versions without an equivalence row is red", 1, "have no row in this script's equivalence table", {a: _scenario(a)}, [a], supported="V1, 3")
+    case("an equivalence row whose test is gone is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2")
+    case("an equivalence row with its test is green", 0, "cross-irVersion equivalence: 1 -> 2 must be identical", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names() }\n// `every golden re-tagged as the newer irVersion`\n")
     case("a failed JUnit case is red", 1, "a.json did not pass", {a: _scenario(a)}, [a], junit_cases={a: False})
     case("a scenario absent from the JUnit report is red", 1, "no passed test case for scenario b.json", {a: _scenario(a), b: _scenario(b)}, [a, b], junit_cases={a: True})
     case("green static run says the cross-version half is a no-op", 0, "cross-irVersion equivalence: NO-OP", {a: _scenario(a), b: _scenario(b)}, [a, b])

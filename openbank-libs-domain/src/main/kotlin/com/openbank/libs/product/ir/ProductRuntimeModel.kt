@@ -7,6 +7,7 @@ package com.openbank.libs.product.ir
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.RoundingPolicy
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -157,6 +158,15 @@ interface ProductArithmetic {
 
     /** The amount a capitalisation posts from [accrued], at the currency's posting scale. */
     fun capitalise(accrued: BigDecimal, currency: CurrencyCode, postingRounding: RoundingPolicy): BigDecimal
+
+    /**
+     * IR v2 `capitalisationRounding: DOWN` (#14210): the whole minor units of [accrued], truncated
+     * toward zero, so the posted amount never exceeds what has accrued. No [RoundingPolicy] names
+     * "currency scale, DOWN", and adding one would widen the v1 schema's closed `roundingPolicy` enum,
+     * which is immutable — so the rule is stated here, once, rather than as a new policy.
+     */
+    fun capitaliseTruncated(accrued: BigDecimal, currency: CurrencyCode): BigDecimal =
+        accrued.setScale(currency.defaultFractionDigits, RoundingMode.DOWN)
 
     /** Early-withdrawal penalty as a rate of the withdrawn [amount]. */
     fun penaltyByRate(

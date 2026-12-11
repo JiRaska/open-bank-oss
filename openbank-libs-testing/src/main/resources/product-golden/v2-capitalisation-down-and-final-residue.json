@@ -1,0 +1,115 @@
+{
+  "name": "v2-capitalisation-down-and-final-residue",
+  "description": "IR v2 capitalisation (#14210): DOWN posts 12.34 of 12.345678 accrued and carries 0.005678; CAPITALISE_INTEREST on onClose is final, posts nothing further (DOWN of 0.005678 is 0.00) and writes the residue off against INTEREST_EXPENSE so accrued interest ends at zero.",
+  "revision": {
+    "irVersion": 2,
+    "productCode": "SAV-GOLD-V2-CAP",
+    "currency": "EUR",
+    "interest": {
+      "ruleId": "interest.base",
+      "rateType": "FIXED",
+      "rate": "0.0250",
+      "dayCount": "ACT_365_FIXED",
+      "accrualCadence": "DAILY",
+      "capitalisationCadence": "MONTHLY",
+      "accrualRounding": "INTEREST_ACCRUAL",
+      "postingRounding": "LEDGER_POSTING",
+      "capitalisationRounding": "DOWN",
+      "finalResidue": "WRITE_OFF"
+    },
+    "hooks": {
+      "onOpen": [
+        {
+          "ruleId": "open.schedule-capitalisation",
+          "action": {
+            "type": "SCHEDULE",
+            "hook": "scheduled",
+            "tag": "CAPITALISATION",
+            "cadence": "MONTHLY"
+          }
+        }
+      ],
+      "scheduled": [
+        {
+          "ruleId": "scheduled.capitalise",
+          "trigger": "CAPITALISATION",
+          "action": {
+            "type": "CAPITALISE_INTEREST"
+          }
+        }
+      ],
+      "onClose": [
+        {
+          "ruleId": "close.capitalise",
+          "action": {
+            "type": "CAPITALISE_INTEREST"
+          }
+        }
+      ]
+    }
+  },
+  "clock": {
+    "zone": "UTC"
+  },
+  "state": {
+    "currency": "EUR",
+    "balance": "10000.00",
+    "accruedInterest": "12.345678",
+    "openedOn": "2026-01-01"
+  },
+  "steps": [
+    {
+      "at": "2026-01-31T23:00:00Z",
+      "hook": "scheduled",
+      "tag": "CAPITALISATION",
+      "expected": [
+        {
+          "type": "POST",
+          "ruleId": "scheduled.capitalise",
+          "irVersion": 2,
+          "narrative": "interest capitalisation",
+          "lines": [
+            {
+              "accountingClass": "ACCRUED_INTEREST_PAYABLE",
+              "direction": "DEBIT",
+              "amount": "12.34",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "CUSTOMER_DEPOSIT",
+              "direction": "CREDIT",
+              "amount": "12.34",
+              "currency": "EUR"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "at": "2026-02-15T10:00:00Z",
+      "hook": "onClose",
+      "expected": [
+        {
+          "type": "POST",
+          "ruleId": "close.capitalise",
+          "irVersion": 2,
+          "narrative": "interest residue write-off",
+          "lines": [
+            {
+              "accountingClass": "ACCRUED_INTEREST_PAYABLE",
+              "direction": "DEBIT",
+              "amount": "0.005678",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "INTEREST_EXPENSE",
+              "direction": "CREDIT",
+              "amount": "0.005678",
+              "currency": "EUR"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

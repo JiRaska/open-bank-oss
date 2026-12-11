@@ -83,7 +83,8 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             when (val a = rule.action) {
                 is Action.Schedule -> schedule(rule.ruleId, a)
                 Action.AccrueInterest -> accrue()
-                Action.CapitaliseInterest -> capitalise(rule.ruleId)
+                // A capitalisation on onClose is the account's last one: the IR v2 residue rule applies.
+                Action.CapitaliseInterest -> capitalise(rule.ruleId, final = event.hook == Hook.ON_CLOSE)
                 is Action.ChargeFee -> chargeFee(rule.ruleId, a.feeRuleId)
                 is Action.Reject -> {
                     emit(Instruction.Reject(rule.ruleId, revision.revisionHash, revision.irVersion, a.reasonCode))
@@ -151,18 +152,56 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             line(AccountingClass.ACCRUED_INTEREST_PAYABLE, PostingDirection.CREDIT, amount),
         )
 
-        /** Posts the accrued interest into the deposit; returns the posted amount (0 when nothing to post). */
-        private fun capitalise(ruleId: String): BigDecimal {
+        private val v2: Boolean get() = revision.irVersion >= IrVersion.V2
+
+        /**
+         * Posts the accrued interest into the deposit; returns the posted amount (0 when nothing to post).
+         * Under IR v2, `capitalisationRounding: DOWN` truncates instead of rounding, and on a [final]
+         * capitalisation `finalResidue: WRITE_OFF` writes the unposted residue off against interest
+         * expense so accrued interest ends at exactly zero. Under v1 neither applies, whatever the model holds.
+         */
+        private fun capitalise(ruleId: String, final: Boolean): BigDecimal {
             val terms = revision.interest ?: return BigDecimal.ZERO
-            val posted = arithmetic.capitalise(state.accruedInterest, currency, terms.postingRounding)
-            if (posted.signum() <= 0) return BigDecimal.ZERO
-            post(
-                ruleId,
-                "interest capitalisation",
-                line(AccountingClass.ACCRUED_INTEREST_PAYABLE, PostingDirection.DEBIT, posted),
-                line(AccountingClass.CUSTOMER_DEPOSIT, PostingDirection.CREDIT, posted),
-            )
+            val accrued = state.accruedInterest
+            val rounded = if (v2 && terms.capitalisationRounding == CapitalisationRounding.DOWN) {
+                arithmetic.capitaliseTruncated(accrued, currency)
+            } else {
+                arithmetic.capitalise(accrued, currency, terms.postingRounding)
+            }
+            val posted = if (rounded.signum() > 0) rounded else BigDecimal.ZERO
+            if (posted.signum() > 0) {
+                post(
+                    ruleId,
+                    "interest capitalisation",
+                    line(AccountingClass.ACCRUED_INTEREST_PAYABLE, PostingDirection.DEBIT, posted),
+                    line(AccountingClass.CUSTOMER_DEPOSIT, PostingDirection.CREDIT, posted),
+                )
+            }
+            if (final && v2 && terms.finalResidue == FinalResidue.WRITE_OFF) writeOffResidue(ruleId, accrued - posted)
             return posted
+        }
+
+        /**
+         * IR v2 residue sweep: [residue] = accrued − posted. Positive (interest accrued but not posted)
+         * releases the liability back to expense; negative (a HALF_UP capitalisation posted more than
+         * accrued) books the overpaid part as expense. Either way `ACCRUED_INTEREST_PAYABLE` nets to zero.
+         */
+        private fun writeOffResidue(ruleId: String, residue: BigDecimal) {
+            when (residue.signum()) {
+                1 -> post(
+                    ruleId,
+                    "interest residue write-off",
+                    line(AccountingClass.ACCRUED_INTEREST_PAYABLE, PostingDirection.DEBIT, residue),
+                    line(AccountingClass.INTEREST_EXPENSE, PostingDirection.CREDIT, residue),
+                )
+                -1 -> post(
+                    ruleId,
+                    "interest residue write-off",
+                    line(AccountingClass.INTEREST_EXPENSE, PostingDirection.DEBIT, residue.negate()),
+                    line(AccountingClass.ACCRUED_INTEREST_PAYABLE, PostingDirection.CREDIT, residue.negate()),
+                )
+                else -> Unit
+            }
         }
 
         private fun chargeFee(ruleId: String, feeRuleId: String) {
@@ -170,17 +209,45 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             val waiver = fee.waiver
             if (waiver != null && PredicateEvaluator.test(waiver, state, event.posting, today)) return
             if (fee.amount.signum() <= 0) return
-            post(
-                ruleId,
-                "fee ${fee.feeCode}",
-                line(AccountingClass.CUSTOMER_DEPOSIT, PostingDirection.DEBIT, fee.amount),
-                line(fee.accountingClass, PostingDirection.CREDIT, fee.amount),
-            )
+            val floor = fee.floor?.takeIf { v2 }
+            val charged = if (floor == null) {
+                fee.amount
+            } else {
+                fee.amount.min((state.balance - floor).max(BigDecimal.ZERO))
+            }
+            if (charged.signum() > 0) {
+                post(
+                    ruleId,
+                    "fee ${fee.feeCode}",
+                    line(AccountingClass.CUSTOMER_DEPOSIT, PostingDirection.DEBIT, charged),
+                    line(fee.accountingClass, PostingDirection.CREDIT, charged),
+                )
+            }
+            val uncollected = fee.amount - charged
+            if (uncollected.signum() > 0) {
+                // IR v2 bounded fee: the part the floor kept back is reported, never dropped silently.
+                emit(
+                    Instruction.Notify(
+                        ruleId,
+                        revision.revisionHash,
+                        revision.irVersion,
+                        FEE_UNCOLLECTED_TEMPLATE,
+                        mapOf(
+                            "feeCode" to fee.feeCode,
+                            // Scale-free spelling: two authorings of one amount (2 / 2.00) share a hash,
+                            // so they must also share these bytes.
+                            "charged" to charged.stripTrailingZeros().toPlainString(),
+                            "uncollected" to uncollected.stripTrailingZeros().toPlainString(),
+                        ),
+                    ),
+                )
+            }
         }
 
         private fun mature(ruleId: String) {
             val term = revision.termDeposit ?: return
-            val posted = capitalise(ruleId)
+            // A roll-over keeps the deposit running, so only CAPITALISE and PAY_OUT are a final capitalisation.
+            val posted = capitalise(ruleId, final = term.maturityAction != MaturityAction.ROLL_OVER)
             when (term.maturityAction) {
                 MaturityAction.CAPITALISE -> Unit
                 MaturityAction.PAY_OUT -> {
@@ -259,6 +326,9 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
     companion object {
         const val PARAM_RATE = "interest.rate"
         const val PARAM_BONUS_RATE = "interest.bonus.rate"
+
+        /** `Notify` template an IR v2 bounded fee emits for the part its floor kept back (#14210). */
+        const val FEE_UNCOLLECTED_TEMPLATE = "product.fee.uncollected"
         private const val INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
     }
 }

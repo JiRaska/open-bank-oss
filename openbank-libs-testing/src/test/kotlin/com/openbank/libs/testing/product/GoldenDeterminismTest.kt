@@ -5,20 +5,19 @@
 package com.openbank.libs.testing.product
 
 import com.openbank.libs.product.ir.InstructionCanonical
+import com.openbank.libs.product.ir.IrJson
 import com.openbank.libs.product.ir.IrVersion
 import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
 /**
  * ADR-0352 §8 determinism gate (`product-ir-determinism`), JVM half: every golden scenario is run
  * twice in this one JVM and the canonical instruction bytes — hash included — must be identical.
- * The cross-`irVersion` half compares the set under every supported version; with one supported
- * version it is a no-op and [one supported irVersion makes the cross-version half a no-op] says so
- * instead of silently passing.
+ * The cross-`irVersion` half compares the set under both supported versions against the documented
+ * equivalence table (identical for 1 -> 2).
  */
 class GoldenDeterminismTest {
 
@@ -37,12 +36,34 @@ class GoldenDeterminismTest {
         }
     }
 
-    @Test
-    fun `one supported irVersion makes the cross-version half a no-op`() {
-        assertThat(IrVersion.SUPPORTED).containsExactly(1)
-        println(
-            "product-ir-determinism: cross-irVersion equivalence is a NO-OP — one supported irVersion " +
-                "(${IrVersion.SUPPORTED}); add the equivalence table when a second version ships",
-        )
+    /**
+     * The cross-`irVersion` half, row (1, 2) of the equivalence table in
+     * `check-product-ir-determinism.py`: IR v2 is v1 plus opt-in keys (#14210), so a v1 golden re-tagged
+     * as v2 with none of them must emit the same canonical instructions once `irVersion` and
+     * `revisionHash` are mapped back. Intentional v2 differences live in v2 goldens of their own.
+     */
+    @TestFactory
+    fun `every golden re-tagged as the newer irVersion is identical`(): List<DynamicTest> {
+        assertThat(IrVersion.SUPPORTED).containsExactlyInAnyOrder(IrVersion.V1, IrVersion.V2)
+        val v1Goldens = GoldenScenarios.names()
+            .map { GoldenScenarios.load(it) }
+            .filter { it.revision.irVersion == IrVersion.V1 }
+        assertThat(v1Goldens).isNotEmpty
+        return v1Goldens.map { scenario ->
+            DynamicTest.dynamicTest("${scenario.name} re-tagged as v2") {
+                @Suppress("UNCHECKED_CAST")
+                val tree = IrJson.parse(ProductIrCanonical.canonicalJson(scenario.revision)) as Map<String, Any?>
+                val v2 = ProductIrParser.fromTree(tree + ("irVersion" to IrVersion.V2))
+                val older = runner.run(scenario).map { InstructionCanonical.write(it.instructions) }
+                val newer = runner.run(scenario.copy(revision = v2)).map {
+                    assertThat(it.instructions)
+                        .allMatch { i -> i.irVersion == IrVersion.V2 && i.revisionHash == v2.revisionHash }
+                    InstructionCanonical.write(it.instructions)
+                        .replace("\"irVersion\":${IrVersion.V2}", "\"irVersion\":${IrVersion.V1}")
+                        .replace(v2.revisionHash, scenario.revision.revisionHash)
+                }
+                assertThat(newer).isEqualTo(older)
+            }
+        }
     }
 }
