@@ -26,7 +26,7 @@ class CountryPackManifestTest {
         val manifest = CountryPackManifest(
             market,
             listOf(PackReference("cz-core", "1.0.0", "a".repeat(64))),
-            linkedMapOf("z" to 1.0, "a" to "Příliš žluťoučký kůň", "unicode" to "e\u0301"),
+            linkedMapOf("z" to 1, "a" to "Příliš žluťoučký kůň", "unicode" to "e\u0301"),
             testEnvelope(),
         )
 
@@ -76,7 +76,34 @@ class CountryPackManifestTest {
             CountryPackSnapshots.parse(canonical.replace("\"content\":", " \"content\":"))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            CountryPackSnapshots.parse(canonical.replace("\"contentHash\":", "\"unexpected\":null,\"contentHash\":"))
+            CountryPackSnapshots.parse(
+                canonical.replace("\"effectiveFrom\":", "\"contentHash\":null,\"effectiveFrom\":"),
+            )
+        }
+    }
+
+    @Test
+    fun `digest is the governed envelopeHash under governed-rfc8785-v1`() {
+        val manifest = CountryPackManifest(market, emptyList(), mapOf("jurisdiction" to "CZ"), testEnvelope())
+        val governed = manifest.governed()
+        assertEquals(com.openbank.libs.governed.Rfc8785HashProfile.ID, governed.hashProfile)
+        assertEquals(governed.envelopeHash(), manifest.digest())
+        assertEquals(emptyList<Any>(), governed.dependencies, "references live in the payload, never in dependencies")
+        assertNotEquals(manifest.digest(), manifest.copy(envelope = testEnvelope().copy(version = 2)).digest())
+    }
+
+    @Test
+    fun `two versions of one pack id are refused`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CountryPackManifest(
+                market,
+                listOf(
+                    PackReference("cz-core", "1.0.0", "a".repeat(64)),
+                    PackReference("cz-core", "2.0.0", "b".repeat(64)),
+                ),
+                emptyMap(),
+                testEnvelope(),
+            )
         }
     }
 
@@ -98,7 +125,7 @@ class CountryPackManifestTest {
             schemaVersion = "1.0.0",
             effectiveFrom = java.time.Instant.parse("2026-01-01T00:00:00Z"),
             effectiveUntil = null,
-            contentHash = "b".repeat(64),
+            version = 1,
             sources = listOf(
                 CountryPackSource(
                     "internal://country-packs/cz",
@@ -113,8 +140,9 @@ class CountryPackManifestTest {
             evidence = listOf(CountryPackEvidence("passport-notification", "internal://evidence/cz")),
         )
 
-        // Independently generated from the RFC 8785 UTF-8 document using Python hashlib.sha256.
+        // Independently generated: Python hashlib.sha256 over the RFC 8785 payload (contentHash), then over the
+        // governed-envelope-v1 canonical envelope (envelopeHash). Golden: never edit, only add.
         const val EXPECTED_INDEPENDENT_DIGEST =
-            "6eb8a7a69e6b7b7f3e3f26ae11b0faee55230a32cc337c26f752f07090f2ba3b"
+            "72555aa6892589d62b6a22c949b0ea843b2146db3f2404c8f68a56b162610763"
     }
 }

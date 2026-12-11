@@ -29,7 +29,7 @@ class CountryPackEnvelopeTest {
         assertThrows(IllegalArgumentException::class.java) { envelope(owners = emptyList()) }
         assertThrows(IllegalArgumentException::class.java) { envelope(sources = emptyList()) }
         assertThrows(IllegalArgumentException::class.java) { envelope(evidence = emptyList()) }
-        assertThrows(IllegalArgumentException::class.java) { envelope(contentHash = "not-a-hash") }
+        assertThrows(IllegalArgumentException::class.java) { envelope(version = 0) }
         assertThrows(IllegalArgumentException::class.java) {
             envelope(effectiveFrom = Instant.parse("2027-01-01T00:00:00Z"))
         }
@@ -61,13 +61,13 @@ class CountryPackEnvelopeTest {
         evidence: List<CountryPackEvidence> = listOf(
             CountryPackEvidence("passport-notification", "internal://evidence/sk"),
         ),
-        contentHash: String = "b".repeat(64),
+        version: Int = 1,
         effectiveFrom: Instant = Instant.parse("2026-01-01T00:00:00Z"),
     ) = CountryPackEnvelope(
         schemaVersion = "1.0.0",
         effectiveFrom = effectiveFrom,
         effectiveUntil = Instant.parse("2026-12-31T23:59:59Z"),
-        contentHash = contentHash,
+        version = version,
         sources = sources,
         owners = owners,
         requiredControls = requiredControls,

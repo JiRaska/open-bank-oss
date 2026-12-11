@@ -38,7 +38,15 @@ class CountryPackManifestIT {
     @Test
     @Order(1)
     @TestSecurity(user = "country-pack-maker", roles = ["CATALOG_SCOPE_AUTHOR"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "person_id", value = MAKER), Claim(key = "amr", value = "mfa")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "person_id", value = MAKER), Claim(key = "amr", value = "mfa"),
+            Claim(key = "scope", value = "catalog:author"),
+        ],
+    )
     fun `maker proposes a typed canonical envelope and duplicate digest is a conflict`() {
         offering = seedOffering()
         scope = CountryPackFixtureScope(UUID.randomUUID(), UUID.randomUUID(), offering = offering)
@@ -55,7 +63,15 @@ class CountryPackManifestIT {
     @Test
     @Order(2)
     @TestSecurity(user = "country-pack-maker", roles = ["CATALOG_SCOPE_AUTHOR", "CATALOG_SCOPE_PUBLISH"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "person_id", value = MAKER), Claim(key = "amr", value = "mfa")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "person_id", value = MAKER), Claim(key = "amr", value = "mfa"),
+            Claim(key = "scope", value = "catalog:author catalog:publish"),
+        ],
+    )
     fun `maker cannot approve the proposal even with both catalogue roles`() {
         approve(manifestId, pack.digest).then().statusCode(409)
         assertEquals(false, approved())
@@ -64,7 +80,15 @@ class CountryPackManifestIT {
     @Test
     @Order(3)
     @TestSecurity(user = "country-pack-checker", roles = ["CATALOG_SCOPE_PUBLISH"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "person_id", value = CHECKER), Claim(key = "amr", value = "mfa")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "person_id", value = CHECKER), Claim(key = "amr", value = "mfa"),
+            Claim(key = "scope", value = "catalog:publish"),
+        ],
+    )
     fun `checker pins the expected digest and reads back the approved snapshot`() {
         approve(manifestId, "f".repeat(64)).then().statusCode(409)
         approve(manifestId, pack.digest).then().statusCode(204)
@@ -103,7 +127,10 @@ class CountryPackManifestIT {
                 pack.digest,
                 staff(MAKER),
             )
-            assertEquals(true, db.scalar("SELECT approve_passport_grant(?, ?, 'independent pack approval')", grant, staff(CHECKER)))
+            assertEquals(
+                true,
+                db.scalar("SELECT approve_passport_grant(?, ?, 'independent pack approval')", grant, staff(CHECKER)),
+            )
             db.execute(
                 "INSERT INTO passport_grant_subject_evidence(grant_id, party_id, evidence_ref, valid_until) " +
                     "VALUES (?, ?, 'happy-path-subject', CURRENT_TIMESTAMP + interval '1 hour')",
@@ -122,27 +149,40 @@ class CountryPackManifestIT {
             ),
         ).post("/api/v2/internal/passport-account-admissions").then().statusCode(204)
         dataSource.connection.use { db ->
-            assertNotNull(db.scalar("SELECT consumed_at FROM passport_account_permits WHERE operation_id = ?", operation))
+            assertNotNull(
+                db.scalar("SELECT consumed_at FROM passport_account_permits WHERE operation_id = ?", operation),
+            )
         }
     }
 
     @Test
     @Order(5)
     @TestSecurity(user = "country-pack-checker", roles = ["CATALOG_SCOPE_PUBLISH"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "person_id", value = CHECKER), Claim(key = "amr", value = "mfa")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "person_id", value = CHECKER), Claim(key = "amr", value = "mfa"),
+            Claim(key = "scope", value = "catalog:publish"),
+        ],
+    )
     fun `historical malformed pending and approved snapshots fail closed`() {
         val pending = UUID.randomUUID()
         val approved = UUID.randomUUID()
+        // Distinct scopes, so each malformed row carries its own (unique) digest.
+        val pendingPack = canonicalCountryPack(scope.copy(channel = "BRANCH_DESK"))
+        val approvedPack = canonicalCountryPack(scope.copy(segment = "SME"))
         dataSource.connection.use { db ->
-            insertApprovedCountryPack(db, pending, pack, staff(MAKER), approved = false, snapshot = "{}")
-            insertApprovedCountryPack(db, approved, pack, staff(MAKER), snapshot = "{}")
+            insertApprovedCountryPack(db, pending, pendingPack, staff(MAKER), approved = false, snapshot = "{}")
+            insertApprovedCountryPack(db, approved, approvedPack, staff(MAKER), snapshot = "{}")
             val immutable = runCatching {
-                db.execute("UPDATE country_pack_manifests SET snapshot = ? WHERE id = ?", pack.snapshot, pending)
+                db.execute("UPDATE country_pack_manifests SET snapshot = ? WHERE id = ?", pendingPack.snapshot, pending)
             }.exceptionOrNull()
             assertEquals("23514", (immutable as? java.sql.SQLException)?.sqlState)
         }
-        approve(pending, pack.digest).then().statusCode(409)
-        approve(approved, pack.digest).then().statusCode(409)
+        approve(pending, pendingPack.digest).then().statusCode(409)
+        approve(approved, approvedPack.digest).then().statusCode(409)
     }
 
     @Test

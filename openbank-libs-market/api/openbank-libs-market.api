@@ -57,21 +57,118 @@ public final class com/openbank/libs/market/CanonicalPackHash {
 	public static final field INSTANCE Lcom/openbank/libs/market/CanonicalPackHash;
 	public final fun canonicalBytes (Lcom/openbank/libs/market/CountryPackManifest;)[B
 	public final fun digest (Lcom/openbank/libs/market/CountryPackManifest;)Ljava/lang/String;
-	public final fun digest ([B)Ljava/lang/String;
+	public final fun payloadValue (Lcom/openbank/libs/market/CountryPackManifest;)Ljava/util/Map;
+}
+
+public final class com/openbank/libs/market/CountryPackCompatibility {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/market/CountryPackCompatibility;
+	public static synthetic fun copy$default (Lcom/openbank/libs/market/CountryPackCompatibility;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/market/CountryPackCompatibility;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxSchemaVersion ()Ljava/lang/String;
+	public final fun getMinSchemaVersion ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/market/CountryPackEnvelope {
+	public fun <init> (Ljava/lang/String;ILjava/time/Instant;Ljava/time/Instant;Ljava/util/List;Ljava/util/List;Ljava/util/List;Lcom/openbank/libs/market/CountryPackCompatibility;Ljava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()I
+	public final fun component3 ()Ljava/time/Instant;
+	public final fun component4 ()Ljava/time/Instant;
+	public final fun component5 ()Ljava/util/List;
+	public final fun component6 ()Ljava/util/List;
+	public final fun component7 ()Ljava/util/List;
+	public final fun component8 ()Lcom/openbank/libs/market/CountryPackCompatibility;
+	public final fun component9 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;ILjava/time/Instant;Ljava/time/Instant;Ljava/util/List;Ljava/util/List;Ljava/util/List;Lcom/openbank/libs/market/CountryPackCompatibility;Ljava/util/List;)Lcom/openbank/libs/market/CountryPackEnvelope;
+	public static synthetic fun copy$default (Lcom/openbank/libs/market/CountryPackEnvelope;Ljava/lang/String;ILjava/time/Instant;Ljava/time/Instant;Ljava/util/List;Ljava/util/List;Ljava/util/List;Lcom/openbank/libs/market/CountryPackCompatibility;Ljava/util/List;ILjava/lang/Object;)Lcom/openbank/libs/market/CountryPackEnvelope;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCompatibility ()Lcom/openbank/libs/market/CountryPackCompatibility;
+	public final fun getEffectiveFrom ()Ljava/time/Instant;
+	public final fun getEffectiveUntil ()Ljava/time/Instant;
+	public final fun getEvidence ()Ljava/util/List;
+	public final fun getOwners ()Ljava/util/List;
+	public final fun getRequiredControls ()Ljava/util/List;
+	public final fun getSchemaVersion ()Ljava/lang/String;
+	public final fun getSources ()Ljava/util/List;
+	public final fun getVersion ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/market/CountryPackEvidence {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/market/CountryPackEvidence;
+	public static synthetic fun copy$default (Lcom/openbank/libs/market/CountryPackEvidence;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/market/CountryPackEvidence;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEvidenceRef ()Ljava/lang/String;
+	public final fun getRequirement ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/openbank/libs/market/CountryPackManifest {
-	public fun <init> (Lcom/openbank/libs/market/MarketKey;Ljava/util/List;Ljava/util/Map;)V
+	public static final field ARTIFACT_TYPE Ljava/lang/String;
+	public static final field Companion Lcom/openbank/libs/market/CountryPackManifest$Companion;
+	public fun <init> (Lcom/openbank/libs/market/MarketKey;Ljava/util/List;Ljava/util/Map;Lcom/openbank/libs/market/CountryPackEnvelope;)V
 	public final fun component1 ()Lcom/openbank/libs/market/MarketKey;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Ljava/util/Map;
-	public final fun copy (Lcom/openbank/libs/market/MarketKey;Ljava/util/List;Ljava/util/Map;)Lcom/openbank/libs/market/CountryPackManifest;
-	public static synthetic fun copy$default (Lcom/openbank/libs/market/CountryPackManifest;Lcom/openbank/libs/market/MarketKey;Ljava/util/List;Ljava/util/Map;ILjava/lang/Object;)Lcom/openbank/libs/market/CountryPackManifest;
+	public final fun component4 ()Lcom/openbank/libs/market/CountryPackEnvelope;
+	public final fun copy (Lcom/openbank/libs/market/MarketKey;Ljava/util/List;Ljava/util/Map;Lcom/openbank/libs/market/CountryPackEnvelope;)Lcom/openbank/libs/market/CountryPackManifest;
+	public static synthetic fun copy$default (Lcom/openbank/libs/market/CountryPackManifest;Lcom/openbank/libs/market/MarketKey;Ljava/util/List;Ljava/util/Map;Lcom/openbank/libs/market/CountryPackEnvelope;ILjava/lang/Object;)Lcom/openbank/libs/market/CountryPackManifest;
 	public final fun digest ()Ljava/lang/String;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getContent ()Ljava/util/Map;
+	public final fun getEnvelope ()Lcom/openbank/libs/market/CountryPackEnvelope;
 	public final fun getMarket ()Lcom/openbank/libs/market/MarketKey;
 	public final fun getPacks ()Ljava/util/List;
+	public final fun governed ()Lcom/openbank/libs/governed/GovernedArtifact;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/market/CountryPackManifest$Companion {
+	public final fun artifactId (Lcom/openbank/libs/market/MarketKey;)Ljava/lang/String;
+}
+
+public final class com/openbank/libs/market/CountryPackOwner {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/market/CountryPackOwner;
+	public static synthetic fun copy$default (Lcom/openbank/libs/market/CountryPackOwner;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/market/CountryPackOwner;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOwnerId ()Ljava/lang/String;
+	public final fun getRole ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/market/CountryPackSnapshots {
+	public static final field INSTANCE Lcom/openbank/libs/market/CountryPackSnapshots;
+	public final fun parse (Ljava/lang/String;)Lcom/openbank/libs/market/CountryPackManifest;
+}
+
+public final class com/openbank/libs/market/CountryPackSource {
+	public fun <init> (Ljava/lang/String;Ljava/time/LocalDate;Ljava/time/LocalDate;Ljava/time/LocalDate;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/time/LocalDate;
+	public final fun component3 ()Ljava/time/LocalDate;
+	public final fun component4 ()Ljava/time/LocalDate;
+	public final fun copy (Ljava/lang/String;Ljava/time/LocalDate;Ljava/time/LocalDate;Ljava/time/LocalDate;)Lcom/openbank/libs/market/CountryPackSource;
+	public static synthetic fun copy$default (Lcom/openbank/libs/market/CountryPackSource;Ljava/lang/String;Ljava/time/LocalDate;Ljava/time/LocalDate;Ljava/time/LocalDate;ILjava/lang/Object;)Lcom/openbank/libs/market/CountryPackSource;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getApplicableFrom ()Ljava/time/LocalDate;
+	public final fun getApplicableUntil ()Ljava/time/LocalDate;
+	public final fun getReference ()Ljava/lang/String;
+	public final fun getReviewedOn ()Ljava/time/LocalDate;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -173,22 +270,22 @@ public final class com/openbank/libs/market/MarketCountry$Companion {
 }
 
 public final class com/openbank/libs/market/MarketKey {
-	public fun <init> (Ljava/util/UUID;Ljava/util/UUID;Ljava/lang/String;Lcom/openbank/libs/market/PassportMode;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/UUID;Ljava/util/UUID;Ljava/lang/String;Lcom/openbank/libs/market/PassportMode;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/util/UUID;
 	public final fun component2 ()Ljava/util/UUID;
-	public final fun component3 ()Ljava/lang/String;
+	public final fun component3-4-S7a7s ()Ljava/lang/String;
 	public final fun component4 ()Lcom/openbank/libs/market/PassportMode;
 	public final fun component5 ()Ljava/util/UUID;
 	public final fun component6 ()Ljava/lang/String;
 	public final fun component7 ()Ljava/lang/String;
-	public final fun copy (Ljava/util/UUID;Ljava/util/UUID;Ljava/lang/String;Lcom/openbank/libs/market/PassportMode;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/market/MarketKey;
-	public static synthetic fun copy$default (Lcom/openbank/libs/market/MarketKey;Ljava/util/UUID;Ljava/util/UUID;Ljava/lang/String;Lcom/openbank/libs/market/PassportMode;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/market/MarketKey;
+	public final fun copy-riH29Zs (Ljava/util/UUID;Ljava/util/UUID;Ljava/lang/String;Lcom/openbank/libs/market/PassportMode;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/market/MarketKey;
+	public static synthetic fun copy-riH29Zs$default (Lcom/openbank/libs/market/MarketKey;Ljava/util/UUID;Ljava/util/UUID;Ljava/lang/String;Lcom/openbank/libs/market/PassportMode;Ljava/util/UUID;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/market/MarketKey;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBankId ()Ljava/util/UUID;
 	public final fun getChannel ()Ljava/lang/String;
 	public final fun getCustomerSegment ()Ljava/lang/String;
 	public final fun getEstablishmentId ()Ljava/util/UUID;
-	public final fun getHostCountry ()Ljava/lang/String;
+	public final fun getHostCountry-4-S7a7s ()Ljava/lang/String;
 	public final fun getMode ()Lcom/openbank/libs/market/PassportMode;
 	public final fun getOfferingId ()Ljava/util/UUID;
 	public fun hashCode ()I
@@ -221,7 +318,7 @@ public final class com/openbank/libs/market/PackReference {
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/market/PackReference;
 	public static synthetic fun copy$default (Lcom/openbank/libs/market/PackReference;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/market/PackReference;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getDigest ()Ljava/lang/String;
+	public final fun getEnvelopeHash ()Ljava/lang/String;
 	public final fun getPackId ()Ljava/lang/String;
 	public final fun getVersion ()Ljava/lang/String;
 	public fun hashCode ()I

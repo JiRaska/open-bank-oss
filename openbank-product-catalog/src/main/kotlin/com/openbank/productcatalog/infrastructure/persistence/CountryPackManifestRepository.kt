@@ -11,20 +11,23 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import java.time.ZoneOffset
 import java.util.UUID
 
 @ApplicationScoped
 class CountryPackManifestRepository(private val pool: Pool) {
     suspend fun insert(id: UUID, manifest: CountryPackManifest, maker: UUID): Boolean = pool.preparedQuery(
         """INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
-            channel, customer_segment, digest, snapshot, proposed_by)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (digest) DO NOTHING""",
+            channel, customer_segment, digest, snapshot, proposed_by, effective_from, effective_until)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (digest) DO NOTHING""",
     ).execute(
         Tuple.tuple().addUUID(id).addUUID(manifest.market.bankId).addUUID(manifest.market.establishmentId)
             .addString(manifest.market.hostCountry.code).addString(manifest.market.mode.name)
             .addUUID(manifest.market.offeringId).addString(manifest.market.channel)
             .addString(manifest.market.customerSegment).addString(manifest.digest())
-            .addString(String(CanonicalPackHash.canonicalBytes(manifest), Charsets.UTF_8)).addUUID(maker),
+            .addString(String(CanonicalPackHash.canonicalBytes(manifest), Charsets.UTF_8)).addUUID(maker)
+            .addOffsetDateTime(manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC))
+            .addOffsetDateTime(manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC)),
     ).awaitSuspending().rowCount() == 1
 
     /**
@@ -41,7 +44,7 @@ class CountryPackManifestRepository(private val pool: Pool) {
             val canonical = CanonicalPackHash.canonicalBytes(manifest)
             val storedDigest = row.getString("digest")
             require(String(canonical, Charsets.UTF_8) == snapshot) { "snapshot changed during canonicalization" }
-            require(CanonicalPackHash.digest(canonical) == expectedDigest) { "snapshot digest does not match checker" }
+            require(manifest.digest() == expectedDigest) { "governed envelopeHash does not match checker" }
             require(storedDigest == expectedDigest) { "persisted digest does not match checker" }
             pool.preparedQuery(
                 "SELECT approve_country_pack_manifest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",

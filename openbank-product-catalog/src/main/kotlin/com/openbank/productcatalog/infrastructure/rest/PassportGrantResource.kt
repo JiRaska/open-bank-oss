@@ -106,7 +106,7 @@ class PassportGrantResource(
                 channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, effective_from, effective_until,
                 home_country, distribution_arrangement)
             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DIRECT'
-            WHERE approved_country_pack_scope($2, $3, $4, $5, $6, $7, $8, $9)
+            WHERE approved_country_pack_scope($2, $3, $4, $5, $6, $7, $8, $9, GREATEST(clock_timestamp(), $12))
         """.trimIndent()
     }
 }

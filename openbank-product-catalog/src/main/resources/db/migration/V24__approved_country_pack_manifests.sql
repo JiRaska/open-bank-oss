@@ -15,21 +15,27 @@ CREATE TABLE country_pack_manifests (
     customer_segment TEXT NOT NULL,
     digest TEXT NOT NULL UNIQUE CHECK (digest ~ '^[a-f0-9]{64}$'),
     snapshot TEXT NOT NULL,
+    -- Copied from the parsed envelope at insert; a pack only admits inside its own validity window.
+    effective_from TIMESTAMPTZ NOT NULL,
+    effective_until TIMESTAMPTZ,
     proposed_by UUID NOT NULL,
     approved_by UUID,
     approved_at TIMESTAMPTZ,
     CHECK ((approved_by IS NULL AND approved_at IS NULL)
-        OR (approved_by IS NOT NULL AND approved_by <> proposed_by AND approved_at IS NOT NULL))
+        OR (approved_by IS NOT NULL AND approved_by <> proposed_by AND approved_at IS NOT NULL)),
+    CHECK (effective_until IS NULL OR effective_until > effective_from)
 );
 
 CREATE FUNCTION preserve_approved_country_pack() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
     IF OLD.approved_by IS NOT NULL OR TG_OP = 'DELETE' OR
         (NEW.id, NEW.bank_id, NEW.establishment_id, NEW.host_country, NEW.mode, NEW.offering_id,
-            NEW.channel, NEW.customer_segment, NEW.digest, NEW.snapshot, NEW.proposed_by)
+            NEW.channel, NEW.customer_segment, NEW.digest, NEW.snapshot, NEW.proposed_by,
+            NEW.effective_from, NEW.effective_until)
         IS DISTINCT FROM
         (OLD.id, OLD.bank_id, OLD.establishment_id, OLD.host_country, OLD.mode, OLD.offering_id,
-            OLD.channel, OLD.customer_segment, OLD.digest, OLD.snapshot, OLD.proposed_by)
+            OLD.channel, OLD.customer_segment, OLD.digest, OLD.snapshot, OLD.proposed_by,
+            OLD.effective_from, OLD.effective_until)
     THEN
         RAISE EXCEPTION 'country-pack snapshots and approved evidence are immutable' USING ERRCODE = '23514';
     END IF;
@@ -41,7 +47,7 @@ FOR EACH ROW EXECUTE FUNCTION preserve_approved_country_pack();
 
 CREATE FUNCTION approved_country_pack_scope(
     p_bank UUID, p_establishment UUID, p_country TEXT, p_mode TEXT, p_offering UUID,
-    p_channel TEXT, p_segment TEXT, p_digest TEXT
+    p_channel TEXT, p_segment TEXT, p_digest TEXT, p_at TIMESTAMPTZ
 ) RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
     SELECT EXISTS (
         SELECT 1 FROM country_pack_manifests
@@ -49,6 +55,8 @@ CREATE FUNCTION approved_country_pack_scope(
             AND (bank_id, establishment_id, host_country::TEXT, mode, offering_id, channel, customer_segment)
                 = (p_bank, p_establishment, p_country, p_mode, p_offering, p_channel, p_segment)
             AND snapshot IS NOT NULL AND snapshot <> ''
+            AND p_at IS NOT NULL AND effective_from <= p_at
+            AND (effective_until IS NULL OR effective_until > p_at)
     );
 $$;
 
@@ -71,7 +79,7 @@ DECLARE g passport_grants%ROWTYPE;
 BEGIN
     SELECT * INTO g FROM passport_grants WHERE id = NEW.grant_id;
     IF NOT FOUND OR NOT approved_country_pack_scope(g.bank_id, g.establishment_id, g.host_country::TEXT,
-        g.mode, g.offering_id, g.channel, g.customer_segment, g.pack_set_digest)
+        g.mode, g.offering_id, g.channel, g.customer_segment, g.pack_set_digest, clock_timestamp())
     THEN
         RETURN NULL;
     END IF;
@@ -107,13 +115,13 @@ BEGIN
     IF permit_row.consumed_at IS NOT NULL THEN
         RETURN permit_row.consumed_at;
     END IF;
+    at_time := clock_timestamp();
     IF NOT approved_country_pack_scope(grant_row.bank_id, grant_row.establishment_id,
         grant_row.host_country::TEXT, grant_row.mode, grant_row.offering_id,
-        grant_row.channel, grant_row.customer_segment, grant_row.pack_set_digest)
+        grant_row.channel, grant_row.customer_segment, grant_row.pack_set_digest, at_time)
     THEN
         RETURN NULL;
     END IF;
-    at_time := clock_timestamp();
     IF grant_row.approved_by IS NULL OR grant_row.revoked_at IS NOT NULL OR at_time < grant_row.effective_from
         OR at_time >= permit_row.expires_at OR NOT EXISTS (
             SELECT 1 FROM catalog_revisions
@@ -136,7 +144,8 @@ BEGIN
         WHERE g.id = p_grant AND g.proposed_by <> p_actor AND g.approved_by IS NULL AND g.revoked_at IS NULL
             AND g.effective_until > clock_timestamp()
             AND approved_country_pack_scope(g.bank_id, g.establishment_id, g.host_country::TEXT, g.mode,
-                g.offering_id, g.channel, g.customer_segment, g.pack_set_digest);
+                g.offering_id, g.channel, g.customer_segment, g.pack_set_digest,
+                GREATEST(clock_timestamp(), g.effective_from));
     RETURN FOUND;
 END;
 $$;

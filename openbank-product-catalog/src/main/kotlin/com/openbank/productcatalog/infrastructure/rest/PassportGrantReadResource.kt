@@ -97,7 +97,7 @@ class PassportGrantReadResource(
     suspend fun simulate(request: PassportAdmissionSimulationRequest?): PassportAdmissionSimulationDto {
         val query = requireNotNull(request) { "request body is required" }.toQuery(clock.instant())
         val revision = grants.revision(query.revisionId)
-        val candidates = revision?.let { grants.candidates(it.offeringId) }.orEmpty()
+        val candidates = revision?.let { grants.candidates(it.offeringId, query.evaluationTime) }.orEmpty()
         val result = PassportAdmissionSimulator.simulate(
             query,
             revision,

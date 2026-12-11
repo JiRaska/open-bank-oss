@@ -12,6 +12,7 @@ import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import jakarta.enterprise.context.ApplicationScoped
 import java.sql.Connection
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -386,8 +387,9 @@ class CatalogPactProviderFixtures(
     private fun insertApprovedCountryPackManifest(connection: Connection) {
         connection.prepareStatement(
             "INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id, " +
-                "channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at) " +
-                "VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+                "channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at, effective_from, " +
+                "effective_until) VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, ?, ?, ?, ?, NULL) " +
+                "ON CONFLICT (id) DO NOTHING",
         ).use { statement ->
             statement.setObject(1, PASSPORT_GRANT_ID)
             statement.setObject(2, PASSPORT_BANK_ID)
@@ -398,6 +400,7 @@ class CatalogPactProviderFixtures(
             statement.setObject(7, UUID.fromString("0191c0de-0000-7000-8000-00000000c007"))
             statement.setObject(8, UUID.fromString("0191c0de-0000-7000-8000-00000000c008"))
             statement.setObject(9, LOAN_FIXTURE_TIME)
+            statement.setObject(10, PASSPORT_PACK.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC))
             statement.executeUpdate()
         }
     }

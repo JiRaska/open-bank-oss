@@ -33,17 +33,111 @@ class CountryPackConsumptionMigrationTest {
         val schema = "v23_replay_${UUID.randomUUID().toString().replace("-", "")}"
         migrate(schema, "23")
         val fixture = HistoricalPermits()
-        dataSource.connection.use { db ->
-            db.createStatement().use { it.execute("SET search_path TO $schema") }
+        inSchema(schema) { db ->
             seedHistoricalPermits(db, fixture)
         }
         migrate(schema, "24")
-        dataSource.connection.use { db ->
-            db.createStatement().use { it.execute("SET search_path TO $schema") }
-            assertEquals(fixture.consumedAt, db.consume(fixture.consumed, fixture.revision))
+        inSchema(schema) { db ->
+            assertEquals(fixture.consumedAt.toInstant(), db.consume(fixture.consumed, fixture.revision)?.toInstant())
             val pendingReceipt = db.consume(fixture.pending, fixture.revision)
             assertNull(pendingReceipt, "first consumption must require an approved country pack")
-            assertNull(db.scalar("SELECT consumed_at FROM passport_account_permits WHERE id = ?", fixture.pending.permit))
+            assertNull(
+                db.scalar("SELECT consumed_at FROM passport_account_permits WHERE id = ?", fixture.pending.permit),
+            )
+        }
+    }
+
+    @Test
+    fun `an expired approved pack does not admit first consumption`() {
+        val schema = "v24_expired_${UUID.randomUUID().toString().replace("-", "")}"
+        val fixture = seededAtV24(schema)
+        inSchema(schema) { db ->
+            db.insertApprovedPack(
+                fixture,
+                "CURRENT_TIMESTAMP - interval '2 days'",
+                "CURRENT_TIMESTAMP - interval '1 day'",
+            )
+            assertNull(db.consume(fixture.pending, fixture.revision), "an expired pack must not admit")
+            assertNull(
+                db.scalar("SELECT consumed_at FROM passport_account_permits WHERE id = ?", fixture.pending.permit),
+            )
+        }
+    }
+
+    @Test
+    fun `a not yet effective approved pack does not admit first consumption`() {
+        val schema = "v24_future_${UUID.randomUUID().toString().replace("-", "")}"
+        val fixture = seededAtV24(schema)
+        inSchema(schema) { db ->
+            db.insertApprovedPack(fixture, "CURRENT_TIMESTAMP + interval '1 day'", "NULL")
+            assertNull(db.consume(fixture.pending, fixture.revision), "a future pack must not admit")
+        }
+    }
+
+    @Test
+    fun `an approved pack admits only inside its validity window`() {
+        val schema = "v24_window_${UUID.randomUUID().toString().replace("-", "")}"
+        val fixture = seededAtV24(schema)
+        inSchema(schema) { db ->
+            db.insertApprovedPack(
+                fixture,
+                "CURRENT_TIMESTAMP - interval '1 day'",
+                "CURRENT_TIMESTAMP + interval '1 day'",
+            )
+            assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP - interval '2 days'"), "before effectiveFrom")
+            assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP + interval '2 days'"), "after effectiveUntil")
+            assertEquals(true, db.scopeAt(fixture, "CURRENT_TIMESTAMP"), "inside the window")
+            assertNotNull(db.consume(fixture.pending, fixture.revision), "control: an effective pack admits")
+            val tamper = runCatching {
+                db.execute(
+                    "UPDATE country_pack_manifests SET effective_until = NULL WHERE digest = ?",
+                    HASH,
+                )
+            }
+            assertEquals(true, tamper.isFailure, "the validity window is immutable")
+        }
+    }
+
+    /** Permits predate V24 (its insert fence would refuse them), exactly as in production history. */
+    private fun seededAtV24(schema: String): HistoricalPermits {
+        migrate(schema, "23")
+        val fixture = HistoricalPermits()
+        inSchema(schema) { db -> seedHistoricalPermits(db, fixture) }
+        migrate(schema, "24")
+        return fixture
+    }
+
+    private fun Connection.insertApprovedPack(fixture: HistoricalPermits, from: String, until: String) = execute(
+        """
+        INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
+            channel, customer_segment, digest, snapshot, effective_from, effective_until, proposed_by,
+            approved_by, approved_at)
+        VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, '{}', $from, $until, ?, ?, CURRENT_TIMESTAMP)
+        """.trimIndent(),
+        UUID.randomUUID(),
+        fixture.bank,
+        fixture.establishment,
+        fixture.offering,
+        HASH,
+        fixture.maker,
+        fixture.checker,
+    )
+
+    private fun Connection.scopeAt(fixture: HistoricalPermits, at: String): Any? = scalar(
+        "SELECT approved_country_pack_scope(?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, $at)",
+        fixture.bank,
+        fixture.establishment,
+        fixture.offering,
+        HASH,
+    )
+
+    /** Pooled connections are shared with every other test: always hand them back on the default path. */
+    private fun <T> inSchema(schema: String, block: (Connection) -> T): T = dataSource.connection.use { db ->
+        db.createStatement().use { it.execute("SET search_path TO $schema") }
+        try {
+            block(db)
+        } finally {
+            db.createStatement().use { it.execute("RESET search_path") }
         }
     }
 
@@ -53,7 +147,15 @@ class CountryPackConsumptionMigrationTest {
         flyway.migrate()
     }
 
+    @Suppress("LongMethod") // one linear fixture: each statement seeds one row
     private fun seedHistoricalPermits(db: Connection, fixture: HistoricalPermits) {
+        // A fresh Flyway schema has no boot-seeded schema registry; copy the one row this fixture needs.
+        db.createStatement().use {
+            it.execute(
+                "INSERT INTO catalog_schemas SELECT * FROM public.catalog_schemas " +
+                    "WHERE schema_id = 'org.openbank.banking.legacy-product' ON CONFLICT DO NOTHING",
+            )
+        }
         db.execute(
             """
             INSERT INTO catalog_specifications (id, code, schema_id, schema_version, created_at)

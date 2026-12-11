@@ -25,7 +25,9 @@ class CountryPackServiceTest {
         assertThrows(IllegalArgumentException::class.java) { service.approve(proposed.id, "maker") }
         val approved = service.approve(proposed.id, "checker")
         assertTrue(service.isApprovedExactScope(manifest.market, approved.digest))
-        assertFalse(service.isApprovedExactScope(manifest.market.copy(hostCountry = MarketCountry("DE")), approved.digest))
+        assertFalse(
+            service.isApprovedExactScope(manifest.market.copy(hostCountry = MarketCountry("DE")), approved.digest),
+        )
         assertFalse(service.isApprovedExactScope(manifest.market, "f".repeat(64)))
     }
 

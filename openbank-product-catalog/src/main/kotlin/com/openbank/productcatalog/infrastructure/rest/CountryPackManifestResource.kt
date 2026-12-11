@@ -68,10 +68,7 @@ class CountryPackManifestResource(
     @Path("/{manifestId}/approve")
     @RolesAllowed(CatalogRoles.PUBLISH)
     @Authorize(action = "catalog.publish", resource = "#manifestId")
-    suspend fun approve(
-        @PathParam("manifestId") manifestId: UUID,
-        request: CountryPackApprovalRequest,
-    ): Response {
+    suspend fun approve(@PathParam("manifestId") manifestId: UUID, request: CountryPackApprovalRequest): Response {
         val checker = requireStaff(CatalogRoles.PUBLISH)
         val approved = repository.approve(manifestId, request.digest, checker)
         if (!approved) throw CatalogConflictException("country-pack manifest cannot be approved")
@@ -132,9 +129,9 @@ data class CountryPackManifestRequest(
 
 data class CountryPackEnvelopeRequest(
     val schemaVersion: String,
+    val version: Int,
     val effectiveFrom: Instant,
     val effectiveUntil: Instant?,
-    val contentHash: String,
     val sources: List<CountryPackSourceRequest>,
     val owners: List<CountryPackOwnerRequest>,
     val requiredControls: List<String>,
@@ -143,9 +140,9 @@ data class CountryPackEnvelopeRequest(
 ) {
     fun domain() = CountryPackEnvelope(
         schemaVersion,
+        version,
         effectiveFrom,
         effectiveUntil,
-        contentHash,
         sources.map { CountryPackSource(it.reference, it.reviewedOn, it.applicableFrom, it.applicableUntil) },
         owners.map { CountryPackOwner(it.ownerId, it.role) },
         requiredControls,

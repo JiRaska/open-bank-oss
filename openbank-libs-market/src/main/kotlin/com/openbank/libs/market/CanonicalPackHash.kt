@@ -5,55 +5,80 @@
 package com.openbank.libs.market
 
 import com.openbank.libs.governed.Jcs
-import java.security.MessageDigest
 
-/** RFC 8785 canonical JSON, hashed with SHA-256 and rendered as lowercase hexadecimal. */
+/**
+ * Canonical forms of a [CountryPackManifest]. [canonicalBytes] is the persisted RFC 8785 snapshot the
+ * strict parser reads back; [payloadValue] is the governed payload hashed into `contentHash`. The
+ * identity of a manifest is never a hash of the snapshot: it is [CountryPackManifest.digest], the
+ * governed `envelopeHash`.
+ */
 object CanonicalPackHash {
     fun canonicalBytes(manifest: CountryPackManifest): ByteArray = Jcs.canonicalBytes(
         linkedMapOf(
             "content" to manifest.content,
-            "envelope" to linkedMapOf(
-                "compatibility" to linkedMapOf(
-                    "maxSchemaVersion" to manifest.envelope.compatibility.maxSchemaVersion,
-                    "minSchemaVersion" to manifest.envelope.compatibility.minSchemaVersion,
-                ),
-                "contentHash" to manifest.envelope.contentHash,
-                "effectiveFrom" to manifest.envelope.effectiveFrom.toString(),
-                "effectiveUntil" to manifest.envelope.effectiveUntil?.toString(),
-                "evidence" to manifest.envelope.evidence.map {
-                    linkedMapOf("evidenceRef" to it.evidenceRef, "requirement" to it.requirement)
-                },
-                "owners" to manifest.envelope.owners.map {
-                    linkedMapOf("ownerId" to it.ownerId, "role" to it.role)
-                },
-                "requiredControls" to manifest.envelope.requiredControls,
-                "schemaVersion" to manifest.envelope.schemaVersion,
-                "sources" to manifest.envelope.sources.map {
-                    linkedMapOf(
-                        "applicableFrom" to it.applicableFrom.toString(),
-                        "applicableUntil" to it.applicableUntil?.toString(),
-                        "reference" to it.reference,
-                        "reviewedOn" to it.reviewedOn.toString(),
-                    )
-                },
-            ),
-            "market" to linkedMapOf(
-                "bankId" to manifest.market.bankId.toString(),
-                "channel" to manifest.market.channel,
-                "customerSegment" to manifest.market.customerSegment,
-                "establishmentId" to manifest.market.establishmentId.toString(),
-                "hostCountry" to manifest.market.hostCountry.code,
-                "mode" to manifest.market.mode.name,
-                "offeringId" to manifest.market.offeringId.toString(),
-            ),
-            "packs" to manifest.packs.sortedWith(compareBy(PackReference::packId, PackReference::version)).map {
-                linkedMapOf("digest" to it.digest, "packId" to it.packId, "version" to it.version)
-            },
+            "envelope" to envelopeValue(manifest.envelope),
+            "market" to marketValue(manifest.market),
+            "packs" to packsValue(manifest.packs),
         ),
     )
 
-    fun digest(manifest: CountryPackManifest): String = digest(canonicalBytes(manifest))
+    /** Everything the envelope does not carry itself, including every pack reference (D7 point 4). */
+    fun payloadValue(manifest: CountryPackManifest): Map<String, Any?> = linkedMapOf(
+        "compatibility" to compatibilityValue(manifest.envelope.compatibility),
+        "content" to manifest.content,
+        "evidence" to
+            manifest.envelope.evidence.map {
+                linkedMapOf(
+                    "evidenceRef" to it.evidenceRef,
+                    "requirement" to it.requirement,
+                )
+            },
+        "market" to marketValue(manifest.market),
+        "owners" to manifest.envelope.owners.map { linkedMapOf("ownerId" to it.ownerId, "role" to it.role) },
+        "packs" to packsValue(manifest.packs),
+        "requiredControls" to manifest.envelope.requiredControls,
+        "sources" to sourcesValue(manifest.envelope.sources),
+    )
 
-    fun digest(canonicalBytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(canonicalBytes).joinToString("") { "%02x".format(it) }
+    fun digest(manifest: CountryPackManifest): String = manifest.digest()
+
+    private fun envelopeValue(envelope: CountryPackEnvelope) = linkedMapOf(
+        "compatibility" to compatibilityValue(envelope.compatibility),
+        "effectiveFrom" to envelope.effectiveFrom.toString(),
+        "effectiveUntil" to envelope.effectiveUntil?.toString(),
+        "evidence" to
+            envelope.evidence.map { linkedMapOf("evidenceRef" to it.evidenceRef, "requirement" to it.requirement) },
+        "owners" to envelope.owners.map { linkedMapOf("ownerId" to it.ownerId, "role" to it.role) },
+        "requiredControls" to envelope.requiredControls,
+        "schemaVersion" to envelope.schemaVersion,
+        "sources" to sourcesValue(envelope.sources),
+        "version" to envelope.version,
+    )
+
+    private fun compatibilityValue(c: CountryPackCompatibility) =
+        linkedMapOf("maxSchemaVersion" to c.maxSchemaVersion, "minSchemaVersion" to c.minSchemaVersion)
+
+    private fun sourcesValue(sources: List<CountryPackSource>) = sources.map {
+        linkedMapOf(
+            "applicableFrom" to it.applicableFrom.toString(),
+            "applicableUntil" to it.applicableUntil?.toString(),
+            "reference" to it.reference,
+            "reviewedOn" to it.reviewedOn.toString(),
+        )
+    }
+
+    private fun marketValue(market: MarketKey) = linkedMapOf(
+        "bankId" to market.bankId.toString(),
+        "channel" to market.channel,
+        "customerSegment" to market.customerSegment,
+        "establishmentId" to market.establishmentId.toString(),
+        "hostCountry" to market.hostCountry.code,
+        "mode" to market.mode.name,
+        "offeringId" to market.offeringId.toString(),
+    )
+
+    private fun packsValue(packs: List<PackReference>) =
+        packs.sortedWith(compareBy(PackReference::packId, PackReference::version)).map {
+            linkedMapOf("envelopeHash" to it.envelopeHash, "packId" to it.packId, "version" to it.version)
+        }
 }

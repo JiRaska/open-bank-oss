@@ -4,10 +4,14 @@
 
 package com.openbank.libs.market
 
-/** Immutable typed reference to one exact pack artifact. */
-data class PackReference(val packId: String, val version: String, val digest: String) {
+/**
+ * Immutable typed reference to one exact governed pack artefact. [envelopeHash] is the referenced
+ * artefact's ADR-0394 D7 `envelopeHash` (governed-envelope-v1), never a free-form digest of its bytes;
+ * activation resolves it against the signed artefact it names.
+ */
+data class PackReference(val packId: String, val version: String, val envelopeHash: String) {
     init {
         require(packId.isNotBlank() && version.isNotBlank()) { "packId and version are required" }
-        require(digest.matches(Regex("[a-f0-9]{64}"))) { "pack digest must be lowercase SHA-256" }
+        require(envelopeHash.matches(Regex("[a-f0-9]{64}"))) { "pack envelopeHash must be lowercase SHA-256 hex" }
     }
 }

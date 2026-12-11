@@ -509,6 +509,7 @@ class PassportPermitFenceTest {
         }
     }
 
+    @Suppress("LongMethod") // one linear fixture: each statement seeds one row
     private fun seed(
         operation: String,
         issue: Boolean = true,

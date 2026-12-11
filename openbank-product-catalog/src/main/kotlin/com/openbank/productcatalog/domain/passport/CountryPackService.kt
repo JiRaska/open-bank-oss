@@ -7,6 +7,7 @@ package com.openbank.productcatalog.domain.passport
 import com.openbank.libs.governed.Jcs
 import com.openbank.libs.market.CanonicalPackHash
 import com.openbank.libs.market.CountryPackManifest
+import com.openbank.libs.market.CountryPackSnapshots
 import com.openbank.libs.market.MarketKey
 import java.util.UUID
 
@@ -54,7 +55,8 @@ class CountryPackService(private val repository: CountryPackRepository) {
         if (approved.market != market || approved.proposedBy == approved.approvedBy) return false
         return try {
             val canonical = Jcs.canonicalizeJson(approved.snapshot.toByteArray(Charsets.UTF_8))
-            String(canonical, Charsets.UTF_8) == approved.snapshot && CanonicalPackHash.digest(canonical) == digest
+            String(canonical, Charsets.UTF_8) == approved.snapshot &&
+                CountryPackSnapshots.parse(approved.snapshot).digest() == digest
         } catch (_: IllegalArgumentException) {
             false
         }
