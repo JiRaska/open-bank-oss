@@ -1,4 +1,8 @@
 locals {
+  # EKS control-plane logs exported to CloudWatch. `audit` must stay while the
+  # ADR-0361 ServiceAccount tripwire exists (deception.tf precondition).
+  eks_cluster_log_types = ["api", "audit", "authenticator"]
+
   # One desired state for both the recorder and its repair automation.
   config_recording_enabled = false
 }
@@ -35,6 +39,9 @@ module "eks" {
   public_subnet_ids  = module.network.public_subnet_ids
 
   admin_access_principal_arns = var.admin_access_principal_arns
+
+  # A local, not a literal: deception.tf's honeytoken tripwire asserts `audit` is in it.
+  cluster_log_types = local.eks_cluster_log_types
 
   # Bootstrap pool: small on-demand Graviton, just enough for system pods +
   # Karpenter controller + ArgoCD. Karpenter provisions everything else; this
