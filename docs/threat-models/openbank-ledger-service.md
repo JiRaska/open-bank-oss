@@ -1158,7 +1158,11 @@ amount checks and be posted by a journal writer, and revoke unconsumed permits (
 pending debit, recorded as a tombstone). It grants no posting, reversal or restriction change.
 Rotation is the Keycloak secret plus its KV entry; no other client depends on it.
 
-**Residual risk (four-eyes).** `ledger.restriction.revoke` matches the money-path four-eyes verb
-list, so OPA flags it `four_eyes_required` for this caller too. Ledger runs four-eyes in advisory
-mode today; before `AUTHZ_FOUR_EYES_ENFORCE` is switched on for ledger, this identity needs a
-`four_eyes.exemptions` entry, or Balance's revocations would park pending a human approver.
+**Four-eyes (ADR-0155).** `ledger.restriction.revoke` matches the money-path four-eyes verb list.
+`rules.yaml: four_eyes.exemptions` exempts exactly `service-account-openbank-balance` for this one
+action, because Balance revokes only inside its own maker/checker release
+(`LegalDisbursementReleaseService.approve`): a `ROLE_LEGAL_SUPERVISOR` requests and a DIFFERENT
+`ROLE_LEGAL_APPROVER` approves, and only then is the ledger asked to revoke. A second human gate
+at the ledger would park every approved release. The client is dedicated (no human-reachable flow),
+the exemption is action-specific, and every other caller of revoke stays four-eyes-flagged (rego
+tests both directions).

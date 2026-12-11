@@ -639,3 +639,26 @@ test_balance_identity_may_not_apply_a_restriction_or_post if {
 		not rest.allow.allow with input as restriction_call(balance_m2m, action) with data.rules as rules_mock
 	}
 }
+
+# Four-eyes on revoke (ADR-0155): exempt for Balance's identity only, because Balance revokes
+# solely inside its own maker/checker release. Drop the exemption and the first test goes red.
+four_eyes_mock := object.union(rules_mock, {
+	"money_path_services": ["openbank-ledger-service"],
+	"money_path_action_prefixes": {"ledger": ["ledger"]},
+	"four_eyes": {
+		"verbs": ["revoke"],
+		"exemptions": {"ledger.restriction.revoke": ["service-account-openbank-balance"]},
+	},
+})
+
+test_balance_revoke_is_exempt_from_four_eyes if {
+	decision := rest.allow with input as restriction_call(balance_m2m, "ledger.restriction.revoke")
+		with data.rules as four_eyes_mock
+	decision.allow == true
+	not decision.attributes.four_eyes_required
+}
+
+test_revoke_stays_four_eyes_for_any_other_caller if {
+	rest.four_eyes_required with input as restriction_call(services_m2m, "ledger.restriction.revoke")
+		with data.rules as four_eyes_mock
+}
