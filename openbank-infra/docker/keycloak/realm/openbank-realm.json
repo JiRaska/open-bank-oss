@@ -1552,6 +1552,121 @@
       ]
     },
     {
+      "username": "legal-intake@openbank.local",
+      "email": "legal-intake@openbank.local",
+      "firstName": "Legal",
+      "lastName": "Intake",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "LegalIntake1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_LEGAL_INTAKE"
+      ],
+      "attributes": {
+        "person_id": [
+          "staff-0101"
+        ]
+      }
+    },
+    {
+      "username": "legal-officer@openbank.local",
+      "email": "legal-officer@openbank.local",
+      "firstName": "Legal",
+      "lastName": "Officer",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "LegalOfficer1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_LEGAL_OFFICER"
+      ],
+      "attributes": {
+        "person_id": [
+          "staff-0102"
+        ]
+      }
+    },
+    {
+      "username": "legal-approver@openbank.local",
+      "email": "legal-approver@openbank.local",
+      "firstName": "Legal",
+      "lastName": "Approver",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "LegalApprover1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_LEGAL_APPROVER"
+      ],
+      "attributes": {
+        "person_id": [
+          "staff-0103"
+        ]
+      }
+    },
+    {
+      "username": "legal-counsel@openbank.local",
+      "email": "legal-counsel@openbank.local",
+      "firstName": "Legal",
+      "lastName": "Counsel",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "LegalCounsel1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_LEGAL_COUNSEL"
+      ],
+      "attributes": {
+        "person_id": [
+          "staff-0104"
+        ]
+      }
+    },
+    {
+      "username": "legal-supervisor@openbank.local",
+      "email": "legal-supervisor@openbank.local",
+      "firstName": "Legal",
+      "lastName": "Supervisor",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "LegalSupervisor1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_LEGAL_SUPERVISOR"
+      ],
+      "attributes": {
+        "person_id": [
+          "staff-0105"
+        ]
+      }
+    },
+    {
       "username": "service-account-openbank-services",
       "enabled": true,
       "serviceAccountClientId": "openbank-services",

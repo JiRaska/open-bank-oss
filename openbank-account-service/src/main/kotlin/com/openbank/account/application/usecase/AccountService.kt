@@ -491,14 +491,15 @@ class AccountService(
     }
 
     override suspend fun listAccounts(query: ListAccountsQuery): CursorPage<Account> {
+        val limit = query.limit.coerceIn(1, MAX_SEARCH_LIMIT)
         val afterId = query.afterCursor?.let { UUID.fromString(CursorEncoder.decode(it)) }
-        val accounts = accountRepository.findByPartyId(query.partyId, query.limit + 1, afterId)
-        val hasNext = accounts.size > query.limit
+        val accounts = accountRepository.findByPartyId(query.partyId, limit + 1, afterId)
+        val hasNext = accounts.size > limit
         val page = if (hasNext) accounts.dropLast(1) else accounts
         val nextCursor = if (hasNext) CursorEncoder.encode(page.last().id.toString()) else null
         return CursorPage(
             data = page,
-            pagination = PageInfo(limit = query.limit, hasNextPage = hasNext, nextCursor = nextCursor),
+            pagination = PageInfo(limit = limit, hasNextPage = hasNext, nextCursor = nextCursor),
         )
     }
 

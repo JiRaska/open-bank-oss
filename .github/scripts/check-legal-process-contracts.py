@@ -62,6 +62,23 @@ SCHEMA_2 = {"CZ"}
 VERIFICATION = {"verified", "derived", "unverified"}
 PRODUCT_SCOPE = {"natural_person_single_owner": "planned", "joint_accounts": "not_offered"}
 
+# ADR-0396: insolvency packs. Every country is on the shared schema from the start.
+INSOLVENCY_COMMON = {"register-monitoring", "administrator-disposition", "set-off-restriction", "claim-filing-deadline"}
+INSOLVENCY_COUNTRIES = {
+    "CZ": ("CZK", "Europe/Prague", {
+        "identity-matching", "publication-time", "commencement-restriction", "preliminary-measures",
+        "moratorium", "enforcement-stay-commencement", "enforcement-bar-bankruptcy",
+        "performance-redirect", "debtor-orders-lapse", "debt-relief-disposition", "reorganisation",
+        "interest-stop", "administrator-disclosure", "retention", "effect-revisions",
+    }),
+    "SK": ("EUR", "Europe/Bratislava", {
+        "performance-redirect", "enforcement-stop", "preliminary-administrator", "restructuring", "debt-relief",
+    }),
+    "DE": ("EUR", "Europe/Berlin", {
+        "enforcement-ban-lookback", "account-contract-termination", "interest-stop", "consumer-discharge",
+    }),
+}
+
 
 @dataclasses.dataclass(frozen=True)
 class Domain:
@@ -87,6 +104,8 @@ class Domain:
 DOMAINS = {
     "legal-process": Domain("legal-process", DIRECTORY, frozenset(COMMON), COUNTRIES, PRODUCT_SCOPE,
                             legacy=frozenset(set(COUNTRIES) - SCHEMA_2)),
+    "insolvency": Domain("insolvency", pathlib.Path("openbank-libs/governance/insolvency"),
+                         frozenset(INSOLVENCY_COMMON), INSOLVENCY_COUNTRIES, PRODUCT_SCOPE),
 }
 LEGACY_ALLOWED = {"legal-process": frozenset({"SK", "DE"})}
 
