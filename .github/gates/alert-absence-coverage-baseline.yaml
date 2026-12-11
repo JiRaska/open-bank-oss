@@ -22,7 +22,6 @@ baseline:
 - AuditChainVerificationStale
 - AuditIngestionFailed
 - AuthzDenyRatioElevated
-- BalanceReconciliationSustainedDrift
 - BillingFeeComponentNotBilledNotInLegacyDocument
 - BillingFeeRefusedIntoClosedDay
 - BillingServerErrorsWhileHealthy
@@ -177,7 +176,6 @@ baseline:
 - PensionAnnuityPartnerFailing
 - PensionFundNavApprovalAging
 - PensionFundNavCorrectionIssued
-- PensionFundNavNotPublishedByCutoff
 - PensionFundOrdersPendingBeyondSettlement
 - PensionFundPriceFeedFailing
 - PensionFundStrategyChangeApprovalAging
@@ -187,7 +185,6 @@ baseline:
 - PensionPaymentInstructionsStuck
 - PensionPayoutAccountChangeNoticeFailed
 - PensionScaUnavailable
-- PensionStateContributionDeadlineBreached
 - PensionStateContributionReturnReportDue
 - PensionUnmatchedPaymentsAgeing
 - PersistentVolumeWillFillIn6h
@@ -246,7 +243,6 @@ baseline:
 - StatementCloseFailures
 - StatementPostingWithoutTransaction
 - StatementUnbackedPostingCheckIncomplete
-- SubledgerTieOutBreak
 - SwiftInstitutionTransferManualReconciliation
 - SwiftServiceDown
 - SyntheticProbeDown
@@ -259,7 +255,6 @@ baseline:
 - TrafficDropAnomaly
 - TransactionSagaStuck
 - TransactionServiceDown
-- TreasuryFundingExceeded
 - TreasuryNostroBreaksAged
 - TreasuryPostingIntentEvidenceUnavailable
 - TreasuryPostingIntentJournalAfterClose
