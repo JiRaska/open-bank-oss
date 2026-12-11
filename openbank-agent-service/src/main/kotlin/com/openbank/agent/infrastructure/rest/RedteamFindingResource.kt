@@ -6,8 +6,10 @@
 package com.openbank.agent.infrastructure.rest
 
 import com.openbank.agent.application.port.`in`.EmitSecurityFindingUseCase
+import com.openbank.agent.application.port.`in`.RouteApprovedFindingUseCase
 import com.openbank.agent.domain.proposal.FindingExposure
 import com.openbank.agent.domain.proposal.FindingSeverity
+import com.openbank.agent.domain.proposal.RouteOutcome
 import com.openbank.agent.domain.proposal.SecurityFinding
 import io.smallrye.common.annotation.Blocking
 import jakarta.annotation.security.RolesAllowed
@@ -15,10 +17,12 @@ import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.slf4j.MDC
+import java.util.UUID
 
 /**
  * The red-team finding producer surface (ADR-0404). A confirmed finding is emitted here as a
@@ -37,6 +41,8 @@ import org.slf4j.MDC
 class RedteamFindingResource {
 
     @Inject lateinit var emitter: EmitSecurityFindingUseCase
+
+    @Inject lateinit var routing: RouteApprovedFindingUseCase
 
     /**
      * [exposure] is parsed fail-closed (anything not `mitigated` becomes `exploitable`), so a
@@ -76,5 +82,35 @@ class RedteamFindingResource {
             .build()
     } catch (e: IllegalArgumentException) {
         Response.status(Response.Status.BAD_REQUEST).entity(mapOf("error" to (e.message ?: "invalid finding"))).build()
+    }
+
+    /**
+     * Hand an ACCEPTED finding to the ADR-0404 router (fires a `repository_dispatch`). Call it after
+     * a human has accepted the proposal on `/api/v1/proposals/{id}/decision`. Fail-closed: when
+     * routing is not configured, nothing is dispatched and 503 is returned — never a public channel.
+     * Does not touch the disposition path.
+     */
+    @POST
+    @Path("/{proposalId}/route")
+    @Consumes(MediaType.WILDCARD) // no request body; do not require a JSON content-type (would 415 pre-auth)
+    @Blocking
+    fun route(@PathParam("proposalId") proposalId: String): Response {
+        val uuid = runCatching { UUID.fromString(proposalId) }.getOrNull()
+            ?: return Response.status(Response.Status.BAD_REQUEST).entity(mapOf("error" to "invalid id")).build()
+        return when (routing.route(uuid)) {
+            RouteOutcome.ROUTED ->
+                Response.ok(mapOf("status" to "routed")).build()
+            RouteOutcome.NOT_FOUND ->
+                Response.status(Response.Status.NOT_FOUND).entity(mapOf("error" to "proposal not found")).build()
+            RouteOutcome.NOT_A_FINDING ->
+                Response.status(Response.Status.CONFLICT)
+                    .entity(mapOf("error" to "not a security-finding proposal")).build()
+            RouteOutcome.NOT_APPROVED ->
+                Response.status(Response.Status.CONFLICT)
+                    .entity(mapOf("error" to "proposal is not APPROVED")).build()
+            RouteOutcome.NOT_CONFIGURED ->
+                Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                    .entity(mapOf("error" to "red-team routing not configured; nothing dispatched")).build()
+        }
     }
 }

@@ -8,7 +8,7 @@ openapi: "3.1.0"
 info:
   title: OpenBank Agent Service API (MCP)
 
-  version: "1.21.0"
+  version: "1.22.0"
   description: |
     Model Context Protocol (MCP) 2.0 server exposing OpenBank domain operations as AI-callable tools.
     All requests use JSON-RPC 2.0 over HTTP POST `/mcp`.
@@ -435,6 +435,47 @@ paths:
           description: Authentication required
         "403":
           description: Authenticated principal lacks an operator role
+
+  /api/v1/redteam-findings/{proposalId}/route:
+    post:
+      tags: [redteam-findings]
+      operationId: routeRedteamFinding
+      summary: Hand an accepted finding to the ADR-0404 router
+      description: |
+        Fires the git-native hand-off (a GitHub `repository_dispatch`) for a proposal that a human
+        has ACCEPTED on `/api/v1/proposals/{id}/decision`. Reads the HITL queue and dispatches; it
+        does not touch the disposition path. Fail-closed: when routing is not configured (no token/
+        repo) nothing is dispatched and 503 is returned — never a public channel.
+      parameters:
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Dispatched to the router
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [routed]
+        "400":
+          description: Malformed id
+        "401":
+          description: Authentication required
+        "403":
+          description: Authenticated principal lacks an operator role
+        "404":
+          description: Proposal not found
+        "409":
+          description: Proposal is not APPROVED, or is not a security-finding
+        "503":
+          description: Red-team routing not configured; nothing dispatched (fail-closed)
 
   /api/v1/agent-merge-records/app:
     post:
