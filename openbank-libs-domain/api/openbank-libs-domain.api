@@ -2995,6 +2995,9 @@ public final class com/openbank/libs/governed/GovernedArtifactVerifier {
 	public static final field INSTANCE Lcom/openbank/libs/governed/GovernedArtifactVerifier;
 	public final fun verify (Lcom/openbank/libs/governed/GovernedArtifact;Lcom/openbank/libs/governed/HashProfileRegistry;Lcom/openbank/libs/governed/SignatureVerifier;Ljava/time/Instant;Ljava/lang/String;)Lcom/openbank/libs/governed/GovernedVerification;
 	public static synthetic fun verify$default (Lcom/openbank/libs/governed/GovernedArtifactVerifier;Lcom/openbank/libs/governed/GovernedArtifact;Lcom/openbank/libs/governed/HashProfileRegistry;Lcom/openbank/libs/governed/SignatureVerifier;Ljava/time/Instant;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/governed/GovernedVerification;
+	public final fun verifyNewPublication (Lcom/openbank/libs/governed/GovernedArtifact;Lcom/openbank/libs/governed/HashProfileRegistry;Lcom/openbank/libs/governed/SignatureVerifier;Ljava/time/Instant;Ljava/lang/String;)Lcom/openbank/libs/governed/GovernedVerification;
+	public static synthetic fun verifyNewPublication$default (Lcom/openbank/libs/governed/GovernedArtifactVerifier;Lcom/openbank/libs/governed/GovernedArtifact;Lcom/openbank/libs/governed/HashProfileRegistry;Lcom/openbank/libs/governed/SignatureVerifier;Ljava/time/Instant;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/governed/GovernedVerification;
+	public final fun verifySet (Ljava/util/Collection;)Lcom/openbank/libs/governed/GovernedVerification$Refused;
 }
 
 public abstract interface class com/openbank/libs/governed/GovernedPayload {
@@ -3008,8 +3011,10 @@ public final class com/openbank/libs/governed/GovernedRefusal : java/lang/Enum {
 	public static final field ENVELOPE_HASH_MISMATCH Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field EXPIRED Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field NOT_YET_EFFECTIVE Lcom/openbank/libs/governed/GovernedRefusal;
+	public static final field PACK_VERSION_OVERLAP Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field PAYLOAD_LIMIT_EXCEEDED Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field PAYLOAD_NOT_CANONICALISABLE Lcom/openbank/libs/governed/GovernedRefusal;
+	public static final field REF_OUTSIDE_PAYLOAD Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field SIGNATURE_INVALID Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field SIGNATURE_KEY_UNKNOWN Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field UNKNOWN_HASH_PROFILE Lcom/openbank/libs/governed/GovernedRefusal;
