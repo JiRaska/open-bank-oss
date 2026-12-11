@@ -180,7 +180,13 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
       # bin-packing gets honest. NOTE: any change here drifts every node of
       # this class → Karpenter rolls them per the NodePool disruption budgets.
       #
-      # maxPods 110 (EKS-recommended ceiling for <30 vCPU with VPC CNI prefix
+      # maxPods is deliberately NOT set until the substrate VPC CNI addon really
+      # runs ENABLE_PREFIX_DELEGATION=true (verify on the live aws-node DaemonSet,
+      # not in modules/eks). Measured 2026-12-11: platform applied 110 while the
+      # live CNI still ran prefix delegation OFF, so a 1-vCPU node (2 ENIs x 4
+      # IPs) advertised 110 pods and every pod past ~6 failed with "failed to
+      # assign an IP address to container". Re-add maxPods = 110 only after that.
+      # Original rationale: maxPods 110 (EKS-recommended ceiling for <30 vCPU with VPC CNI prefix
       # delegation, enabled in modules/eks). Without it Karpenter derives maxPods
       # from ENI x secondary-IP limits, which no longer bounds pod IPs once
       # prefixes are on. Apply the substrate addon change and verify its health
@@ -210,7 +216,6 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
         }
       }]
       kubelet = {
-        maxPods = 110
         # Image GC must run well BEFORE disk eviction. On AL2023 the root disk is both
         # nodefs and imagefs; live kubelet (2026-12-11) ran GC at 85% -> 80% and evicted at
         # nodefs.available<10% (90% used), a 5-point margin one rollout's pulls overran.
