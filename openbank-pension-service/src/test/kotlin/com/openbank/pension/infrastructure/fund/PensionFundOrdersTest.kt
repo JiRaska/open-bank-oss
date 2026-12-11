@@ -4,7 +4,9 @@
 
 package com.openbank.pension.infrastructure.fund
 
+import com.openbank.pension.application.port.out.ContributionOrderOrigin
 import com.openbank.pension.application.port.out.Redemption
+import com.openbank.pension.domain.contribution.ContributionSource
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -25,7 +27,7 @@ class PensionFundOrdersTest {
     private val bonds = UUID.fromString("00000000-0000-4000-8000-0000000000b1")
     private val contract = UUID.randomUUID()
 
-    private class FakeRegister(var holdings: List<HoldingDto>, val strategies: List<StrategyDto>) : FundRegister {
+    private class FakeRegister(var holdings: List<HoldingDto>, var strategies: List<StrategyDto>) : FundRegister {
         val orders = linkedMapOf<String, OrderRequestDto>()
         var loseNextResponse = false
         val plans = InMemoryFundOrderPlans()
@@ -58,11 +60,16 @@ class PensionFundOrdersTest {
         "BALANCED",
         "ACTIVE",
         listOf(AllocationTargetDto(equity, BigDecimal("0.6")), AllocationTargetDto(bonds, BigDecimal("0.4"))),
+        1,
     )
     private val clock = Clock.fixed(Instant.parse("2026-10-09T10:00:00Z"), ZoneOffset.UTC)
 
     private fun orders(register: FakeRegister, strategy: String? = "BALANCED") =
         PensionFundOrders(register, { strategy }, clock, register.plans)
+
+    private fun operationKey(idempotencyKey: String): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(idempotencyKey.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 
     @Test
     fun `a subscription is split by the strategy weights and the legs sum to the amount exactly`(): Unit = runBlocking {
@@ -175,6 +182,191 @@ class PensionFundOrdersTest {
         val legs = register.orders.values.associate { it.fundId to it.amount!! }
         assertThat(legs.getValue(equity)).isEqualByComparingTo("600")
         assertThat(legs.getValue(bonds)).isEqualByComparingTo("400")
+    }
+
+    // Keep the initial lost response, saved provenance and changed-strategy retry in one scenario.
+    @Suppress("LongMethod")
+    @Test
+    fun `contribution snapshot survives order retry`(): Unit = runBlocking {
+        val register = FakeRegister(emptyList(), listOf(balanced))
+        register.loseNextResponse = true
+        val origin = ContributionOrderOrigin(
+            UUID.randomUUID(),
+            "payment-42",
+            ContributionSource.PARTICIPANT,
+            null,
+            java.time.LocalDate.parse("2026-10-10"),
+            Instant.parse("2026-10-11T09:30:00Z"),
+        )
+        val election = ContributionElectionContext(
+            UUID.randomUUID(),
+            3,
+            "BALANCED",
+            java.time.LocalDate.parse("2026-09-01"),
+            Instant.parse("2026-08-20T12:00:00Z"),
+        )
+        val adapter = PensionFundOrders(register, { "BALANCED" }, clock, register.plans) { id, asOf ->
+            assertThat(id).isEqualTo(contract)
+            assertThat(asOf).isEqualTo(origin.valueDate)
+            election
+        }
+        assertThatThrownBy {
+            runBlocking {
+                adapter.subscribeContribution(contract, BigDecimal("100.01"), "CZK", "contribution:payment-42", origin)
+            }
+        }.hasMessage("accepted order response lost")
+
+        val persisted = register.plans.find(operationKey("contribution:payment-42"))
+        assertThat(persisted).isNotNull
+        assertThat(persisted!!.contributionSnapshot).isEqualTo(
+            ContributionAllocationSnapshot(
+                origin,
+                election.providerEntityId,
+                3,
+                origin.valueDate,
+                "BALANCED",
+                balanced.id,
+                1,
+                election.strategyEffectiveFrom,
+                election.strategyElectedAt,
+                balanced.allocations,
+            ),
+        )
+        assertThat(persisted.orderKeys).containsExactly(
+            PensionFundOrders.legKey("contribution:payment-42", equity),
+            PensionFundOrders.legKey("contribution:payment-42", bonds),
+        )
+
+        assertThatThrownBy {
+            runBlocking {
+                adapter.subscribeContribution(
+                    contract,
+                    BigDecimal("100.01"),
+                    "CZK",
+                    "contribution:payment-42",
+                    origin.copy(contributionId = UUID.randomUUID()),
+                )
+            }
+        }.hasMessage("fund operation key reused for a different contribution")
+
+        register.strategies = listOf(
+            balanced.copy(
+                allocations = listOf(
+                    AllocationTargetDto(equity, BigDecimal("0.2")),
+                    AllocationTargetDto(bonds, BigDecimal("0.8")),
+                ),
+                version = 2,
+            ),
+        )
+        adapter.subscribeContribution(contract, BigDecimal("100.01"), "CZK", "contribution:payment-42", origin)
+        assertThat(register.orders).hasSize(2)
+        assertThat(register.orders.values.mapNotNull { it.amount }).containsExactly(
+            BigDecimal("60.01"),
+            BigDecimal("40.00"),
+        )
+    }
+
+    @Test
+    fun `legacy contribution replay preserves saved legs with unknown provenance`(): Unit = runBlocking {
+        val register = FakeRegister(emptyList(), listOf(balanced))
+        val operation = "contribution:legacy-payment"
+        val origin = ContributionOrderOrigin(
+            UUID.randomUUID(),
+            "legacy-payment",
+            ContributionSource.PARTICIPANT,
+            null,
+            java.time.LocalDate.parse("2026-10-01"),
+            Instant.parse("2026-10-02T00:00:00Z"),
+        )
+        val leg = OrderRequestDto(equity, "SUBSCRIBE", amount = BigDecimal("100.00"))
+        val legacyPlan = FundOrderPlan(
+            operationKey(operation),
+            contract,
+            "SUBSCRIBE",
+            BigDecimal("100.00"),
+            "CZK",
+            listOf(leg),
+        )
+        register.plans.saveIfAbsent(legacyPlan)
+        val legacyKey = PensionFundOrders.legKey(operation, equity)
+        register.orders[legacyKey] = leg // The old register accepted it; its response was lost.
+        val adapter = PensionFundOrders(register, { null }, clock, register.plans) { _, _ ->
+            error("legacy replay must not infer today's election")
+        }
+
+        adapter.subscribeContribution(contract, BigDecimal("100.00"), "CZK", operation, origin)
+
+        assertThat(register.orders).isEqualTo(mapOf(legacyKey to leg))
+        val persisted = requireNotNull(register.plans.find(operationKey(operation)))
+        assertThat(persisted.legs).containsExactly(leg)
+        assertThat(persisted.contributionSnapshot).isNull()
+        assertThat(persisted.contributionProvenanceStatus).isEqualTo(ContributionProvenanceStatus.UNKNOWN)
+    }
+
+    @Test
+    fun `incomplete employer origin fails before saving or placing orders`(): Unit = runBlocking {
+        val register = FakeRegister(emptyList(), listOf(balanced))
+        val origin = ContributionOrderOrigin(
+            UUID.randomUUID(),
+            "employer-payment",
+            ContributionSource.EMPLOYER,
+            null,
+            java.time.LocalDate.parse("2026-10-01"),
+            Instant.parse("2026-10-02T00:00:00Z"),
+        )
+        assertThatThrownBy {
+            runBlocking { orders(register).subscribeContribution(contract, BigDecimal.TEN, "CZK", "k", origin) }
+        }.hasMessage("an employer contribution, and only one, names its employer")
+        assertThat(register.plans.find(operationKey("k"))).isNull()
+        assertThat(register.orders).isEmpty()
+    }
+
+    @Test
+    fun `contribution with no contract election fails before reading the fund strategy or placing orders`() {
+        val register = FakeRegister(emptyList(), listOf(balanced))
+        val origin = ContributionOrderOrigin(
+            UUID.randomUUID(),
+            "payment-no-election",
+            ContributionSource.PARTICIPANT,
+            null,
+            java.time.LocalDate.parse("2026-01-01"),
+            Instant.parse("2026-01-02T00:00:00Z"),
+        )
+        val adapter = PensionFundOrders(register, { null }, clock, register.plans)
+        assertThatThrownBy {
+            runBlocking { adapter.subscribeContribution(contract, BigDecimal.TEN, "CZK", "k", origin) }
+        }.isInstanceOf(FundAdministrationRefusedException::class.java)
+            .hasMessageContaining("no strategy election")
+        assertThat(register.orders).isEmpty()
+    }
+
+    @Test
+    fun `unversioned contribution strategy fails closed`(): Unit = runBlocking {
+        val register = FakeRegister(emptyList(), listOf(balanced.copy(version = null)))
+        val origin = ContributionOrderOrigin(
+            UUID.randomUUID(),
+            "payment-unversioned-strategy",
+            ContributionSource.STATE,
+            null,
+            java.time.LocalDate.parse("2026-10-01"),
+            Instant.parse("2026-10-02T00:00:00Z"),
+        )
+        val election = ContributionElectionContext(
+            UUID.randomUUID(),
+            2,
+            "BALANCED",
+            java.time.LocalDate.parse("2026-09-01"),
+            Instant.parse("2026-08-20T12:00:00Z"),
+        )
+        val adapter = PensionFundOrders(register, { null }, clock, register.plans) { _, _ -> election }
+        assertThatThrownBy {
+            runBlocking {
+                adapter.subscribeContribution(contract, BigDecimal.TEN, "CZK", "unversioned", origin)
+            }
+        }.isInstanceOf(FundAdministrationRefusedException::class.java)
+            .hasMessageContaining("no governed version")
+        assertThat(register.plans.find(operationKey("unversioned"))).isNull()
+        assertThat(register.orders).isEmpty()
     }
 
     @Test

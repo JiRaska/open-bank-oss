@@ -6,6 +6,7 @@ package com.openbank.pension.infrastructure.fund
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.libs.web.SyntheticTaintClientFilter
+import com.openbank.pension.application.port.out.ContributionOrderOrigin
 import com.openbank.pension.application.port.out.FundAdministrationPort
 import com.openbank.pension.application.port.out.FundHolding
 import com.openbank.pension.application.port.out.FundHoldings
@@ -14,6 +15,9 @@ import com.openbank.pension.application.port.out.PendingFundOrder
 import com.openbank.pension.application.port.out.PensionContractRepository
 import com.openbank.pension.application.port.out.Redemption
 import com.openbank.pension.application.port.out.Valuation
+import com.openbank.pension.domain.contribution.ContributionSource
+import com.openbank.pension.domain.contribution.MoneyBounds
+import com.openbank.pension.domain.contribution.PAYMENT_ID_MAX
 import io.quarkus.arc.profile.UnlessBuildProfile
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import jakarta.enterprise.context.ApplicationScoped
@@ -126,6 +130,7 @@ data class StrategyDto(
     val name: String,
     val status: String? = null,
     val allocations: List<AllocationTargetDto> = emptyList(),
+    val version: Int? = null,
 )
 
 /**
@@ -195,6 +200,17 @@ class PensionFundRestAdapter : FundAdministrationPort {
             { id -> contracts.findById(id)?.strategyOn(LocalDate.now(clock))?.strategyCode },
             clock,
             plans,
+            { id, asOf ->
+                val contract = contracts.findById(id) ?: return@PensionFundOrders null
+                val election = contract.strategyOn(asOf) ?: return@PensionFundOrders null
+                ContributionElectionContext(
+                    contract.providerEntityId,
+                    contract.packVersion,
+                    election.strategyCode,
+                    election.effectiveFrom,
+                    election.electedAt,
+                )
+            },
         )
     }
 
@@ -206,6 +222,14 @@ class PensionFundRestAdapter : FundAdministrationPort {
 
     override suspend fun subscribe(contractId: UUID, amount: BigDecimal, currency: String, idempotencyKey: String) =
         logic.subscribe(contractId, amount, currency, idempotencyKey)
+
+    override suspend fun subscribeContribution(
+        contractId: UUID,
+        amount: BigDecimal,
+        currency: String,
+        idempotencyKey: String,
+        origin: ContributionOrderOrigin,
+    ) = logic.subscribeContribution(contractId, amount, currency, idempotencyKey, origin)
 
     override suspend fun redeem(contractId: UUID, amount: BigDecimal, currency: String, idempotencyKey: String) =
         logic.redeem(contractId, amount, currency, idempotencyKey)
@@ -220,6 +244,7 @@ class PensionFundOrders(
     private val strategyOf: suspend (UUID) -> String?,
     private val clock: Clock,
     private val plans: FundOrderPlans,
+    private val contributionElectionOf: suspend (UUID, LocalDate) -> ContributionElectionContext? = { _, _ -> null },
 ) : FundAdministrationPort {
 
     override suspend fun valuation(contractId: UUID, currency: String): Valuation {
@@ -272,8 +297,36 @@ class PensionFundOrders(
                 OrderRequestDto(fundId, "SUBSCRIBE", amount = legAmount)
             }
         }
-        val ids = plan.legs.map { leg ->
-            client.placeOrder(contractId, legKey(idempotencyKey, leg.fundId), leg).id.toString()
+        val ids = plan.legs.mapIndexed { index, leg ->
+            client.placeOrder(contractId, orderKey(plan, leg, index, idempotencyKey), leg).id.toString()
+        }
+        return ids.joinToString(",").takeIf { it.length <= MAX_REF } ?: "${ids.first()}+${ids.size - 1}"
+    }
+
+    override suspend fun subscribeContribution(
+        contractId: UUID,
+        amount: BigDecimal,
+        currency: String,
+        idempotencyKey: String,
+        origin: ContributionOrderOrigin,
+    ): String {
+        require(amount.signum() > 0) { "subscription amount must be positive" }
+        MoneyBounds.requireToken(origin.paymentId, "paymentId", PAYMENT_ID_MAX)
+        require((origin.source == ContributionSource.EMPLOYER) == (origin.employerPartyId != null)) {
+            "an employer contribution, and only one, names its employer"
+        }
+        require(origin.source != ContributionSource.TRANSFER_IN) {
+            "transfer-in contributions are not allocated through subscription intake"
+        }
+        val plan = contributionPlan(contractId, amount, currency, idempotencyKey, origin)
+        val canReplayLegacyPlan = plan.orderKeys.isEmpty() &&
+            plan.contributionSnapshot == null &&
+            plan.contributionProvenanceStatus == ContributionProvenanceStatus.UNKNOWN
+        check(plan.orderKeys.size == plan.legs.size || canReplayLegacyPlan) {
+            "contribution allocation has no complete persisted order-key set"
+        }
+        val ids = plan.legs.mapIndexed { index, leg ->
+            client.placeOrder(contractId, orderKey(plan, leg, index, idempotencyKey), leg).id.toString()
         }
         return ids.joinToString(",").takeIf { it.length <= MAX_REF } ?: "${ids.first()}+${ids.size - 1}"
     }
@@ -304,8 +357,8 @@ class PensionFundOrders(
                 if (units.signum() > 0) OrderRequestDto(h.fundId, "REDEEM", units = units) else null
             }
         }
-        plan.legs.forEach { leg ->
-            client.placeOrder(contractId, legKey(idempotencyKey, leg.fundId), leg)
+        plan.legs.forEachIndexed { index, leg ->
+            client.placeOrder(contractId, orderKey(plan, leg, index, idempotencyKey), leg)
         }
         return Redemption(idempotencyKey, amount.setScale(MONEY_SCALE, RoundingMode.HALF_EVEN))
     }
@@ -318,15 +371,93 @@ class PensionFundOrders(
         idempotencyKey: String,
         createLegs: suspend () -> List<OrderRequestDto>,
     ): FundOrderPlan {
-        val key = MessageDigest.getInstance("SHA-256")
-            .digest(idempotencyKey.toByteArray(StandardCharsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        val key = operationKey(idempotencyKey)
         val stored = plans.find(key) ?: run {
             val legs = createLegs()
             check(legs.isNotEmpty()) { "fund operation has no positive instruction" }
-            plans.saveIfAbsent(FundOrderPlan(key, contractId, kind, amount, currency, legs))
+            plans.saveIfAbsent(
+                FundOrderPlan(
+                    key,
+                    contractId,
+                    kind,
+                    amount,
+                    currency,
+                    legs,
+                    legs.map { legKey(idempotencyKey, it.fundId) },
+                ),
+            )
         }
         stored.requireRequest(contractId, kind, amount, currency)
         return stored
+    }
+
+    private suspend fun contributionPlan(
+        contractId: UUID,
+        amount: BigDecimal,
+        currency: String,
+        idempotencyKey: String,
+        origin: ContributionOrderOrigin,
+    ): FundOrderPlan {
+        val key = operationKey(idempotencyKey)
+        val existing = plans.find(key)
+        if (existing != null) {
+            existing.requireRequest(contractId, "SUBSCRIBE", amount, currency)
+            if (existing.contributionSnapshot != null) {
+                existing.requireContribution(origin)
+            } else {
+                existing.requireLegacyContribution(operationKey("contribution:${origin.paymentId}"))
+            }
+            return existing
+        }
+
+        val decisionDate = origin.valueDate
+        val election = contributionElectionOf(contractId, decisionDate)
+            ?: refuse("contribution $idempotencyKey has no strategy election on $decisionDate")
+        check(election.jurisdictionPackVersion > 0) {
+            "contribution $idempotencyKey has incomplete jurisdiction-pack provenance"
+        }
+        val strategy = client.strategies().firstOrNull {
+            it.name == election.strategyCode && it.status != "CLOSED"
+        } ?: refuse("strategy '${election.strategyCode}' is not registered in pension-fund-service")
+        val strategyVersion = strategy.version
+            ?: refuse("strategy '${election.strategyCode}' has no governed version")
+        check(strategyVersion > 0) { "strategy '${election.strategyCode}' has an invalid version" }
+        val legs = split(amount, strategy.allocations).map { (fundId, legAmount) ->
+            OrderRequestDto(fundId, "SUBSCRIBE", amount = legAmount)
+        }
+        check(legs.isNotEmpty()) { "contribution allocation has no positive instruction" }
+        val snapshot = ContributionAllocationSnapshot(
+            origin = origin,
+            providerEntityId = election.providerEntityId,
+            jurisdictionPackVersion = election.jurisdictionPackVersion,
+            decisionDate = decisionDate,
+            strategyCode = election.strategyCode,
+            strategyId = strategy.id,
+            strategyVersion = strategyVersion,
+            strategyEffectiveFrom = election.strategyEffectiveFrom,
+            strategyElectedAt = election.strategyElectedAt,
+            targets = strategy.allocations,
+        )
+        val candidate = FundOrderPlan(
+            operationKey = key,
+            contractId = contractId,
+            kind = "SUBSCRIBE",
+            amount = amount,
+            currency = currency,
+            legs = legs,
+            orderKeys = legs.map { legKey(idempotencyKey, it.fundId) },
+            contributionSnapshot = snapshot,
+            contributionProvenanceStatus = ContributionProvenanceStatus.KNOWN,
+        )
+        val stored = plans.saveIfAbsent(candidate)
+        stored.requireRequest(contractId, "SUBSCRIBE", amount, currency)
+        stored.requireContribution(origin)
+        return stored
+    }
+
+    private fun orderKey(plan: FundOrderPlan, leg: OrderRequestDto, index: Int, idempotencyKey: String): String {
+        val persisted = plan.orderKeys.getOrNull(index)
+        return persisted ?: legKey(idempotencyKey, leg.fundId)
     }
 
     override suspend fun reverseRedemption(contractId: UUID, redemption: Redemption, currency: String) {
@@ -338,6 +469,9 @@ class PensionFundOrders(
         private const val UNIT_SCALE = 6
         private const val RATIO_SCALE = 12
         private const val MAX_REF = 128
+
+        private fun operationKey(idempotencyKey: String): String = MessageDigest.getInstance("SHA-256")
+            .digest(idempotencyKey.toByteArray(StandardCharsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
         /** Splits [amount] by weight; legs sum to [amount] exactly (the last leg takes the remainder). */
         fun split(amount: BigDecimal, allocations: List<AllocationTargetDto>): List<Pair<UUID, BigDecimal>> {
