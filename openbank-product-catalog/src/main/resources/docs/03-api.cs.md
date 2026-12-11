@@ -170,6 +170,18 @@ neprojde pod připnutím jiné, ani když dvě revize nesou shodné IR. Čtení 
 odmítne (409) a `publish-ir` odmítne revizi bez něj, takže revize s IR nikdy není publikována bez
 podpisu. Autor a schvalovatel se musí lišit jako u každé publikace.
 
+Zpětný test přecenění (ADR-0352 §11.4):
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest` přehraje volajícím dodané
+zaznamenané portfolio (gramatika fixture `obp simulate`; každý krok je `prePosting` s `posting`
+uvnitř rozsahu `from`..`to`) pod výchozí revizí (standardně dnes publikovanou, nebo
+`baselineRevisionId`) a pod touto revizí a vrátí kanonický dokument
+`openbank.product-behaviour-diff.v1`, bajtově shodný s `obp diff --behavioural`. Je to akce
+`catalog.author` (jen zaměstnanci, nikdy strojová identita), nic neukládá, nepodepisuje ani
+nepublikuje. Rozpočet: portfolio do 262 144 znaků, 1 až 1 000 účtů, rozsah do 3 660 dní, účty × dny
+do 200 000, do 1 000 kroků na účet; překročení je 400. Revize bez IR je 409, revize jiné nabídky nebo
+nabídka bez publikované revize 404. Diff s `valid` = `false` je chyba interpretu a musí se zobrazit
+jako chyba.
+
 Podepisovatel se volí přes `openbank.catalog.ir-signing.mode`: `disabled` (výchozí; `publish-ir`
 vrací 409 a nic se nepodepisuje), `openbao` (OpenBao Transit `sign` na vyhrazeném klíči; jediná
 nasazovaná podoba) nebo `hmac` (adaptér se sdíleným tajemstvím přijímaný jen v režimech dev a

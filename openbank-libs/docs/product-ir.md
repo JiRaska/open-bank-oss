@@ -171,6 +171,13 @@ closed objects, closed enums, local `$ref` only):
 
 Rows list only buckets whose two sides differ, so identical revisions give empty lists.
 
+Recorded history reaches it through `RecordedPortfolio.parse` (`openbank-libs-domain`, package
+`com.openbank.libs.product.toolkit`). It reads the `obp simulate` fixture grammar as a
+`ReplayPortfolio` with a null `seed`, enforces caller-given budgets before any replay, and refuses a
+step that is not a `prePosting` posting inside the range instead of dropping it. The product catalog
+serves it as the repricing backtest, `POST /api/v2/offerings/{o}/revisions/{r}/backtest`, which
+diffs a revision against the published one for the Studio approval panel.
+
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible
 portfolio for it. The balances are skewed like a retail book. It adds accounts a cent either side
 of each tier or threshold, month-end credits, card spending, withdrawals, savers that never

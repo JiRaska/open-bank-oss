@@ -85,6 +85,7 @@ not be removed until deployed consumers have moved to the generic endpoints.
 | GET / PUT | `/api/v2/offerings/{id}/revisions/{revisionId}` | Read/update a draft; PUT requires `If-Match` |
 | POST | `/api/v2/offerings/{id}/revisions/{revisionId}/publish` | Four-eyes publish with reason and `If-Match` (refuses a revision that carries product IR) |
 | POST | `/api/v2/offerings/{id}/revisions/{revisionId}/publish-ir` | Four-eyes publish of an IR-bearing revision: validates the IR, signs its canonical `revisionHash`, returns `irSignature` (ADR-0352) |
+| POST | `/api/v2/offerings/{id}/revisions/{revisionId}/backtest` | Repricing backtest: canonical behavioural diff of this revision against the published one over a caller-supplied recorded portfolio (ADR-0352 §11.4); read-only |
 | GET | `/api/v2/products/{offeringId}?effectiveAt=` | Resolve published effective content for one deterministic offering |
 | GET | `/api/v2/events?after=&limit=` | Poll ordered durable change envelopes with an opaque cursor |
 
@@ -222,6 +223,8 @@ runbook 0027, section "Product IR signing".
 - `403`: the caller holds none of the roles above.
 
 The API contract version is 2.10.0; the change is additive.
+
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest` is the repricing backtest (ADR-0352 §11.4). The body is `{"portfolio": {...}, "from": "yyyy-MM-dd", "to": "yyyy-MM-dd", "baselineRevisionId"?, "materialityThreshold"?}`. The portfolio is recorded history in the `obp simulate` fixture grammar (`zone`, `accounts[].id/state/steps`). Every step must be a `prePosting` step with a `posting` inside the range, because the replay fires `onOpen` and the schedules itself. The endpoint replays the portfolio under the baseline (default: the revision published now) and under this revision, and returns the canonical `openbank.product-behaviour-diff.v1` document, byte-identical to `obp diff --behavioural`. It is action `catalog.author` (staff only, never a machine identity) and stores, signs and publishes nothing. The only account data it sees is the request, and account ids are opaque caller strings. Budget, checked before any replay: portfolio up to 262 144 characters, 1 to 1 000 accounts, range up to 3 660 days, accounts × days up to 200 000, up to 1 000 steps per account; anything over is `400`. A revision without IR is `409`; a revision of another offering, or an offering with nothing published and no `baselineRevisionId`, is `404`. A diff whose `valid` is `false` reports an interpreter defect and must be shown as an error.
 
 Catalog request bodies are decoded strictly: a body that repeats a JSON object key is rejected with `400` instead of the last value silently winning. The 1 MiB size and nesting-depth bounds on the IR lint body are unchanged.
 
