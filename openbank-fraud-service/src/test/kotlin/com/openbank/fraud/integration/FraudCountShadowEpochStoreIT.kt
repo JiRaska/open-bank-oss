@@ -4,6 +4,8 @@
 
 package com.openbank.fraud.integration
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.fraud.infrastructure.persistence.FraudCountShadowEpochStore
 import com.openbank.fraud.it.PostgresRedisTestResource
 import com.openbank.libs.fincrime.pack.CountShadowAppendOutcome
@@ -18,8 +20,11 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.Vertx
 import io.vertx.core.impl.ContextInternal
+import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -49,6 +54,12 @@ class FraudCountShadowEpochStoreIT {
     @Inject
     lateinit var vertx: Vertx
 
+    @Inject
+    lateinit var pool: PgPool
+
+    @Inject
+    lateinit var mapper: ObjectMapper
+
     private val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
     private val start = Instant.parse("2026-08-01T12:00:00Z")
     private val maker = UUID.randomUUID()
@@ -57,7 +68,7 @@ class FraudCountShadowEpochStoreIT {
     private val candidate = PackRef("fixture-fraud", 2, "b".repeat(64))
 
     @Test
-    fun `one writer per epoch is admitted and preserves replay and rollback history`() {
+    fun `one writer preserves replay and rollback history`() {
         val first = record(1, null, baseline, candidate)
         val rival = record(1, null, baseline, candidate)
         val attempts = listOf(first, rival).map { row -> onVertx { epochs.append(row) } }
@@ -82,10 +93,71 @@ class FraudCountShadowEpochStoreIT {
             .isEqualTo(rollback)
         assertThat(onVertx { epochs.recorded(PackDomain.FRAUD, 1) }.get(20, TimeUnit.SECONDS))
             .isEqualTo(winner)
+        assertDualRoundTrip()
+        assertRawHistoricalJsonRestored()
         assertThatThrownBy(::modifyEpoch).isInstanceOf(SQLException::class.java)
     }
 
-    private fun record(number: Long, previous: Long?, from: PackRef, to: PackRef): RecordedCountShadowEpoch {
+    // ADR-0403: a dual-signed envelope round-trips with its ML-DSA half and exact digest.
+    private fun assertDualRoundTrip() {
+        val dual = record(3, 2, baseline, candidate, dual = true)
+        assertThat(onVertx { epochs.append(dual) }.get(20, TimeUnit.SECONDS))
+            .isEqualTo(CountShadowAppendOutcome.APPENDED)
+        val stored = onVertx { epochs.recorded(PackDomain.FRAUD, 3) }.get(20, TimeUnit.SECONDS)
+        assertThat(stored).isEqualTo(dual)
+        assertThat(stored!!.envelope.mlDsaSignature).isNotNull().isEqualTo(dual.envelope.mlDsaSignature)
+        assertThat(stored.envelope.digest).isEqualTo(dual.envelope.digest)
+        assertThat(onVertx { epochs.recorded(PackDomain.FRAUD, 2) }.get(20, TimeUnit.SECONDS)!!.envelope.mlDsaSignature)
+            .isNull()
+    }
+
+    private fun assertRawHistoricalJsonRestored() {
+        val historical = record(4, 3, candidate, baseline)
+        val historicalJson = mapper.valueToTree<ObjectNode>(
+            mapOf("epoch" to historical.envelope.epoch, "signature" to historical.envelope.signature),
+        )
+        historicalJson.remove("mlDsaSignature")
+        onVertx {
+            pool.preparedQuery(
+                """
+                INSERT INTO fraud_count_shadow_epoch (epoch_number, previous_epoch_number, proposal_id, envelope_digest,
+                                                    envelope_json, recorded_at, effective_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                """.trimIndent(),
+            ).execute(
+                Tuple.tuple()
+                    .addLong(4)
+                    .addLong(3)
+                    .addUUID(historical.envelope.epoch.proposalId)
+                    .addString(historical.envelope.digest)
+                    .addString(historicalJson.toString())
+                    .addOffsetDateTime(historical.recordedAt.atOffset(java.time.ZoneOffset.UTC))
+                    .addOffsetDateTime(historical.envelope.epoch.effectiveAt.atOffset(java.time.ZoneOffset.UTC)),
+            ).awaitSuspending()
+        }.get(20, TimeUnit.SECONDS)
+        val restored = onVertx { epochs.recorded(PackDomain.FRAUD, 4) }.get(20, TimeUnit.SECONDS)
+        assertThat(restored).isEqualTo(historical)
+        assertThat(restored!!.envelope.mlDsaSignature).isNull()
+        assertThat(restored.envelope.digest).isEqualTo(historical.envelope.digest)
+        assertThat(onVertx { epochs.append(historical) }.get(20, TimeUnit.SECONDS))
+            .isEqualTo(CountShadowAppendOutcome.REPLAYED)
+    }
+
+    private val pqKey = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair().private
+
+    private fun mlDsa(epoch: CountShadowEpoch): String = Signature.getInstance("ML-DSA-87").run {
+        initSign(pqKey)
+        update(epoch.signingInput())
+        Base64.getEncoder().encodeToString(sign())
+    }
+
+    private fun record(
+        number: Long,
+        previous: Long?,
+        from: PackRef,
+        to: PackRef,
+        dual: Boolean = false,
+    ): RecordedCountShadowEpoch {
         val epoch = CountShadowEpoch(
             number = number,
             effectiveAt = start.plusSeconds(number - 1),
@@ -102,7 +174,12 @@ class FraudCountShadowEpochStoreIT {
             update(epoch.signingInput())
             sign()
         }
-        val envelope = SignedCountShadowEpoch(epoch, Base64.getEncoder().encodeToString(signature))
+        val envelope =
+            SignedCountShadowEpoch(
+                epoch,
+                Base64.getEncoder().encodeToString(signature),
+                if (dual) mlDsa(epoch) else null,
+            )
         return RecordedCountShadowEpoch(PackDomain.FRAUD, previous, envelope, start.minusSeconds(2))
     }
 

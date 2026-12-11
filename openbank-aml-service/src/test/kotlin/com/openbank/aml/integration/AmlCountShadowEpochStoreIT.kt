@@ -4,6 +4,8 @@
 
 package com.openbank.aml.integration
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.aml.infrastructure.persistence.repository.AmlCountShadowEpochStore
 import com.openbank.aml.it.PostgresRedisTestResource
 import com.openbank.libs.fincrime.pack.CountShadowAppendOutcome
@@ -17,6 +19,7 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +40,9 @@ class AmlCountShadowEpochStoreIT {
 
     @Inject
     lateinit var pool: PgPool
+
+    @Inject
+    lateinit var mapper: ObjectMapper
 
     private val key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().private
     private val at = Instant.parse("2026-08-01T12:00:00Z")
@@ -65,6 +71,40 @@ class AmlCountShadowEpochStoreIT {
         assertThat(epochs.effectiveAt(PackDomain.AML, at)).isEqualTo(winner)
         assertThat(epochs.effectiveAt(PackDomain.AML, at.plusSeconds(1))).isEqualTo(rollback)
         assertThat(epochs.recorded(PackDomain.AML, 1)).isEqualTo(winner)
+        // ADR-0403: a dual-signed envelope round-trips with its ML-DSA half and exact digest.
+        val dual = signedRecord(3, baseline, candidate, dual = true)
+        assertThat(epochs.append(dual)).isEqualTo(CountShadowAppendOutcome.APPENDED)
+        val stored = requireNotNull(epochs.recorded(PackDomain.AML, 3))
+        assertThat(stored).isEqualTo(dual)
+        assertThat(stored.envelope.mlDsaSignature).isNotNull().isEqualTo(dual.envelope.mlDsaSignature)
+        assertThat(stored.envelope.digest).isEqualTo(dual.envelope.digest)
+        assertThat(epochs.recorded(PackDomain.AML, 2)?.envelope?.mlDsaSignature).isNull()
+        val historical = signedRecord(4, candidate, baseline)
+        val historicalJson = mapper.valueToTree<ObjectNode>(
+            mapOf("epoch" to historical.envelope.epoch, "signature" to historical.envelope.signature),
+        )
+        historicalJson.remove("mlDsaSignature")
+        pool.preparedQuery(
+            """
+            INSERT INTO aml_count_shadow_epoch (epoch_number, previous_epoch_number, proposal_id, envelope_digest,
+                                                envelope_json, recorded_at, effective_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            """.trimIndent(),
+        ).execute(
+            Tuple.tuple()
+                .addLong(4)
+                .addLong(3)
+                .addUUID(historical.envelope.epoch.proposalId)
+                .addString(historical.envelope.digest)
+                .addString(historicalJson.toString())
+                .addOffsetDateTime(historical.recordedAt.atOffset(java.time.ZoneOffset.UTC))
+                .addOffsetDateTime(historical.envelope.epoch.effectiveAt.atOffset(java.time.ZoneOffset.UTC)),
+        ).awaitSuspending()
+        val restored = requireNotNull(epochs.recorded(PackDomain.AML, 4))
+        assertThat(restored).isEqualTo(historical)
+        assertThat(restored.envelope.mlDsaSignature).isNull()
+        assertThat(restored.envelope.digest).isEqualTo(historical.envelope.digest)
+        assertThat(epochs.append(historical)).isEqualTo(CountShadowAppendOutcome.REPLAYED)
         val mutation = runCatching {
             pool.query("UPDATE aml_count_shadow_epoch SET envelope_json = '{}' WHERE epoch_number = 1")
                 .execute().awaitSuspending()
@@ -72,7 +112,20 @@ class AmlCountShadowEpochStoreIT {
         assertThat(mutation.exceptionOrNull()).hasMessageContaining("AML shadow epoch evidence is immutable")
     }
 
-    private fun signedRecord(number: Long, from: PackRef, to: PackRef): RecordedCountShadowEpoch {
+    private val pqKey = KeyPairGenerator.getInstance("ML-DSA-87").generateKeyPair().private
+
+    private fun mlDsa(epoch: CountShadowEpoch): String = Signature.getInstance("ML-DSA-87").run {
+        initSign(pqKey)
+        update(epoch.signingInput())
+        Base64.getEncoder().encodeToString(sign())
+    }
+
+    private fun signedRecord(
+        number: Long,
+        from: PackRef,
+        to: PackRef,
+        dual: Boolean = false,
+    ): RecordedCountShadowEpoch {
         val epoch = CountShadowEpoch(
             number = number,
             effectiveAt = at.plusSeconds(number - 1),
@@ -92,7 +145,7 @@ class AmlCountShadowEpochStoreIT {
         return RecordedCountShadowEpoch(
             PackDomain.AML,
             (number - 1).takeIf { it > 0 },
-            SignedCountShadowEpoch(epoch, signature),
+            SignedCountShadowEpoch(epoch, signature, if (dual) mlDsa(epoch) else null),
             at.minusSeconds(2),
         )
     }
