@@ -55,6 +55,8 @@ spec:
           annotations:
             subject_period: 24h
             summary: "Product IR refused interest decisions under decision-mode ir"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3
+            absence: "not-applicable:the refusal counters are created only on a first refusal, so absence means no refusals; in shadow mode the decision path is not wired at all"
             description: >-
               interest-service's product IR refused at least one pinned accrual or capitalisation, or
               marked a pinned revision not eligible for decision-mode ir, in the last two days. Nothing
