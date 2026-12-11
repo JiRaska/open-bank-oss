@@ -14,5 +14,5 @@ resources:
 - manifests/tools-gate.yaml
 images:
 - name: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-admin-ui
-  newTag: sandbox-98182f019-run48701947714
-  digest: sha256:e3130d9d53abe1e5e38f61212bb0aea3ebdb456259a4af22e67f0c956d68a630
+  newTag: sandbox-8eedef50e-run48706169825
+  digest: sha256:56e6bdc1305ce18728cd56f9690657ad264e9720017869976d7698373b215d0e
