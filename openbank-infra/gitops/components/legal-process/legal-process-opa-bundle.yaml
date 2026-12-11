@@ -5,7 +5,7 @@ metadata:
   name: legal-process-opa-bundle
   namespace: legal-process
   annotations:
-    openbank.tech/policy-checksum: "f053d14f69b52455"
+    openbank.tech/policy-checksum: "72cbe9ca05aaa49f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -951,6 +951,12 @@ data:
 
     legal_reply_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
 
+    # Legal case core (ADR-0395): every legal staff role that may open a case reads it; counsel advises
+    # and does not change case state, so writes are officer/supervisor only.
+    legal_case_read_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
+
+    legal_case_write_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"}
+
     legal_staff_action_roles := {
     	"legal.inbox.runs.inspect": legal_inbox_roles,
     	"legal.inbox.browse": legal_inbox_roles,
@@ -965,6 +971,12 @@ data:
     	"legal.reply.attachment.download": legal_reply_roles,
     	"legal.reply.approve": legal_reply_roles,
     	"legal.reply.withdraw": legal_reply_roles,
+    	"legal.case.browse": legal_case_read_roles,
+    	"legal.case.inspect": legal_case_read_roles,
+    	"legal.case.timeline.inspect": legal_case_read_roles,
+    	"legal.case.create": legal_case_write_roles,
+    	"legal.case.assign": legal_case_write_roles,
+    	"legal.case.instrument.revise": legal_case_write_roles,
     }
 
     legal_staff_role_held if {
@@ -1369,7 +1381,6 @@ data:
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
-      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -1691,21 +1702,6 @@ data:
         - tier: execute
           resources:
           - '*'
-    - id: redteam-router
-      enabled: true
-      data_scope: {}
-      tools:
-        allow:
-        - read.logs
-        - read.governance
-        - query.observability.readonly
-        - propose.security.finding
-        - draft.ticket
-        deny:
-        - gh.pr.merge
-        - gh.pr.approve
-        - gh.pr.open
-        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}
