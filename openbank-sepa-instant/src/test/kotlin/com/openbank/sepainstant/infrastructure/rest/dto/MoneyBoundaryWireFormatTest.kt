@@ -4,7 +4,6 @@
 
 package com.openbank.sepainstant.infrastructure.rest.dto
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.domain.money.InvalidMoneyException
 import com.openbank.libs.domain.money.Money
 import com.openbank.sepainstant.domain.event.SctInstPaymentSubmitted
@@ -15,6 +14,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.util.UUID

@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.sepainstant.integration
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
@@ -31,6 +30,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
