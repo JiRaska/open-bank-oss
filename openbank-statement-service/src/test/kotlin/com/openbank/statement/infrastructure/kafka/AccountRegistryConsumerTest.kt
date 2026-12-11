@@ -3,13 +3,13 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.statement.infrastructure.kafka
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.statement.application.port.out.AccountRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 class AccountRegistryConsumerTest {
