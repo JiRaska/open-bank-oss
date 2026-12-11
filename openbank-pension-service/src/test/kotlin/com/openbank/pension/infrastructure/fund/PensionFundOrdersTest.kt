@@ -395,4 +395,31 @@ class PensionFundOrdersTest {
         assertThat(register.orders.values.fold(BigDecimal.ZERO) { a, o -> a + o.amount!! }).isEqualByComparingTo("50")
         assertThat(register.orders.keys).doesNotContain(PensionFundOrders.legKey("transfer-out:x", equity))
     }
+
+    @Test
+    fun `a payment dated before the first election is decided on the election date and invested`(): Unit = runBlocking {
+        val register = FakeRegister(emptyList(), listOf(balanced))
+        val origin = ContributionOrderOrigin(
+            UUID.randomUUID(),
+            "payment-early",
+            ContributionSource.PARTICIPANT,
+            null,
+            java.time.LocalDate.parse("2026-08-01"),
+            Instant.parse("2026-08-01T09:30:00Z"),
+        )
+        val election = ContributionElectionContext(
+            UUID.randomUUID(),
+            3,
+            "BALANCED",
+            java.time.LocalDate.parse("2026-09-01"),
+            Instant.parse("2026-08-20T12:00:00Z"),
+        )
+        val adapter = PensionFundOrders(register, { "BALANCED" }, clock, register.plans) { _, _ -> election }
+
+        adapter.subscribeContribution(contract, BigDecimal("50.00"), "CZK", "contribution:payment-early", origin)
+
+        val snapshot = register.plans.find(operationKey("contribution:payment-early"))?.contributionSnapshot
+        assertThat(snapshot?.decisionDate).isEqualTo(election.strategyEffectiveFrom)
+        assertThat(snapshot?.origin?.valueDate).isEqualTo(origin.valueDate)
+    }
 }

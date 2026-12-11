@@ -202,7 +202,7 @@ class PensionFundRestAdapter : FundAdministrationPort {
             plans,
             { id, asOf ->
                 val contract = contracts.findById(id) ?: return@PensionFundOrders null
-                val election = contract.strategyOn(asOf) ?: return@PensionFundOrders null
+                val election = contract.strategyForContribution(asOf)
                 ContributionElectionContext(
                     contract.providerEntityId,
                     contract.packVersion,
@@ -410,9 +410,10 @@ class PensionFundOrders(
             return existing
         }
 
-        val decisionDate = origin.valueDate
-        val election = contributionElectionOf(contractId, decisionDate)
-            ?: refuse("contribution $idempotencyKey has no strategy election on $decisionDate")
+        val election = contributionElectionOf(contractId, origin.valueDate)
+            ?: refuse("contribution $idempotencyKey has no strategy election for ${origin.valueDate}")
+        // A value date before the first election is decided on the day that election takes effect.
+        val decisionDate = maxOf(origin.valueDate, election.strategyEffectiveFrom)
         check(election.jurisdictionPackVersion > 0) {
             "contribution $idempotencyKey has incomplete jurisdiction-pack provenance"
         }

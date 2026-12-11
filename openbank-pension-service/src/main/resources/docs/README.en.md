@@ -78,12 +78,14 @@ so the label set stays bounded.
 Before the first order for a credited contribution reaches pension-fund-service, the service records
 the whole allocation decision in the fund order plan (`V17__fund_contribution_allocation_snapshot`):
 the contribution identity (id, payment id, source, employer, value date, receipt time), the provider,
-the jurisdiction-pack version, the decision date (the value date), the strategy elected on that date
+the jurisdiction-pack version, the decision date (the value date, or the first election's effective
+date for a payment that predates the contract), the strategy elected on that date
 with its register id, version and target weights, and one order key per leg. A retry replays that
 plan and never re-reads the strategy, so a strategy that takes effect between attempts or a NAV
-change cannot alter the legs. The same payment key arriving with a different contribution is
-refused. Plans saved before this change carry provenance `UNKNOWN` and replay with their original
-order keys; nothing is backfilled. The target weights and version are the register's values at
+change cannot alter the legs. For a plan with `KNOWN` provenance, the same payment key arriving with
+a different contribution is refused. Plans saved before this change carry provenance `UNKNOWN`, are
+matched by payment key and request only, and replay with their original order keys; nothing is
+backfilled. The target weights and version are the register's values at
 first placement, not a historical lookup.
 
 ## Participant reporting for the ČNB returns
