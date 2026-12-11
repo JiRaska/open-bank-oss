@@ -190,7 +190,7 @@
   "facts": {
     "agentCharters": {
       "source": "openbank-libs/governance/agents.yaml",
-      "sha256": "ac5dd6a68d766fee",
+      "sha256": "05d139d03d01aacd",
       "count": 24,
       "ids": [
         "compliance-officer",

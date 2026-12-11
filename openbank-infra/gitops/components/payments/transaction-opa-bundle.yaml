@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: transaction-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "67dead0ef414a21a"
+    openbank.tech/policy-checksum: "a9032b23fe6d3a96"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1554,6 +1554,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1644,6 +1645,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

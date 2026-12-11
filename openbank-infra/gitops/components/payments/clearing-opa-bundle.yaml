@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: clearing-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "90740aa5194d13f9"
+    openbank.tech/policy-checksum: "1b4d45b32b09fd0b"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1387,6 +1387,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1477,6 +1478,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

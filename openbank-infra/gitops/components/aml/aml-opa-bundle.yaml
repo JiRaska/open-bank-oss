@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: aml-service
     app.kubernetes.io/part-of: aml
   annotations:
-    openbank.tech/policy-checksum: "c30197df2b467348"
+    openbank.tech/policy-checksum: "43c24fa2045d2b51"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1433,6 +1433,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1523,6 +1524,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: wealth-service
     app.kubernetes.io/part-of: wealth
   annotations:
-    openbank.tech/policy-checksum: "7ac2c1d31a9f3bf4"
+    openbank.tech/policy-checksum: "0665653ee916688f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1347,6 +1347,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1437,6 +1438,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: tax-reporting-service
     app.kubernetes.io/part-of: tax-reporting
   annotations:
-    openbank.tech/policy-checksum: "6d2a30fa7e5e34de"
+    openbank.tech/policy-checksum: "f9e08cfcc185ab95"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1408,6 +1408,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1498,6 +1499,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

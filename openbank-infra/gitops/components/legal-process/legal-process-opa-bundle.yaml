@@ -5,7 +5,7 @@ metadata:
   name: legal-process-opa-bundle
   namespace: legal-process
   annotations:
-    openbank.tech/policy-checksum: "5fb1eced2dd16b9b"
+    openbank.tech/policy-checksum: "d02888249419e117"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1363,6 +1363,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1453,6 +1454,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

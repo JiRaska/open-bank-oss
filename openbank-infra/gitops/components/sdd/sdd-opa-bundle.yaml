@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sdd-service
     app.kubernetes.io/part-of: sdd
   annotations:
-    openbank.tech/policy-checksum: "68122f1b5cfb75af"
+    openbank.tech/policy-checksum: "de116533e380cdb0"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1427,6 +1427,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1517,6 +1518,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

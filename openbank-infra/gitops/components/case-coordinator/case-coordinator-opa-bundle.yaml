@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: case-coordinator-agent
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "133a6c0d892bd9ff"
+    openbank.tech/policy-checksum: "6a52b7759962263a"
 data:
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -384,6 +384,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -474,6 +475,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: party-service
     app.kubernetes.io/part-of: party
   annotations:
-    openbank.tech/policy-checksum: "d773387fb753d318"
+    openbank.tech/policy-checksum: "fde9173b51067721"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1482,6 +1482,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1572,6 +1573,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: engagement-service
     app.kubernetes.io/part-of: engagement
   annotations:
-    openbank.tech/policy-checksum: "30baf5bd4dd24f35"
+    openbank.tech/policy-checksum: "ef5a908050d9349a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2120,6 +2120,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -2210,6 +2211,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

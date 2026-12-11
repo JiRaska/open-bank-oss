@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: domestic-payment
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "a0a48fed22c05220"
+    openbank.tech/policy-checksum: "5f7886e5980b24d1"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1399,6 +1399,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1489,6 +1490,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

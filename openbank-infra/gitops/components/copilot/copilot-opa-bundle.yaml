@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: copilot-service
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "d0376169ee802afa"
+    openbank.tech/policy-checksum: "8a76038d68aa112d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1419,6 +1419,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1509,6 +1510,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:
