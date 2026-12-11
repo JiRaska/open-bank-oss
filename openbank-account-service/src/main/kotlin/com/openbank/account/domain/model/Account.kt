@@ -163,6 +163,7 @@ enum class StandingReason {
     ACCOUNT_DORMANT,
     ACCOUNT_FROZEN,
     ACCOUNT_CLOSED,
+    ACCOUNT_RESTRICTED,
 }
 
 data class AccountStanding(val mayDebit: Boolean, val mayCredit: Boolean, val reason: StandingReason?)

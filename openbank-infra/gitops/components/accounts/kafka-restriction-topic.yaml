@@ -1,0 +1,17 @@
+# ADR-0397 D2: complete schema-v1 snapshots for Account's internal standing read model.
+# Keyed by restrictionId; RELEASE tombstones and replayable current revisions survive compaction.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  name: openbank.restriction.snapshots
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    cleanup.policy: compact
+    retention.ms: -1
