@@ -64,12 +64,11 @@ class CatalogJson(private val mapper: ObjectMapper) {
      * business revision [ProductRevision.number] (#18049).
      *
      * [legacy] selects the form computed before #18049, whose `revisionNumber` carried the optimistic-lock
-     * [ProductRevision.revision] instead. It is kept, never rehashed (ADR-0394 D7), because the digest is
-     * persisted twice: in every `revision_role_approvals.digest` an approver gave, and frozen in
-     * `catalog_revisions.approval_digest` at publication. A published revision keeps the digest it was frozen
-     * with, and a draft whose approvals were collected under the legacy form keeps collecting and verifying
-     * under it (`PostgresGenericCatalogRepository.approvalDigestFor`), so no approval given before the fix
-     * stops verifying. New drafts use the current form only.
+     * [ProductRevision.revision] instead. It is kept, never rehashed (ADR-0394 D7), because approvals were given
+     * under it: a published revision verifies against the digest frozen at publication, and a draft's legacy
+     * approvals verify by recomputing this form at the lock version recorded for them (Flyway V24,
+     * `PostgresGenericCatalogRepository.approvalDigestFor`), not at the draft's current one. New approvals use the
+     * current form unless the draft already holds verifying legacy ones.
      */
     fun approvalDigest(revision: ProductRevision, legacy: Boolean = false): String = sha256(
         mapper.createObjectNode().apply {

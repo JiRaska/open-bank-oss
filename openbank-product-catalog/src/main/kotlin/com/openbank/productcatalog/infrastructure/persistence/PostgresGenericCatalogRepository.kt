@@ -43,6 +43,7 @@ class PostgresGenericCatalogRepository(
     private val catalogJson: CatalogJson,
     private val clock: Clock,
     private val bankCompatibility: BankV1CompatibilityProjector,
+    private val approvalBindings: ApprovalDigestBindings,
 ) : GenericCatalogRepository {
     override suspend fun registerSchema(schema: CatalogSchema) {
         sessions.withTransaction { session ->
@@ -305,11 +306,11 @@ class PostgresGenericCatalogRepository(
                     }
                 }
                 .flatMap { draft ->
-                    approvalDigestFor(session, draft.toDomain()).flatMap { digest ->
-                        currentApprovals(session, revisionId, digest).map { digest to it }
+                    approvalBindings.forDraft(session, draft.toDomain()).flatMap { binding ->
+                        currentApprovals(session, revisionId, binding.digest).map { binding to it }
                     }
                 }
-                .flatMap { (digest, existing) ->
+                .flatMap { (binding, existing) ->
                     run {
                         if (existing.any { it.role == role }) {
                             throw CatalogConflictException("this role already approved the current revision")
@@ -323,11 +324,13 @@ class PostgresGenericCatalogRepository(
                             this.role = role
                             this.issuer = issuer
                             this.subject = subject
-                            this.digest = digest
+                            this.digest = binding.digest
                             this.reason = reason
                             approvedAt = Instant.now(clock)
                         }
                         session.persist(approved).flatMap {
+                            approvalBindings.recordLegacyLock(session, approved.id, binding.legacyLock)
+                        }.flatMap {
                             recordChange(session, "REVISION", revisionId, "REVISION_ROLE_${role}_APPROVED", subject)
                         }.map { approved.toDomain() }
                     }
@@ -340,7 +343,7 @@ class PostgresGenericCatalogRepository(
             val digest: Uni<String?> = when {
                 revision == null -> Uni.createFrom().nullItem()
                 revision.state == RevisionState.DRAFT.name ->
-                    approvalDigestFor(session, revision.toDomain()).map<String?> { it }
+                    approvalBindings.forDraft(session, revision.toDomain()).map<String?> { it.digest }
                 else -> Uni.createFrom().item(revision.approvalDigest)
             }
             digest.flatMap { value ->
@@ -348,19 +351,6 @@ class PostgresGenericCatalogRepository(
             }
         }
     }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
-
-    /**
-     * The digest a draft's role approvals bind. [CatalogJson.approvalDigest] for every draft, except one that
-     * already holds approvals under the legacy [CatalogJson.approvalDigest] (given before #18049): that draft
-     * keeps collecting and verifying under the legacy form, so its approvals are never silently invalidated and its
-     * approval set stays under a single digest (ADR-0394 D7, wrap, never rehash).
-     */
-    private fun approvalDigestFor(session: Mutiny.Session, revision: ProductRevision): Uni<String> {
-        val current = catalogJson.approvalDigest(revision)
-        val legacy = catalogJson.approvalDigest(revision, legacy = true)
-        if (legacy == current) return Uni.createFrom().item(current)
-        return currentApprovals(session, revision.id, legacy).map { rows -> if (rows.isEmpty()) current else legacy }
-    }
 
     private fun currentApprovals(session: Mutiny.Session, revisionId: UUID, digest: String) = session.createQuery(
         "FROM RevisionRoleApprovalEntity WHERE revisionId = :id AND digest = :digest ORDER BY approvedAt, role",
@@ -379,8 +369,8 @@ class PostgresGenericCatalogRepository(
         if (policy == null) return Uni.createFrom().nullItem()
         val revision = draft.toDomain()
         policy.requireApprovable(revision)
-        return approvalDigestFor(session, revision).flatMap { digest ->
-            currentApprovals(session, draft.id, digest).map { rows ->
+        return approvalBindings.forDraft(session, revision).flatMap { binding ->
+            currentApprovals(session, draft.id, binding.digest).map { rows ->
                 val byRole = policy.roles.map { spec -> rows.singleOrNull { it.role == spec.code } }
                 val complete = byRole.all { it != null }
                 val principals = byRole.filterNotNull().map { it.issuer to it.subject }
@@ -393,7 +383,7 @@ class PostgresGenericCatalogRepository(
                         "revision requires independent approvals by ${policy.roles.joinToString { it.code }}",
                     )
                 }
-                digest
+                binding.digest
             }
         }
     }

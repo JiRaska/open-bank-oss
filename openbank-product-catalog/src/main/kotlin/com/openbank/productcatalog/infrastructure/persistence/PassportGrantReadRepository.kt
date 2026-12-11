@@ -96,8 +96,7 @@ class PassportGrantReadRepository(private val pool: Pool) {
     )
 
     private companion object {
-        // The CASE must stay equal to PassportGrantView.stateAt; PassportGrantReadSimulateContractTest
-        // (`the list state filter agrees with the derived detail state for every state`) checks it.
+        // The CASE must stay equal to PassportGrantView.stateAt; PassportGrantReadResourceTest checks it.
         val LIST = """
             SELECT * FROM passport_grants g
             WHERE ($1::TEXT IS NULL OR g.host_country::TEXT = $1)
