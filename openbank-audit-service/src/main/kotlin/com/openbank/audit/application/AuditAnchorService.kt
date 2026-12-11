@@ -236,7 +236,9 @@ private fun mlDsaVerdict(anchor: AuditAnchor, input: ByteArray, pq: AnchorPq, af
     val sig = anchor.mlDsaSignature
     val kid = anchor.mlDsaKeyId
     if (sig == null && kid == null) {
-        val required = anchor.signature != null && (afterCutover || anchor.keyId in pq.dualRequiredKeyIds)
+        // An UNSIGNED anchor is no exception: after the cutover (or under a marked key) a checkpoint
+        // with no ML-DSA half is a downgrade whether or not it kept its classical half.
+        val required = afterCutover || anchor.keyId in pq.dualRequiredKeyIds
         return if (required) MlDsaVerdict.MISSING else MlDsaVerdict.ABSENT
     }
     // Half a pair, an ML-DSA half with no classical one, or one key used for both: malformed.

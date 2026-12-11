@@ -318,4 +318,31 @@ class AuditAnchorMlDsaTest {
 
         assertThat(result.firstBroken?.mlDsaMissing).isTrue()
     }
+
+    @Test
+    fun `a fully UNSIGNED anchor after the first dual anchor is BROKEN, not merely unverified`(): Unit = runBlocking {
+        val dualAnchor = captureAt(dual, 7)
+        val unsigned = captureAt(AnchorPq.CLASSICAL, 9).copy(signature = null)
+
+        val result = verdicts(listOf(dualAnchor, unsigned), rolledBack)
+
+        assertThat(result.status).isEqualTo("BROKEN")
+        assertThat(result.firstBroken?.mlDsaMissing).isTrue()
+    }
+
+    @Test
+    fun `a fully UNSIGNED anchor under a dual-required key is BROKEN`(): Unit = runBlocking {
+        val unsigned = captureAt(AnchorPq.CLASSICAL, 5).copy(signature = null)
+
+        val result = verdicts(listOf(unsigned), verifierAfterCutover)
+
+        assertThat(result.firstBroken?.mlDsaMissing).isTrue()
+    }
+
+    @Test
+    fun `an UNSIGNED anchor before any cutover stays UNVERIFIED`(): Unit = runBlocking {
+        val unsigned = captureAt(AnchorPq.CLASSICAL, 5).copy(signature = null)
+
+        assertThat(verdicts(listOf(unsigned), verifierBeforeCutover).status).isEqualTo("UNVERIFIED")
+    }
 }

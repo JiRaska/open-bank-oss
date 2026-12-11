@@ -45,6 +45,14 @@ columns, paired by a CHECK constraint; the V6 no-update/no-delete rules already 
 - *Residual risk:* classical-only anchors captured BEFORE the first dual anchor stay ECDSA-only. Once
   ECDSA P-256 is broken they are forgeable, bounded by the data-derived cutover to checkpoints at
   positions before the first dual anchor (ADR-0403 D5 accepts this; no re-signing of history).
+- *Residual risk (DB-write attacker):* the data-derived cutover lives in `audit_anchor` itself. An
+  attacker who can bypass the V6 no-delete rule and delete every dual row removes it, and the
+  `dual-required-key-ids` marker list is then the only evidence of the cutover that survives row
+  deletion, which is why it must stay set permanently. With the marker list cleared AND the dual
+  rows deleted, the downgrade is complete: classical-only anchors (forgeable once ECDSA breaks)
+  would verify INTACT. There is no mitigation in the repository today: anchors are not published to
+  an external append-only or WORM store (ADR-0133 chose tamper-evidence without one), so detecting
+  this relies on database access control and the configuration history of the marker list.
 - *Elevation through IAM:* the workload may sign with the ML-DSA key only under
   `kms:SigningAlgorithm = ML_DSA_SHAKE_256` and `kms:MessageType = RAW`, so `EXTERNAL_MU` is
   refused by policy as well as by code; it gets no `kms:Verify` on that key. `kms:DescribeKey` is

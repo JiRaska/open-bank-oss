@@ -29,10 +29,15 @@ import org.jboss.logging.Logger
 class AnchorPqBootGuard(private val anchors: AuditAnchorRepository, private val pq: AnchorPq) {
 
     fun onStart(@Observes @Suppress("UNUSED_PARAMETER") event: StartupEvent) {
+        check()
+    }
+
+    /** Runs the data-derived checks; returns the warning it logged, if any. */
+    fun check(): String? {
         // A StartupEvent observer runs on the main thread, never an event loop, so blocking here is
         // the documented use of subscribeAndAwait; it supplies the Vert.x context Panache needs.
         val dualAnchors = VertxContextSupport.subscribeAndAwait { anchors.countDual() }
-        evaluate(dualAnchors, pq, LaunchMode.current())?.let { log.warn(it) }
+        return evaluate(dualAnchors, pq, LaunchMode.current())?.also { log.warn(it) }
     }
 
     companion object {
