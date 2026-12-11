@@ -124,20 +124,32 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
         val shadow = shadowInput(assessment, billing, terms, scheduledCadence)
         // The shadow input keeps the waiver engine's decision even under the IR switch, so the
         // asynchronous comparator goes on measuring agreement until the legacy path is deleted.
-        return decideWithIr(assessment, shadow).copy(shadowInput = shadow)
+        // A skipped assessment carries no shadow input (it decided nothing), as the domain contract says.
+        return decideWithIr(assessment, shadow).let { if (it.skipped) it else it.copy(shadowInput = shadow) }
     }
 
     /**
-     * `decision-mode: ir` (ADR-0352 §9): the IR's charges; legacy only in shadow mode. A refusal THROWS
-     * rather than returning a skip: a skip is persisted and replayed for the same (cycle, account,
-     * currency), so a transient refusal (OpenBao down, a manual post with no cadence) would withhold the
-     * fee for the whole cycle. Thrown, nothing is persisted, the cycle counts the account as failed and a
-     * re-run decides it again.
+     * `decision-mode: ir` (ADR-0352 §9): the IR's charges; legacy only in shadow mode. A refusal is never a
+     * legacy charge, and splits by whether repeating the run can change it:
+     * - TRANSIENT (verifier or catalog unavailable, a resolution fault) and a manual post with no cadence
+     *   (no schedule fired, so the IR cannot say which charges apply) THROW: nothing is persisted, the
+     *   cycle counts the account as failed and the next run decides it again. Persisting them would
+     *   replay the skip for the same (cycle, account, currency) and withhold the fee for the cycle.
+     * - PERSISTENT (unknown fact, unmapped fee, failed verification, evaluation error) is a persisted,
+     *   counted skip, exactly like a legacy skip: repeating the run cannot change it, so it must not hold
+     *   day-close; the reason tells the operator what to fix.
      */
     private suspend fun decideWithIr(assessment: BillingAssessment, shadow: ProductShadowInput): BillingAssessment =
         when (val ir = irDecision.decide(shadow)) {
             null -> assessment
-            is IrFeeOutcome.Refused -> refuse(ir.reason)
+            is IrFeeOutcome.Refused -> if (ir.retry ||
+                shadow.scheduledCadence == null &&
+                shadow.scheduledTrigger == null
+            ) {
+                refuse(ir.reason)
+            } else {
+                skipped(assessment.cycleId, assessment.accountId, assessment.currency, ir.reason)
+            }
             is IrFeeOutcome.Decided -> irDecided(assessment, ir)
         }
 
@@ -151,16 +163,18 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
      * accounting class come from the catalog terms; only the amount and the waiver are the IR's.
      */
     private fun irDecided(assessment: BillingAssessment, ir: IrFeeOutcome.Decided): BillingAssessment {
-        meters.counter("openbank.billing.assessment.ir_decided", "product", ir.productCode).increment()
-        return assessment.copy(
+        // A zero on a fee the catalog says cannot be waived is a disagreement, not a decision: a persistent
+        // refusal, so a counted skip.
+        if (assessment.assessedFees.any {
+                ir.charges.getValue(it.feeId).signum() == 0 &&
+                    it.reason == WaiveReason.NOT_WAIVABLE
+            }
+        ) {
+            return skipped(assessment.cycleId, assessment.accountId, assessment.currency, "PRODUCT_IR_NONWAIVABLE_ZERO")
+        }
+        val decided = assessment.copy(
             assessedFees = assessment.assessedFees.map { fee ->
                 val charged = ir.charges.getValue(fee.feeId)
-                // A zero on a fee the catalog says cannot be waived is a disagreement, not a decision.
-                if (charged.signum() == 0 &&
-                    fee.reason == WaiveReason.NOT_WAIVABLE
-                ) {
-                    refuse("PRODUCT_IR_NONWAIVABLE_ZERO")
-                }
                 val waived = charged.signum() == 0 && fee.reason != WaiveReason.NOT_WAIVABLE
                 fee.copy(
                     chargedAmount = charged,
@@ -173,6 +187,8 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
                 )
             },
         )
+        meters.counter("openbank.billing.assessment.ir_decided", "product", ir.productCode).increment()
+        return decided
     }
 
     private fun shadowInput(

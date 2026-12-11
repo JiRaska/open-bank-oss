@@ -129,8 +129,9 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
   billing can never sign. The local copy table `billing_product_revision_ir` is immutable by trigger.
   The shadow posts nothing and changes no legacy decision. Under the phase 3 switch
   (`decision-mode: ir`) the same verified copy DECIDES the charge, through the same loader and the
-  same fee mapping; every refusal fails the assessment unpersisted (`PRODUCT_IR_<reason>`, counted, retried
-  by the next run) and nothing
+  same fee mapping; a transient refusal (or one on the manual endpoint) fails the assessment
+  unpersisted and is retried by the next run, a persistent one is a counted skip (`PRODUCT_IR_<reason>`),
+  and nothing
   ever falls back to the waiver engine, so a forged or unverifiable revision can only withhold a fee,
   never change its amount. `ir` with verification `disabled` refuses to boot.
 - **Denial of service** — assessment is idempotent and bounded per cycle; a redrive replays to the

@@ -83,7 +83,7 @@ class IrFeeDeciderTest {
                 throw CatalogRevisionUnavailableException("down", IllegalStateException("down"))
             }).decide(input),
         )
-            .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_REVISION_UNAVAILABLE"))
+            .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_REVISION_UNAVAILABLE", retry = true))
         val forged = HmacIrSigner("another-secret-of-sufficient-length-xx".toByteArray(), "product-ir-publish")
         assertThat(decider({ signed(it, forged.sign(ShadowFixtures.pin(it))) }).decide(input))
             .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFICATION_FAILED"))
@@ -109,7 +109,7 @@ class IrFeeDeciderTest {
     fun `a fault while resolving the revision is a named refusal, not an escape`(): Unit = runBlocking {
         val input = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
         assertThat(decider({ throw IllegalStateException("db blip") }).decide(input))
-            .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_RESOLUTION_FAILED"))
+            .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_RESOLUTION_FAILED", retry = true))
     }
 
     @Test

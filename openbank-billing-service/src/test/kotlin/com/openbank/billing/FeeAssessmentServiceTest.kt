@@ -427,40 +427,58 @@ class FeeAssessmentServiceTest {
                 .containsExactly(BigDecimal("5"), BigDecimal("3"))
         }
 
-    @Test
-    fun `under the IR switch a refusal throws, unpersisted and counted, never the legacy charge`(): Unit = runBlocking {
-        val billing = AccountBilling("p", FeeContext(currency = "CZK"), OPENED)
-        val svc = FeeAssessmentService(
-            accounts(billing),
-            FakeRevisions(listOf(fee("f1", "5"))),
-            pins,
-            meters,
-            irDecision = { IrFeeOutcome.Refused("PRODUCT_IR_VERIFIER_UNAVAILABLE") },
-        )
-        val thrown = runCatching { svc.assess("c", "acc", "CZK") }.exceptionOrNull()
-        assertThat(thrown).isInstanceOf(ProductIrFeeRefusedException::class.java)
-        assertThat((thrown as ProductIrFeeRefusedException).reason).isEqualTo("PRODUCT_IR_VERIFIER_UNAVAILABLE")
-        assertThat(
-            meters.find(
-                "openbank.billing.assessment.ir_refused",
-            ).tag("reason", "PRODUCT_IR_VERIFIER_UNAVAILABLE").counter()?.count(),
-        )
-            .isEqualTo(1.0)
-        assertThat(skipCount("PRODUCT_IR_VERIFIER_UNAVAILABLE")).isZero()
-    }
+    private fun irService(outcome: IrFeeOutcome) = FeeAssessmentService(
+        accounts(AccountBilling("p", FeeContext(currency = "CZK"), OPENED)),
+        FakeRevisions(listOf(fee("f1", "5"))),
+        pins,
+        meters,
+        irDecision = { outcome },
+    )
+
+    private fun irRefusedCount(reason: String) =
+        meters.find("openbank.billing.assessment.ir_refused").tag("reason", reason).counter()?.count() ?: 0.0
 
     @Test
-    fun `an IR zero on a fee the catalog says is not waivable refuses rather than billing a silent zero`(): Unit =
+    fun `a transient IR refusal throws, unpersisted and counted, so the next run decides it again`(): Unit =
         runBlocking {
-            val billing = AccountBilling("p", FeeContext(currency = "CZK"), OPENED)
-            val svc = FeeAssessmentService(
-                accounts(billing),
-                FakeRevisions(listOf(fee("f1", "5"))),
-                pins,
-                meters,
-                irDecision = { IrFeeOutcome.Decided("P", mapOf("f1" to BigDecimal.ZERO)) },
-            )
-            val thrown = runCatching { svc.assess("c", "acc", "CZK") }.exceptionOrNull()
-            assertThat((thrown as ProductIrFeeRefusedException).reason).isEqualTo("PRODUCT_IR_NONWAIVABLE_ZERO")
+            val thrown = runCatching {
+                irService(IrFeeOutcome.Refused("PRODUCT_IR_VERIFIER_UNAVAILABLE", retry = true))
+                    .assess("c", "acc", "CZK", scheduledCadence = "MONTHLY")
+            }.exceptionOrNull()
+            assertThat((thrown as ProductIrFeeRefusedException).reason).isEqualTo("PRODUCT_IR_VERIFIER_UNAVAILABLE")
+            assertThat(irRefusedCount("PRODUCT_IR_VERIFIER_UNAVAILABLE")).isEqualTo(1.0)
+            assertThat(skipCount("PRODUCT_IR_VERIFIER_UNAVAILABLE")).isZero()
+        }
+
+    @Test
+    fun `a manual post with no cadence throws even for a persistent refusal, so it never sticks a skip`(): Unit =
+        runBlocking {
+            val thrown = runCatching {
+                irService(IrFeeOutcome.Refused("PRODUCT_IR_INPUT_UNKNOWN")).assess("c", "acc", "CZK")
+            }.exceptionOrNull()
+            assertThat(thrown).isInstanceOf(ProductIrFeeRefusedException::class.java)
+            assertThat(skipCount("PRODUCT_IR_INPUT_UNKNOWN")).isZero()
+        }
+
+    @Test
+    fun `a persistent IR refusal on a scheduled run is a counted skip with no shadow input, never legacy`(): Unit =
+        runBlocking {
+            val a = irService(IrFeeOutcome.Refused("PRODUCT_IR_RULE_UNMAPPED"))
+                .assess("c", "acc", "CZK", scheduledCadence = "MONTHLY")
+            assertThat(a.skipped).isTrue()
+            assertThat(a.skipReason).isEqualTo("PRODUCT_IR_RULE_UNMAPPED")
+            assertThat(a.shadowInput).isNull()
+            assertThat(a.journalCommands()).isEmpty()
+            assertThat(skipCount("PRODUCT_IR_RULE_UNMAPPED")).isEqualTo(1.0)
+        }
+
+    @Test
+    fun `an IR zero on a fee the catalog says is not waivable is a counted skip, not a silent zero`(): Unit =
+        runBlocking {
+            val a = irService(IrFeeOutcome.Decided("P", mapOf("f1" to BigDecimal.ZERO)))
+                .assess("c", "acc", "CZK", scheduledCadence = "MONTHLY")
+            assertThat(a.skipReason).isEqualTo("PRODUCT_IR_NONWAIVABLE_ZERO")
+            assertThat(a.journalCommands()).isEmpty()
+            assertThat(meters.find("openbank.billing.assessment.ir_decided").counter()).isNull()
         }
 }

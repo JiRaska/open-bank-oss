@@ -16,7 +16,8 @@ sealed interface IrFeeOutcome {
     data class Decided(val productCode: String, val charges: Map<String, BigDecimal>) : IrFeeOutcome
 
     /** The IR could not decide every fee; the assessment is skipped with [reason], never billed on legacy. */
-    data class Refused(val reason: String) : IrFeeOutcome
+    /** [retry]: the cause is transient (verifier, catalog, a resolution fault): the next run may decide it. */
+    data class Refused(val reason: String, val retry: Boolean = false) : IrFeeOutcome
 }
 
 /**
@@ -59,10 +60,10 @@ class IrFeeDecider(private val resolver: VerifiedRevisionResolver, private val c
             throw e
         } catch (e: RuntimeException) {
             Logger.getLogger(IrFeeDecider::class.java).warn("product IR resolution failed; assessment refused", e)
-            return IrFeeOutcome.Refused("PRODUCT_IR_RESOLUTION_FAILED")
+            return IrFeeOutcome.Refused("PRODUCT_IR_RESOLUTION_FAILED", retry = true)
         }
         val revision = when (val resolved = resolution) {
-            is VerifiedRevisionResolver.Resolution.Refused -> return refused(resolved.reason)
+            is VerifiedRevisionResolver.Resolution.Refused -> return refused(resolved.reason, resolved.retry)
             is VerifiedRevisionResolver.Resolution.Loaded -> resolved.revision
         }
         val results = try {
@@ -85,7 +86,8 @@ class IrFeeDecider(private val resolver: VerifiedRevisionResolver, private val c
         return IrFeeOutcome.Decided(revision.productCode, charges)
     }
 
-    private fun refused(reason: ShadowNotComparable) = IrFeeOutcome.Refused("PRODUCT_IR_${reason.name}")
+    private fun refused(reason: ShadowNotComparable, retry: Boolean = false) =
+        IrFeeOutcome.Refused("PRODUCT_IR_${reason.name}", retry)
 }
 
 /** `decision-mode: ir` refused an assessment ([reason] = `PRODUCT_IR_<cause>`); thrown so nothing is persisted. */
