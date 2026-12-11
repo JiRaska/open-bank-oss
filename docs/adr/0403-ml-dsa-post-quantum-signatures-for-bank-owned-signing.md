@@ -1,7 +1,8 @@
 ---
 date: 2026-12-10
-decision-status: proposed
-delivery-status: planned
+decision-status: accepted
+delivery-status: partial
+followup: "#18533 — publishers and remaining audit-anchor/IR verifiers still need dual ML-DSA emission or verification; deployment and fresh-key cutovers remain operational steps"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -38,7 +39,8 @@ Measured on `origin/main` (2026-12-10):
 
 - Every service builds with `jvmToolchain(25)` and runs on `eclipse-temurin:25`. JDK 24 added
   ML-DSA to the default provider (JEP 497): signing and verifying in-process need no dependency.
-- Sixteen `src/main` files create or verify signatures. By who controls the algorithm:
+- The derived inventory has 38 `code-signer` rows for 38 distinct Kotlin/Java files: 35 under
+  `openbank-*/src/main` and three in the Keycloak extension. By who controls the algorithm:
   - **Bank format, bank signer**: delegation-service receipts (ADR-0401; delegation-service is a
     money-path service with a threat model) and `openbank-libs-fincrime` `CountShadowEpoch`
     (Ed25519 evidence from a trusted publisher, verified in-house), and audit-service's
@@ -48,10 +50,12 @@ Measured on `origin/main` (2026-12-10):
   - **Fixed by a counterparty or standard**: Mastercard OAuth signing (scheme), APNs (Apple),
     PAdES seal and PSD2 QSeal (eIDAS qualified certificates), mdoc (ISO 18013-5), SCA device
     assertions and staff/customer passkeys (WebAuthn authenticators), AP2 (protocol), agent
-    SVIDs (SPIFFE), DPoP proofs and the hosted-bank client assertions in
-    `HostedBankTransitProof` (verified by the vendor's authorization server; keys in OpenBao
-    Transit), QRlessPay descriptors (ADR-0095; signed by keys on customer phones).
+    SVIDs (SPIFFE), DPoP proofs from external clients, QRlessPay descriptors (ADR-0095; signed by keys on customer phones).
   - **Token issuance**: Keycloak 26.6.3 to 26.8.2 in this tree. None signs tokens with ML-DSA.
+    `HostedBankCustody` verifies customer-realm tokens and waits for the bank-owned issuer under D7.
+    The hosted-bank client assertions and DPoP proofs in `HostedBankTransitProof` are short-lived
+    authentication material to the bank's own Keycloak (signed via OpenBao Transit ES256), so they
+    wait for Keycloak and Transit ML-DSA under D7 as well.
 - The receipt verifier is **Python standard library only, by design** (its own docstring: "a
   customer, a proposing client or a dispute handler runs on their own machine"). The standard
   library has no ML-DSA. It is held to its rejection paths by the enforced gate
@@ -113,6 +117,24 @@ so a forger who can break ES256 can backdate it, but cannot place a v1 receipt u
 or extend a retired key's published window. This bounds the downgrade to receipts genuinely
 issued before cutover; those stay ES256-only and so remain forgeable by a quantum adversary, which
 D5 accepts.
+
+For `CountShadowEpoch`, the canonical input is the unchanged `CountShadowEpoch.signingInput()` bytes.
+Ed25519 and ML-DSA-87 sign exactly those bytes; ML-DSA is the pure JCA `ML-DSA-87` form with an empty
+context, never HashML-DSA. Before enforcement an absent ML-DSA half remains valid and observable as
+`mlDsaVerified = false`; a present half with no trusted key, the wrong parameter set, or an invalid
+signature is rejected even when Ed25519 is valid. Once a fresh signer `keyId` requires ML-DSA, absence
+under that key is rejected too.
+
+The legacy envelope digest stays `openbank.fincrime.signed-count-shadow-epoch.v1` byte-for-byte when
+`mlDsaSignature` is absent. A present ML-DSA half joins that same versioned envelope's canonical digest;
+it does not silently redefine a historical digest. Historical JSON without the new field remains valid.
+
+The CountShadow cutover has four mandatory operational gates: release and deploy the verifier to every
+replica; provision and verify the corresponding ML-DSA-87 trust on every replica; begin dual publication
+under a fresh `signerKeyId` (or an equivalently explicit versioned cutover); require ML-DSA only for that
+fresh key/version. A classical-only key with history never becomes dual-required. Retired classical and
+ML-DSA public keys remain in verifier trust for the full retention of every row they authenticate;
+rotation does not rewrite history, and removing a still-needed key intentionally makes its rows unreadable.
 
 **D4 — The offline verifier stays installable-free for ES256.** The ES256 half keeps verifying
 with the standard library alone. The ML-DSA half uses `cryptography` 47 or newer AND a backend

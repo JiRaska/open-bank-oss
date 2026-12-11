@@ -198,7 +198,8 @@ def app_default(repo: str, base: str, svc: str) -> tuple[bool | None, str]:
     return t, "" if t is not None else "application.yaml value is not a boolean literal"
 
 
-def container_taint(c: dict, env_name: str = ENV_NAME) -> str:
+def container_taint(c: dict, env_name: str = ENV_NAME,
+                    allowed_config_locations: frozenset[str] = frozenset()) -> str:
     """A reason another source could override the switch, or '' when none."""
     if c.get("envFrom"):
         return "container has envFrom"
@@ -211,6 +212,10 @@ def container_taint(c: dict, env_name: str = ENV_NAME) -> str:
         if name in PROFILE_ENV and "value" in e and str(e["value"]).strip() and "," not in str(e["value"]):
             continue  # a literal profile is resolvable; app_default vetoes any profile-specific dispatch config
         if name in CONFIG_ENV:
+            locations = {part.strip() for part in val.split(",") if part.strip()}
+            if name in {"QUARKUS_CONFIG_LOCATIONS", "SMALLRYE_CONFIG_LOCATIONS"} and \
+                    locations and locations <= allowed_config_locations:
+                continue
             return f"env {name} changes profile/config location"
         if name in JVM_ENV and ("-D" in val or PROP in val or "dispatch" in val.lower()):
             return f"env {name} carries a -D / dispatch override"
@@ -238,6 +243,54 @@ def kustomize_taint(repo: str, base: str, path: str) -> str:
     return ""
 
 
+def readable_mounted_config_locations(documents: list[object], pod: dict, c: dict) -> frozenset[str]:
+    """Resolve only same-file, read-only ConfigMap files whose reviewed bytes cannot override dispatch.
+
+    Any unresolved location remains tainted by container_taint. This does not whitelist an env name:
+    the exact mount, ConfigMap, key and contents must all be present at the same base commit.
+    """
+    config_maps = {
+        str((doc.get("metadata") or {}).get("name")): doc.get("data") or {}
+        for doc in documents if isinstance(doc, dict) and doc.get("kind") == "ConfigMap"
+    }
+    volumes = {
+        str(v.get("name")): v.get("configMap") or {}
+        for v in pod.get("volumes") or [] if isinstance(v, dict) and v.get("configMap")
+    }
+    mounts = {
+        str(m.get("mountPath", "")).rstrip("/"): str(m.get("name"))
+        for m in c.get("volumeMounts") or []
+        if m.get("readOnly") is True and not m.get("subPath")
+    }
+    allowed: set[str] = set()
+    for env in c.get("env") or []:
+        if env.get("name") not in {"QUARKUS_CONFIG_LOCATIONS", "SMALLRYE_CONFIG_LOCATIONS"} or "value" not in env:
+            continue
+        for location in str(env["value"]).split(","):
+            location = location.strip()
+            mount_path = next((p for p in mounts if location.startswith(p + "/")), None)
+            if mount_path is None:
+                continue
+            config_map = volumes.get(mounts[mount_path], {})
+            key = location[len(mount_path) + 1:]
+            # `items` can rename keys or omit content; fail closed rather than simulate it incompletely.
+            if config_map.get("optional") is True or config_map.get("items"):
+                continue
+            data = config_maps.get(str(config_map.get("name")), {})
+            text = data.get(key)
+            if not isinstance(text, str):
+                continue
+            dangerous = any(
+                line.strip() and not line.lstrip().startswith(("#", "!"))
+                and (PROP in line.lower() or "dispatch" in line.lower()
+                     or "quarkus.profile" in line.lower() or "config.locations" in line.lower())
+                for line in text.splitlines()
+            )
+            if not dangerous:
+                allowed.add(location)
+    return frozenset(allowed)
+
+
 def workloads(repo: str, base: str, svc: str) -> list[tuple[str, str, bool | None, str]]:
     """Every GitOps workload at base running this service's image -> (file, name, paused?, why-unknown).
 
@@ -258,7 +311,8 @@ def workloads(repo: str, base: str, svc: str) -> list[tuple[str, str, bool | Non
         if not path.endswith((".yaml", ".yml")):
             continue
         text = git_out(repo, "show", f"{base}:{path}")
-        for doc in gatelib.loads_all(text):
+        documents = list(gatelib.loads_all(text))
+        for doc in documents:
             if not isinstance(doc, dict) or doc.get("kind") not in WORKLOAD_KINDS:
                 continue
             spec = doc.get("spec") or {}
@@ -267,7 +321,8 @@ def workloads(repo: str, base: str, svc: str) -> list[tuple[str, str, bool | Non
                 if not image_re.search(str(c.get("image", ""))):
                     continue
                 name = (doc.get("metadata") or {}).get("name", "?")
-                taint = container_taint(c, env_name) or kustomize_taint(repo, base, path)
+                allowed_locations = readable_mounted_config_locations(documents, pod, c)
+                taint = container_taint(c, env_name, allowed_locations) or kustomize_taint(repo, base, path)
                 if taint:
                     found.append((path, name, None, taint))
                     continue
@@ -431,6 +486,15 @@ def fixture(base_app: str | None, base_env: str | None, head_files: dict[str, st
 def self_test() -> int:
     mig = f"{SVC}/src/main/resources/db/migration/V2__outbox_v2.sql"
     unrelated = f"{SVC}/src/main/resources/db/migration/V2__add_note.sql"
+    config_env = ("raw:            - name: OPENBANK_OUTBOX_DISPATCH_ENABLED\n              value: \"false\"\n"
+                  "            - name: QUARKUS_CONFIG_LOCATIONS\n"
+                  "              value: /mnt/legacy-msg-config/override.properties")
+    mounted_config = ("          volumeMounts:\n            - name: msg\n"
+                      "              mountPath: /mnt/legacy-msg-config\n              readOnly: true\n"
+                      "      volumes:\n        - name: msg\n          configMap: {name: msg-override}\n"
+                      "---\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: msg-override}\ndata:\n"
+                      "  override.properties: |\n    config_ordinal=500\n"
+                      "    mp.messaging.incoming.payment-scheme-accepted.enabled=false\n")
     # (label, base app value, base env, head files, head env, expected exit)
     cases = [
         ("v2 migration + dispatch enabled (application.yaml true, no env)", "true", None, {mig: V2_SQL}, None, 1),
@@ -452,6 +516,8 @@ def self_test() -> int:
     cases.append(("QUARKUS_PROFILE literal, no profile-specific dispatch config anywhere: resolvable, paused", "true",
                   "raw:            - name: OPENBANK_OUTBOX_DISPATCH_ENABLED\n              value: \"false\"\n"
                   "            - name: QUARKUS_PROFILE\n              value: prod", {mig: V2_SQL}, None, 0, {}))
+    cases.append(("same-file read-only ConfigMap is fully resolved and has no dispatch override", "true",
+                  config_env, {mig: V2_SQL}, None, 0, dict(extra=mounted_config)))
     cases.append(("application.yaml lacks the key but the container carries literal false", "x", "false",
                   {mig: V2_SQL}, None, 0, dict(app_text="openbank:\n  other: 1\n")))
     d = f"{SVC}/src/main/resources/db/migration"
@@ -488,6 +554,9 @@ def self_test() -> int:
          dict(base_files={f"{SVC}/src/main/resources/application-prod.yaml": "openbank:\n  outbox:\n    dispatch-enabled: true\n"})),
         ("QUARKUS_CONFIG_LOCATIONS adds a config file", "true", "raw:            - name: OPENBANK_OUTBOX_DISPATCH_ENABLED\n              value: \"false\"\n"
          "            - name: QUARKUS_CONFIG_LOCATIONS\n              value: /x/y.yaml", {mig: V2_SQL}, None, 1, {}),
+        ("mounted ConfigMap containing a dispatch override remains fail-closed", "true", config_env,
+         {mig: V2_SQL}, None, 1,
+         dict(extra=mounted_config.replace("config_ordinal=500", "openbank.outbox.dispatch-enabled=true"))),
         ("application.yaml missing and no env", None, None, {mig: V2_SQL}, None, 1, {}),
         ("application.yaml lacks the key and no env", "x", None, {mig: V2_SQL}, None, 1,
          dict(app_text="openbank:\n  other: 1\n")),
