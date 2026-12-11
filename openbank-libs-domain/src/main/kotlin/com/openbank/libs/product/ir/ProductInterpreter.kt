@@ -63,7 +63,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
          * evaluation has already emitted, so a second fee, or a capitalisation after an accrual in the same
          * hook, sees what the first one did. Only v2 reads them; v1 reads the snapshot, as it always has.
          */
-        private var runBalance: BigDecimal = state.balance
+        private var runBalance: BigDecimal = initialRunBalance()
         private var runAccrued: BigDecimal = state.accruedInterest
 
         init {
@@ -75,6 +75,26 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                 )
             }
         }
+
+        /**
+         * The v2 running balance starts where the deposit stands for THIS hook. `postPosting` (and every
+         * other hook) receives a state that already includes the customer posting — `ProductReplay` and
+         * the golden runner apply it between `prePosting` and `postPosting` — so it starts at
+         * `state.balance`. `prePosting` is asked BEFORE the posting happens, and anything it posts lands
+         * after the posting if it is accepted, so it starts at the projected balance, exactly what the
+         * `PROJECTED_BALANCE` predicate reads.
+         */
+        private fun initialRunBalance(): BigDecimal {
+            val posting = event.posting
+            if (revision.irVersion < IrVersion.V2 || event.hook != Hook.PRE_POSTING || posting == null) {
+                return state.balance
+            }
+            val signed = if (posting.direction == PostingDirection.CREDIT) posting.amount else posting.amount.negate()
+            return state.balance + signed
+        }
+
+        /** Balance an accrual is computed on: the v1 snapshot, or under v2 the running balance (so it compounds). */
+        private val accrualBalance: BigDecimal get() = if (v2) runBalance else state.balance
 
         fun finish(): List<Instruction> = out.toList()
 
@@ -146,14 +166,14 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             val terms = revision.interest ?: return
             val base = when (terms.rateType) {
                 RateType.FIXED -> arithmetic.dailyAccrual(
-                    state.balance,
+                    accrualBalance,
                     state.parameters[PARAM_RATE] ?: terms.rate!!,
                     terms.dayCount,
                     today,
                     terms.accrualRounding,
                 )
                 RateType.TIERED -> arithmetic.tieredDailyAccrual(
-                    state.balance,
+                    accrualBalance,
                     terms.tiers,
                     terms.dayCount,
                     today,
@@ -164,7 +184,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             val bonus = terms.bonus ?: return
             if (!PredicateEvaluator.test(bonus.predicate, state, event.posting, today)) return
             val extra = arithmetic.dailyAccrual(
-                state.balance,
+                accrualBalance,
                 state.parameters[PARAM_BONUS_RATE] ?: bonus.rate,
                 terms.dayCount,
                 today,
@@ -318,7 +338,10 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                     // The penalty is charged to the deposit too, so a withdrawal that leaves less than
                     // the penalty would overdraw it. Refuse it rather than cap the penalty: a cap would
                     // let a full withdrawal before maturity escape the penalty entirely.
-                    if ((state.balance - posting.amount - amount).signum() < 0) {
+                    // v2: the running balance is already the projected one (posting applied) and includes
+                    // anything posted earlier in this evaluation; v1 keeps its snapshot expression.
+                    val left = if (v2) runBalance - amount else state.balance - posting.amount - amount
+                    if (left.signum() < 0) {
                         emit(Instruction.Reject(ruleId, revision.revisionHash, revision.irVersion, INSUFFICIENT_FUNDS))
                         rejected = true
                         return

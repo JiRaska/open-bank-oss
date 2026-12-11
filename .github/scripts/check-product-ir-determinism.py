@@ -94,9 +94,24 @@ def supported_versions(root: pathlib.Path) -> set[int] | None:
     return out
 
 
+# One left-to-right scan, so whichever construct STARTS first wins: a `//` inside a string is string,
+# a quote inside a comment is comment. Raw strings before plain ones, so `"""` is not read as `""` + `"`.
+_KOTLIN_TOKENS = re.compile(
+    r'"""(?:.|\n)*?"""'           # raw string
+    r'|"(?:\\.|[^"\\\n])*"'        # plain string with escapes
+    r"|'(?:\\.|[^'\\\n])+'"        # char literal
+    r"|/\*(?:.|\n)*?\*/"           # block comment / KDoc
+    r"|//[^\n]*"                   # line comment
+)
+
+
 def _strip_kotlin_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r"//[^\n]*", "", text)
+    """Removes comments AND string literals (each replaced by an empty literal), so neither can make a
+    phrase look like code nor eat the code after it."""
+    def repl(m: re.Match) -> str:
+        t = m.group(0)
+        return '""' if t.startswith('"') or t.startswith("'") else ""
+    return _KOTLIN_TOKENS.sub(repl, text)
 
 
 def has_test_factory(text: str, phrase: str) -> bool:
@@ -285,6 +300,10 @@ def self_test() -> int:
          test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n    fun `every golden re-tagged as the newer irVersion is identical`() = 1 }\n")
     case("an equivalence row whose phrase is only in a comment is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
          test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names() }\n// @TestFactory fun `every golden re-tagged as the newer irVersion`\n")
+    case("an equivalence row whose phrase is only in a string literal is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text='class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    val s = "@TestFactory fun `every golden re-tagged as the newer irVersion`"\n    val r = """\n@TestFactory\nfun `every golden re-tagged as the newer irVersion`() = 1\n"""\n}\n')
+    case("a real @TestFactory with // inside a string on the same line is green", 0, "cross-irVersion equivalence: 1 -> 2 must be identical", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text='class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    val u = "http://x"; @TestFactory fun `every golden re-tagged as the newer irVersion`() = listOf(u, "a//b").size }\n')
     case("an equivalence row whose phrase names a plain @Test is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
          test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @Test\n    fun `every golden re-tagged as the newer irVersion`() = 1 }\n")
     case("a failed JUnit case is red", 1, "a.json did not pass", {a: _scenario(a)}, [a], junit_cases={a: False})

@@ -220,6 +220,16 @@ the floor of a second `CHARGE_FEE`, or of a fee charged after a capitalisation o
 penalty on the same hook, applies to the balance those instructions left. A
 capitalisation after an `ACCRUE_INTEREST` on the same hook capitalises, and on the
 final capitalisation writes off, accrued interest that includes that day's accrual.
+The same running balance is the base of an `ACCRUE_INTEREST` (so an accrual after a
+capitalisation on one hook compounds) and of the early-withdrawal overdraw check (so
+a fee or penalty earlier in the evaluation counts). Where it starts depends on the
+hook. `postPosting`, like every hook other than `prePosting`, receives a state that
+already includes the customer posting: `ProductReplay` and the golden runner apply
+the posting between `prePosting` and `postPosting`. So it starts at `state.balance`,
+and the posting is not applied twice. `prePosting` is evaluated before the posting
+happens, and whatever it posts lands after an accepted posting. So it starts at the
+projected balance, `state.balance` plus the signed posting, which is the same value
+the `PROJECTED_BALANCE` predicate reads.
 v1 reads the pre-evaluation snapshot, as it always has, and its goldens are
 byte-identical. A v2 evaluation also refuses, with `ProductEvaluationException`, an
 account whose currency differs from the revision's, because a floor is an amount in

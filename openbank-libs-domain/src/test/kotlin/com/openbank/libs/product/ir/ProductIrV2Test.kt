@@ -411,6 +411,67 @@ class ProductIrV2Test {
         assertThat(ProductIrParser.parse(absent).interest!!.finalResidue).isEqualTo(FinalResidue.CARRY)
     }
 
+    // --- running balance: accrual, penalty, posting hooks (re-review of #18646) ------------------
+
+    private fun debit(amount: String) = Posting(EventKind.WITHDRAWAL, PostingDirection.DEBIT, BigDecimal(amount))
+
+    @Test
+    fun `an accrual after a capitalisation on one hook accrues on the capitalised balance`() {
+        val rev = v2Run("", listOf("{ \"type\": \"CAPITALISE_INTEREST\" }", "{ \"type\": \"ACCRUE_INTEREST\" }"))
+        // 36.50 capitalised onto 3650.00; stub accrual 3686.50 x 0.01 / 365 = 0.101 (v1 snapshot: 0.100).
+        val state = IrFixtures.state(balance = "3650.00", accrued = "36.50")
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.SCHEDULED, tag = "RUN"), clock)
+        assertThat(posts(out).map { it.narrative to plain(it.lines.first().amount) })
+            .containsExactly("interest capitalisation" to "36.5", "interest accrual" to "0.101")
+    }
+
+    @Test
+    fun `an early-withdrawal penalty after a fee in one prePosting sees the balance the fee left`() {
+        val json = termV2Json
+            .replace(
+                "\"termDeposit\": {",
+                "\"fees\": [${fee("fee.a", "15")}],\n  \"termDeposit\": {",
+            )
+            .replace(
+                "{ \"ruleId\": \"posting.early-withdrawal\",",
+                "{ \"ruleId\": \"posting.fee\", \"action\": ${charge("fee.a")} },\n" +
+                    "      { \"ruleId\": \"posting.early-withdrawal\",",
+            )
+        val rev = ProductIrParser.parse(json)
+        assertThat(rev.hooks[Hook.PRE_POSTING]!!.map { it.ruleId })
+            .containsExactly("posting.fee", "posting.early-withdrawal")
+        // 1000 - 980 = 20 projected; the fee takes 15, so the 9.80 penalty would overdraw: rejected.
+        val state = IrFixtures.state(balance = "1000.00", openedOn = IrFixtures.day.minusMonths(1))
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.PRE_POSTING, posting = debit("980.00")), clock)
+        assertThat(out.map { it::class }).containsExactly(Instruction.Reject::class)
+        assertThat((out.single() as Instruction.Reject).reasonCode).isEqualTo("INSUFFICIENT_FUNDS")
+        // Without the fee the same withdrawal passes: 20 - 9.80 >= 0.
+        val withdrawal = ProductEvent(Hook.PRE_POSTING, posting = debit("980.00"))
+        val noFee = interpreter.evaluate(termV2, state, withdrawal, clock)
+        assertThat(posts(noFee).single().narrative).isEqualTo("early-withdrawal penalty")
+    }
+
+    @Test
+    fun `a floored fee on postPosting reads the post-posting balance and does not apply the posting twice`() {
+        val rev = v2Run(fee("fee.a", "10"), listOf(charge("fee.a")), hook = "postPosting")
+        // postPosting receives the state AFTER the customer posting (ProductReplay, golden runner).
+        val state = IrFixtures.state(balance = "4.00")
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.POST_POSTING, posting = debit("50.00")), clock)
+        assertThat(posts(out).map { plain(it.lines.first().amount) }).containsExactly("4")
+        assertThat(out.filterIsInstance<Instruction.Notify>().single().variables).containsEntry("uncollected", "6")
+    }
+
+    @Test
+    fun `a floored fee on prePosting reads the projected balance`() {
+        val rev = v2Run(fee("fee.a", "10"), listOf(charge("fee.a")), hook = "prePosting")
+        val state = IrFixtures.state(balance = "50.00")
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.PRE_POSTING, posting = debit("46.00")), clock)
+        assertThat(posts(out).map { plain(it.lines.first().amount) }).containsExactly("4")
+        val afterFee = ProductStateTransition.apply(state, out, IrFixtures.day)
+        val applied = ProductStateTransition.applyPosting(afterFee, debit("46.00"), IrFixtures.day)
+        assertThat(applied.balance.signum()).isZero()
+    }
+
     private companion object {
         const val INTEREST_DOWN_WRITE_OFF =
             "{ \"ruleId\": \"interest.base\", \"rateType\": \"FIXED\", \"rate\": \"0.01\", " +
