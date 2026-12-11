@@ -12,6 +12,7 @@ import com.openbank.libs.product.ir.ProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.ir.ProductRevisionIr
+import com.openbank.libs.product.ir.ProductState
 import com.openbank.libs.product.replay.BehaviourDiff
 import com.openbank.libs.product.replay.DiffOptions
 import com.openbank.libs.product.replay.ProductBehaviourDiff
@@ -48,6 +49,20 @@ import java.time.ZoneId
  */
 object BehaviouralDiffInput {
 
+    /**
+     * The work budget of one diff (the MCP tool runs it in-process on caller input). Replay cost is
+     * linear in account-days, so that product is the binding limit; the others bound parse cost.
+     */
+    const val MAX_ACCOUNTS: Int = 10_000
+    const val MAX_POSTINGS_PER_ACCOUNT: Int = 1_000
+    const val MAX_POSTINGS: Int = 100_000
+    const val MAX_RANGE_DAYS: Long = 3_660
+    const val MAX_ACCOUNT_DAYS: Long = 1_000_000
+
+    /** Monetary decimal bounds: at most [MAX_SCALE] fraction digits and [MAX_INTEGER_DIGITS] integer digits. */
+    const val MAX_SCALE: Int = 12
+    const val MAX_INTEGER_DIGITS: Int = 18
+
     /** The parsed document: exactly the arguments of [ProductBehaviourDiff.diff]. */
     data class Parsed(val portfolio: ReplayPortfolio, val range: ReplayRange, val options: DiffOptions)
 
@@ -69,13 +84,31 @@ object BehaviouralDiffInput {
                 field("portfolio.range.zone") { ZoneId.of(text(rangeTree["zone"], "portfolio.range.zone")) },
             )
         }
+        budget(
+            range.days <= MAX_RANGE_DAYS,
+            "portfolio.range",
+            "${range.days} days exceeds MAX_RANGE_DAYS $MAX_RANGE_DAYS",
+        )
         val options = root["materialityThreshold"]?.let {
-            field("portfolio.materialityThreshold") { DiffOptions(decimal(it, "portfolio.materialityThreshold")) }
+            field("portfolio.materialityThreshold") {
+                DiffOptions(decimal(it, "portfolio.materialityThreshold", nonNegative = true))
+            }
         } ?: DiffOptions()
         val seed = root["seed"]?.let { field("portfolio.seed") { decimal(it, "portfolio.seed").longValueExact() } }
-        val accounts = list(root["accounts"], "portfolio.accounts").mapIndexed { i, a ->
-            account(a, "portfolio.accounts[$i]")
-        }
+        val accountTrees = list(root["accounts"], "portfolio.accounts")
+        budget(
+            accountTrees.size <= MAX_ACCOUNTS,
+            "portfolio.accounts",
+            "${accountTrees.size} accounts exceeds MAX_ACCOUNTS $MAX_ACCOUNTS",
+        )
+        budget(
+            accountTrees.size.toLong() * range.days <= MAX_ACCOUNT_DAYS,
+            "portfolio",
+            "${accountTrees.size} accounts x ${range.days} days exceeds MAX_ACCOUNT_DAYS $MAX_ACCOUNT_DAYS",
+        )
+        val accounts = accountTrees.mapIndexed { i, a -> account(a, "portfolio.accounts[$i]") }
+        val postings = accounts.sumOf { it.postings.size }
+        budget(postings <= MAX_POSTINGS, "portfolio.accounts", "$postings postings exceeds MAX_POSTINGS $MAX_POSTINGS")
         val portfolio = field("portfolio.accounts") { ReplayPortfolio(accounts, seed) }
         return Parsed(portfolio, range, options)
     }
@@ -107,11 +140,19 @@ object BehaviouralDiffInput {
     private fun account(v: Any?, path: String): ReplayAccount {
         val t = obj(v, path, setOf("id", "initialState", "postings"))
         val state = obj(t["initialState"], "$path.initialState", null)
-        val postings = list(t["postings"], "$path.postings").mapIndexed { i, p -> posting(p, "$path.postings[$i]") }
+        val postingTrees = list(t["postings"], "$path.postings")
+        budget(
+            postingTrees.size <= MAX_POSTINGS_PER_ACCOUNT,
+            "$path.postings",
+            "${postingTrees.size} postings exceeds MAX_POSTINGS_PER_ACCOUNT $MAX_POSTINGS_PER_ACCOUNT",
+        )
+        val postings = postingTrees.mapIndexed { i, p -> posting(p, "$path.postings[$i]") }
         return field(path) {
             ReplayAccount(
                 text(t["id"], "$path.id"),
-                field("$path.initialState") { PortfolioFixture.state(state) },
+                field("$path.initialState") {
+                    PortfolioFixture.state(state)
+                }.also { monetaryState(it, "$path.initialState") },
                 postings,
             )
         }
@@ -124,7 +165,7 @@ object BehaviouralDiffInput {
             Posting(
                 field("$path.kind") { EventKind.valueOf(text(t["kind"], "$path.kind")) },
                 field("$path.direction") { PostingDirection.valueOf(text(t["direction"], "$path.direction")) },
-                decimal(t["amount"], "$path.amount"),
+                decimal(t["amount"], "$path.amount", nonNegative = true),
             ),
         )
     }
@@ -148,13 +189,44 @@ private fun text(v: Any?, path: String): String =
 
 private fun date(v: Any?, path: String): LocalDate = field(path) { LocalDate.parse(text(v, path)) }
 
-private fun decimal(v: Any?, path: String): BigDecimal = field(path) {
-    when (v) {
-        is BigDecimal -> v
-        is String -> BigDecimal(v)
-        is Number -> BigDecimal(v.toString())
-        else -> throw ProductInputException("$path must be a decimal string")
+private fun decimal(v: Any?, path: String, nonNegative: Boolean = false): BigDecimal {
+    val d = field(path) {
+        when (v) {
+            is BigDecimal -> v
+            is String -> BigDecimal(v)
+            is Number -> BigDecimal(v.toString())
+            else -> throw ProductInputException("$path must be a decimal string")
+        }
     }
+    monetary(d, path)
+    if (nonNegative && d.signum() < 0) throw ProductInputException("$path must not be negative")
+    return d
+}
+
+/** Rejects a decimal outside monetary bounds before any arithmetic sees it (`1e999999999` is legal JSON). */
+private fun monetary(d: BigDecimal, path: String) {
+    val scale = d.scale()
+    if (scale < 0 || scale > BehaviouralDiffInput.MAX_SCALE) {
+        throw ProductInputException("$path: scale $scale outside 0..${BehaviouralDiffInput.MAX_SCALE}")
+    }
+    if (d.precision() - scale > BehaviouralDiffInput.MAX_INTEGER_DIGITS) {
+        throw ProductInputException("$path: more than ${BehaviouralDiffInput.MAX_INTEGER_DIGITS} integer digits")
+    }
+}
+
+/** Every decimal of a parsed golden-grammar state, held to the same monetary bounds. */
+private fun monetaryState(s: ProductState, path: String) {
+    monetary(s.balance, "$path.balance")
+    monetary(s.accruedInterest, "$path.accruedInterest")
+    s.monthlyTurnover?.let { monetary(it, "$path.monthlyTurnover") }
+    s.aggregatePocketBalance?.let { monetary(it, "$path.aggregatePocketBalance") }
+    s.events.forEachIndexed { i, e -> monetary(e.amount, "$path.events[$i].amount") }
+    s.balanceSamples.forEachIndexed { i, b -> monetary(b.balance, "$path.balanceSamples[$i].balance") }
+    s.parameters.forEach { (k, v) -> monetary(v, "$path.parameters.$k") }
+}
+
+private fun budget(ok: Boolean, path: String, message: String) {
+    if (!ok) throw ProductInputException("$path: $message")
 }
 
 /**

@@ -103,7 +103,9 @@ object ProductAuthoringTools {
                         "materialityThreshold? (decimal string, default 1.00), seed? (integer), " +
                         "accounts:[{id, initialState:{currency, balance, openedOn, ...}, " +
                         "postings:[{on (ISO date), kind, direction (CREDIT|DEBIT), amount}]}]}. " +
-                        "Unknown members are rejected.",
+                        "Unknown members are rejected. Limits: range <= 3660 days, <= 10000 accounts, " +
+                        "accounts x days <= 1000000, <= 1000 postings per account and 100000 in total; " +
+                        "decimals scale 0..12, <= 18 integer digits, amounts non-negative.",
                 ),
             ),
             "required" to listOf("irA", "irB", "portfolio"),

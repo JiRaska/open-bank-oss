@@ -206,6 +206,18 @@ exits 65; MCP returns the same line with `isError`. A diff whose `valid` is fals
 as a result: both surfaces report `{"ok":false,"error":…,"conservation":…}` (obp exits 1).
 `openbank-products/portfolios/savings-diff.json` is the reference document.
 
+The MCP tool runs the diff in-process on caller input, so the parser also enforces a work budget
+and monetary bounds before any replay starts. Each violation is a `ProductInputException` naming
+the field and the limit:
+
+| Limit | Value |
+|---|---|
+| `MAX_RANGE_DAYS` | 3 660 days in `range` |
+| `MAX_ACCOUNTS` | 10 000 accounts |
+| `MAX_ACCOUNT_DAYS` | 1 000 000 for accounts × range days (replay cost is linear in this product) |
+| `MAX_POSTINGS_PER_ACCOUNT`, `MAX_POSTINGS` | 1 000 per account, 100 000 in total |
+| decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
+
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible
 portfolio for it. The balances are skewed like a retail book. It adds accounts a cent either side
 of each tier or threshold, month-end credits, card spending, withdrawals, savers that never
