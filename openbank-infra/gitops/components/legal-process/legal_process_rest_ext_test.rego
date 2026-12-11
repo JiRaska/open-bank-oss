@@ -552,3 +552,62 @@ test_legal_reply_withdraw_denies_machine_with_role if {
 test_legal_reply_withdraw_denies_anonymous if {
 	not allow with input as legal_req({"type": "ANONYMOUS", "id": "anonymous", "service_account": false, "roles": []}, "legal.reply.withdraw")
 }
+
+case_read_actions := {"legal.case.browse", "legal.case.inspect", "legal.case.timeline.inspect"}
+case_write_actions := {"legal.case.create", "legal.case.assign", "legal.case.instrument.revise"}
+case_machine := object.union(machine, {"roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"]})
+
+test_legal_staff_roles_can_read_cases if {
+	every role in ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"] {
+		every action in case_read_actions {
+			allow with input as {"principal": object.union(human, {"roles": [role]}), "action": action}
+		}
+	}
+}
+
+test_only_officers_and_supervisors_can_write_cases if {
+	every role in ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"] {
+		every action in case_write_actions {
+			allow with input as {"principal": object.union(human, {"roles": [role]}), "action": action}
+		}
+	}
+}
+
+test_counsel_cannot_write_cases if {
+	every action in case_write_actions {
+		not allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_COUNSEL"]}), "action": action}
+	}
+}
+
+test_person_without_legal_role_cannot_touch_cases if {
+	every action in case_read_actions | case_write_actions {
+		not allow with input as {"principal": human, "action": action}
+	}
+}
+
+test_machine_cannot_write_cases_even_with_legal_roles if {
+	every action in case_write_actions {
+		not allow with input as {"principal": case_machine, "action": action}
+	}
+}
+
+test_machine_cannot_read_cases_even_with_legal_roles if {
+	every action in case_read_actions {
+		not allow with input as {"principal": case_machine, "action": action}
+	}
+}
+
+test_generic_staff_roles_cannot_touch_cases if {
+	every role in ["ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR"] {
+		every action in case_read_actions | case_write_actions {
+			not allow with input as legal_req(staff([role]), action)
+		}
+	}
+}
+
+test_ai_agent_cannot_touch_cases if {
+	agent := {"type": "AI_AGENT", "id": "agent:legal-assistant", "roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"], "attributes": {"tenant": "t1"}}
+	every action in case_read_actions | case_write_actions {
+		not allow with input as legal_req(agent, action)
+	}
+}

@@ -603,6 +603,9 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
 
+- **2026-12-11 — `AccountStanding.restrictionReason` added to the masker allow-list (account-service OpenAPI 1.32.0).** The field is a closed enum (`ACCOUNT_RESTRICTED`, `ACCOUNT_RESTRICTION_UNKNOWN`) and is allowed only with the `CODE` shape (upper-case code, at most 64 characters), like the existing `reason`. A value that is not a code, such as free text, a name or a legal cause, is still masked. The restriction's underlying cause is not part of this contract and stays outside the allow-list.
+  - Information disclosure: the agent learns that an account is restricted, or that standing could not be proven. That is the same fact `mayDebit`/`mayCredit` already expose.
+
 - **2026-12-08 — Bounded OIDC JWKS recovery; Valkey client failures answer 503 (#16617 chaos layer).** `McpCustomerChaosIT` exercises the real TLS and OIDC path against injected dependency faults.
   1. With Quarkus's default `token.forced-jwk-refresh-interval` (10 minutes), a Keycloak outage spanning a key rotation could refuse every token signed by the new key for up to 10 minutes. The interval is now 30 s on the staff, customers and customers-hosted tenants, and `JwksResponseTimeout` bounds periods without JWKS response data to 5 s.
      - Spoofing/DoS trade-off: the interval throttles forced refreshes per resolver, including after a failed fetch. It does not impose a hard request cap under concurrency or across replicas. Cached keys still require normal signature verification, and a token signed with an unpublished key fails verification.
