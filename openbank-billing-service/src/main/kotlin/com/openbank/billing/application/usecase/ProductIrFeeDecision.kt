@@ -56,7 +56,7 @@ class IrFeeDecider(
     private val resolver: VerifiedRevisionResolver,
     private val comparator: FeeShadowComparator,
     /** Facts billing has no read port for; a revision whose billing rules read one is refused up front. */
-    private val unsuppliedFacts: Set<WaiveAttribute> = BILLING_UNSUPPLIED_FACTS,
+    private val unsuppliedFacts: Set<String> = BILLING_UNSUPPLIED_FACTS,
 ) : ProductIrFeeDecision {
 
     @Suppress("TooGenericExceptionCaught")
@@ -113,23 +113,38 @@ class IrFeeDecider(
 internal const val IR_FACT_UNSUPPORTED = "PRODUCT_IR_FACT_UNSUPPORTED"
 internal const val IR_BALANCE_UNAVAILABLE = "PRODUCT_IR_BALANCE_UNAVAILABLE"
 
-/** No read port supplies these to billing yet (RestAccountContextPort leaves them null for every account). */
-val BILLING_UNSUPPLIED_FACTS: Set<WaiveAttribute> =
-    setOf(WaiveAttribute.MONTHLY_TURNOVER, WaiveAttribute.AGGREGATE_POCKET_BALANCE, WaiveAttribute.SEGMENT)
+/**
+ * No read port supplies these to billing yet: RestAccountContextPort leaves turnover, pocket balance and
+ * segment null for every account, and no event or balance history is captured, so the comparator answers
+ * every history predicate (NoEvents, CountEvents, SumEvents, BalanceMin) as unknown.
+ */
+val BILLING_UNSUPPLIED_FACTS: Set<String> = setOf(
+    WaiveAttribute.MONTHLY_TURNOVER.name,
+    WaiveAttribute.AGGREGATE_POCKET_BALANCE.name,
+    WaiveAttribute.SEGMENT.name,
+    EVENT_HISTORY,
+    BALANCE_HISTORY,
+)
+private const val EVENT_HISTORY = "EVENT_HISTORY"
+private const val BALANCE_HISTORY = "BALANCE_HISTORY"
 
 /** Every fact the billing-relevant parts of the IR can read: scheduled guards, fee waivers, interest bonus. */
-private fun ProductRevisionIr.billingFacts(): Set<WaiveAttribute> {
+private fun ProductRevisionIr.billingFacts(): Set<String> {
     val predicates = hooks[Hook.SCHEDULED].orEmpty().mapNotNull { it.whenPredicate } +
         fees.mapNotNull { it.waiver } + listOfNotNull(interest?.bonus?.predicate)
     return predicates.flatMapTo(mutableSetOf()) { it.attributes() }
 }
 
-private fun Predicate.attributes(): List<WaiveAttribute> = when (this) {
-    is Predicate.Comparison -> listOf(attribute)
+/** Exhaustive on purpose (no `else`): a new predicate kind must be classified here or this fails to compile. */
+private fun Predicate.attributes(): List<String> = when (this) {
+    is Predicate.Comparison -> listOf(attribute.name)
+    // Evaluated against the posting; a scheduled run's comparator evaluates it directly, no account fact.
+    is Predicate.PostingComparison -> emptyList()
+    is Predicate.NoEvents, is Predicate.CountEvents, is Predicate.SumEvents -> listOf(EVENT_HISTORY)
+    is Predicate.BalanceMin -> listOf(BALANCE_HISTORY)
     is Predicate.And -> operands.flatMap { it.attributes() }
     is Predicate.Or -> operands.flatMap { it.attributes() }
     is Predicate.Not -> operand.attributes()
-    else -> emptyList()
 }
 
 /** `decision-mode: ir` refused an assessment ([reason] = `PRODUCT_IR_<cause>`); thrown so nothing is persisted. */

@@ -142,7 +142,7 @@ class ProductShadowServiceTest {
     @Test
     fun `a revision without IR, or with verification off, compares nothing and says why`(): Unit = runBlocking {
         val noIr = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
-        service(noIr, { StoredRevisionIr(it, false, null, null, null, ShadowFixtures.identity(it)) }).runOnce(10)
+        service(noIr, { StoredRevisionIr(it, false, null, null, null) }).runOnce(10)
         assertThat(noIr.completed.values).containsExactly("NO_IR")
         val off = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
         service(off, { signed(it) }, verifier = null).runOnce(10)
@@ -243,7 +243,7 @@ class ProductShadowServiceTest {
     @Test
     fun `a not-comparable outcome never asks for the frozen facts to be erased`(): Unit = runBlocking {
         val noIr = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
-        service(noIr, { StoredRevisionIr(it, false, null, null, null, ShadowFixtures.identity(it)) }).runOnce(10)
+        service(noIr, { StoredRevisionIr(it, false, null, null, null) }).runOnce(10)
         val off = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
         service(off, { signed(it) }, verifier = null).runOnce(10)
         assertThat(noIr.completed).hasSize(1)

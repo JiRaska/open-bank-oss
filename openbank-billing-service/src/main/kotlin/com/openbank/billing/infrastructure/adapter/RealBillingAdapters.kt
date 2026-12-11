@@ -63,8 +63,8 @@ class RestAccountContextPort(
     private data class BalanceRead(val amount: java.math.BigDecimal?, val unavailable: Boolean)
 
     /**
-     * A 404 is a genuinely absent balance record (a fact: the account holds no balance yet); any other
-     * failure is an outage and is flagged [BalanceRead.unavailable] so `decision-mode: ir` retries it
+     * Only balance-service's own `BALANCE_ROW_ABSENT` 404 (a stable code in its openapi `NotFound`) is a
+     * genuinely absent balance record; any other failure, a bare or routing 404 included, is an outage and is flagged [BalanceRead.unavailable] so `decision-mode: ir` retries it
      * instead of persisting a final skip. Cancellation is never swallowed.
      *
      * The absent record stays a PERSISTENT `INPUT_UNKNOWN` skip, deliberately not a retry: an account that
@@ -77,13 +77,27 @@ class RestAccountContextPort(
     } catch (e: kotlin.coroutines.cancellation.CancellationException) {
         throw e
     } catch (e: WebApplicationException) {
-        BalanceRead(null, unavailable = e.response?.status != NOT_FOUND)
+        BalanceRead(null, unavailable = !rowAbsent(e))
     } catch (e: Exception) {
         BalanceRead(null, unavailable = true)
     }
 
+    /** True only for balance-service's documented "pocket never posted to" 404; an unreadable body is not it. */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    private fun rowAbsent(e: WebApplicationException): Boolean {
+        val response = e.response ?: return false
+        if (response.status != NOT_FOUND) return false
+        return try {
+            val body = (response.entity as? String) ?: response.readEntity(String::class.java)
+            body?.contains(BALANCE_ROW_ABSENT) == true
+        } catch (ignored: RuntimeException) {
+            false
+        }
+    }
+
     private companion object {
         const val NOT_FOUND = 404
+        const val BALANCE_ROW_ABSENT = "\"BALANCE_ROW_ABSENT\""
     }
 }
 

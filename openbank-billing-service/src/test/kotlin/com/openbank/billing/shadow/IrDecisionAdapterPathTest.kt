@@ -20,6 +20,7 @@ import com.openbank.billing.domain.BillableFee
 import com.openbank.billing.infrastructure.adapter.RestAccountContextPort
 import com.openbank.billing.infrastructure.client.AccountDto
 import com.openbank.billing.infrastructure.client.AccountRestClient
+import com.openbank.billing.infrastructure.client.BalanceDto
 import com.openbank.billing.infrastructure.client.BalanceRestClient
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
@@ -30,6 +31,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.NotFoundException
+import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -49,6 +52,11 @@ class IrDecisionAdapterPathTest {
     private val signer = HmacIrSigner(ShadowFixtures.SECRET.toByteArray(), "product-ir-publish")
     private val revisionId = UUID.randomUUID().toString()
     private val meters = SimpleMeterRegistry()
+
+    private val balanceMinIr = ShadowFixtures.IR.replace(
+        "{\"type\":\"comparison\",\"attribute\":\"BALANCE\",\"operator\":\"GTE\",\"threshold\":\"1000.00\",\"currency\":\"EUR\"}",
+        "{\"type\":\"balanceMin\",\"window\":{\"days\":30},\"operator\":\"GTE\",\"amount\":\"1000.00\"}",
+    )
 
     private val turnoverIr = ShadowFixtures.IR.replace(
         "\"attribute\":\"BALANCE\",\"operator\":\"GTE\",\"threshold\":\"1000.00\",\"currency\":\"EUR\"",
@@ -104,6 +112,11 @@ class IrDecisionAdapterPathTest {
         )
     }
 
+    private fun rowAbsent() = WebApplicationException(
+        Response.status(Response.Status.NOT_FOUND)
+            .entity("""{"error":"NOT_FOUND","code":"BALANCE_ROW_ABSENT"}""").build(),
+    )
+
     private fun skipCount(reason: String) =
         meters.find("openbank.billing.assessment.skipped").tag("reason", reason).counter()?.count() ?: 0.0
 
@@ -120,9 +133,20 @@ class IrDecisionAdapterPathTest {
     }
 
     @Test
-    fun `a genuinely absent balance record stays a persisted INPUT_UNKNOWN skip`(): Unit = runBlocking {
+    fun `a bare or routing 404 is an outage, retried, never a persisted skip`(): Unit = runBlocking {
         val balances = mockk<BalanceRestClient>()
-        every { balances.getBalance(any(), any()) } returns Uni.createFrom().failure(NotFoundException("no balance"))
+        every { balances.getBalance(any(), any()) } returns Uni.createFrom().failure(NotFoundException("no route"))
+        val thrown = runCatching {
+            service(balances).assess("2026-10", "acc-1", "EUR", scheduledCadence = "MONTHLY")
+        }.exceptionOrNull()
+        assertThat((thrown as ProductIrFeeRefusedException).reason).isEqualTo("PRODUCT_IR_BALANCE_UNAVAILABLE")
+        assertThat(skipCount("PRODUCT_IR_INPUT_UNKNOWN")).isZero()
+    }
+
+    @Test
+    fun `balance-service's BALANCE_ROW_ABSENT 404 stays a persisted INPUT_UNKNOWN skip`(): Unit = runBlocking {
+        val balances = mockk<BalanceRestClient>()
+        every { balances.getBalance(any(), any()) } returns Uni.createFrom().failure(rowAbsent())
         val a = service(balances).assess("2026-10", "acc-1", "EUR", scheduledCadence = "MONTHLY")
         assertThat(a.skipReason).isEqualTo("PRODUCT_IR_INPUT_UNKNOWN")
         assertThat(skipCount("PRODUCT_IR_INPUT_UNKNOWN")).isEqualTo(1.0)
@@ -139,5 +163,16 @@ class IrDecisionAdapterPathTest {
         assertThat(skipCount("PRODUCT_IR_FACT_UNSUPPORTED")).isEqualTo(1.0)
         assertThat(meters.find("openbank.billing.assessment.ir_fact_unsupported").counter()?.count())
             .isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a product with a balance-history predicate is refused up front as FACT_UNSUPPORTED`(): Unit = runBlocking {
+        assertThat(balanceMinIr).contains("balanceMin")
+        val balances = mockk<BalanceRestClient>()
+        every { balances.getBalance(any(), any()) } returns
+            Uni.createFrom().item(BalanceDto("acc-1", "EUR", BigDecimal("5000")))
+        val a = service(balances, balanceMinIr).assess("2026-10", "acc-1", "EUR", scheduledCadence = "MONTHLY")
+        assertThat(a.skipReason).isEqualTo("PRODUCT_IR_FACT_UNSUPPORTED")
+        assertThat(meters.find("openbank.billing.assessment.ir_fact_unsupported").counter()?.count()).isEqualTo(1.0)
     }
 }

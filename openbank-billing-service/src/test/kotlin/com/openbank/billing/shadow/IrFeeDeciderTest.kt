@@ -13,6 +13,7 @@ import com.openbank.billing.application.usecase.IrFeeDecider
 import com.openbank.billing.application.usecase.IrFeeOutcome
 import com.openbank.billing.application.usecase.VerifiedRevisionResolver
 import com.openbank.billing.domain.ShadowLegacyFee
+import com.openbank.billing.infrastructure.adapter.RestCatalogRevisionIrPort
 import com.openbank.billing.infrastructure.shadow.IrVerificationMode
 import com.openbank.billing.infrastructure.shadow.ProductIrDecisionMode
 import com.openbank.billing.infrastructure.shadow.ProductIrModeGuard
@@ -22,6 +23,7 @@ import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.productrevision.HmacIrSigner
 import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
+import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -99,18 +101,24 @@ class IrFeeDeciderTest {
     }
 
     @Test
-    fun `a no-IR answer is final only for the frozen identity, otherwise a retried verification failure`(): Unit =
+    fun `a no-IR answer is final only for the pinned revision, otherwise a retried verification failure`(): Unit =
         runBlocking {
             val input = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
-            // The catalog claims "no IR" without the pinned identity: the pin says IR exists, so never NO_IR.
-            assertThat(decider({ StoredRevisionIr(it, false, null, null, null) }).decide(input))
+            val catalogPort = RestCatalogRevisionIrPort(mockk())
+            // The real catalog shape for an unmigrated product: no behaviour, so no identity at all.
+            val real = catalogPort.parse(
+                input.productRevisionId,
+                """{"id":"${input.productRevisionId}","content":{}}""",
+            )
+            assertThat(real.identity).isNull()
+            assertThat(decider({ real }).decide(input)).isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_NO_IR"))
+            // A no-IR copy for another revision id never becomes a final skip.
+            assertThat(decider({ StoredRevisionIr("other-revision", false, null, null, null) }).decide(input))
                 .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFICATION_FAILED", retry = true))
+            // A copy that carries an identity must carry the frozen one.
             val other = ShadowFixtures.identity(input.productRevisionId).copy(revisionHash = "deadbeef")
             assertThat(decider({ StoredRevisionIr(it, false, null, null, null, other) }).decide(input))
                 .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFICATION_FAILED", retry = true))
-            assertThat(
-                decider({ StoredRevisionIr(it, false, null, null, null, ShadowFixtures.identity(it)) }).decide(input),
-            ).isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_NO_IR"))
         }
 
     @Test

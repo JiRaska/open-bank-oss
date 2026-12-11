@@ -62,11 +62,13 @@ class VerifiedRevisionResolver(
             return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
         } ?: return Resolution.Refused(ShadowNotComparable.REVISION_UNAVAILABLE, retry = true)
         if (!stored.hasIr) {
-            // A "no IR" answer is persisted as a FINAL skip, so it is trusted only when the copy carries the
-            // frozen identity. The captured pin itself names an irVersion and a signed hash, i.e. the
-            // assessment saw IR: an unidentified or mismatching no-IR copy (a catalog fault or a tampered
-            // answer) would permanently withhold fees, so it is a verification failure and is retried.
-            if (stored.identity != expected || stored.revisionId != expected.revisionId) {
+            // A "no IR" answer is persisted as a FINAL skip, so it must be about the pinned revision. The catalog
+            // returns a no-IR copy WITHOUT an identity (there is no behaviour to derive one from), so the id is
+            // what can be checked; the parser already refuses a body naming another revision. A copy that does
+            // carry an identity must carry exactly the frozen one. Anything else would permanently withhold
+            // fees on a faulty or tampered answer: a verification failure, retried.
+            val identityMismatch = stored.identity != null && stored.identity != expected
+            if (stored.revisionId != expected.revisionId || identityMismatch) {
                 log.warnf("product IR: catalog reports no IR for pinned revision %s; refused", expected.revisionId)
                 return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, retry = true)
             }
