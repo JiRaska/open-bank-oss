@@ -56,9 +56,12 @@ class ObpPublishSignTest {
     }
 
     /** A catalog whose stored revision carries [stored] as behaviour and whose publish-ir answers [publish]. */
-    private fun catalog(stored: Any?, publish: Pair<Int, String>) = serve { call ->
+    private fun catalog(stored: Any?, publish: Pair<Int, String>, version: Int = 7) = serve { call ->
         if (call.startsWith("GET ")) {
-            HTTP_OK to """{"id":"$revision","state":"DRAFT","content":{"behaviour":${CanonicalJson.write(stored)}}}"""
+            HTTP_OK to
+                """{"id":"$revision","state":"DRAFT","revision":$version,"content":{"behaviour":${CanonicalJson.write(
+                    stored,
+                )}}}"""
         } else {
             publish
         }
@@ -112,8 +115,18 @@ class ObpPublishSignTest {
 
     @Test
     fun `a stored revision with no behaviour is refused before the publish, nothing posted`() {
-        val url = serve { HTTP_OK to """{"id":"$revision","content":{}}""" }
+        val url = serve { HTTP_OK to """{"id":"$revision","revision":7,"content":{}}""" }
         assertThat(sign(url).first).isEqualTo(Obp.EXIT_FAILURE)
+        assertThat(seen.map { it.call }).containsExactly("GET $revisionPath")
+    }
+
+    @Test
+    fun `a stored revision at another version than --if-match is refused before the publish, nothing posted`() {
+        val (code, out, err) = sign(catalog(localTree(), HTTP_OK to published(local().revisionHash), version = 8))
+        assertThat(code).isEqualTo(Obp.EXIT_FAILURE)
+        assertThat(out).isEmpty()
+        assertThat(json(err)["published"]).isEqualTo(false)
+        assertThat(json(err)["mismatch"].toString()).contains("version 8").contains("--if-match is 7")
         assertThat(seen.map { it.call }).containsExactly("GET $revisionPath")
     }
 
@@ -152,7 +165,7 @@ class ObpPublishSignTest {
     fun `an I-O failure after the publish was sent reports the outcome as unknown`() {
         val url = serve { call ->
             if (call.startsWith("GET ")) {
-                HTTP_OK to """{"content":{"behaviour":${CanonicalJson.write(localTree())}}}"""
+                HTTP_OK to """{"revision":7,"content":{"behaviour":${CanonicalJson.write(localTree())}}}"""
             } else {
                 throw java.io.IOException("dropped")
             }

@@ -94,7 +94,7 @@ internal object CatalogCalls {
         reason: String,
     ): PublishSignResult {
         val revisionPath = "/api/v2/offerings/$offeringId/revisions/$revisionId"
-        preflight(base, revisionPath, rev)?.let { return it }
+        preflight(base, revisionPath, rev, ifMatch)?.let { return it }
         val answer = send(
             base,
             "$revisionPath/publish-ir",
@@ -125,8 +125,18 @@ internal object CatalogCalls {
         return PublishSignResult.Signed(report(revisionId, tree, signedHash, signature))
     }
 
-    /** Reads the revision and refuses (nothing posted) unless its stored IR hashes to the local one. */
-    private fun preflight(base: String, revisionPath: String, rev: ProductRevisionIr): PublishSignResult? {
+    /**
+     * Reads the revision and refuses (nothing posted) unless it is the version the POST's If-Match names
+     * (its `revision` counter) AND its stored IR hashes to the local one. Binding the hashed content to
+     * the If-Match closes the window where a newer draft could be published under a check made on an
+     * older one: the catalog refuses the POST (412) if the counter moved after this read.
+     */
+    private fun preflight(
+        base: String,
+        revisionPath: String,
+        rev: ProductRevisionIr,
+        ifMatch: Long,
+    ): PublishSignResult? {
         val response = when (val answer = send(base, revisionPath, emptyMap(), null, "GET")) {
             is Answer.Unavailable -> return PublishSignResult.Unavailable(answer.why)
             is Answer.Unknown -> return PublishSignResult.Unavailable(answer.why)
@@ -135,7 +145,14 @@ internal object CatalogCalls {
         if (response.status != HTTP_OK) {
             return PublishSignResult.Unavailable("reading the revision, catalog answered ${response.status}")
         }
-        val behaviour = (jsonObject(response)?.get("content") as? Map<*, *>)?.get("behaviour")
+        val tree = jsonObject(response)
+        val counter = (tree?.get("revision") as? Number)?.toLong()
+        if (counter != ifMatch) {
+            return PublishSignResult.Mismatch(
+                "the catalog revision is at version $counter, --if-match is $ifMatch; nothing published",
+            )
+        }
+        val behaviour = (tree["content"] as? Map<*, *>)?.get("behaviour")
             ?: return PublishSignResult.Mismatch("the catalog revision carries no content.behaviour; nothing published")
         val storedHash = try {
             ProductIrParser.fromTree(behaviour).revisionHash

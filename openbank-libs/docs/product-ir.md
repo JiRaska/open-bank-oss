@@ -126,11 +126,11 @@ from a public constant, which proves nothing. With `--publish` it asks the catal
 the real signature (ADR-0352 §4): it calls `POST /api/v2/offerings/{o}/revisions/{r}/publish-ir`, the
 four-eyes action `catalog.publish-ir` that only a verified human checker other than the maker may
 perform, with the bearer token from `OBP_TOKEN` (never argv) and `--if-match` as the strong ETag. It
-first reads the revision (`GET /api/v2/offerings/{o}/revisions/{r}`) and hashes its stored
-`content.behaviour`: when that differs from the local IR's `revisionHash` it exits 1 and posts
-nothing, because a publish is immutable. After the publish it checks the returned signature again;
-a mismatch there exits 3 and says the revision IS NOW PUBLISHED (the residual window is a draft
-changed between the read and the POST, which `--if-match` closes when the counter is the one read).
+first reads the revision (`GET /api/v2/offerings/{o}/revisions/{r}`): unless its `revision`
+counter equals `--if-match` and its stored `content.behaviour` hashes to the local IR's
+`revisionHash`, it exits 1 and posts nothing, because a publish is immutable. The POST carries that
+same `--if-match`, so the catalog refuses (412) any version other than the one hashed. After the publish it checks the returned signature again;
+a mismatch there exits 3 and says the revision IS NOW PUBLISHED.
 It exits 69 when the catalog cannot be asked or refuses (401/403, 404, 409, 412 stale If-Match, 422,
 428). An I/O failure or timeout after the POST was sent also exits 69 with "outcome unknown: check
 revision N before retrying": the catalog may have published, so read the revision before running
