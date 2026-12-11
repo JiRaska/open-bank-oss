@@ -326,6 +326,11 @@ mp:
     authz:
       customer-context:
         absent-azp-is-customer-acting: false
+    # The onOpen product-IR shadow scheduler stays off in @QuarkusTest: it would scan and claim
+    # behind every IT. Shadow tests drive the service and repository directly.
+    account:
+      product-shadow:
+        enabled: false
 
 openbank:
   # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's

@@ -14,6 +14,7 @@ import com.openbank.account.domain.model.ShadowLegacyOpening
 import com.openbank.account.infrastructure.persistence.entity.AccountEntity
 import com.openbank.account.infrastructure.persistence.entity.ProductRevisionIrEntity
 import com.openbank.account.infrastructure.persistence.entity.ProductShadowInputEntity
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.RevisionIdentity
 import io.smallrye.mutiny.Uni
@@ -98,7 +99,7 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
                         if (row.status == STATUS_CLAIMED) row.attempts += 1
                         row.status = STATUS_CLAIMED
                         row.claimedAt = now
-                        row.claimToken = UUID.randomUUID()
+                        row.claimToken = Ids.randomId()
                         QueuedShadowInput(row.id, row.accountId, row.attempts, row.claimToken!!)
                     }
                 }
