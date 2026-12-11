@@ -50,4 +50,9 @@ data class ProductShadowInput(
      * not persisted, because a committed shadow row exists only for an assessment that was decided.
      */
     val balanceUnavailable: Boolean = false,
+    /**
+     * The terms read at assessment time showed the pinned revision has no IR (unmigrated product). Only
+     * this makes a no-IR answer final; decision-path only, not persisted (old rows stay INPUT_UNKNOWN).
+     */
+    val pinnedWithoutIr: Boolean = false,
 )

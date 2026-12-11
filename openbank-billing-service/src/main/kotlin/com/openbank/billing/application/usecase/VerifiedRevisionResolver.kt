@@ -53,7 +53,7 @@ class VerifiedRevisionResolver(
     val verifying: Boolean get() = loader != null
 
     suspend fun resolve(input: ProductShadowInput): Resolution {
-        val expected = input.expectedRevision ?: return Resolution.Refused(ShadowNotComparable.INPUT_UNKNOWN)
+        val expected = input.expectedRevision ?: return unpinnedIr(input)
         val pin = capturedPin(input) ?: return Resolution.Refused(ShadowNotComparable.INPUT_UNKNOWN)
         val stored = try {
             localCopy(expected)
@@ -62,18 +62,11 @@ class VerifiedRevisionResolver(
             return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
         } ?: return Resolution.Refused(ShadowNotComparable.REVISION_UNAVAILABLE, retry = true)
         if (!stored.hasIr) {
-            // A "no IR" answer is persisted as a FINAL skip, so it must be about the pinned revision. The catalog
-            // returns a no-IR copy WITHOUT an identity (there is no behaviour to derive one from), so the id is
-            // what can be checked; the parser already refuses a body naming another revision. A copy that does
-            // carry an identity must carry exactly the frozen one. Anything else would permanently withhold
-            // fees on a faulty or tampered answer: a verification failure, retried.
-            val identityMismatch = stored.identity != null && stored.identity != expected
-            if (stored.revisionId != expected.revisionId || identityMismatch) {
-                log.warnf("product IR: catalog reports no IR for pinned revision %s; refused", expected.revisionId)
-                return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, retry = true)
-            }
-            copies.store(stored)
-            return Resolution.Refused(ShadowNotComparable.NO_IR)
+            // The frozen pin names an irVersion and a signed hash: the assessment SAW IR. A "no IR" answer now
+            // contradicts it (a catalog fault or a tampered answer) and must never become a final skip that
+            // withholds fees: a verification failure, retried. Final NO_IR comes only from [unpinnedIr].
+            log.warnf("product IR: catalog reports no IR for IR-pinned revision %s; refused", expected.revisionId)
+            return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, retry = true)
         }
         val loader = loader ?: return Resolution.Refused(ShadowNotComparable.VERIFICATION_DISABLED)
         if (!trustedCopy(stored, expected)) return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
@@ -106,6 +99,34 @@ class VerifiedRevisionResolver(
         // Counted as revision_unavailable by the caller; the cause is named, never the payload.
         log.warnf("product IR: revision %s unavailable (%s)", expected.revisionId, e.message)
         null
+    }
+
+    /**
+     * No IR identity was frozen. Final NO_IR only when the assessment's own terms read showed the pinned
+     * revision has no IR AND no local copy of it says otherwise; an IR whose identity was unreadable stays
+     * INPUT_UNKNOWN, and a local copy holding IR contradicts the terms read (verification failure, retried).
+     */
+    private suspend fun unpinnedIr(input: ProductShadowInput): Resolution {
+        if (!input.pinnedWithoutIr) return Resolution.Refused(ShadowNotComparable.INPUT_UNKNOWN)
+        val revisionId = input.productRevisionId
+        if (copies.find(revisionId)?.hasIr == true) {
+            return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, retry = true)
+        }
+        // Confirm with the catalog's copy of THIS revision id before the skip becomes final.
+        val fetched = try {
+            catalog.fetch(revisionId)
+        } catch (e: CatalogRevisionMismatchException) {
+            log.warnf("product IR: %s; no-IR pin not confirmed", e.message)
+            return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, retry = true)
+        } catch (e: CatalogRevisionUnavailableException) {
+            log.warnf("product IR: revision %s unavailable (%s)", revisionId, e.message)
+            return Resolution.Refused(ShadowNotComparable.REVISION_UNAVAILABLE, retry = true)
+        }
+        if (fetched.revisionId != revisionId || fetched.hasIr) {
+            return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, retry = true)
+        }
+        copies.store(fetched)
+        return Resolution.Refused(ShadowNotComparable.NO_IR)
     }
 
     /** Only an independently captured complete pin can authorize using the IR. */

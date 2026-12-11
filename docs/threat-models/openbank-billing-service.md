@@ -417,13 +417,15 @@ shadow keeps queueing the waiver engine's decision under `ir`, so divergence sta
 legacy path is deleted. **Rollout:** the default is unchanged (`shadow`); setting `ir` in an
 environment is a separate gitops change gated on a full cadence of zero divergence there (ADR-0352 §9).
 **Integrity of a final skip.** A persisted IR skip withholds a fee for the whole cycle, so its cause
-must be trustworthy. A catalog answer of "no IR" becomes `NO_IR` only when it names the pinned
-revision id (the catalog derives no identity without IR) and, if it carries an identity, exactly the
-frozen one; otherwise it is `VERIFICATION_FAILED` and retried, so a faulty or tampered catalog answer cannot
+must be trustworthy. `NO_IR` is final only for an account pinned to a revision the assessment's own
+terms read showed to have no IR, confirmed by the catalog's IR read of the same revision id. A frozen
+pin naming an IR version and hash is never `NO_IR`: a "no IR" answer for it, or any disagreement
+between the two reads, is `VERIFICATION_FAILED` and retried, so a faulty or tampered catalog answer cannot
 permanently withhold fees. A balance-service outage is `BALANCE_UNAVAILABLE` and retried, never the
 persisted `INPUT_UNKNOWN`; only balance-service's `BALANCE_ROW_ABSENT` 404 is an absent fact, a bare
 or routing 404 is an outage. Products reading monthly turnover, pocket balance, segment or event and
-balance history (no billing read port yet) are refused up front as `FACT_UNSUPPORTED`, counted
+balance history, or a posting predicate (no posting in a scheduled run; the evaluator would answer
+false and silently skip or waive) (no billing read port yet) are refused up front as `FACT_UNSUPPORTED`, counted
 separately for alerting. Blast radius: every account on such a product is withheld until manual
 correction, so operators confirm no pinned revision reads these facts before enabling `ir`.
 Rollback: set `decision-mode` back to `shadow`; no schema change.

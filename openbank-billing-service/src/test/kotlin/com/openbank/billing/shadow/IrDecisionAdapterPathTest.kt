@@ -18,10 +18,15 @@ import com.openbank.billing.application.usecase.ProductIrFeeRefusedException
 import com.openbank.billing.application.usecase.VerifiedRevisionResolver
 import com.openbank.billing.domain.BillableFee
 import com.openbank.billing.infrastructure.adapter.RestAccountContextPort
+import com.openbank.billing.infrastructure.adapter.RestCatalogRevisionIrPort
+import com.openbank.billing.infrastructure.adapter.RestProductRevisionPort
 import com.openbank.billing.infrastructure.client.AccountDto
 import com.openbank.billing.infrastructure.client.AccountRestClient
 import com.openbank.billing.infrastructure.client.BalanceDto
 import com.openbank.billing.infrastructure.client.BalanceRestClient
+import com.openbank.billing.infrastructure.client.ProductCatalogRestClient
+import com.openbank.billing.infrastructure.client.RevisionContentDto
+import com.openbank.billing.infrastructure.client.RevisionDto
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrParser
@@ -56,6 +61,16 @@ class IrDecisionAdapterPathTest {
     private val balanceMinIr = ShadowFixtures.IR.replace(
         "{\"type\":\"comparison\",\"attribute\":\"BALANCE\",\"operator\":\"GTE\",\"threshold\":\"1000.00\",\"currency\":\"EUR\"}",
         "{\"type\":\"balanceMin\",\"window\":{\"days\":30},\"operator\":\"GTE\",\"amount\":\"1000.00\"}",
+    )
+
+    private val postingGuardIr = ShadowFixtures.IR.replace(
+        "\"trigger\":\"FEE_MAINT\",\"action\"",
+        "\"trigger\":\"FEE_MAINT\",\"when\":" + POSTING + ",\"action\"",
+    )
+
+    private val postingWaiverIr = ShadowFixtures.IR.replace(
+        "{\"type\":\"comparison\",\"attribute\":\"BALANCE\",\"operator\":\"GTE\",\"threshold\":\"1000.00\",\"currency\":\"EUR\"}",
+        POSTING,
     )
 
     private val turnoverIr = ShadowFixtures.IR.replace(
@@ -174,5 +189,79 @@ class IrDecisionAdapterPathTest {
         val a = service(balances, balanceMinIr).assess("2026-10", "acc-1", "EUR", scheduledCadence = "MONTHLY")
         assertThat(a.skipReason).isEqualTo("PRODUCT_IR_FACT_UNSUPPORTED")
         assertThat(meters.find("openbank.billing.assessment.ir_fact_unsupported").counter()?.count()).isEqualTo(1.0)
+    }
+
+    private fun unmigratedService(catalogRevisionJson: String): FeeAssessmentService {
+        val accounts = mockk<AccountRestClient>()
+        every { accounts.getAccount("acc-1") } returns
+            Uni.createFrom().item(AccountDto("acc-1", "prod-1", "EUR", "ACTIVE", openedAt = "2025-01-01T00:00:00Z"))
+        val balances = mockk<BalanceRestClient>()
+        every { balances.getBalance(any(), any()) } returns
+            Uni.createFrom().item(BalanceDto("acc-1", "EUR", BigDecimal("5000")))
+        // The real catalog shapes: the terms read and the IR read of a revision with no behaviour.
+        val catalog = mockk<ProductCatalogRestClient>()
+        every { catalog.getRevision(revisionId) } returns Uni.createFrom().item(
+            RevisionDto(
+                revisionId,
+                "PUBLISHED",
+                RevisionContentDto(mapOf("accountingClass" to "CUSTOMER_DEPOSIT_DEMAND")),
+            ),
+        )
+        every { catalog.getRevisionJson(revisionId) } returns Uni.createFrom().item(catalogRevisionJson)
+        val copies = object : RevisionIrCopyPort {
+            val rows = mutableMapOf<String, StoredRevisionIr>()
+            override suspend fun find(revisionId: String) = rows[revisionId]
+            override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
+        }
+        val decider = IrFeeDecider(
+            VerifiedRevisionResolver(copies, RestCatalogRevisionIrPort(catalog), signer),
+            FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
+        )
+        return FeeAssessmentService(
+            RestAccountContextPort(accounts, balances),
+            RestProductRevisionPort(catalog, meters),
+            InMemoryPins().also { it.pins["acc-1"] = revisionId },
+            meters,
+            Clock.fixed(Instant.parse("2026-10-20T12:00:00Z"), ZoneOffset.UTC),
+            irDecision = decider,
+        )
+    }
+
+    @Test
+    fun `an account pinned to an unmigrated revision is a persisted NO_IR skip, through the real ports`(): Unit =
+        runBlocking {
+            val a = unmigratedService("""{"id":"$revisionId","content":{}}""")
+                .assess("2026-10", "acc-1", "EUR", scheduledCadence = "MONTHLY")
+            assertThat(a.skipReason).isEqualTo("PRODUCT_IR_NO_IR")
+            assertThat(skipCount("PRODUCT_IR_NO_IR")).isEqualTo(1.0)
+        }
+
+    @Test
+    fun `an unmigrated pin the catalog's IR read contradicts is retried, never a final NO_IR`(): Unit = runBlocking {
+        val thrown = runCatching {
+            unmigratedService("""{"id":"$revisionId","content":{"behaviour":${ShadowFixtures.IR}}}""")
+                .assess("2026-10", "acc-1", "EUR", scheduledCadence = "MONTHLY")
+        }.exceptionOrNull()
+        assertThat((thrown as ProductIrFeeRefusedException).reason).isEqualTo("PRODUCT_IR_VERIFICATION_FAILED")
+        assertThat(skipCount("PRODUCT_IR_NO_IR")).isZero()
+    }
+
+    @Test
+    fun `a posting predicate in a scheduled guard or a fee waiver is refused as FACT_UNSUPPORTED`(): Unit =
+        runBlocking {
+            assertThat(postingGuardIr).contains("postingComparison")
+            assertThat(postingWaiverIr).contains("postingComparison")
+            for (json in listOf(postingGuardIr, postingWaiverIr)) {
+                val balances = mockk<BalanceRestClient>()
+                every { balances.getBalance(any(), any()) } returns
+                    Uni.createFrom().item(BalanceDto("acc-1", "EUR", BigDecimal("5000")))
+                val a = service(balances, json).assess("2026-10", "acc-1", "EUR", scheduledCadence = "MONTHLY")
+                assertThat(a.skipReason).withFailMessage(json).isEqualTo("PRODUCT_IR_FACT_UNSUPPORTED")
+            }
+        }
+
+    private companion object {
+        const val POSTING =
+            "{\"type\":\"postingComparison\",\"attribute\":\"POSTING_AMOUNT\",\"operator\":\"GTE\",\"threshold\":\"1.00\"}"
     }
 }

@@ -79,6 +79,11 @@ data class RevisionTerms(
     val noFeeIdentityComponents: Int = 0,
     /** Optional shadow metadata from this same immutable terms response; it never gates legacy fees. */
     val shadowRevision: com.openbank.billing.domain.ShadowRevisionIdentity? = null,
+    /**
+     * The pinned revision carries no product IR at all (no `behaviour`): the account is pinned to an
+     * unmigrated revision. Distinct from a null [shadowRevision] over IR whose identity is unreadable.
+     */
+    val revisionWithoutIr: Boolean = false,
 )
 
 /**

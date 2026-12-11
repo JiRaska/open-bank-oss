@@ -116,7 +116,8 @@ internal const val IR_BALANCE_UNAVAILABLE = "PRODUCT_IR_BALANCE_UNAVAILABLE"
 /**
  * No read port supplies these to billing yet: RestAccountContextPort leaves turnover, pocket balance and
  * segment null for every account, and no event or balance history is captured, so the comparator answers
- * every history predicate (NoEvents, CountEvents, SumEvents, BalanceMin) as unknown.
+ * every history predicate (NoEvents, CountEvents, SumEvents, BalanceMin) as unknown. A scheduled run has
+ * no posting either, so a PostingComparison is unsupplied too.
  */
 val BILLING_UNSUPPLIED_FACTS: Set<String> = setOf(
     WaiveAttribute.MONTHLY_TURNOVER.name,
@@ -124,9 +125,11 @@ val BILLING_UNSUPPLIED_FACTS: Set<String> = setOf(
     WaiveAttribute.SEGMENT.name,
     EVENT_HISTORY,
     BALANCE_HISTORY,
+    POSTING,
 )
 private const val EVENT_HISTORY = "EVENT_HISTORY"
 private const val BALANCE_HISTORY = "BALANCE_HISTORY"
+private const val POSTING = "POSTING"
 
 /** Every fact the billing-relevant parts of the IR can read: scheduled guards, fee waivers, interest bonus. */
 private fun ProductRevisionIr.billingFacts(): Set<String> {
@@ -138,8 +141,9 @@ private fun ProductRevisionIr.billingFacts(): Set<String> {
 /** Exhaustive on purpose (no `else`): a new predicate kind must be classified here or this fails to compile. */
 private fun Predicate.attributes(): List<String> = when (this) {
     is Predicate.Comparison -> listOf(attribute.name)
-    // Evaluated against the posting; a scheduled run's comparator evaluates it directly, no account fact.
-    is Predicate.PostingComparison -> emptyList()
+    // Billing decides in a SCHEDULED run with no posting, where the evaluator answers false for a posting
+    // predicate: a guard or waiver reading one would silently skip or waive. Unsupplied, refused up front.
+    is Predicate.PostingComparison -> listOf(POSTING)
     is Predicate.NoEvents, is Predicate.CountEvents, is Predicate.SumEvents -> listOf(EVENT_HISTORY)
     is Predicate.BalanceMin -> listOf(BALANCE_HISTORY)
     is Predicate.And -> operands.flatMap { it.attributes() }

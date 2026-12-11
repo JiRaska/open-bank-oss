@@ -216,6 +216,7 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
         openedAt = billing.openedAt,
         scheduledCadence = scheduledCadence,
         balanceUnavailable = billing.balanceUnavailable,
+        pinnedWithoutIr = terms.revisionWithoutIr && terms.shadowRevision == null,
     )
 
     private sealed interface Pin {

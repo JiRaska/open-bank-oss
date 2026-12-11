@@ -82,7 +82,11 @@ class RestAccountContextPort(
         BalanceRead(null, unavailable = true)
     }
 
-    /** True only for balance-service's documented "pocket never posted to" 404; an unreadable body is not it. */
+    /**
+     * True only for balance-service's documented "pocket never posted to" 404; an unreadable body is not it.
+     * The body IS readable here: the reactive client's DefaultMicroprofileRestClientExceptionMapper calls
+     * `response.bufferEntity()` before wrapping the response in the WebApplicationException (Quarkus 3.40).
+     */
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private fun rowAbsent(e: WebApplicationException): Boolean {
         val response = e.response ?: return false
@@ -220,6 +224,7 @@ class RestProductRevisionPort(
             feeBearing = selection.feeBearing,
             droppedFeeComponents = selection.dropped.size,
             noFeeIdentityComponents = selection.noIdentity,
+            revisionWithoutIr = revision.content.behaviour?.isNull ?: true,
             shadowRevision = RevisionIdentityMetadata.parse(
                 revision.id,
                 revision.number,

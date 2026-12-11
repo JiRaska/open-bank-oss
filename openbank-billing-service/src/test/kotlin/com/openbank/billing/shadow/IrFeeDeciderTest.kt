@@ -101,24 +101,30 @@ class IrFeeDeciderTest {
     }
 
     @Test
-    fun `a no-IR answer is final only for the pinned revision, otherwise a retried verification failure`(): Unit =
+    fun `a no-IR catalog answer for an IR-pinned revision is a retried verification failure, never NO_IR`(): Unit =
         runBlocking {
             val input = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
-            val catalogPort = RestCatalogRevisionIrPort(mockk())
-            // The real catalog shape for an unmigrated product: no behaviour, so no identity at all.
-            val real = catalogPort.parse(
-                input.productRevisionId,
-                """{"id":"${input.productRevisionId}","content":{}}""",
+            // The real catalog shape for a revision without behaviour: no identity at all.
+            val real = RestCatalogRevisionIrPort(mockk())
+                .parse(input.productRevisionId, """{"id":"${input.productRevisionId}","content":{}}""")
+            assertThat(real.hasIr).isFalse()
+            assertThat(decider({ real }).decide(input))
+                .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFICATION_FAILED", retry = true))
+        }
+
+    @Test
+    fun `an account pinned to an unmigrated revision is a final NO_IR, an unreadable IR identity is not`(): Unit =
+        runBlocking {
+            val base = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
+            assertThat(
+                decider({
+                    RestCatalogRevisionIrPort(mockk()).parse(it, """{"id":"$it","content":{}}""")
+                }).decide(ShadowFixtures.unmigrated(base)),
             )
-            assertThat(real.identity).isNull()
-            assertThat(decider({ real }).decide(input)).isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_NO_IR"))
-            // A no-IR copy for another revision id never becomes a final skip.
-            assertThat(decider({ StoredRevisionIr("other-revision", false, null, null, null) }).decide(input))
-                .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFICATION_FAILED", retry = true))
-            // A copy that carries an identity must carry the frozen one.
-            val other = ShadowFixtures.identity(input.productRevisionId).copy(revisionHash = "deadbeef")
-            assertThat(decider({ StoredRevisionIr(it, false, null, null, null, other) }).decide(input))
-                .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFICATION_FAILED", retry = true))
+                .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_NO_IR"))
+            // No identity frozen but the terms did carry IR (unreadable identity): not a final NO_IR.
+            assertThat(decider({ signed(it) }).decide(base.copy(expectedRevision = null)))
+                .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_INPUT_UNKNOWN"))
         }
 
     @Test
