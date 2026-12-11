@@ -433,8 +433,11 @@ on two reads from the SAME catalog (the terms read and the IR read of that revis
 consistent evidence, not independent evidence. A catalog fault that strips `behaviour` consistently
 from both answers would persist `NO_IR` and withhold that revision's fees for the cycle. Accepted
 because: every such skip is counted (`openbank_billing_assessment_skipped_total{reason="PRODUCT_IR_NO_IR"}`),
-`ir` is enabled per environment only after shadow evidence for the product, and a withheld fee is
-recovered by a manual, reviewed correction. A revision pinned WITH an IR identity can never reach
+before `decision-mode: ir` is enabled in an environment the operator confirms the list of products
+whose pinned revisions are unmigrated (no IR) — from the catalog's revision listing and the
+`PRODUCT_IR_NO_IR` and shadow `input_unknown` counters, since the shadow cannot attest to these
+products — and accepts that those accounts' fees are skipped; and a withheld fee is recovered by a
+manual, reviewed correction. A revision pinned WITH an IR identity can never reach
 `NO_IR`, so this does not reach migrated products.
 Rollback: set `decision-mode` back to `shadow`; no schema change.
 
