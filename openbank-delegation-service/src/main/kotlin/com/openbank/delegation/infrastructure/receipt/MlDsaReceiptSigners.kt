@@ -80,6 +80,9 @@ class KmsMlDsaReceiptSigner(private val kms: KmsClient, private val keyId: Strin
         require(meta.keySpec() == KeySpec.ML_DSA_87) { "receipt ML-DSA key must be ML_DSA_87" }
         require(meta.keyUsage() == KeyUsageType.SIGN_VERIFY) { "receipt ML-DSA key must be SIGN_VERIFY" }
         require(meta.enabled()) { "receipt ML-DSA key is disabled" }
+        require(SigningAlgorithmSpec.ML_DSA_SHAKE_256 in meta.signingAlgorithms()) {
+            "receipt ML-DSA key must support ML_DSA_SHAKE_256"
+        }
     }
 }
 

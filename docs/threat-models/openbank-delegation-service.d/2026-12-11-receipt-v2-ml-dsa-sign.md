@@ -11,11 +11,15 @@
     equal to the ES256 key id or a key that is not an enabled `ML_DSA_87` sign/verify key.
   - *Tampering by downgrade:* v2 must be signed under a FRESH ES256 key published with
     `receiptVersion: 2`, so the step-1 key-based cutover applies. Pointing `kms-key-id` at the
-    fresh key and publishing `v2CutoverAt` is an operator step; the signer cannot check that the
-    ES256 key never signed v1, so the flip runbook must.
+    fresh key and publishing `v2CutoverAt` is an operator step. With `v1-kms-key-id` set, boot
+    refuses v2 when the ES256 signing key resolves (by KMS ARN) to the v1 key; unset, boot logs a
+    warning. Key distinctness (ES256 vs ML-DSA) is likewise checked on resolved ARNs, so an alias
+    and an ARN naming one key cannot pass as two. An ML-DSA answer of the wrong length is refused
+    as `signature_malformed` before verification.
   - *Elevation through IAM:* the workload role may sign with the ML-DSA key only under
     `kms:SigningAlgorithm = ML_DSA_SHAKE_256` and `kms:MessageType = RAW`, so `EXTERNAL_MU` is
-    refused by policy as well as by code.
+    refused by policy as well as by code; it is not granted `kms:Verify` on that key, and boot
+    requires the key to list `ML_DSA_SHAKE_256`.
   - *Repudiation / availability:* an unconfigured v2 under `signer=none` leaves receipts `PENDING`
     as `signer_unconfigured`, alerted as before; approvals are never blocked. Rollback is flipping
     back to `v1`; stored v2 receipts keep their ML-DSA half.

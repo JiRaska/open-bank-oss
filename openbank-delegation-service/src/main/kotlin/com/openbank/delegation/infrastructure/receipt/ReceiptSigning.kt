@@ -274,7 +274,8 @@ class ReceiptSigningJob(
 
         // LEASE (60 s) must outlast a whole batch of signer calls: 10 rows x 3 s timeout = 30 s.
         const val BATCH = 10
-        val STUCK_REASONS = setOf("signer_unavailable", "signer_unconfigured", "signature_mismatch")
+        val STUCK_REASONS =
+            setOf("signer_unavailable", "signer_unconfigured", "signature_mismatch", "signature_malformed")
         const val SIGNER_WORKFLOW = "delegation-receipt-signer"
         val SIGNER_INTERVAL: Duration = Duration.ofSeconds(2)
         private const val LEASE_SQL = """
@@ -348,13 +349,20 @@ class ReceiptLagGauges(private val registry: MeterRegistry, private val domainMe
         const val STUCK_AFTER = 5
         private const val LAG_WORKFLOW = "delegation-receipt-lag"
         private val LAG_INTERVAL: Duration = Duration.ofSeconds(30)
-        val REASONS = listOf("signer_unavailable", "signer_unconfigured", "signature_mismatch", "other")
+        val REASONS = listOf(
+            "signer_unavailable",
+            "signer_unconfigured",
+            "signature_mismatch",
+            "signature_malformed",
+            "other",
+        )
         private const val OLDEST_SQL = """
             SELECT COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0)::bigint
             FROM delegation_approval_receipts WHERE status = 'PENDING'
         """
         private const val STUCK_SQL = """
-            SELECT CASE WHEN last_error IN ('signer_unavailable', 'signer_unconfigured', 'signature_mismatch')
+            SELECT CASE WHEN last_error IN ('signer_unavailable', 'signer_unconfigured', 'signature_mismatch',
+                                        'signature_malformed')
                         THEN last_error
                         ELSE 'other' END AS reason, count(*)
             FROM delegation_approval_receipts

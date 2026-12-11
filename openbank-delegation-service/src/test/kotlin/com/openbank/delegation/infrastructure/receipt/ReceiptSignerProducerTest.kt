@@ -19,6 +19,7 @@ import software.amazon.awssdk.services.kms.model.GetPublicKeyResponse
 import software.amazon.awssdk.services.kms.model.KeyMetadata
 import software.amazon.awssdk.services.kms.model.KeySpec
 import software.amazon.awssdk.services.kms.model.KeyUsageType
+import software.amazon.awssdk.services.kms.model.SigningAlgorithmSpec
 import java.util.Optional
 
 class ReceiptSignerProducerTest {
@@ -78,20 +79,36 @@ class ReceiptSignerProducerTest {
 class ReceiptFormatSelectionTest {
     private val producer = ReceiptSignerProducer()
     private val none = Optional.empty<String>()
+    private val es = Optional.of("alias/es")
+    private val ml = Optional.of("alias/ml")
 
-    private fun kms(spec: KeySpec, enabled: Boolean = true): KmsClient = mockk {
-        every { describeKey(any<DescribeKeyRequest>()) } returns DescribeKeyResponse.builder()
-            .keyMetadata(
-                KeyMetadata.builder().keySpec(spec).keyUsage(KeyUsageType.SIGN_VERIFY).enabled(enabled).build(),
-            )
-            .build()
+    /** A KMS whose describeKey resolves each configured id through [arns] (alias/ARN -> key ARN). */
+    private fun kms(
+        spec: KeySpec = KeySpec.ML_DSA_87,
+        enabled: Boolean = true,
+        algorithms: List<SigningAlgorithmSpec> = listOf(SigningAlgorithmSpec.ML_DSA_SHAKE_256),
+        arns: Map<String, String> = mapOf("alias/es" to "arn:es", "alias/ml" to "arn:ml", "alias/v1" to "arn:v1"),
+    ): KmsClient = mockk {
+        every { describeKey(any<DescribeKeyRequest>()) } answers {
+            val id = firstArg<DescribeKeyRequest>().keyId()
+            DescribeKeyResponse.builder().keyMetadata(
+                KeyMetadata.builder().arn(arns.getValue(id)).keySpec(spec).keyUsage(KeyUsageType.SIGN_VERIFY)
+                    .enabled(enabled).signingAlgorithms(algorithms).build(),
+            ).build()
+        }
         every { getPublicKey(any<GetPublicKeyRequest>()) } returns GetPublicKeyResponse.builder()
             .publicKey(SdkBytes.fromByteArray(LocalMlDsaReceiptSigner().publicKeyDer())).build()
     }
 
+    private fun v2(
+        v1: Optional<String> = Optional.of("alias/v1"),
+        mlKey: Optional<String> = ml,
+        client: KmsClient = kms(),
+    ) = producer.selectFormat("v2", "kms", es, mlKey, LaunchMode.NORMAL, v1) { client }
+
     @Test
     fun `v1 is the default and needs no ML-DSA key at all`() {
-        assertThat(producer.selectFormat("v1", "kms", Optional.of("alias/es"), none, LaunchMode.NORMAL) { mockk() })
+        assertThat(producer.selectFormat("v1", "kms", es, none, LaunchMode.NORMAL) { mockk() })
             .isEqualTo(ReceiptFormat.V1)
         assertThat(ReceiptFormat.V1.version).isEqualTo(1)
     }
@@ -113,25 +130,29 @@ class ReceiptFormatSelectionTest {
 
     @Test
     fun `v2 under kms needs its own ML_DSA_87 key, validated at boot`() {
-        val es = Optional.of("alias/es")
-        assertThatThrownBy { producer.selectFormat("v2", "kms", es, none, LaunchMode.NORMAL) { mockk() } }
-            .hasMessageContaining("ml-dsa-kms-key-id")
-        assertThatThrownBy { producer.selectFormat("v2", "kms", es, es, LaunchMode.NORMAL) { mockk() } }
+        assertThatThrownBy { v2(mlKey = none) }.hasMessageContaining("ml-dsa-kms-key-id")
+        assertThatThrownBy { v2(client = kms(spec = KeySpec.ECC_NIST_P256)) }.hasMessageContaining("ML_DSA_87")
+        assertThatThrownBy { v2(client = kms(enabled = false)) }.hasMessageContaining("disabled")
+        assertThatThrownBy { v2(client = kms(algorithms = listOf(SigningAlgorithmSpec.ECDSA_SHA_256))) }
+            .hasMessageContaining("ML_DSA_SHAKE_256")
+        assertThat(v2().mlDsa!!.kid).matches("kms-mldsa-[0-9a-f]{16}")
+    }
+
+    @Test
+    fun `the ES256 and ML-DSA keys are compared by resolved ARN, not by configured string`() {
+        // Different strings (an alias and an ARN), one key: refused.
+        val sameKey = kms(arns = mapOf("alias/es" to "arn:one", "arn:one" to "arn:one", "alias/v1" to "arn:v1"))
+        assertThatThrownBy { v2(mlKey = Optional.of("arn:one"), client = sameKey) }
             .hasMessageContaining("must not be the ES256 key")
-        assertThatThrownBy {
-            producer.selectFormat("v2", "kms", es, Optional.of("alias/ml"), LaunchMode.NORMAL) {
-                kms(KeySpec.ECC_NIST_P256)
-            }
-        }.hasMessageContaining("ML_DSA_87")
-        assertThatThrownBy {
-            producer.selectFormat("v2", "kms", es, Optional.of("alias/ml"), LaunchMode.NORMAL) {
-                kms(KeySpec.ML_DSA_87, enabled = false)
-            }
-        }.hasMessageContaining("disabled")
-        val ok = producer.selectFormat("v2", "kms", es, Optional.of("alias/ml"), LaunchMode.NORMAL) {
-            kms(KeySpec.ML_DSA_87)
-        }
-        assertThat(ok.mlDsa!!.kid).matches("kms-mldsa-[0-9a-f]{16}")
+        assertThat(v2().version).isEqualTo(2) // distinct ARNs pass
+    }
+
+    @Test
+    fun `v2 refuses to sign under the v1 key, resolved by ARN, and only warns when the v1 key is unknown`() {
+        val esIsV1 = kms(arns = mapOf("alias/es" to "arn:old", "alias/ml" to "arn:ml", "alias/v1" to "arn:old"))
+        assertThatThrownBy { v2(client = esIsV1) }.hasMessageContaining("FRESH ES256 key")
+        assertThat(v2(client = kms()).version).isEqualTo(2) // fresh key passes
+        assertThat(v2(v1 = none, client = esIsV1).version).isEqualTo(2) // unset: boot proceeds with a WARN
     }
 
     @Test
@@ -144,8 +165,7 @@ class ReceiptFormatSelectionTest {
         KmsMlDsaReceiptSigner(client, "alias/ml").sign(byteArrayOf(1, 2, 3))
         assertThat(requests.single().messageType())
             .isEqualTo(software.amazon.awssdk.services.kms.model.MessageType.RAW)
-        assertThat(requests.single().signingAlgorithm())
-            .isEqualTo(software.amazon.awssdk.services.kms.model.SigningAlgorithmSpec.ML_DSA_SHAKE_256)
+        assertThat(requests.single().signingAlgorithm()).isEqualTo(SigningAlgorithmSpec.ML_DSA_SHAKE_256)
     }
 
     @Test

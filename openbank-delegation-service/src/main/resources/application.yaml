@@ -393,6 +393,8 @@ mp:
         # needs a FRESH ES256 key in kms-key-id (published receiptVersion 2) and the ML-DSA-87 key.
         format: ${DELEGATION_RECEIPT_FORMAT:v1}
         ml-dsa-kms-key-id: ${DELEGATION_RECEIPT_ML_DSA_KMS_KEY_ID:}
+        # The key that signed v1: with format=v2 boot refuses if kms-key-id resolves to the same key.
+        v1-kms-key-id: ${DELEGATION_RECEIPT_V1_KMS_KEY_ID:}
 
 "%test":
   # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode

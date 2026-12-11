@@ -90,9 +90,10 @@ data "aws_iam_policy_document" "delegation_receipt" {
   }
   # The ML-DSA half: RAW messages only (the signing input is capped at 4096 bytes), so the
   # kms:MessageType condition refuses EXTERNAL_MU even if a client were changed to send it.
+  # Sign only: the service verifies locally against the public key, so kms:Verify is not granted.
   statement {
     sid       = "SignApprovalReceiptsMlDsa"
-    actions   = ["kms:Sign", "kms:Verify"]
+    actions   = ["kms:Sign"]
     resources = [aws_kms_key.delegation_receipt_ml_dsa.arn]
     condition {
       test     = "StringEquals"

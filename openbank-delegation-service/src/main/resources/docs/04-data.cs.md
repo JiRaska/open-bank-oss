@@ -212,7 +212,13 @@ ani přepnutí dispečera.
   dokladů v1 `NULL`. S `kms` vyžaduje v2 `ml-dsa-kms-key-id`, spravovaný klíč `ML_DSA_87`
   podepisující `ML_DSA_SHAKE_256` s typem zprávy `RAW`, nikdy `EXTERNAL_MU`. Před přepnutím
   nasměrujte `kms-key-id` na nový klíč ES256, který nikdy nepodepsal v1, a zveřejněte ho
-  s `receiptVersion: 2` a `v2CutoverAt`. Obě poloviny se před uložením ověří verifikátorem v2.
+  s `receiptVersion: 2` a `v2CutoverAt`. Obě poloviny se před uložením ověří verifikátorem v2;
+  odpověď ML-DSA jiné délky než 4627 bajtů nechá řádek `PENDING` s důvodem `signature_malformed`.
+  Klíče se porovnávají podle ARN z KMS, ne podle nastaveného řetězce. Nastavte `v1-kms-key-id` na
+  klíč, který podepisoval v1: s `v2` pak start selže, pokud `kms-key-id` vede na tentýž klíč; bez
+  něj start zaloguje varování. Postup přepnutí: vytvořit klíče, nastavit `v1-kms-key-id`,
+  nasměrovat `kms-key-id` na nový klíč ES256 v2, zveřejnit ho s `receiptVersion: 2`
+  a `v2CutoverAt`, nastavit `notAfter` klíče v1 a teprve potom `format: v2`.
 - **Přechod.** Doklady vznikají od nasazení V62. Návrh schválený před V62 doklad nemá a zpětně se
   mu nevytvoří, takže „každé schválení má doklad“ platí pro schválení po nasazení.
 

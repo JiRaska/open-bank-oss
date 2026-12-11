@@ -267,7 +267,13 @@ has its own backoff, so there is no outbox table and no dispatcher cutover.
   `ML_DSA_87` key that signs with `ML_DSA_SHAKE_256` and message type `RAW`, never `EXTERNAL_MU`.
   Its kid is derived from its own public key. Before flipping, point `kms-key-id` at a fresh ES256
   key that has never signed v1, and publish it with `receiptVersion: 2` and the `v2CutoverAt`.
-  Both halves are verified with the v2 verifier before anything is stored.
+  Both halves are verified with the v2 verifier before anything is stored; an ML-DSA answer that
+  is not 4627 bytes leaves the row `PENDING` as `signature_malformed`. Keys are compared by their
+  resolved KMS ARN, not by the configured string. Set `v1-kms-key-id` to the key that signed v1:
+  with `v2` boot then refuses if `kms-key-id` resolves to that same key, and without it boot logs
+  a warning. Flip steps: create the keys, set `v1-kms-key-id` to the v1 key, point `kms-key-id`
+  at the fresh v2 ES256 key, publish it with `receiptVersion: 2` and `v2CutoverAt`, set the v1
+  key's `notAfter`, then set `format: v2`.
 - **Cutover.** Receipts exist from the V62 deploy onward. A proposal approved before V62 has no
   receipt row, and none is created for it retroactively, so "every approval gets a receipt"
   holds for approvals made after the deploy.

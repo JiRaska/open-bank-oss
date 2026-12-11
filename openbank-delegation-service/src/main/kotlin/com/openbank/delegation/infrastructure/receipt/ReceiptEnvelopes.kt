@@ -57,7 +57,15 @@ object ReceiptEnvelopes {
         val body = ApprovalReceiptsV2.body(statement, kid, mlDsaKid)
         val input = ApprovalReceiptsV2.signingInput(body) // over 4096 bytes is refused here, never sent
         val jose = ApprovalReceipts.derToJose(es.signDer(input))
-        val mlSignature = B64.encodeToString(mlDsa.sign(input))
+        val mlRaw = mlDsa.sign(input)
+        // A wrong-length answer is a malformed signer response, not a key mismatch: its own reason.
+        if (mlRaw.size != ApprovalReceiptsV2.ML_DSA_87_SIGNATURE_BYTES) {
+            throw ReceiptSignerUnavailableException(
+                "signature_malformed: ML-DSA-87 signature is ${mlRaw.size} bytes, " +
+                    "not ${ApprovalReceiptsV2.ML_DSA_87_SIGNATURE_BYTES}",
+            )
+        }
+        val mlSignature = B64.encodeToString(mlRaw)
         val receipt = body + mapOf(
             ApprovalReceiptsV2.SIGNATURE_FIELD to jose,
             ApprovalReceiptsV2.ML_DSA_SIGNATURE_FIELD to mlSignature,

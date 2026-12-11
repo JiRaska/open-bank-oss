@@ -156,6 +156,22 @@ class ReceiptEnvelopesTest {
         assertThat(ApprovalReceiptsV2.verify(downgraded, v2Keys(), Instant.parse("2026-12-01T00:00:00Z"))).isFalse()
     }
 
+    @Test
+    fun `an ML-DSA answer of the wrong length is refused as signature_malformed before verification`() {
+        listOf(0, 4626, 4628).forEach { size ->
+            val malformed = object : MlDsaReceiptSigner {
+                override val kid: String = ml.kid
+                override fun sign(input: ByteArray): ByteArray = ml.sign(input).copyOf(size)
+                override fun publicKeyDer(): ByteArray = ml.publicKeyDer()
+            }
+            assertThatThrownBy { ReceiptEnvelopes.sign(statement(), es, malformed) }
+                .isInstanceOf(ReceiptSignerUnavailableException::class.java)
+                .hasMessageStartingWith("signature_malformed")
+        }
+        assertThat(ReceiptSigningJob.STUCK_REASONS).contains("signature_malformed")
+        assertThat(ReceiptLagGauges.REASONS).contains("signature_malformed")
+    }
+
     private fun none() = java.util.Optional.empty<String>()
 
     private companion object {
