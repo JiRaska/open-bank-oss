@@ -120,8 +120,14 @@ The toolkit deliberately lives here and not in openbank-products: that module de
 openbank-libs-testing, which must never reach a service's production classpath. Simulation takes
 the `ProductArithmetic` port as an argument; both surfaces pass `FinanceProductArithmetic`.
 
-Nothing in the toolkit signs, approves or publishes. `obp sign` is CLI-only and accepts only an
-offline test key; there is no MCP sign or publish tool at all.
+Nothing in the toolkit signs, approves or publishes, and obp never holds a real key. `obp sign` is
+CLI-only and has two forms. With `--key-ref test:<name>` it signs under an offline test key derived
+from a public constant, which proves nothing. With `--publish` it asks the catalog publish path for
+the real signature (ADR-0352 §4): it calls `POST /api/v2/offerings/{o}/revisions/{r}/publish-ir`, the
+four-eyes action `catalog.publish-ir` that only a verified human checker other than the maker may
+perform, with the bearer token from `OBP_TOKEN` (never argv) and `--if-match` as the strong ETag. It
+reports the catalog's signature only when it is over the local IR's `revisionHash` (exit 1 otherwise;
+69 when the catalog cannot be asked or refuses). There is no MCP sign or publish tool at all.
 
 ## Behavioural diff and replay (phase 4)
 
