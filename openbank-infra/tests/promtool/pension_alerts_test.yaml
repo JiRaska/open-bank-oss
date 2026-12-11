@@ -149,6 +149,7 @@ tests:
               team: pension
             exp_annotations:
               description: "The daily state-contribution check counts 3 item(s) past their claim_filing deadline (claim_filing: claims not filed in their quarter; claim_payment: filed claims the agency has not paid when expected; return_due: returns not reported by the 10th)."
+              absence: "covered-by:PensionStateContributionDeadlineGaugeAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionstatecontributiondeadlinebreached"
               summary: "Pension state-contribution deadline missed"
 
