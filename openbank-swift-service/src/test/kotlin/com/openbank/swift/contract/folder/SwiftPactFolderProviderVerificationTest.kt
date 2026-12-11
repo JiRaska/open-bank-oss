@@ -19,7 +19,7 @@ import com.openbank.swift.domain.model.SwiftStatus
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
-import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -62,7 +62,7 @@ import java.util.UUID
 @IgnoreNoPactsToVerify(ignoreIoErrors = "true")
 class SwiftPactFolderProviderVerificationTest {
 
-    private val objectMapper = ObjectMapper().apply { findAndRegisterModules() }
+    private val objectMapper = JsonMapper.builder().findAndAddModules().build()
 
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {

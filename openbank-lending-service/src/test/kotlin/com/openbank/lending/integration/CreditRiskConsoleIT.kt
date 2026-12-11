@@ -14,7 +14,7 @@ import io.restassured.module.kotlin.extensions.Extract
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
@@ -51,13 +51,13 @@ class CreditRiskConsoleIT {
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
         override fun start(): Map<String, String> {
-            val props = InMemoryConnector.switchOutgoingChannelsToInMemory("lending-events-out").toMutableMap()
+            val props = TestingConnector.switchOutgoingChannelsToTesting("lending-events-out").toMutableMap()
             props["quarkus.kafka.devservices.enabled"] = "false"
             props["openbank.outbox.dispatch-enabled"] = "false"
             return props
         }
 
-        override fun stop() = InMemoryConnector.clear()
+        override fun stop() = TestingConnector.clear()
     }
 
     private lateinit var applicationId: String

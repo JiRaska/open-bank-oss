@@ -102,7 +102,7 @@ class InstitutionTransferSchemaContractTest {
         val out = mutableListOf<String>()
         val types = s.path("type").let { t ->
             if (t.isArray) {
-                t.map { it.asText() }
+                t.asSequence().map { it.asText() }.toList()
             } else if (t.isTextual) {
                 listOf(t.asText())
             } else {
@@ -138,7 +138,7 @@ class InstitutionTransferSchemaContractTest {
         }
         if (value.isObject) {
             s.path("required").forEach { if (!value.has(it.asText())) out += "$path.${it.asText()} is required" }
-            s.path("properties").fields().forEach { (k, sub) ->
+            s.path("properties").properties().forEach { (k, sub) ->
                 if (value.has(k)) {
                     out +=
                         violations(sub, value.get(k), root, "$path.$k")

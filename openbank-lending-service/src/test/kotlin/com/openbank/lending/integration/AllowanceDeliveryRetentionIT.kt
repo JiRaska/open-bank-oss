@@ -20,6 +20,7 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,14 +51,18 @@ import javax.sql.DataSource
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AllowanceDeliveryRetentionIT {
     class NoDispatch : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf(
-            "quarkus.scheduler.enabled" to "false",
-            "quarkus.oidc-client.enabled" to "false",
-            "quarkus.kafka.devservices.enabled" to "false",
-            "quarkus.redis.devservices.enabled" to "false",
-            "openbank.outbox.dispatch-enabled" to "false",
-            "mp.messaging.outgoing.lending-events-out.connector" to "smallrye-in-memory",
-        )
+        override fun getConfigOverrides(): Map<String, String> =
+            TestingConnector.switchOutgoingChannelsToTesting("lending-events-out").toMutableMap().also {
+                it.putAll(
+                    mapOf(
+                        "quarkus.scheduler.enabled" to "false",
+                        "quarkus.oidc-client.enabled" to "false",
+                        "quarkus.kafka.devservices.enabled" to "false",
+                        "quarkus.redis.devservices.enabled" to "false",
+                        "openbank.outbox.dispatch-enabled" to "false",
+                    ),
+                )
+            }
     }
 
     @Inject lateinit var dataSource: DataSource

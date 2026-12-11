@@ -11,7 +11,7 @@ import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -84,13 +84,13 @@ class OriginationConcurrentAdvanceIT {
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
         override fun start(): Map<String, String> {
-            val props = InMemoryConnector.switchOutgoingChannelsToInMemory("lending-events-out").toMutableMap()
+            val props = TestingConnector.switchOutgoingChannelsToTesting("lending-events-out").toMutableMap()
             props["quarkus.kafka.devservices.enabled"] = "false"
             props["openbank.outbox.dispatch-enabled"] = "false"
             return props
         }
 
-        override fun stop() = InMemoryConnector.clear()
+        override fun stop() = TestingConnector.clear()
     }
 
     @Inject

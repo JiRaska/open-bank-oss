@@ -89,7 +89,8 @@ quarkus:
   log:
     level: INFO
     console:
-      json: true
+      json:
+        enabled: true
   otel:
     # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
     traces:
@@ -113,7 +114,8 @@ quarkus:
     log:
       level: DEBUG
       console:
-        json: false
+        json:
+          enabled: false
     oidc:
       tls:
         verification: none
@@ -159,10 +161,10 @@ quarkus:
     messaging:
       incoming:
         treasury-payments-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
       outgoing:
         swift-institution-transfers-out:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
 openbank:
   # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's
   # RedisApprovalStoreProducer, which replaced this service's own ApprovalConfig. Removing it

@@ -20,17 +20,18 @@ import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import io.vertx.core.Vertx
 import io.vertx.core.internal.ContextInternal
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
-import jakarta.enterprise.inject.Any
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
@@ -102,8 +103,8 @@ class InstitutionTransferSweeperIT {
     }
 
     @Inject
-    @Any
-    lateinit var connector: InMemoryConnector
+    @Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Inject
     lateinit var dataSource: DataSource
@@ -127,7 +128,7 @@ class InstitutionTransferSweeperIT {
         val ack = CompletableFuture<Boolean>()
         val source = connector.source<kotlin.Any>("treasury-payments-in")
         source.runOnVertxContext(true)
-        source.send(
+        source.deliver(
             Message.of(InstitutionTransferFixtures.json(deferred))
                 .withAck {
                     ack.complete(true)

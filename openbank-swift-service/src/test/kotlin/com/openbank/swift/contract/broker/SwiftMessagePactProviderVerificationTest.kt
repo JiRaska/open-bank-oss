@@ -20,7 +20,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 import org.junit.jupiter.api.extension.ExtendWith
-import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -45,7 +45,7 @@ import java.util.UUID
 @EnabledIfSystemProperty(named = "pactbroker.url", matches = ".+")
 class SwiftMessagePactProviderVerificationTest {
 
-    private val objectMapper = ObjectMapper().apply { findAndRegisterModules() }
+    private val objectMapper = JsonMapper.builder().findAndAddModules().build()
 
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {

@@ -139,7 +139,8 @@ class TreasuryPaymentReleasedConsumer(
 
         private fun JsonNode.textList(field: String): List<String>? {
             val arr = path(field).takeIf { it.isArray } ?: return null
-            return arr.map { it.takeIf(JsonNode::isTextual)?.textValue() ?: return null }
+            val values = arr.asSequence().map { it.takeIf(JsonNode::isTextual)?.textValue() }.toList()
+            return if (null in values) null else values.filterNotNull()
         }
     }
 }

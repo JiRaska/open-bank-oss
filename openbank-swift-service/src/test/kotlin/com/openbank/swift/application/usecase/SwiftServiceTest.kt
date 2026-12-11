@@ -38,7 +38,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -49,7 +49,7 @@ class SwiftServiceTest {
     private val repo = mockk<SwiftRepository>()
     private val schemeGatewayPort = mockk<SchemeGatewayPort>()
     private val settlementPort = mockk<SettlementPort>()
-    private val objectMapper = ObjectMapper().apply { findAndRegisterModules() }
+    private val objectMapper = JsonMapper.builder().findAndAddModules().build()
     private val redrive = mockk<SwiftSettlementRedrivePort>().also {
         coEvery { it.stop(any(), any(), any()) } returns true
     }
