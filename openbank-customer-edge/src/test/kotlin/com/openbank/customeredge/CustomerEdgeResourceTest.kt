@@ -2070,7 +2070,7 @@ class CustomerEdgeResourceTest {
         val upstream = mockk<UpstreamClient>()
         every { upstream.get(any(), any()) } returns Response.ok("[$business,$agnostic]").build()
 
-        val codes = businessOffersFrom(upstream, human, company).map { it.path("code").asText() }
+        val codes = businessOffersFrom(upstream, human, company).asSequence().map { it.path("code").asText() }.toList()
 
         assertThat(codes).containsExactlyInAnyOrder("CURRENT_STANDARD", "SAVINGS_STANDARD")
     }

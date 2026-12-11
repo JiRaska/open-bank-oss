@@ -108,7 +108,7 @@ class McpConnectProxyTest {
     fun `hosted review uses the configured delegation authority and separate path`() {
         val upstream = mockk<UpstreamClient>()
         val path = "/api/v1/delegations/mcp-connect/customer/requests-v2/$requestRef"
-        val hosted = mapper.readTree(reviewJson()).deepCopy<tools.jackson.databind.node.ObjectNode>()
+        val hosted = mapper.readTree(reviewJson()).deepCopy() as tools.jackson.databind.node.ObjectNode
         hosted.remove("parJkt")
         hosted.put("parBinding", "confidential_client")
         every { upstream.getToService(delegationOrigin, path, emptyMap(), mergedParty.toString()) } returns

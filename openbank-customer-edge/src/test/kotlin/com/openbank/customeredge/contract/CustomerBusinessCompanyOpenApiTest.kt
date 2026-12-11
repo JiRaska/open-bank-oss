@@ -20,7 +20,7 @@ class CustomerBusinessCompanyOpenApiTest {
         .readTree(requireNotNull(javaClass.getResource("/openapi.yaml")).readText())
     private val schema = spec.path("components").path("schemas").path("BusinessCompany")
 
-    private fun JsonNode.keys(): List<String> = fieldNames().asSequence().toList()
+    private fun JsonNode.keys(): List<String> = propertyNames().asSequence().toList()
 
     @Test
     fun `the route requires X-Acting-For and documents the 403`() {

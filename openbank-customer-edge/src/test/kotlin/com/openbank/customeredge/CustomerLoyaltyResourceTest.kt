@@ -63,7 +63,7 @@ class CustomerLoyaltyResourceTest {
 
     private fun json(response: Response): JsonNode = mapper.readTree(response.entity as String)
 
-    private fun JsonNode.keys(): Set<String> = fieldNames().asSequence().toSet()
+    private fun JsonNode.keys(): Set<String> = propertyNames().asSequence().toSet()
 
     @Test
     fun `summary is scoped to the resolved party and drops operator-only fields`() {

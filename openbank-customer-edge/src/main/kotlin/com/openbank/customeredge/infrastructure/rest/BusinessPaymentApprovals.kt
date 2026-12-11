@@ -164,7 +164,7 @@ class BusinessPaymentApprovals(
             put("initiatorPartyId", customer.human.toString())
             put("enforceApprovalPolicy", enforce)
             putSubmission(submission)
-            set<JsonNode>("payload", payload)
+            set("payload", payload)
         }
         val claim = signing.claimDomesticSubmission(entity, claimBody.toString())
         if (claim.status != Response.Status.OK.statusCode) {
@@ -286,7 +286,7 @@ class BusinessPaymentApprovals(
         } else {
             objectMapper.readTree(p.railRequest)
         }
-        set<JsonNode>("railRequest", railRequest)
+        set("railRequest", railRequest)
     }
 
     private fun createBody(
@@ -297,7 +297,7 @@ class BusinessPaymentApprovals(
     ): String = objectMapper.createObjectNode().apply {
         put("kind", p.rail.kind)
         submission?.let { putSubmission(it) }
-        set<JsonNode>("payload", frozenPayload(p))
+        set("payload", frozenPayload(p))
         putObject("initiatorSignature").apply {
             put("partyId", human.toString())
             put("scaChallengeId", challenge.toString())

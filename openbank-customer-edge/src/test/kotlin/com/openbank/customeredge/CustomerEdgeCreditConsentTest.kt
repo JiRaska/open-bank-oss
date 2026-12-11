@@ -57,7 +57,7 @@ class CustomerEdgeCreditConsentTest {
 
     private fun bodyOf(response: Response): Map<String, Any?> {
         val node = ObjectMapper().readTree(response.entity.toString())
-        return node.fields().asSequence().associate { (k, v) -> k to (if (v.isBoolean) v.asBoolean() else v) }
+        return node.properties().asSequence().associate { (k, v) -> k to (if (v.isBoolean) v.asBoolean() else v) }
     }
 
     // ── Reading ───────────────────────────────────────────────────────────────

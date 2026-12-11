@@ -259,10 +259,10 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
         }
         val command = json.createObjectNode().apply {
             requested.get(FIELD_PORTFOLIO_NAME)?.let {
-                set<tools.jackson.databind.JsonNode>(FIELD_PORTFOLIO_NAME, it)
+                set(FIELD_PORTFOLIO_NAME, it)
             }
             requested.get(FIELD_PORTFOLIO_ACCOUNTS)?.let {
-                set<tools.jackson.databind.JsonNode>(FIELD_PORTFOLIO_ACCOUNTS, it)
+                set(FIELD_PORTFOLIO_ACCOUNTS, it)
             }
         }
         command.put(FIELD_PORTFOLIO_OWNER, partyId)

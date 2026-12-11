@@ -150,7 +150,7 @@ class CustomerReferralResource(
         if (response.status != Response.Status.OK.statusCode) return EdgeJson.upstreamFailure(response, SERVICE)
         val invites = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return badUpstream()
         val now = Instant.now(clock)
-        return EdgeJson.ok(invites.map { projectInvite(it, now) })
+        return EdgeJson.ok(invites.asSequence().map { projectInvite(it, now) }.toList())
     }
 
     /**

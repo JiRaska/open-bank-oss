@@ -157,7 +157,7 @@ class CustomerPensionTransferResource(
         val response = upstream.get("${api()}/transfers$query", party())
         if (response.status != OK) return PensionFailure.ofRead(response)
         val list = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return badUpstream()
-        return EdgeJson.ok(list.map { project(it) }, OK)
+        return EdgeJson.ok(list.asSequence().map { project(it) }.toList(), OK)
     }
 
     /**

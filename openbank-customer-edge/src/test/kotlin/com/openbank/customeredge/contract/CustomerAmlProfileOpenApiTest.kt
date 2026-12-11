@@ -20,7 +20,7 @@ class CustomerAmlProfileOpenApiTest {
         .readTree(requireNotNull(javaClass.getResource("/openapi.yaml")).readText())
     private val schemas = spec.path("components").path("schemas")
 
-    private fun JsonNode.names(): List<String> = map { it.asText() }
+    private fun JsonNode.names(): List<String> = asSequence().map { it.asText() }.toList()
 
     @Test
     fun `the route is published for GET and PUT with the pass-through 400`() {

@@ -111,7 +111,7 @@ class CustomerHoldingsResource(private val upstream: UpstreamClient, private val
         val response = upstream.get("${holdingsUrl()}/$holdingId/valuations", party.toString())
         if (response.status != OK) return@owned EdgeJson.upstreamFailure(response, SERVICE)
         val node = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return@owned badUpstream()
-        EdgeJson.ok(node.map(HoldingProjection::valuation))
+        EdgeJson.ok(node.asSequence().map(HoldingProjection::valuation).toList())
     }
 
     /** Restate the value. The previous value stays in the history; the label becomes CUSTOMER_DECLARED. */

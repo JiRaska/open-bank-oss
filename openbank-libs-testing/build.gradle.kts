@@ -87,7 +87,7 @@ dependencies {
     api("io.smallrye.reactive:mutiny-kotlin:3.3.1")
     // Same version-pin situation as quarkus-vertx/quarkus-messaging-kafka above — this catalog
     // alias also has no version.ref (every other consumer relies on the Quarkus BOM).
-    api("io.smallrye.reactive:smallrye-reactive-messaging-in-memory:5.0.0-RC2")
+    api("io.smallrye.reactive:smallrye-reactive-messaging-testing:5.0.0-RC2")
 
     // Testcontainers resource kit — QuarkusTestResourceLifecycleManager (from quarkus-junit5,
     // which transitively brings quarkus-test-common) + the container types the canonical

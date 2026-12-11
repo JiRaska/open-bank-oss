@@ -8,6 +8,7 @@ import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
+import java.time.Duration
 
 /**
  * Shared PostgreSQL provisioning for the `Postgres*TestResource` family below (issue #467,
@@ -40,6 +41,7 @@ abstract class PostgresBase(
             .withUsername("openbank")
             .withPassword("openbank_secret")
             .withDatabaseName(dbName)
+            .withStartupTimeout(Duration.ofMinutes(2))
         pg.start()
         TestInfrastructureEvidence.record(
             "postgres",

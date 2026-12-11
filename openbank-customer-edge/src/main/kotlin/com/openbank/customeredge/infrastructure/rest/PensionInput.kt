@@ -82,11 +82,11 @@ internal object PensionInput {
             }
             return@runCatching mapOf(
                 "answers" to PensionChangeInput.answers(node),
-                "confirmInconsistencies" to confirm.takeIf { it.isArray }?.map { c ->
+                "confirmInconsistencies" to confirm.takeIf { it.isArray }?.asSequence()?.map { c ->
                     requireNotNull(c.takeIf { it.isTextual }?.textValue()?.takeIf(CODE::matches)) {
                         "confirmInconsistencies must list inconsistency codes"
                     }
-                },
+                }?.toList(),
                 "language" to language,
             )
         }

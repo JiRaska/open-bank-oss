@@ -837,7 +837,7 @@ class CustomerEdgeResource(
             if (commit.statusInfo.family != Response.Status.Family.SUCCESSFUL) return commit
             val incentive = parseJson(commit)?.takeIf { it.isObject }
                 ?: return Response.status(Response.Status.BAD_GATEWAY).build()
-            val result = (account.deepCopy<JsonNode>() as ObjectNode).set("incentiveReservation", incentive)
+            val result = (account.deepCopy() as ObjectNode).set("incentiveReservation", incentive)
             return Response.status(accountResponse.status).entity(result).type(MediaType.APPLICATION_JSON).build()
         }
 
@@ -6565,14 +6565,14 @@ class CustomerEdgeResource(
             put("id", product.path("id").asText())
             put("code", product.path("code").asText())
             put("name", product.path("name").asText())
-            product.get("shortDescription")?.takeIf { !it.isNull }?.let { set<JsonNode>("shortDescription", it) }
-            product.get("description")?.takeIf { !it.isNull }?.let { set<JsonNode>("description", it) }
+            product.get("shortDescription")?.takeIf { !it.isNull }?.let { set("shortDescription", it) }
+            product.get("description")?.takeIf { !it.isNull }?.let { set("description", it) }
             put("currency", product.path("currency").asText())
-            product.get("minBalance")?.takeIf { !it.isNull }?.let { set<JsonNode>("minimumDeposit", it) }
-            product.get("maxBalance")?.takeIf { !it.isNull }?.let { set<JsonNode>("maximumDeposit", it) }
+            product.get("minBalance")?.takeIf { !it.isNull }?.let { set("minimumDeposit", it) }
+            product.get("maxBalance")?.takeIf { !it.isNull }?.let { set("maximumDeposit", it) }
             put("annualRate", ratePercent(configuration, "interestRateAnnual") ?: 0.0)
-            set<JsonNode>("term", configWithPercentRates(configuration, "interestRateAnnual"))
-            set<JsonNode>("termsAndConditions", product.path("termsAndConditions"))
+            set("term", configWithPercentRates(configuration, "interestRateAnnual"))
+            set("termsAndConditions", product.path("termsAndConditions"))
         }
     }
 
@@ -6594,13 +6594,13 @@ class CustomerEdgeResource(
 
     /** The catalogue's own config, with every rate inside it restated as a percent. */
     private fun configWithPercentRates(configuration: JsonNode, vararg rateFields: String): ObjectNode {
-        val out = configuration.deepCopy<ObjectNode>()
+        val out = configuration.deepCopy() as ObjectNode
         rateFields.forEach { field -> ratePercent(configuration, field)?.let { out.put(field, it) } }
         val tiers = configuration.get("interestTiers")
         if (tiers != null && tiers.isArray) {
             val converted = objectMapper.createArrayNode()
             tiers.forEach { tier ->
-                val copy = tier.deepCopy<ObjectNode>()
+                val copy = tier.deepCopy() as ObjectNode
                 ratePercent(tier, "rateAnnual")?.let { copy.put("rateAnnual", it) }
                 converted.add(copy)
             }
@@ -6627,25 +6627,25 @@ class CustomerEdgeResource(
             put("name", product.path("name").asText())
             put("type", type)
             put("currency", product.path("currency").asText())
-            product.get("shortDescription")?.takeIf { !it.isNull }?.let { set<JsonNode>("shortDescription", it) }
-            product.get("description")?.takeIf { !it.isNull }?.let { set<JsonNode>("description", it) }
-            product.get("minBalance")?.takeIf { !it.isNull }?.let { set<JsonNode>("minBalance", it) }
-            product.get("maxBalance")?.takeIf { !it.isNull }?.let { set<JsonNode>("maxBalance", it) }
+            product.get("shortDescription")?.takeIf { !it.isNull }?.let { set("shortDescription", it) }
+            product.get("description")?.takeIf { !it.isNull }?.let { set("description", it) }
+            product.get("minBalance")?.takeIf { !it.isNull }?.let { set("minBalance", it) }
+            product.get("maxBalance")?.takeIf { !it.isNull }?.let { set("maxBalance", it) }
             // The monthly account fee, when the catalogue states one. Zero IS a price here — "no
             // fee, forever" is the current account's whole pitch — so unlike a rate it is copied
             // even when it is 0.
-            product.get("fee")?.takeIf { !it.isNull }?.let { set<JsonNode>("fee", it) }
+            product.get("fee")?.takeIf { !it.isNull }?.let { set("fee", it) }
             // Price, in the catalogue's own shape. Never flattened, never interpolated.
             product.get("termDepositConfig")?.takeIf { it.isObject }?.let { configuration ->
                 put("annualRate", ratePercent(configuration, "interestRateAnnual") ?: 0.0)
-                set<JsonNode>("term", configWithPercentRates(configuration, "interestRateAnnual"))
+                set("term", configWithPercentRates(configuration, "interestRateAnnual"))
             }
             product.get("savingsConfig")?.takeIf { it.isObject }?.let { configuration ->
                 // Tiers carry rates too, and a savings card reads them to state its range — the
                 // same conversion, or the range is a hundredth of the truth.
-                set<JsonNode>("savings", configWithPercentRates(configuration, "baseRateAnnual"))
+                set("savings", configWithPercentRates(configuration, "baseRateAnnual"))
             }
-            set<JsonNode>("termsAndConditions", product.path("termsAndConditions"))
+            set("termsAndConditions", product.path("termsAndConditions"))
         }
     }
 

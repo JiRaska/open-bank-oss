@@ -185,7 +185,7 @@ internal class UnifiedNotificationInbox(
         if (!rows.isArray || !page.path("total").isNumber || !page.path("unreadCount").isNumber) {
             error("Notification feed unavailable")
         }
-        val items = rows.map { row -> item(row, party, after) }
+        val items = rows.asSequence().map { row -> item(row, party, after) }.toList()
         return PartyPage(items, page.path("total").asLong(), page.path("unreadCount").asLong())
     }
 

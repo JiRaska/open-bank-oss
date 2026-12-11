@@ -21,7 +21,7 @@ class BusinessApprovalOpenApiTest {
     private val paths = spec.path("paths")
     private val schemas = spec.path("components").path("schemas")
 
-    private fun JsonNode.keys(): List<String> = fieldNames().asSequence().toList()
+    private fun JsonNode.keys(): List<String> = propertyNames().asSequence().toList()
 
     @Test
     fun `every business signing route is published with its method`() {
@@ -43,7 +43,7 @@ class BusinessApprovalOpenApiTest {
     @Test
     fun `business routes require X-Acting-For, the personal pending list does not take it`() {
         listOf("/business/signing-policy", "/business/approvals/{id}/sign", "/business/trusted-payees").forEach { p ->
-            val op = paths.path(p).elements().next()
+            val op = paths.path(p).iterator().next()
             val header = op.path("parameters").first { it.path("name").asText() == "X-Acting-For" }
             assertThat(header.path("required").asBoolean()).describedAs(p).isTrue()
         }

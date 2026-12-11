@@ -177,7 +177,7 @@ class CustomerLoyaltyResource(private val upstream: UpstreamClient, private val 
         if (response.status != Response.Status.OK.statusCode) return EdgeJson.upstreamFailure(response, SERVICE)
         val node = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return badUpstream()
         return EdgeJson.ok(
-            node.map { g ->
+            node.asSequence().map { g ->
                 mapOf(
                     "grantId" to g.text("grantId"),
                     "benefitId" to g.text("benefitId"),
@@ -185,7 +185,7 @@ class CustomerLoyaltyResource(private val upstream: UpstreamClient, private val 
                     "grantedAt" to g.text("grantedAt"),
                     "validUntil" to g.text("expiresAt"),
                 )
-            },
+            }.toList(),
         )
     }
 
@@ -195,7 +195,7 @@ class CustomerLoyaltyResource(private val upstream: UpstreamClient, private val 
         val response = upstream.get("$base$API$path", party.toString())
         if (response.status != Response.Status.OK.statusCode) return EdgeJson.upstreamFailure(response, SERVICE)
         val node = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return badUpstream()
-        return EdgeJson.ok(node.map(project))
+        return EdgeJson.ok(node.asSequence().map(project).toList())
     }
 
     private fun party(): UUID = parties.resolve(

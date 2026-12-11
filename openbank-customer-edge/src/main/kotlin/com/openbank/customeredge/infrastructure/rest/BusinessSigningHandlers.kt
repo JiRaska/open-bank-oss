@@ -247,7 +247,7 @@ class BusinessSigningHandlers(
     }
 
     private fun detail(node: JsonNode, human: UUID, lang: SigningPolicySummary.Lang): ObjectNode {
-        val out = (node.deepCopy<JsonNode>() as ObjectNode).also(::projectDomesticReleaseStatus)
+        val out = (node.deepCopy() as ObjectNode).also(::projectDomesticReleaseStatus)
         val me = human.toString()
         val signedBy = node.path("signatures").associate { it.path("partyId").asText() to it.path("at").asText(null) }
         val eligible = node.path("eligibleSignerIds").values().map { it.asText() }
