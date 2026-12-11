@@ -4,9 +4,9 @@
 
 package com.openbank.libs.security
 
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
-import java.io.IOException
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.Base64
@@ -125,7 +125,8 @@ class OpenBaoTransitFieldProtector(
     private fun parseData(operation: String, body: String): JsonNode {
         val data = try {
             objectMapper.readTree(body)?.get("data")
-        } catch (e: IOException) {
+        } catch (e: JacksonException) {
+            // Jackson 3 parse errors are unchecked; readTree(String) never throws IOException.
             throw FieldProtectionException("Transit $operation for key '$keyName' returned malformed JSON", e)
         }
         return data ?: throw FieldProtectionException("Transit $operation for key '$keyName' returned no data")

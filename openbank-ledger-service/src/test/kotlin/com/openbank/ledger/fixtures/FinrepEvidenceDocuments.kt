@@ -22,6 +22,10 @@ internal object FinrepEvidenceDocuments {
             .readTree(Files.readAllBytes(path)).let { requireNotNull(it) { "Hosted evidence JSON is invalid" } }
     } catch (_: IOException) {
         throw IllegalArgumentException("Hosted evidence JSON is invalid")
+    } catch (_: tools.jackson.core.JacksonException) {
+        // Jackson 3 parse errors are unchecked and no longer IOExceptions; their message carries
+        // the parser's source snippet, so they get the same sanitized refusal.
+        throw IllegalArgumentException("Hosted evidence JSON is invalid")
     }
 
     private fun xmlBytes(path: Path): ByteArray = try {
