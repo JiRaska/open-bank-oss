@@ -37,6 +37,9 @@ class BehaviourDiff internal constructor(val tree: Map<String, Any?>, val a: Rep
  * and kind, per account and in aggregate; accounts whose product outcome changed sign or moved by
  * at least the materiality threshold; and money conservation under each revision.
  *
+ * [listener] observes both runs (A, then B); a caller uses its `onDayEnd` as a cancellation checkpoint.
+ * It cannot change the result.
+ *
  * Offline and deterministic: the only inputs are the arguments, every collection in the output is
  * ordered, and every amount is a fixed-scale decimal string (`ProductIrCanonical.instructionAmount`,
  * scale 12), so one input gives one byte sequence. The output schema is
@@ -57,11 +60,12 @@ class ProductBehaviourDiff(interpreter: ProductInterpreter) {
         portfolio: ReplayPortfolio,
         clockRange: ReplayRange,
         options: DiffOptions = DiffOptions(),
+        listener: ReplayListener = ReplayListener.NONE,
     ): BehaviourDiff {
         // Both runs keep the same history, so a difference is the revisions', never the pruning's.
         val history = ProductReplay.historyWindow(revA, revB)
-        val a = replay.run(revA, portfolio, clockRange, historyDays = history)
-        val b = replay.run(revB, portfolio, clockRange, historyDays = history)
+        val a = replay.run(revA, portfolio, clockRange, listener, history)
+        val b = replay.run(revB, portfolio, clockRange, listener, history)
         return render(a, b, portfolio, clockRange, options)
     }
 

@@ -44,6 +44,43 @@ class RecordedPortfolioTest {
     }
 
     @Test
+    fun `a posting without an amount, or with a zero or negative one, is refused, never read as zero`() {
+        val missing = deposit.replace(""","amount":"100.00"""", "")
+        assertThat(missing).doesNotContain("amount")
+        assertThatThrownBy { parse(fixture(missing)) }.hasMessageContaining("must carry exactly")
+        for (bad in listOf("\"-100.00\"", "\"0.00\"", "-5", "\"abc\"", "null")) {
+            assertThatThrownBy { parse(fixture(deposit.replace("\"100.00\"", bad))) }
+                .describedAs(bad)
+                .isInstanceOf(ProductInputException::class.java)
+                .hasMessageContaining("amount must be a positive decimal")
+        }
+    }
+
+    @Test
+    fun `a step or posting member beyond the strict grammar is refused, never dropped`() {
+        for (extra in listOf(""""tag":"X",""", """"parameter":"interest.rate",""", """"newValue":"0.05",""")) {
+            assertThatThrownBy { parse(fixture(deposit.replace("{\"at\"", "{$extra\"at\""))) }
+                .describedAs(extra)
+                .hasMessageContaining("must carry exactly")
+        }
+        assertThatThrownBy { parse(fixture(deposit.replace("\"kind\"", "\"memo\":\"x\",\"kind\""))) }
+            .hasMessageContaining("posting must carry exactly")
+    }
+
+    @Test
+    fun `a movement the product posts itself is refused, so the replay never counts it twice`() {
+        assertThat(RecordedPortfolio.CUSTOMER_KINDS)
+            .containsExactlyInAnyOrder("DEPOSIT", "WITHDRAWAL", "CARD_PAYMENT", "TRANSFER_OUT", "TRANSFER_IN")
+        for (kind in listOf("INTEREST", "FEE", "PENALTY")) {
+            assertThatThrownBy { parse(fixture(deposit.replace("DEPOSIT", kind))) }
+                .describedAs(kind)
+                .hasMessageContaining("must be a customer movement")
+        }
+        val withdrawal = deposit.replace("DEPOSIT", "WITHDRAWAL").replace("CREDIT", "DEBIT")
+        assertThat(parse(fixture(withdrawal)).portfolio.accounts.single().postings).hasSize(1)
+    }
+
+    @Test
     fun `a posting outside the range is refused`() {
         assertThatThrownBy { parse(fixture(deposit), LocalDate.parse("2026-01-05")) }
             .isInstanceOf(ProductInputException::class.java)

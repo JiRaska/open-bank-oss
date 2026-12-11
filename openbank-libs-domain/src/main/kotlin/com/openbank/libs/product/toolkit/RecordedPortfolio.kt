@@ -4,11 +4,15 @@
 
 package com.openbank.libs.product.toolkit
 
+import com.openbank.libs.product.ir.EventKind
 import com.openbank.libs.product.ir.Hook
+import com.openbank.libs.product.ir.IrJson
+import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.replay.ReplayAccount
 import com.openbank.libs.product.replay.ReplayPortfolio
 import com.openbank.libs.product.replay.ReplayPosting
 import com.openbank.libs.product.replay.ReplayRange
+import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
@@ -36,6 +40,7 @@ object RecordedPortfolio {
 
     /** Throws [ProductInputException] (an [IllegalArgumentException]) naming the first problem. */
     fun parse(portfolioJson: String, from: LocalDate, to: LocalDate, limits: Limits): Parsed {
+        requireStrictSteps(portfolioJson)
         val fixture = PortfolioFixture.parse(portfolioJson)
         val range = input { ReplayRange(from, to, fixture.zone) }
         check(range.days <= limits.maxRangeDays) { "range of ${range.days} days exceeds ${limits.maxRangeDays}" }
@@ -62,6 +67,56 @@ object RecordedPortfolio {
         }
         return Parsed(input { ReplayPortfolio(accounts) }, range)
     }
+
+    /**
+     * The fixture grammar is lenient for hand-written golden scenarios (an absent amount reads as zero,
+     * an unknown step member is ignored). A recorded history must not be: every step is exactly
+     * `{at, hook: "prePosting", posting: {kind, direction, amount}}`, the amount is a strictly positive
+     * decimal (the direction carries the sign; a zero movement is not a movement), and the kind is a
+     * customer movement. `INTEREST`, `FEE` and `PENALTY` are what the replayed revision itself posts
+     * from its schedules, so accepting them as input would count them twice.
+     */
+    private fun requireStrictSteps(portfolioJson: String) {
+        val root = try {
+            IrJson.parse(portfolioJson)
+        } catch (e: ProductIrValidationException) {
+            throw ProductInputException("portfolio is not valid JSON: ${e.problems.first().message}", e)
+        } as? Map<*, *> ?: fail("portfolio must be a JSON object")
+        (root["accounts"] as? List<*>).orEmpty().forEachIndexed { i, account ->
+            ((account as? Map<*, *>)?.get("steps") as? List<*>).orEmpty().forEachIndexed { j, step ->
+                val where = "accounts[$i].steps[$j]"
+                strictStep(step as? Map<*, *> ?: fail("$where must be an object"), where)
+            }
+        }
+    }
+
+    private fun strictStep(step: Map<*, *>, at: String) {
+        check(step["hook"] == "prePosting") { "$at: a recorded history carries only prePosting steps" }
+        check(step.keys == STEP_KEYS) { "$at must carry exactly ${STEP_KEYS.sorted()}, got ${step.keys}" }
+        val posting = step["posting"] as? Map<*, *> ?: fail("$at.posting must be an object")
+        check(posting.keys == POSTING_KEYS) { "$at.posting must carry exactly ${POSTING_KEYS.sorted()}" }
+        check(posting["kind"] in CUSTOMER_KINDS) {
+            "$at.posting.kind must be a customer movement ${CUSTOMER_KINDS.sorted()}, got ${posting["kind"]}"
+        }
+        val amount = when (val a = posting["amount"]) {
+            is BigDecimal -> a
+            is String -> a.toBigDecimalOrNull()
+            else -> null
+        }
+        check(amount != null && amount.signum() > 0) { "$at.posting.amount must be a positive decimal" }
+    }
+
+    private val STEP_KEYS = setOf("at", "hook", "posting")
+    private val POSTING_KEYS = setOf("kind", "direction", "amount")
+
+    /** Movements a customer makes; everything else in `EventKind` is posted by the product itself. */
+    val CUSTOMER_KINDS: Set<String> = setOf(
+        EventKind.DEPOSIT,
+        EventKind.WITHDRAWAL,
+        EventKind.CARD_PAYMENT,
+        EventKind.TRANSFER_OUT,
+        EventKind.TRANSFER_IN,
+    ).map { it.name }.toSet()
 
     private inline fun check(ok: Boolean, message: () -> String) {
         if (!ok) fail(message())

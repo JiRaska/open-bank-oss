@@ -6,11 +6,15 @@ package com.openbank.productcatalog.infrastructure.rest
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
+import com.openbank.productcatalog.application.BacktestBusyException
 import com.openbank.productcatalog.application.BacktestCommand
+import com.openbank.productcatalog.application.CatalogForbiddenException
 import com.openbank.productcatalog.application.RevisionBacktestService
 import com.openbank.productcatalog.infrastructure.catalog.CatalogSchemaProfile
 import com.openbank.productcatalog.infrastructure.security.CatalogRoles
+import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.Consumes
@@ -20,30 +24,31 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import org.jboss.resteasy.reactive.server.ServerExceptionMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.UUID
 
-/** Wire shape of `BacktestRequest` (openapi.yaml). Every member nullable: absence is a 400, never a 500. */
-data class BacktestRequest(
-    val portfolio: JsonNode? = null,
-    val from: String? = null,
-    val to: String? = null,
-    val baselineRevisionId: UUID? = null,
-    val materialityThreshold: String? = null,
-)
-
 /**
  * ADR-0352 §11.4 repricing backtest: the behavioural diff of a candidate revision against the
- * published one, over a recorded portfolio the caller supplies. Maker-side and read-only, so it is
- * the authoring action `catalog.author` (staff only in the OPA bundle; never a machine identity).
+ * currently effective published one, over a recorded portfolio the caller supplies.
+ *
+ * Gated as the authoring action `catalog.author`, not `catalog.read`: the diff exposes the behaviour of
+ * an unpublished draft. Staff only — OPA grants the action to no machine identity, and because
+ * `@Authorize` is advisory while AUTHZ_ENFORCE=false, the human-staff check is also enforced here
+ * (the same positive-evidence test `publish-ir` uses).
+ *
+ * The body is read as a tree and its members checked explicitly: the service's mapper ignores unknown
+ * properties, and a misspelt `baselineRevisionId` silently falling back to the default baseline would
+ * answer a different question than the one asked.
  */
 @ApplicationScoped
 @Path("/api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest")
 class RevisionBacktestResource(
     private val service: RevisionBacktestService,
     private val schemaProfile: CatalogSchemaProfile,
+    private val identity: SecurityIdentity,
 ) {
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
@@ -53,25 +58,54 @@ class RevisionBacktestResource(
     suspend fun backtest(
         @PathParam("offeringId") offeringId: UUID,
         @PathParam("revisionId") revisionId: UUID,
-        request: BacktestRequest?,
+        request: JsonNode?,
     ): Response {
-        val body = requireNotNull(request) { "request body is required" }
-        val portfolio = requireNotNull(body.portfolio) { "portfolio is required" }
-        require(portfolio.isObject) { "portfolio must be a JSON object" }
-        require(portfolio.toString().length <= MAX_PORTFOLIO_CHARS) {
-            "portfolio exceeds $MAX_PORTFOLIO_CHARS characters"
+        if (!ServiceAccountIdentity.isHumanStaff(identity)) {
+            throw CatalogForbiddenException("backtest requires a verified human staff member")
         }
+        val command = command(offeringId, revisionId, request)
+        return Response.ok(service.backtest(command), MediaType.APPLICATION_JSON).build()
+    }
+
+    /** Capacity exhausted: the fleet's limiter shape (libs-runtime `RateLimitFilter`), 429 + Retry-After. */
+    @ServerExceptionMapper
+    fun busy(e: BacktestBusyException): Response = Response.status(TOO_MANY_REQUESTS)
+        .header("Retry-After", RETRY_AFTER_SECONDS)
+        .type(MediaType.APPLICATION_JSON)
+        .entity(mapOf("error" to "TOO_MANY_REQUESTS", "message" to (e.message ?: "busy")))
+        .build()
+
+    private fun command(offeringId: UUID, revisionId: UUID, request: JsonNode?): BacktestCommand {
+        val body = requireNotNull(request) { "request body is required" }
+        require(body.isObject) { "request body must be a JSON object" }
+        val unknown = body.fieldNames().asSequence().filterNot { it in MEMBERS }.toList()
+        require(unknown.isEmpty()) { "unknown request member(s) $unknown; allowed ${MEMBERS.sorted()}" }
+        val portfolio = requireNotNull(body.get("portfolio")?.takeUnless { it.isNull }) { "portfolio is required" }
+        require(portfolio.isObject) { "portfolio must be a JSON object" }
+        val text = portfolio.toString()
+        require(text.length <= MAX_PORTFOLIO_CHARS) { "portfolio exceeds $MAX_PORTFOLIO_CHARS characters" }
         schemaProfile.requireValidInstance(portfolio)
-        val command = BacktestCommand(
+        return BacktestCommand(
             offeringId = offeringId,
             revisionId = revisionId,
-            baselineRevisionId = body.baselineRevisionId,
-            from = date(body.from, "from"),
-            to = date(body.to, "to"),
-            materialityThreshold = body.materialityThreshold?.let(::threshold),
-            portfolioJson = portfolio.toString(),
+            baselineRevisionId = text(body, "baselineRevisionId")?.let(::uuid),
+            from = date(text(body, "from"), "from"),
+            to = date(text(body, "to"), "to"),
+            materialityThreshold = text(body, "materialityThreshold")?.let(::threshold),
+            portfolioJson = text,
         )
-        return Response.ok(service.backtest(command), MediaType.APPLICATION_JSON).build()
+    }
+
+    private fun text(body: JsonNode, name: String): String? {
+        val node = body.get(name)?.takeUnless { it.isNull } ?: return null
+        require(node.isTextual) { "$name must be a string" }
+        return node.asText()
+    }
+
+    private fun uuid(text: String): UUID = try {
+        UUID.fromString(text)
+    } catch (e: IllegalArgumentException) {
+        throw IllegalArgumentException("baselineRevisionId must be a UUID", e)
     }
 
     private fun date(value: String?, name: String): LocalDate {
@@ -83,14 +117,18 @@ class RevisionBacktestResource(
         }
     }
 
+    /** The openapi pattern, enforced here: no sign, no exponent, no leading dot. */
     private fun threshold(text: String): BigDecimal {
-        val value = text.toBigDecimalOrNull()
-        require(value != null && value.signum() >= 0) { "materialityThreshold must be a non-negative decimal" }
-        return value
+        require(THRESHOLD.matches(text)) { "materialityThreshold must match ${THRESHOLD.pattern}" }
+        return BigDecimal(text)
     }
 
     companion object {
         /** Request budget on the document itself, before any parse of its accounts. */
         const val MAX_PORTFOLIO_CHARS: Int = 262_144
+        private const val TOO_MANY_REQUESTS = 429
+        private const val RETRY_AFTER_SECONDS = "5"
+        private val MEMBERS = setOf("portfolio", "from", "to", "baselineRevisionId", "materialityThreshold")
+        private val THRESHOLD = Regex("^[0-9]+(\\.[0-9]+)?$")
     }
 }

@@ -12,6 +12,7 @@ import com.openbank.libs.product.replay.ProductBehaviourDiff
 import com.openbank.libs.product.toolkit.RecordedPortfolio
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.application.RevisionBacktestService
+import com.openbank.productcatalog.infrastructure.rest.RevisionBacktestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -68,7 +69,7 @@ class RevisionBacktestContractTest {
           {"id":"acct-2","state":{"currency":"EUR","balance":"10.00","openedOn":"2026-01-01"},"steps":[]}]}
     """.trimIndent()
 
-    private fun request(portfolio: String = this.portfolio, to: String = "2026-03-31") =
+    private fun backtestBody(portfolio: String = this.portfolio, to: String = "2026-03-31") =
         """{"portfolio":$portfolio,"from":"2026-01-01","to":"$to","materialityThreshold":"0.50"}"""
 
     @Test
@@ -79,7 +80,7 @@ class RevisionBacktestContractTest {
 
         val body = Given {
             contentType("application/json")
-            body(request())
+            body(backtestBody())
         } When {
             post("/api/v2/offerings/$offeringId/revisions/$draftId/backtest")
         } Then {
@@ -113,7 +114,7 @@ class RevisionBacktestContractTest {
         // An explicit baseline equal to the candidate is the identity diff.
         Given {
             contentType("application/json")
-            body(request().replaceFirst("{", """{"baselineRevisionId":"$draftId","""))
+            body(backtestBody().replaceFirst("{", """{"baselineRevisionId":"$draftId","""))
         } When {
             post("/api/v2/offerings/$offeringId/revisions/$draftId/backtest")
         } Then {
@@ -141,10 +142,16 @@ class RevisionBacktestContractTest {
             """{"portfolio":$portfolio,"to":"2026-03-31"}""",
             """{"portfolio":$portfolio,"from":"01/01/2026","to":"2026-03-31"}""",
             """{"portfolio":[],"from":"2026-01-01","to":"2026-03-31"}""",
-            request().replace("\"0.50\"", "\"-1\""),
-            request(scheduledStep),
-            request(to = "2025-12-31"),
-            request(to = "2036-12-31"),
+            backtestBody().replace("\"0.50\"", "\"-1\""),
+            backtestBody(scheduledStep),
+            backtestBody(to = "2025-12-31"),
+            backtestBody(to = "2036-12-31"),
+            // A misspelt member must not silently fall back to the default baseline.
+            backtestBody().replaceFirst("{", """{"baselineRevisonId":"${UUID.randomUUID()}","""),
+            backtestBody().replace("\"0.50\"", "\"1e2\""),
+            backtestBody().replace("\"0.50\"", "\".5\""),
+            backtestBody(portfolio.replace("\"500.00\"", "\"-500.00\"")),
+            backtestBody(portfolio.replace("DEPOSIT", "INTEREST")),
         )
         for (b in bodies) {
             Given {
@@ -159,13 +166,99 @@ class RevisionBacktestContractTest {
     }
 
     @Test
-    fun `another offering's revision is not found and an offering with nothing published has no baseline`() {
+    fun `every budget is enforced at its real limit over HTTP`() {
+        assertThat(RevisionBacktestService.LIMITS).isEqualTo(
+            RecordedPortfolio.Limits(
+                maxAccounts = 1_000,
+                maxRangeDays = 3_660,
+                maxAccountDays = 200_000,
+                maxPostingsPerAccount = 1_000,
+            ),
+        )
+        assertThat(RevisionBacktestResource.MAX_PORTFOLIO_CHARS).isEqualTo(262_144)
         val (offeringId, _) = publishedOffering()
-        val (otherOffering, _) = draftOnly(irJson)
-        val foreignDraft = createRevision(otherOffering, raisedJson)
+        val draftId = createRevision(offeringId, raisedJson)
+        val step = """{"at":"2026-01-10T09:00:00Z","hook":"prePosting",""" +
+            """"posting":{"kind":"DEPOSIT","direction":"CREDIT","amount":"1.00"}}"""
+        fun account(i: Int, steps: Int = 0) =
+            """{"id":"a$i","state":{"currency":"EUR","balance":"1.00","openedOn":"2026-01-01"},""" +
+                """"steps":[${List(steps) { step }.joinToString(",")}]}"""
+        fun book(vararg accounts: String) = """{"zone":"UTC","accounts":[${accounts.joinToString(",")}]}"""
+        val oversized = book(account(0)).replace("\"UTC\"", "\"UTC\",\"pad\":\"${"x".repeat(262_144)}\"")
+        val cases = mapOf(
+            "chars" to backtestBody(oversized),
+            "accounts" to backtestBody(book(*Array(1_001) { account(it) }), to = "2026-01-01"),
+            "account-days" to backtestBody(book(*Array(60) { account(it) }), to = "2036-01-07"),
+            "steps" to backtestBody(book(account(0, steps = 1_001))),
+        )
+        for ((name, body) in cases) {
+            val message = Given {
+                contentType("application/json")
+                body(body)
+            } When {
+                post("/api/v2/offerings/$offeringId/revisions/$draftId/backtest")
+            } Then {
+                statusCode(400)
+            } Extract { body().asString() }
+            assertThat(message).describedAs(name).contains(
+                when (name) {
+                    "chars" -> "262144"
+                    "accounts" -> "1..1000 accounts"
+                    "account-days" -> "200000 account-days"
+                    else -> "exceeds 1000"
+                },
+            )
+        }
+    }
+
+    @Test
+    fun `the default baseline is the newest published revision effective now, not a later-dated one`() {
+        val (offeringId, _) = publishedOffering()
+        val middleJson = irJson.replace("\"rate\": \"0.0250\"", "\"rate\": \"0.0300\"")
+        val futureJson = irJson.replace("\"rate\": \"0.0250\"", "\"rate\": \"0.0400\"")
+        publish(offeringId, createRevision(offeringId, middleJson))
+        publish(offeringId, createRevision(offeringId, futureJson, effectiveFrom = "2099-01-01T00:00:00Z"))
+        val draftId = createRevision(offeringId, raisedJson)
         Given {
             contentType("application/json")
-            body(request())
+            body(backtestBody())
+        } When {
+            post("/api/v2/offerings/$offeringId/revisions/$draftId/backtest")
+        } Then {
+            statusCode(200)
+            body("revisionA.revisionHash", equalTo(ProductIrParser.parse(middleJson).revisionHash))
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-services", roles = ["CATALOG_SCOPE_AUTHOR", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-services"),
+            Claim(key = "sub", value = "sa-services"),
+            Claim(key = "preferred_username", value = "service-account-openbank-services"),
+            Claim(key = "client_id", value = "openbank-services"),
+        ],
+    )
+    fun `a machine client holding the author scope is refused by the service itself`() {
+        Given {
+            contentType("application/json")
+            body(backtestBody())
+        } When {
+            post("/api/v2/offerings/${UUID.randomUUID()}/revisions/${UUID.randomUUID()}/backtest")
+        } Then {
+            statusCode(403)
+        }
+    }
+
+    @Test
+    fun `another offering's revision is not found and an offering with nothing published has no baseline`() {
+        val (offeringId, _) = publishedOffering()
+        // One open draft per offering: the foreign draft is the one draftOnly created.
+        val (otherOffering, foreignDraft) = draftOnly(raisedJson)
+        Given {
+            contentType("application/json")
+            body(backtestBody())
         } When {
             post("/api/v2/offerings/$offeringId/revisions/$foreignDraft/backtest")
         } Then {
@@ -173,7 +266,7 @@ class RevisionBacktestContractTest {
         }
         Given {
             contentType("application/json")
-            body(request())
+            body(backtestBody())
         } When {
             post("/api/v2/offerings/$otherOffering/revisions/$foreignDraft/backtest")
         } Then {
@@ -187,7 +280,7 @@ class RevisionBacktestContractTest {
         val plain = createRevision(offeringId, behaviour = null)
         Given {
             contentType("application/json")
-            body(request())
+            body(backtestBody())
         } When {
             post("/api/v2/offerings/$offeringId/revisions/$plain/backtest")
         } Then {
@@ -201,7 +294,7 @@ class RevisionBacktestContractTest {
     fun `a read-only principal is forbidden`() {
         Given {
             contentType("application/json")
-            body(request())
+            body(backtestBody())
         } When {
             post("/api/v2/offerings/${UUID.randomUUID()}/revisions/${UUID.randomUUID()}/backtest")
         } Then {
@@ -214,7 +307,7 @@ class RevisionBacktestContractTest {
     fun `an anonymous caller is unauthorized`() {
         Given {
             contentType("application/json")
-            body(request())
+            body(backtestBody())
         } When {
             post("/api/v2/offerings/${UUID.randomUUID()}/revisions/${UUID.randomUUID()}/backtest")
         } Then {
@@ -225,6 +318,11 @@ class RevisionBacktestContractTest {
     /** An offering whose first revision carries the savings IR and is published through publish-ir. */
     private fun publishedOffering(): Pair<UUID, UUID> {
         val (offeringId, revisionId) = draftOnly(irJson)
+        publish(offeringId, revisionId)
+        return offeringId to revisionId
+    }
+
+    private fun publish(offeringId: UUID, revisionId: UUID) {
         setMaker(revisionId, "independent-ir-author")
         Given {
             contentType("application/json")
@@ -235,7 +333,6 @@ class RevisionBacktestContractTest {
         } Then {
             statusCode(200)
         }
-        return offeringId to revisionId
     }
 
     private fun draftOnly(behaviour: String): Pair<UUID, UUID> {
@@ -263,20 +360,22 @@ class RevisionBacktestContractTest {
         return offeringId to createRevision(offeringId, behaviour)
     }
 
-    private fun createRevision(offeringId: UUID, behaviour: String?): UUID = UUID.fromString(
-        Given {
-            contentType("application/json")
-            body(
-                """{"schemaRef":{"id":"org.openbank.banking.deposit","version":2},""" +
-                    """"name":{"en":"Savings backtest"},"attributes":$DEPOSIT_ATTRIBUTES""" +
-                    (behaviour?.let { ""","behaviour":$it""" } ?: "") + "}",
-            )
-        } When {
-            post("/api/v2/offerings/$offeringId/revisions")
-        } Then {
-            statusCode(201)
-        } Extract { jsonPath().getString("id") },
-    )
+    private fun createRevision(offeringId: UUID, behaviour: String?, effectiveFrom: String? = null): UUID =
+        UUID.fromString(
+            Given {
+                contentType("application/json")
+                body(
+                    """{"schemaRef":{"id":"org.openbank.banking.deposit","version":2},""" +
+                        """"name":{"en":"Savings backtest"},"attributes":$DEPOSIT_ATTRIBUTES""" +
+                        (behaviour?.let { ""","behaviour":$it""" } ?: "") +
+                        (effectiveFrom?.let { ""","effectiveFrom":"$it"""" } ?: "") + "}",
+                )
+            } When {
+                post("/api/v2/offerings/$offeringId/revisions")
+            } Then {
+                statusCode(201)
+            } Extract { jsonPath().getString("id") },
+        )
 
     private fun setMaker(revisionId: UUID, maker: String) {
         dataSource.connection.use { connection ->

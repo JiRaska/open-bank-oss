@@ -723,7 +723,8 @@ paths:
       summary: Backtest a revision against the published one over a recorded portfolio (ADR-0352 §11.4)
       description: >-
         Replays the caller's recorded portfolio under the baseline revision (A: `baselineRevisionId`,
-        or the offering's revision published now) and under this revision (B, normally the draft
+        or the offering's currently effective published revision: the highest-numbered published
+        revision whose effective interval contains now) and under this revision (B, normally the draft
         awaiting approval) through the pure product interpreter, and returns the canonical
         `openbank.product-behaviour-diff.v1` document (schema product-ir/behaviour-diff.v1.schema.json),
         byte-identical to `obp diff --behavioural` for the same inputs. Maker-side and read-only
@@ -731,7 +732,10 @@ paths:
         it sees is the portfolio in the request. A diff whose `valid` is false reports an
         interpreter defect and must be shown as an error, never as a result. Budget: portfolio
         <= 262144 characters, 1..1000 accounts, range <= 3660 days, accounts x days <= 200000,
-        <= 1000 steps per account.
+        <= 1000 steps per account. Each step is exactly {at, hook: prePosting, posting: {kind,
+        direction, amount}} with a strictly positive amount and a customer-movement kind (DEPOSIT,
+        WITHDRAWAL, CARD_PAYMENT, TRANSFER_OUT, TRANSFER_IN); unknown request members are refused.
+        At most two backtests run at once; beyond that the answer is 429 with Retry-After.
       operationId: backtestOfferingRevisionV2
       parameters:
         - { name: offeringId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -750,6 +754,10 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/CatalogNotFound' }
         '409': { $ref: '#/components/responses/CatalogConflict' }
+        '429':
+          description: Backtest capacity exhausted; retry after the Retry-After seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v2/offerings/{offeringId}/revisions/{revisionId}/approvals:
@@ -1554,7 +1562,7 @@ components:
         baselineRevisionId:
           type: string
           format: uuid
-          description: Revision A of the same offering; default is the revision published now.
+          description: Revision A of the same offering; default is the currently effective published revision.
         materialityThreshold:
           type: string
           pattern: '^[0-9]+(\.[0-9]+)?$'

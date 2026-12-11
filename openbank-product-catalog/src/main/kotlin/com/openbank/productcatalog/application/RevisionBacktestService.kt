@@ -6,13 +6,18 @@ package com.openbank.productcatalog.application
 
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
+import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.product.replay.DiffOptions
 import com.openbank.libs.product.replay.ProductBehaviourDiff
+import com.openbank.libs.product.replay.ReplayListener
 import com.openbank.libs.product.toolkit.RecordedPortfolio
 import com.openbank.productcatalog.domain.catalog.ProductRevision
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.Clock
@@ -31,9 +36,12 @@ data class BacktestCommand(
     val portfolioJson: String,
 )
 
+/** Every backtest permit is in use; the caller retries later (429 + Retry-After). */
+class BacktestBusyException : RuntimeException("backtest capacity exhausted")
+
 /**
  * The repricing backtest (ADR-0352 §11.4, phase 4): replays a recorded portfolio under the baseline
- * revision (A — by default the offering's revision published now) and under the candidate revision
+ * revision (A — by default the offering's published revision effective now) and under the candidate revision
  * (B — normally the draft awaiting approval) and returns the canonical `behaviour-diff.v1` tree, the
  * same bytes `obp diff --behavioural` prints for the same inputs.
  *
@@ -45,17 +53,31 @@ class RevisionBacktestService(private val catalog: GenericCatalogService, privat
 
     private val diff = ProductBehaviourDiff(ProductInterpreter(FinanceProductArithmetic))
 
+    /** At most [MAX_CONCURRENT] replays at once; a request beyond that is refused, never queued. */
+    private val permits = Semaphore(MAX_CONCURRENT)
+
+    /** Throws [BacktestBusyException] when every permit is in use. */
     suspend fun backtest(command: BacktestCommand): String {
         val candidate = revisionOf(command.offeringId, command.revisionId)
         val baseline = command.baselineRevisionId
             ?.let { revisionOf(command.offeringId, it) }
             ?: catalog.findPublished(command.offeringId, Instant.now(clock))
-        val irA = irOf(baseline)
-        val irB = irOf(candidate)
-        val parsed = RecordedPortfolio.parse(command.portfolioJson, command.from, command.to, LIMITS)
+        val irA = irOf(baseline, "baseline")
+        val irB = irOf(candidate, "candidate")
         val options = command.materialityThreshold?.let(::DiffOptions) ?: DiffOptions()
-        return withContext(Dispatchers.Default) {
-            diff.diff(irA, irB, parsed.portfolio, parsed.range, options).canonicalJson
+        if (!permits.tryAcquire()) throw BacktestBusyException()
+        try {
+            return withContext(Dispatchers.Default) {
+                // Parse and replay both run here, off the event loop: each is proportional to the input.
+                val parsed = RecordedPortfolio.parse(command.portfolioJson, command.from, command.to, LIMITS)
+                val job = coroutineContext.job
+                val checkpoint = object : ReplayListener {
+                    override fun onDayEnd(on: LocalDate) = job.ensureActive()
+                }
+                diff.diff(irA, irB, parsed.portfolio, parsed.range, options, checkpoint).canonicalJson
+            }
+        } finally {
+            permits.release()
         }
     }
 
@@ -68,14 +90,26 @@ class RevisionBacktestService(private val catalog: GenericCatalogService, privat
         return revision
     }
 
-    private fun irOf(revision: ProductRevision): ProductRevisionIr = catalog.parseBehaviour(revision.content)
-        ?: throw CatalogConflictException("revision ${revision.id} carries no product IR to replay")
+    /**
+     * A stored revision's IR was validated on write, so failing to parse it now is a catalog-side
+     * state problem (409), never a fault in the caller's request (400).
+     */
+    private fun irOf(revision: ProductRevision, role: String): ProductRevisionIr {
+        val ir = try {
+            catalog.parseBehaviour(revision.content)
+        } catch (e: ProductIrValidationException) {
+            throw CatalogConflictException("$role revision ${revision.id} carries IR that no longer parses", e)
+        }
+        return ir ?: throw CatalogConflictException("$role revision ${revision.id} carries no product IR to replay")
+    }
 
     companion object {
         /**
          * Request budget. Same order as the agent-side diff tool: ten years of days, and a total of
          * account-days that keeps one request to seconds of CPU on one core.
          */
+        const val MAX_CONCURRENT: Int = 2
+
         val LIMITS = RecordedPortfolio.Limits(
             maxAccounts = 1_000,
             maxRangeDays = 3_660,
