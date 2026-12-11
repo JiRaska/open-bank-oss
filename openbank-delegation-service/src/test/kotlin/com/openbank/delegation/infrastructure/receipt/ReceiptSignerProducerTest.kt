@@ -156,6 +156,30 @@ class ReceiptFormatSelectionTest {
     }
 
     @Test
+    fun `an unset v1-kms-key-id under v2 kms logs a WARN at boot, and a set one does not`() {
+        val logger = java.util.logging.Logger.getLogger(ReceiptSignerProducer::class.java.name)
+        val records = java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>()
+        val handler = object : java.util.logging.Handler() {
+            override fun publish(record: java.util.logging.LogRecord) {
+                records += record
+            }
+            override fun flush() = Unit
+            override fun close() = Unit
+        }
+        logger.addHandler(handler)
+        try {
+            v2(v1 = Optional.of("alias/v1"))
+            assertThat(records.filter { it.message.contains("v1-kms-key-id") }).isEmpty()
+            v2(v1 = none)
+            assertThat(records.filter { it.message.contains("v1-kms-key-id is not set") })
+                .singleElement()
+                .satisfies({ assertThat(it.level.intValue()).isEqualTo(java.util.logging.Level.WARNING.intValue()) })
+        } finally {
+            logger.removeHandler(handler)
+        }
+    }
+
+    @Test
     fun `the managed ML-DSA signer sends RAW ML_DSA_SHAKE_256, never EXTERNAL_MU`() {
         val requests = mutableListOf<software.amazon.awssdk.services.kms.model.SignRequest>()
         val client: KmsClient = mockk {
