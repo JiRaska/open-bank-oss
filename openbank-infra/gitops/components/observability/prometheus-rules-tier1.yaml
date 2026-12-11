@@ -30,7 +30,7 @@ spec:
           expr: |
             (
               count by (namespace, container) (
-                kube_pod_container_status_running{namespace=~"payments|fx|ledger|accounts|balances|sdd|interest|sca|consent|fraud|billing|sanctions|delegation|lending|campaign", container=~".+-service|sepa-payment|sepa-instant|domestic-payment|product-catalog"} == 1
+                kube_pod_container_status_running{namespace=~"payments|fx|ledger|accounts|balances|sdd|interest|sca|consent|fraud|billing|sanctions|delegation|lending|campaign", container=~".+-service|sepa-payment|sepa-instant|domestic-payment|product-catalog|clearing-simulator"} == 1
               )
               unless on (namespace, container)
               count by (namespace, container) (up{job="observability/openbank-services"})
