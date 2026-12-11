@@ -130,10 +130,10 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
   The shadow posts nothing and changes no legacy decision. Under the phase 3 switch
   (`decision-mode: ir`) the same verified copy DECIDES the charge, through the same loader and the
   same fee mapping; deny by default, every refusal (failed or disabled verification, catalog or
-  verifier outage, evaluation error, unknown input, or any on the manual endpoint) fails the
+  verifier outage, evaluation error, or any on the manual endpoint) fails the
   assessment unpersisted and is retried by the next run, so a forged or unverifiable revision can
-  never permanently withhold a fee; only a cause fixed by the signed revision itself (an unmapped
-  fee, a zero on a non-waivable fee) is a counted skip (`PRODUCT_IR_<reason>`). Nothing ever falls
+  never permanently withhold a fee; only a cause fixed by the pinned state (an unmapped fee, a
+  revision with no IR, an input the pin cannot supply, a zero on a non-waivable fee) is a counted skip (`PRODUCT_IR_<reason>`). Nothing ever falls
   back to the waiver engine, so such a revision cannot change an amount either. `ir` with verification `disabled` refuses to boot.
 - **Denial of service** — assessment is idempotent and bounded per cycle; a redrive replays to the
   same ledger journal rather than amplifying. **Availability (self-inflicted):** a transient DB blip

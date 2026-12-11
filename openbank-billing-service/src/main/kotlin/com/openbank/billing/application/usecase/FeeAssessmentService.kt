@@ -299,8 +299,14 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
     }
 }
 
-/** IR refusals decided by the signed revision's content alone: a rerun cannot change them. */
-internal val PERSISTENT_IR_REFUSALS: Set<String> = setOf("PRODUCT_IR_RULE_UNMAPPED")
+/**
+ * IR refusals fixed by the account's pinned state alone (the pin never changes): an unmapped fee, a pinned
+ * revision with no IR (product not migrated), an input the pinned assessment cannot supply. A rerun cannot
+ * change them, so they are persisted counted skips that do not hold day-close. Integrity, availability and
+ * evaluation failures are deliberately absent: they throw and are retried.
+ */
+internal val PERSISTENT_IR_REFUSALS: Set<String> =
+    setOf("PRODUCT_IR_RULE_UNMAPPED", "PRODUCT_IR_NO_IR", "PRODUCT_IR_INPUT_UNKNOWN")
 
 /** A refusal throws (unpersisted, retried) unless the revision itself fixes it and a schedule fired. */
 private fun mustRetry(ir: IrFeeOutcome.Refused, shadow: ProductShadowInput): Boolean =
