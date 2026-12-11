@@ -9,7 +9,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { CatalogV2Error } from '@/lib/product-catalog-v2'
 import {
   DECISION_EVIDENCE_FIELDS, PASSPORT_MODES, PASSPORT_STATES, filterProblems, getPassportGrant, isCountryCode,
-  isPackSetDigest, isUuid, listPassportGrants, proposePassportGrant, revokePassportGrant,
+  isPackSetDigest, isUuid, listPassportGrants, trimValues, proposePassportGrant, revokePassportGrant,
   type PassportGrant, type PassportGrantFilters, type PassportGrantMode, type PassportGrantState,
 } from '@/lib/passport-grants'
 
@@ -19,6 +19,12 @@ const STATE_TONE: Record<PassportGrantState, 'success' | 'warning' | 'danger' | 
 
 const failureKind = (error: unknown): UnavailableKind =>
   error instanceof CatalogV2Error ? error.kind : 'unreachable'
+
+/** A 400 carries the backend's validation reason; show it rather than the generic retry message. */
+const validationMessage = (error: unknown, prefix: string) => {
+  const reason = error instanceof Error ? error.message.trim() : ''
+  return reason ? `${prefix}: ${reason}` : `${prefix}.`
+}
 
 type Props = { canPropose: boolean; canRevoke: boolean }
 
@@ -179,21 +185,32 @@ export function PassportGrantDetail({ grantId, canRevoke, onClose, onChanged }: 
   grantId: string; canRevoke: boolean; onClose: () => void; onChanged: () => void
 }) {
   const { t, language } = useLanguage()
-  const [grant, setGrant] = useState<PassportGrant | null>(null)
+  const [loadedGrant, setGrant] = useState<PassportGrant | null>(null)
+  // Never show the previous grant's data under the newly selected grant id while it loads.
+  const grant = loadedGrant?.grantId === grantId ? loadedGrant : null
   const [unavailable, setUnavailable] = useState<{ kind: UnavailableKind } | null>(null)
   const [reason, setReason] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Same latest-request guard as the list: switching grants quickly must not let an older
+  // getPassportGrant response overwrite the grant now selected.
+  const latestRequest = useRef(0)
   const load = useCallback(async () => {
+    const request = ++latestRequest.current
+    const current = () => request === latestRequest.current
     try {
-      setGrant(await getPassportGrant(grantId))
+      const loaded = await getPassportGrant(grantId)
+      if (!current()) return
+      setGrant(loaded)
       setUnavailable(null)
     } catch (error) {
+      if (!current()) return
       setUnavailable({ kind: failureKind(error) })
     }
   }, [grantId])
   useEffect(() => { void load() }, [load])
+  useEffect(() => () => { latestRequest.current += 1 }, [])
 
   const revoke = async () => {
     setBusy(true)
@@ -205,7 +222,9 @@ export function PassportGrantDetail({ grantId, canRevoke, onClose, onChanged }: 
       onChanged()
     } catch (error) {
       const status = error instanceof CatalogV2Error ? error.status : 0
-      setMessage(status === 409
+      setMessage(status === 400
+        ? validationMessage(error, t('Odvolání bylo odmítnuto jako neplatné', 'The revocation was rejected as invalid'))
+        : status === 409
         ? t('Grant už nelze odvolat.', 'This grant can no longer be revoked.')
         : status === 403 || status === 401
           ? t('Odvolání vyžaduje roli vydavatele katalogu.', 'Revoking needs the catalogue publisher role.')
@@ -296,25 +315,29 @@ export function ProposeGrantDrawer({ onClose, onProposed }: { onClose: () => voi
   const [form, setForm] = useState(EMPTY_PROPOSAL)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const from = Date.parse(form.effectiveFrom)
-  const until = Date.parse(form.effectiveUntil)
-  const valid = isUuid(form.bankId) && isUuid(form.establishmentId) && isUuid(form.offeringId)
-    && isCountryCode(form.hostCountry) && isPackSetDigest(form.packSetDigest)
-    && form.channel.trim() && form.customerSegment.trim() && form.evidenceRef.trim()
+  // Validate and send the same trimmed values, so what was checked is what the backend receives.
+  const trimmed = trimValues(form)
+  const from = Date.parse(trimmed.effectiveFrom)
+  const until = Date.parse(trimmed.effectiveUntil)
+  const valid = isUuid(trimmed.bankId) && isUuid(trimmed.establishmentId) && isUuid(trimmed.offeringId)
+    && isCountryCode(trimmed.hostCountry) && isPackSetDigest(trimmed.packSetDigest)
+    && trimmed.channel !== '' && trimmed.customerSegment !== '' && trimmed.evidenceRef !== ''
     && Number.isFinite(from) && Number.isFinite(until) && until > from
 
   const submit = async () => {
     setBusy(true)
     try {
       const { grantId } = await proposePassportGrant({
-        ...form,
+        ...trimmed,
         effectiveFrom: new Date(from).toISOString(),
         effectiveUntil: new Date(until).toISOString(),
       })
       onProposed(grantId)
     } catch (error) {
       const status = error instanceof CatalogV2Error ? error.status : 0
-      setMessage(status === 403 || status === 401
+      setMessage(status === 400
+        ? validationMessage(error, t('Návrh byl odmítnut jako neplatný', 'The proposal was rejected as invalid'))
+        : status === 403 || status === 401
         ? t('Návrh vyžaduje roli autora katalogu.', 'Proposing needs the catalogue author role.')
         : t('Návrh se nepodařilo uložit, zkontrolujte údaje.', 'The proposal was not recorded, check the values.'))
     } finally {

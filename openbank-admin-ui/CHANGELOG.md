@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.39.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.39.0...admin-ui-v4.39.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **admin-ui:** passport grant review follow-ups ([#18586](https://github.com/JiRaska/open-bank-oss/issues/18586)) ([d0e1f24](https://github.com/JiRaska/open-bank-oss/commit/d0e1f24af6743b90287e0e685af1fd5d401356c7)), closes [#18116](https://github.com/JiRaska/open-bank-oss/issues/18116)
+
 ## [4.39.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.38.0...admin-ui-v4.39.0) (2026-12-11)
 
 
