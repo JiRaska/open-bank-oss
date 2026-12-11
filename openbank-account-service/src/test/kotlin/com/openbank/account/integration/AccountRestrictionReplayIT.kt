@@ -27,7 +27,7 @@ import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @QuarkusTest
-@QuarkusTestResource(AccountRestrictionReplayResource::class)
+@QuarkusTestResource(AccountRestrictionReplayResource::class, restrictToAnnotatedClass = true)
 class AccountRestrictionReplayIT {
     @Inject
     lateinit var projection: AccountRestrictionProjection

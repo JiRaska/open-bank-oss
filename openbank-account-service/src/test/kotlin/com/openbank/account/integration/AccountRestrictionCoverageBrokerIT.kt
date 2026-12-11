@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @QuarkusTest
-@QuarkusTestResource(AccountRestrictionBrokerResource::class)
+@QuarkusTestResource(AccountRestrictionBrokerResource::class, restrictToAnnotatedClass = true)
 class AccountRestrictionCoverageBrokerIT {
     @Inject
     lateinit var standingService: AccountRestrictionStandingService

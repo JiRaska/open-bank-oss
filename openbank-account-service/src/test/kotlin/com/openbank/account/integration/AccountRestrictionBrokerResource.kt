@@ -40,11 +40,20 @@ internal open class AccountRestrictionBrokerResource : QuarkusTestResourceLifecy
 
     protected open fun seed(bootstrap: String) = Unit
 
+    /**
+     * The module also carries a shared Postgres+Redpanda resource, and each started resource returns its
+     * own `kafka.bootstrap.servers`. Resources start in `order()` sequence and later maps win the merge, so
+     * this one starts after the shared one: otherwise the application may bind to a broker that never
+     * received the seeded snapshot (and to a consumer group that belongs to another resource).
+     */
+    override fun order(): Int = BROKER_RESOURCE_ORDER
+
     override fun stop() = delegate.stop()
 
     companion object {
         const val TOPIC = "openbank.restriction.snapshots"
         const val DLQ = "openbank.dlq.account.restriction-snapshots-in"
+        private const val BROKER_RESOURCE_ORDER = 100
 
         fun producer(bootstrap: String) = KafkaProducer<String, String>(
             Properties().apply {
