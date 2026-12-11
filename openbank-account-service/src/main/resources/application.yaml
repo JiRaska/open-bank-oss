@@ -131,7 +131,8 @@ quarkus:
     level: INFO
     console:
       format: '{"timestamp":"%d{yyyy-MM-dd HH:mm:ss.SSS}","level":"%p","logger":"%c{3.}","message":"%s","traceId":"%X{traceId}","spanId":"%X{spanId}"}%n'
-      json: true
+      json:
+        enabled: true
 
   otel:
     # Head sampling (#17923, ADR-0077): ratio from OTEL_TRACES_SAMPLER_ARG (gitops), 10% default.
@@ -288,7 +289,8 @@ mp:
     log:
       level: DEBUG
       console:
-        json: false
+        json:
+          enabled: false
         format: "%d{HH:mm:ss} %-5p [%c{2.}] %s%e%n"
     oidc:
       tls:

@@ -91,7 +91,7 @@ class PostgresRedisRedpandaTestResource : QuarkusTestResourceLifecycleManager {
             "quarkus.log.category.\"io.smallrye.reactive.messaging\".level" to "TRACE",
             "quarkus.log.category.\"io.vertx\".level" to "DEBUG",
             "quarkus.log.category.\"com.openbank.fraud\".level" to "TRACE",
-            "quarkus.log.console.json" to "false",
+            "quarkus.log.console.json.enabled" to "false",
         )
     }
 

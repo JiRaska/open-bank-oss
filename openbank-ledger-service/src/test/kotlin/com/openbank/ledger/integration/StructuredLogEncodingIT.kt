@@ -145,10 +145,11 @@ class StructuredLogEncodingIT {
 }
 
 /**
- * `quarkus.log.console.json=false` — the switch dev mode and the opt-out services use — must
- * still turn the encoder OFF now that the extension is present, leaving the readable text
+ * `quarkus.log.console.json.enabled=false` — the switch dev mode and the opt-out services use —
+ * must still turn the encoder OFF now that the extension is present, leaving the readable text
  * pattern. Without this the `%dev` override could stop meaning anything and nobody would see it
- * outside a developer's terminal.
+ * outside a developer's terminal. Quarkus 4 made `json` a group: the old scalar
+ * `quarkus.log.console.json=false` is silently ignored and leaves the encoder on.
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
@@ -156,7 +157,7 @@ class StructuredLogEncodingIT {
 class StructuredLogOptOutIT {
 
     class JsonOff : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf("quarkus.log.console.json" to "false")
+        override fun getConfigOverrides(): Map<String, String> = mapOf("quarkus.log.console.json.enabled" to "false")
     }
 
     @Test

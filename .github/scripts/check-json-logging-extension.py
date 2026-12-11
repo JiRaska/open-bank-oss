@@ -25,6 +25,14 @@ pairing instead:
         (in its own build file, through a version-catalog alias, or through a convention
          plugin under build-logic/ that it applies)
 
+THE DEAD QUARKUS 3 FORM
+-----------------------
+Quarkus 4 made `quarkus.log.console.json` a config GROUP; the switch is
+`quarkus.log.console.json.enabled`, which defaults to true. The Quarkus 3 scalar
+(`quarkus.log.console.json=false`, or YAML `json: false` directly under `console:`) is no longer
+read by anything and has no fallback, so an opt-out written that way silently leaves JSON on.
+Any main config file, application or library, that still sets the bare key is a finding.
+
 WHAT IT DOES NOT COVER
 ----------------------
 It reads build files, not a resolved classpath: a dependency that is declared and then excluded
@@ -136,6 +144,16 @@ def declares_extension(build_text: str, root: pathlib.Path, accessors: list[str]
     return False
 
 
+def dead_scalar_keys(module: pathlib.Path) -> list[str]:
+    """`file: key` for every bare `quarkus.log.console.json` (the Quarkus 3 scalar) in main config."""
+    hits: list[str] = []
+    for rel in RESOURCE_FILES:
+        path = module / rel
+        if path.is_file():
+            hits += [f"{rel}: {key}" for key, _ in config_keys(path) if key == JSON_KEY]
+    return hits
+
+
 def analyse(root: pathlib.Path) -> tuple[list[str], int]:
     """(findings, number of Quarkus application modules examined)."""
     builds = {p.parent.name: gatelib.read_text(p) for p in sorted(root.glob("*/build.gradle.kts"))}
@@ -155,6 +173,14 @@ def analyse(root: pathlib.Path) -> tuple[list[str], int]:
         return None
 
     findings: list[str] = []
+    for name in builds:
+        for hit in dead_scalar_keys(root / name):
+            findings.append(
+                f"::error file={name}/{hit.split(':', 1)[0]}::{name} sets the Quarkus 3 scalar "
+                f"`{JSON_KEY}` ({hit}). Quarkus 4 ignores it with no fallback, so JSON console "
+                f"logging stays on whatever it says. Write `{JSON_KEY}.enabled` instead "
+                "(YAML: `json:` with a nested `enabled:`)."
+            )
     applications = 0
     for name, text in builds.items():
         code = strip_comments(text)
@@ -187,7 +213,7 @@ def self_test() -> int:
     service = 'plugins {\n    id("openbank.quarkus-service")\n}\ndependencies {\n    implementation(project(":openbank-libs-runtime"))\n}\n'
     convention_with = 'plugins {\n    id("io.quarkus")\n}\ndependencies {\n    "implementation"("io.quarkus:quarkus-logging-json")\n}\n'
     convention_without = 'plugins {\n    id("io.quarkus")\n}\n// io.quarkus:quarkus-logging-json is mentioned only in this comment\n'
-    lib_config = "quarkus.log.console.json=true\n"
+    lib_config = "quarkus.log.console.json.enabled=true\n"
     failures: list[str] = []
 
     def case(label: str, files: dict[str, str], expect_flagged: list[str], expect_apps: int) -> None:
@@ -212,12 +238,12 @@ def self_test() -> int:
     }, ["openbank-a-service"], 1)
     case("own yaml request under a profile, extension absent", {
         "openbank-b-service/build.gradle.kts": 'plugins {\n    id("io.quarkus")\n}\n',
-        "openbank-b-service/src/main/resources/application.yaml": '"%prod":\n  quarkus:\n    log:\n      console:\n        json: true\n',
+        "openbank-b-service/src/main/resources/application.yaml": '"%prod":\n  quarkus:\n    log:\n      console:\n        json:\n          enabled: true\n',
     }, ["openbank-b-service"], 1)
     case("json true with a dev-profile json false is still a request", {
         "openbank-e-service/build.gradle.kts": 'plugins {\n    id("io.quarkus")\n}\n',
         "openbank-e-service/src/main/resources/application.yaml":
-            'quarkus:\n  log:\n    console:\n      json: true\n"%dev":\n  quarkus:\n    log:\n      console:\n        json: false\n',
+            'quarkus:\n  log:\n    console:\n      json:\n        enabled: true\n"%dev":\n  quarkus:\n    log:\n      console:\n        json:\n          enabled: false\n',
     }, ["openbank-e-service"], 1)
     case("sub-key configured, extension absent", {
         "openbank-c-service/build.gradle.kts": 'plugins {\n    id("io.quarkus")\n}\n',
@@ -256,8 +282,27 @@ def self_test() -> int:
     case("json false is not a request; a library is not a subject", {
         **lib,
         "openbank-d-service/build.gradle.kts": 'plugins {\n    id("io.quarkus")\n}\n',
-        "openbank-d-service/src/main/resources/application.yaml": "quarkus:\n  log:\n    console:\n      json: false\n",
+        "openbank-d-service/src/main/resources/application.yaml": "quarkus:\n  log:\n    console:\n      json:\n        enabled: false\n",
     }, [], 1)
+    # The dead Quarkus 3 scalar: flagged in YAML (any profile) and in properties, app or library,
+    # whatever its value and even where the extension is present.
+    case("dead scalar json false in yaml is flagged even with the extension", {
+        **lib,
+        "build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts": convention_with,
+        "openbank-f-service/build.gradle.kts": service,
+        "openbank-f-service/src/main/resources/application.yaml": "quarkus:\n  log:\n    console:\n      json: false\n",
+    }, ["openbank-f-service"], 1)
+    case("dead scalar under a dev profile is flagged", {
+        **lib,
+        "build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts": convention_with,
+        "openbank-g-service/build.gradle.kts": service,
+        "openbank-g-service/src/main/resources/application.yaml":
+            'quarkus:\n  log:\n    console:\n      json:\n        enabled: true\n"%dev":\n  quarkus:\n    log:\n      console:\n        json: false\n',
+    }, ["openbank-g-service"], 1)
+    case("dead scalar in a library properties file is flagged", {
+        "openbank-libs-runtime/build.gradle.kts": "plugins {\n    `java-library`\n}\n",
+        "openbank-libs-runtime/src/main/resources/META-INF/microprofile-config.properties": "%dev.quarkus.log.console.json=false\n",
+    }, ["openbank-libs-runtime"], 0)
     # A commented-out declaration is not a declaration.
     case("declaration only in a comment", {
         **lib,
@@ -269,8 +314,9 @@ def self_test() -> int:
         for failure in failures:
             print(f"self-test FAIL: {failure}")
         return 1
-    print("self-test OK: 11 cases — absent extensions flagged for declarative and imperative plugins; declarations accepted; "
-          "json=false and a comment-only declaration handled")
+    print("self-test OK: 14 cases — absent extensions flagged for declarative and imperative plugins; declarations accepted; "
+          "json.enabled=false and a comment-only declaration handled; the dead Quarkus 3 scalar flagged in yaml, "
+          "under a profile and in a library properties file")
     return 0
 
 
