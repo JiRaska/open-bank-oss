@@ -45,4 +45,9 @@ data class ProductShadowInput(
     val scheduledTrigger: String? = null,
     /** Unknown on historical inputs; never reconstructed from the later worker copy. */
     val expectedRevision: ShadowRevisionIdentity? = null,
+    /**
+     * The balance read failed at assessment time (an outage, not an absent record). Decision-path only:
+     * not persisted, because a committed shadow row exists only for an assessment that was decided.
+     */
+    val balanceUnavailable: Boolean = false,
 )

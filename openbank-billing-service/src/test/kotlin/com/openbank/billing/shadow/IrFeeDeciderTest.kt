@@ -99,6 +99,21 @@ class IrFeeDeciderTest {
     }
 
     @Test
+    fun `a no-IR answer is final only for the frozen identity, otherwise a retried verification failure`(): Unit =
+        runBlocking {
+            val input = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
+            // The catalog claims "no IR" without the pinned identity: the pin says IR exists, so never NO_IR.
+            assertThat(decider({ StoredRevisionIr(it, false, null, null, null) }).decide(input))
+                .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFICATION_FAILED", retry = true))
+            val other = ShadowFixtures.identity(input.productRevisionId).copy(revisionHash = "deadbeef")
+            assertThat(decider({ StoredRevisionIr(it, false, null, null, null, other) }).decide(input))
+                .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFICATION_FAILED", retry = true))
+            assertThat(
+                decider({ StoredRevisionIr(it, false, null, null, null, ShadowFixtures.identity(it)) }).decide(input),
+            ).isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_NO_IR"))
+        }
+
+    @Test
     fun `a manual post with no cadence cannot say which schedule fired and refuses`(): Unit = runBlocking {
         val manual = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
             .copy(scheduledCadence = null, scheduledTrigger = null)

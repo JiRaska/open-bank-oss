@@ -147,6 +147,11 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
             is IrFeeOutcome.Refused -> if (mustRetry(ir, shadow)) {
                 refuse(ir.reason)
             } else {
+                if (ir.reason == IR_FACT_UNSUPPORTED) {
+                    // Alertable on its own: the product reads a fact billing never supplies, so EVERY account
+                    // on it is withheld until a read port exists; corrected manually, never by a rerun.
+                    meters.counter("openbank.billing.assessment.ir_fact_unsupported").increment()
+                }
                 skipped(assessment.cycleId, assessment.accountId, assessment.currency, ir.reason)
             }
             is IrFeeOutcome.Decided -> irDecided(assessment, ir)
@@ -210,6 +215,7 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
         evaluationZone = clock.zone.id,
         openedAt = billing.openedAt,
         scheduledCadence = scheduledCadence,
+        balanceUnavailable = billing.balanceUnavailable,
     )
 
     private sealed interface Pin {
@@ -306,7 +312,7 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
  * evaluation failures are deliberately absent: they throw and are retried.
  */
 internal val PERSISTENT_IR_REFUSALS: Set<String> =
-    setOf("PRODUCT_IR_RULE_UNMAPPED", "PRODUCT_IR_NO_IR", "PRODUCT_IR_INPUT_UNKNOWN")
+    setOf("PRODUCT_IR_RULE_UNMAPPED", "PRODUCT_IR_NO_IR", "PRODUCT_IR_INPUT_UNKNOWN", IR_FACT_UNSUPPORTED)
 
 /** A refusal throws (unpersisted, retried) unless the revision itself fixes it and a schedule fired. */
 private fun mustRetry(ir: IrFeeOutcome.Refused, shadow: ProductShadowInput): Boolean =

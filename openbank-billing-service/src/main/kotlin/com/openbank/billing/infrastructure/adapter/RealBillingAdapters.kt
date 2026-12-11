@@ -44,9 +44,9 @@ class RestAccountContextPort(
     override suspend fun resolve(accountId: String, currency: String): AccountBilling? {
         val account = runCatching { accounts.getAccount(accountId).awaitSuspending() }.getOrNull()
             ?: return null
-        val balance = runCatching { balances.getBalance(accountId, currency).awaitSuspending() }.getOrNull()
+        val balance = readBalance(accountId, currency)
         val context = FeeContext(
-            balance = balance?.bookedAmount,
+            balance = balance.amount,
             monthlyTurnover = null,
             aggregatePocketBalance = null,
             segment = null,
@@ -56,7 +56,34 @@ class RestAccountContextPort(
             productId = account.productId,
             context = context,
             openedAt = account.openedAt?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() },
+            balanceUnavailable = balance.unavailable,
         )
+    }
+
+    private data class BalanceRead(val amount: java.math.BigDecimal?, val unavailable: Boolean)
+
+    /**
+     * A 404 is a genuinely absent balance record (a fact: the account holds no balance yet); any other
+     * failure is an outage and is flagged [BalanceRead.unavailable] so `decision-mode: ir` retries it
+     * instead of persisting a final skip. Cancellation is never swallowed.
+     *
+     * The absent record stays a PERSISTENT `INPUT_UNKNOWN` skip, deliberately not a retry: an account that
+     * was never funded may have no balance record for the whole cycle, so retrying would hold day-close
+     * indefinitely for a fact a rerun cannot produce. The skip is counted and corrected manually if needed.
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    private suspend fun readBalance(accountId: String, currency: String): BalanceRead = try {
+        BalanceRead(balances.getBalance(accountId, currency).awaitSuspending()?.bookedAmount, unavailable = false)
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (e: WebApplicationException) {
+        BalanceRead(null, unavailable = e.response?.status != NOT_FOUND)
+    } catch (e: Exception) {
+        BalanceRead(null, unavailable = true)
+    }
+
+    private companion object {
+        const val NOT_FOUND = 404
     }
 }
 

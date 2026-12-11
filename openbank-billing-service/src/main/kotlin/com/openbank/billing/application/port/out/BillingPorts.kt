@@ -28,6 +28,12 @@ data class AccountBilling(
      * publication just because billing happened to see it for the first time afterwards.
      */
     val openedAt: Instant? = null,
+    /**
+     * True when the balance READ FAILED (balance-service unreachable, 5xx, timeout), as opposed to the
+     * account genuinely having no balance record. `context.balance` is null in both cases; only this flag
+     * tells a transient outage (retry) from an absent fact (ADR-0352 §9 decision mode).
+     */
+    val balanceUnavailable: Boolean = false,
 )
 
 /**

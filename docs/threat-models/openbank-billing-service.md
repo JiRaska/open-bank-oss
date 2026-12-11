@@ -416,5 +416,13 @@ copy, the same OpenBao Transit `verify`-only role. The boot guard refuses `ir` w
 shadow keeps queueing the waiver engine's decision under `ir`, so divergence stays visible until the
 legacy path is deleted. **Rollout:** the default is unchanged (`shadow`); setting `ir` in an
 environment is a separate gitops change gated on a full cadence of zero divergence there (ADR-0352 §9).
+**Integrity of a final skip.** A persisted IR skip withholds a fee for the whole cycle, so its cause
+must be trustworthy. A catalog answer of "no IR" becomes `NO_IR` only when the copy carries the
+identity frozen with the assessment (whose irVersion and signed hash already imply IR exists);
+otherwise it is `VERIFICATION_FAILED` and retried, so a faulty or tampered catalog answer cannot
+permanently withhold fees. A balance-service outage is `BALANCE_UNAVAILABLE` and retried, never the
+persisted `INPUT_UNKNOWN`. Products reading monthly turnover, pocket balance or segment (no billing
+read port yet) are refused up front as `FACT_UNSUPPORTED`, counted separately for alerting; they must
+not run under `ir` until such a port exists, and their withheld fees are corrected manually.
 Rollback: set `decision-mode` back to `shadow`; no schema change.
 

@@ -5,6 +5,10 @@
 package com.openbank.billing.application.usecase
 
 import com.openbank.billing.domain.ProductShadowInput
+import com.openbank.libs.product.WaiveAttribute
+import com.openbank.libs.product.ir.Hook
+import com.openbank.libs.product.ir.Predicate
+import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.productrevision.shadow.ShadowNotComparable
 import org.jboss.logging.Logger
 import java.math.BigDecimal
@@ -48,8 +52,12 @@ fun interface ProductIrFeeDecision {
  * An IR-only fee (one the IR charges that the catalog terms do not list) refuses too: charging it would
  * need a fee name and an accounting class only the catalog terms carry.
  */
-class IrFeeDecider(private val resolver: VerifiedRevisionResolver, private val comparator: FeeShadowComparator) :
-    ProductIrFeeDecision {
+class IrFeeDecider(
+    private val resolver: VerifiedRevisionResolver,
+    private val comparator: FeeShadowComparator,
+    /** Facts billing has no read port for; a revision whose billing rules read one is refused up front. */
+    private val unsuppliedFacts: Set<WaiveAttribute> = BILLING_UNSUPPLIED_FACTS,
+) : ProductIrFeeDecision {
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun decide(input: ProductShadowInput): IrFeeOutcome {
@@ -66,6 +74,12 @@ class IrFeeDecider(private val resolver: VerifiedRevisionResolver, private val c
             is VerifiedRevisionResolver.Resolution.Refused -> return refused(resolved.reason, resolved.retry)
             is VerifiedRevisionResolver.Resolution.Loaded -> resolved.revision
         }
+        val unsupported = revision.billingFacts().intersect(unsuppliedFacts)
+        if (unsupported.isNotEmpty()) {
+            Logger.getLogger(IrFeeDecider::class.java)
+                .warnf("product %s reads facts billing never supplies %s; refused", revision.productCode, unsupported)
+            return IrFeeOutcome.Refused(IR_FACT_UNSUPPORTED)
+        }
         val results = try {
             comparator.compare(revision, input)
         } catch (e: CancellationException) {
@@ -80,7 +94,13 @@ class IrFeeDecider(private val resolver: VerifiedRevisionResolver, private val c
             when (r) {
                 is FeeShadowResult.Compared -> charges[r.feeId] = r.irCharged
                 is FeeShadowResult.Unmapped -> return refused(ShadowNotComparable.RULE_UNMAPPED)
-                is FeeShadowResult.UnknownInput -> return refused(ShadowNotComparable.INPUT_UNKNOWN)
+                // A failed balance READ is an outage, not an absent fact: retried, never a persisted skip.
+                // Conservative: any unknown input while the balance was unavailable is treated as the outage.
+                is FeeShadowResult.UnknownInput -> return if (input.balanceUnavailable) {
+                    IrFeeOutcome.Refused(IR_BALANCE_UNAVAILABLE, retry = true)
+                } else {
+                    refused(ShadowNotComparable.INPUT_UNKNOWN)
+                }
             }
         }
         return IrFeeOutcome.Decided(revision.productCode, charges)
@@ -88,6 +108,28 @@ class IrFeeDecider(private val resolver: VerifiedRevisionResolver, private val c
 
     private fun refused(reason: ShadowNotComparable, retry: Boolean = false) =
         IrFeeOutcome.Refused("PRODUCT_IR_${reason.name}", retry)
+}
+
+internal const val IR_FACT_UNSUPPORTED = "PRODUCT_IR_FACT_UNSUPPORTED"
+internal const val IR_BALANCE_UNAVAILABLE = "PRODUCT_IR_BALANCE_UNAVAILABLE"
+
+/** No read port supplies these to billing yet (RestAccountContextPort leaves them null for every account). */
+val BILLING_UNSUPPLIED_FACTS: Set<WaiveAttribute> =
+    setOf(WaiveAttribute.MONTHLY_TURNOVER, WaiveAttribute.AGGREGATE_POCKET_BALANCE, WaiveAttribute.SEGMENT)
+
+/** Every fact the billing-relevant parts of the IR can read: scheduled guards, fee waivers, interest bonus. */
+private fun ProductRevisionIr.billingFacts(): Set<WaiveAttribute> {
+    val predicates = hooks[Hook.SCHEDULED].orEmpty().mapNotNull { it.whenPredicate } +
+        fees.mapNotNull { it.waiver } + listOfNotNull(interest?.bonus?.predicate)
+    return predicates.flatMapTo(mutableSetOf()) { it.attributes() }
+}
+
+private fun Predicate.attributes(): List<WaiveAttribute> = when (this) {
+    is Predicate.Comparison -> listOf(attribute)
+    is Predicate.And -> operands.flatMap { it.attributes() }
+    is Predicate.Or -> operands.flatMap { it.attributes() }
+    is Predicate.Not -> operand.attributes()
+    else -> emptyList()
 }
 
 /** `decision-mode: ir` refused an assessment ([reason] = `PRODUCT_IR_<cause>`); thrown so nothing is persisted. */

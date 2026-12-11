@@ -62,6 +62,14 @@ class VerifiedRevisionResolver(
             return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
         } ?: return Resolution.Refused(ShadowNotComparable.REVISION_UNAVAILABLE, retry = true)
         if (!stored.hasIr) {
+            // A "no IR" answer is persisted as a FINAL skip, so it is trusted only when the copy carries the
+            // frozen identity. The captured pin itself names an irVersion and a signed hash, i.e. the
+            // assessment saw IR: an unidentified or mismatching no-IR copy (a catalog fault or a tampered
+            // answer) would permanently withhold fees, so it is a verification failure and is retried.
+            if (stored.identity != expected || stored.revisionId != expected.revisionId) {
+                log.warnf("product IR: catalog reports no IR for pinned revision %s; refused", expected.revisionId)
+                return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED, retry = true)
+            }
             copies.store(stored)
             return Resolution.Refused(ShadowNotComparable.NO_IR)
         }
