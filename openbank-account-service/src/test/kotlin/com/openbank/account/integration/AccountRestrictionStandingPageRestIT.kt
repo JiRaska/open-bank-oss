@@ -123,16 +123,7 @@ class AccountRestrictionStandingPageRestIT {
     @TestSecurity(user = OPERATOR, roles = [Roles.OPERATOR])
     fun `mixed page preserves per-account standing and cursor pagination`() {
         val opened = listOf(openAccount(), openAccount(), openAccount(), openAccount())
-        val orderedIds = given()
-            .accept(ContentType.JSON)
-            .queryParam("partyId", partyId)
-            .queryParam("limit", 4)
-            .get("/api/v1/accounts")
-            .then()
-            .statusCode(200)
-            .extract()
-            .jsonPath()
-            .getList<String>("data.id")
+        val orderedIds = readPartyPage(limit = 4).getList<String>("data.id")
         val openedById = opened.associateBy { it.id.toString() }
         val restricted = openedById.getValue(orderedIds[0])
         val unrestricted = openedById.getValue(orderedIds[1])
@@ -154,15 +145,7 @@ class AccountRestrictionStandingPageRestIT {
                 .`when`(projection).findForAccounts(secondBatch)
         }
 
-        val firstPage = given()
-            .accept(ContentType.JSON)
-            .queryParam("partyId", partyId)
-            .queryParam("limit", 3)
-            .get("/api/v1/accounts")
-            .then()
-            .statusCode(200)
-            .extract()
-            .jsonPath()
+        val firstPage = readPartyPage(limit = 3)
         val standings = firstPage.getMap<String, Map<String, Any?>>(
             "data.collectEntries { [(it.id): it.standing] }",
         )
@@ -176,16 +159,7 @@ class AccountRestrictionStandingPageRestIT {
         val cursor = firstPage.getString("pagination.nextCursor")
         assertThat(cursor).isNotBlank()
 
-        val secondPage = given()
-            .accept(ContentType.JSON)
-            .queryParam("partyId", partyId)
-            .queryParam("limit", 3)
-            .queryParam("cursor", cursor)
-            .get("/api/v1/accounts")
-            .then()
-            .statusCode(200)
-            .extract()
-            .jsonPath()
+        val secondPage = readPartyPage(limit = 3, cursor = cursor)
 
         assertThat(secondPage.getList<String>("data.id")).containsExactly(secondPageAccount.id.toString())
         assertThat(secondPage.getBoolean("pagination.hasNextPage")).isFalse()
@@ -198,6 +172,18 @@ class AccountRestrictionStandingPageRestIT {
             Mockito.verifyNoMoreInteractions(projection)
         }
     }
+
+    private fun readPartyPage(limit: Int, cursor: String? = null): io.restassured.path.json.JsonPath = given()
+        .accept(ContentType.JSON)
+        .queryParam("partyId", partyId)
+        .queryParam("limit", limit)
+        .apply { cursor?.let { queryParam("cursor", it) } }
+        .get("/api/v1/accounts")
+        .then()
+        .statusCode(200)
+        .header("Cache-Control", "no-store")
+        .extract()
+        .jsonPath()
 
     private fun stubProjection(accountId: UUID, restrictions: List<AccountRestriction>): Unit = runBlocking {
         Mockito.doAnswer { invocation ->

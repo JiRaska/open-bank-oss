@@ -85,7 +85,8 @@ workloads directly, or execute a V22/application rollback as a substitute.
    their next task, so their compatibility is required too. Do not send invented
    wake-up signals: PaymentWorkflow has no such signal handler.
 5. Update API replicas with `OPENBANK_TRANSACTION_WORKER_ENABLED=false` before
-   introducing the SDK 1.40 API image. Their outbox dispatcher remains enabled.
+   introducing the SDK 1.40 API image. Their outbox dispatcher remains enabled only when
+   no separately deployed cutover pause applies; during that pause it remains `false`.
    HTTP rollout percentages are independent from Temporal routing percentages.
 6. Keep the legacy worker until all relevant executions have migrated or completed
    and server-side task/poller evidence confirms it is no longer required.
@@ -156,8 +157,11 @@ outputs in #13888; none has been performed by the manifest change.
    ```
 
    Verify candidate API pods have `OPENBANK_TRANSACTION_WORKER_ENABLED=false`, Temporal
-   client enablement remains true and `OPENBANK_OUTBOX_DISPATCH_ENABLED=true`. HTTP
-   canary percentages never substitute for Temporal routing percentages.
+   client enablement remains true and exactly one effective `OPENBANK_OUTBOX_DISPATCH_ENABLED=false`.
+   While the separate cutover pause applies, transactional writers continue to accumulate
+   outbox rows without dispatching them. Only the separate re-enable PR may restore dispatch
+   after outbox-v2 is deployed and no v1 API pod remains. HTTP canary percentages never
+   substitute for Temporal routing percentages.
 6. Keep both worker Deployments and images. For each candidate version, require
    server-side `Drained` status from `worker deployment describe-version`, no remaining
    pinned executions and no pending activities before retirement. For the unversioned

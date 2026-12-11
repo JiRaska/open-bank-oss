@@ -82,7 +82,8 @@ class AccountRestrictionBarrierObservabilityTest {
         return AccountRestrictionBarrierObservability(store, registry, domainMetrics).also { it.register() }
     }
 
-    private fun metricValue(): Double = registry.get(AccountRestrictionBarrierObservability.BARRIER_METRIC).gauge().value()
+    private fun metricValue(): Double =
+        registry.get(AccountRestrictionBarrierObservability.BARRIER_METRIC).gauge().value()
 
     private class StoreUnavailable : RuntimeException()
 }

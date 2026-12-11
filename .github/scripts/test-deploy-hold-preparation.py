@@ -5,6 +5,7 @@
 import copy
 import importlib.util
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -148,9 +149,8 @@ class DeployHoldPreparationTest(unittest.TestCase):
 
 
 class RendererPreparationContractTest(unittest.TestCase):
-    def test_rendered_workers_exactly_match_preparation_images_without_api_change(self):
-        rules = yaml.safe_load((ROOT / "openbank-libs/governance/rules.yaml").read_text())
-        preparation = rules["deploy_holds"]["services"][SERVICE]["worker_preparation"]
+    def test_rendered_workers_exactly_match_retained_images_without_api_change(self):
+        retained_images = [f"{REGISTRY}@sha256:{LEGACY}", f"{REGISTRY}@sha256:{CANDIDATE}"]
         renderer = load_script(
             "retained_worker_renderer",
             ROOT / "openbank-transaction-service/deploy/render-retained-worker.py",
@@ -161,7 +161,7 @@ class RendererPreparationContractTest(unittest.TestCase):
                        and d.get("metadata", {}).get("name") == "transaction-service")
         original = copy.deepcopy(rollout)
         rendered = []
-        for image in preparation["images"]:
+        for image in retained_images:
             rendered.extend(renderer.render(rollout, image, legacy=image.endswith(LEGACY)))
         actual = [
             container["image"]
@@ -169,7 +169,7 @@ class RendererPreparationContractTest(unittest.TestCase):
             for container in resource["spec"]["template"]["spec"]["containers"]
             if container["name"] == "transaction-service"
         ]
-        self.assertEqual(actual, preparation["images"])
+        self.assertEqual(actual, retained_images)
         self.assertEqual(rollout, original)
         self.assertEqual(
             {resource["kind"] for resource in rendered},
@@ -177,18 +177,36 @@ class RendererPreparationContractTest(unittest.TestCase):
         )
 
 
-class OriginalApiBootContractTest(unittest.TestCase):
-    def test_legacy_api_does_not_validate_newer_backward_compatible_schema(self):
+class CandidateApiBootContractTest(unittest.TestCase):
+    image_pattern = re.compile(rf"^{re.escape(REGISTRY)}:sandbox-[0-9a-f]{{8}}@sha256:[0-9a-f]{{64}}$")
+
+    def assert_boot_contract(self, container):
+        # Auto-deploy advances the API pin independently of the retained worker images.
+        self.assertRegex(container["image"], self.image_pattern)
+        flyway = [entry for entry in container.get("env", [])
+                  if entry.get("name") == "QUARKUS_FLYWAY_MIGRATE_AT_START"]
+        self.assertEqual(flyway, [])
+
+    def test_compatible_v1_api_owns_the_current_migration_history(self):
         payments = ROOT / "openbank-infra/gitops/components/payments/payments-services.yaml"
         documents = list(yaml.safe_load_all(payments.read_text()))
         rollout = next(d for d in documents if d and d.get("kind") == "Rollout"
                        and d.get("metadata", {}).get("name") == "transaction-service")
         container = next(c for c in rollout["spec"]["template"]["spec"]["containers"]
                          if c["name"] == "transaction-service")
-        self.assertIn(":sandbox-9e765663", container["image"])
-        flyway = [entry for entry in container.get("env", [])
-                  if entry.get("name") == "QUARKUS_FLYWAY_MIGRATE_AT_START"]
-        self.assertEqual(flyway, [{"name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "false"}])
+        self.assert_boot_contract(container)
+
+    def test_successor_image_keeps_the_boot_contract_and_invalid_states_fail(self):
+        digest = "2c5377a08735e1bf56c0020e2365c1dc7baa7129eedc8f7e239eba35b7625263"
+        valid = {"image": f"{REGISTRY}:sandbox-35e54f32@sha256:{digest}", "env": []}
+        self.assert_boot_contract(valid)
+        for image in (f"{REGISTRY}:sandbox-35e54f32", f"{REGISTRY}@sha256:{digest}"):
+            with self.subTest(image=image), self.assertRaises(AssertionError):
+                self.assert_boot_contract({**valid, "image": image})
+        with self.assertRaises(AssertionError):
+            self.assert_boot_contract({**valid, "env": [{
+                "name": "QUARKUS_FLYWAY_MIGRATE_AT_START", "value": "false",
+            }]})
 
 
 if __name__ == "__main__":

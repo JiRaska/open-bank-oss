@@ -26,8 +26,8 @@ import com.openbank.account.domain.event.AccountCreatedEvent
 import com.openbank.account.domain.model.Account
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.AccountType
-import com.openbank.account.domain.model.restriction.AccountRestriction
 import com.openbank.account.domain.model.DelegatedAccessGrant
+import com.openbank.account.domain.model.restriction.AccountRestriction
 import com.openbank.libs.domain.account.Iban
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource

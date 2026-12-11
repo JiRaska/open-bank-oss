@@ -85,8 +85,8 @@ class PanacheAccountRestrictionProjection : AccountRestrictionProjection {
             when (val scope = restriction.restriction.identity.scope) {
                 is RestrictionScope.Account -> grouped[scope.accountId]?.add(restriction)
                 is RestrictionScope.Pocket -> grouped[scope.accountId]?.add(restriction)
-                is RestrictionScope.Party -> accounts.forEach { (accountId, partyId) ->
-                    if (partyId == scope.partyId) grouped.getValue(accountId).add(restriction)
+                is RestrictionScope.Party -> accounts.filter { it.second == scope.partyId }.forEach {
+                    grouped.getValue(it.first).add(restriction)
                 }
             }
         }

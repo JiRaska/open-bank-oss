@@ -1,7 +1,8 @@
 ---
 date: 2026-12-10
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#18533 — dual ML-DSA signers (receipts, audit anchors, CountShadowEpoch, IR revisions) not yet emitting; the inventory gate enforces their pending-dual status"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -38,7 +39,8 @@ Measured on `origin/main` (2026-12-10):
 
 - Every service builds with `jvmToolchain(25)` and runs on `eclipse-temurin:25`. JDK 24 added
   ML-DSA to the default provider (JEP 497): signing and verifying in-process need no dependency.
-- Sixteen `src/main` files create or verify signatures. By who controls the algorithm:
+- The derived inventory has 38 `code-signer` rows for 38 distinct Kotlin/Java files: 35 under
+  `openbank-*/src/main` and three in the Keycloak extension. By who controls the algorithm:
   - **Bank format, bank signer**: delegation-service receipts (ADR-0401; delegation-service is a
     money-path service with a threat model) and `openbank-libs-fincrime` `CountShadowEpoch`
     (Ed25519 evidence from a trusted publisher, verified in-house), and audit-service's
@@ -48,10 +50,12 @@ Measured on `origin/main` (2026-12-10):
   - **Fixed by a counterparty or standard**: Mastercard OAuth signing (scheme), APNs (Apple),
     PAdES seal and PSD2 QSeal (eIDAS qualified certificates), mdoc (ISO 18013-5), SCA device
     assertions and staff/customer passkeys (WebAuthn authenticators), AP2 (protocol), agent
-    SVIDs (SPIFFE), DPoP proofs and the hosted-bank client assertions in
-    `HostedBankTransitProof` (verified by the vendor's authorization server; keys in OpenBao
-    Transit), QRlessPay descriptors (ADR-0095; signed by keys on customer phones).
+    SVIDs (SPIFFE), DPoP proofs from external clients, QRlessPay descriptors (ADR-0095; signed by keys on customer phones).
   - **Token issuance**: Keycloak 26.6.3 to 26.8.2 in this tree. None signs tokens with ML-DSA.
+    `HostedBankCustody` verifies customer-realm tokens and waits for the bank-owned issuer under D7.
+    The hosted-bank client assertions and DPoP proofs in `HostedBankTransitProof` are short-lived
+    authentication material to the bank's own Keycloak (signed via OpenBao Transit ES256), so they
+    wait for Keycloak and Transit ML-DSA under D7 as well.
 - The receipt verifier is **Python standard library only, by design** (its own docstring: "a
   customer, a proposing client or a dispute handler runs on their own machine"). The standard
   library has no ML-DSA. It is held to its rejection paths by the enforced gate
