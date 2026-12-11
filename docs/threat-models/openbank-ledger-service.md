@@ -1157,3 +1157,8 @@ flag and revision, request a permit for a posting that still has to pass the rev
 amount checks and be posted by a journal writer, and revoke unconsumed permits (a denial of a
 pending debit, recorded as a tombstone). It grants no posting, reversal or restriction change.
 Rotation is the Keycloak secret plus its KV entry; no other client depends on it.
+
+**Residual risk (four-eyes).** `ledger.restriction.revoke` matches the money-path four-eyes verb
+list, so OPA flags it `four_eyes_required` for this caller too. Ledger runs four-eyes in advisory
+mode today; before `AUTHZ_FOUR_EYES_ENFORCE` is switched on for ledger, this identity needs a
+`four_eyes.exemptions` entry, or Balance's revocations would park pending a human approver.
