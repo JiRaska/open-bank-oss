@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: dispute-service
     app.kubernetes.io/part-of: dispute
   annotations:
-    openbank.tech/policy-checksum: "75869e6e95ca097d"
+    openbank.tech/policy-checksum: "10ff5560d4b9018f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1496,6 +1496,7 @@ data:
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
+      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -1817,6 +1818,21 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: redteam-router
+      enabled: true
+      data_scope: {}
+      tools:
+        allow:
+        - read.logs
+        - read.governance
+        - query.observability.readonly
+        - propose.security.finding
+        - draft.ticket
+        deny:
+        - gh.pr.merge
+        - gh.pr.approve
+        - gh.pr.open
+        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}

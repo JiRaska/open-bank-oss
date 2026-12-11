@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fx-service
     app.kubernetes.io/part-of: fx
   annotations:
-    openbank.tech/policy-checksum: "a6127ff8374e1cd6"
+    openbank.tech/policy-checksum: "46c33fb4a934e183"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1435,6 +1435,7 @@ data:
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
+      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -1756,6 +1757,21 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: redteam-router
+      enabled: true
+      data_scope: {}
+      tools:
+        allow:
+        - read.logs
+        - read.governance
+        - query.observability.readonly
+        - propose.security.finding
+        - draft.ticket
+        deny:
+        - gh.pr.merge
+        - gh.pr.approve
+        - gh.pr.open
+        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}

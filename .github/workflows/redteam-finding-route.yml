@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Red-team finding router (ADR-0404). The executable half of the git-native hand-off: it takes
+# an ACCEPTED security-finding (dispatched by the agent plane once a human disposes it on the
+# HITL inbox, ADR-0031/0227) and routes it, reading the single contract in
+# openbank-libs/governance/rules.yaml: redteam_finding_routing.
+#
+# The split is FAIL-CLOSED and this repo is PUBLIC: a MITIGATED-class finding becomes a labelled
+# public issue; anything else — exploitable, or unclassified — goes to a PRIVATE Security
+# Advisory (ADR-0278 / CRA Art. 14) and NEVER a public issue. If the advisory cannot be created
+# with the available token, the job fails closed: it opens nothing public and tells the
+# maintainer to file the advisory by hand. check-redteam-finding-routing.py pins the same
+# invariant statically so this workflow can never be edited into leaking.
+#
+# SECURITY: the finding is ATTACKER-INFLUENCED input (repository_dispatch client_payload). Its
+# free-text fields (id, title) never reach GITHUB_OUTPUT or a shell interpolation — the classify
+# step writes a normalised JSON file and each routing step loads those fields into env vars with
+# Python, so only quoted env expansion ("$TITLE") ever reaches a run: command. Only the channel
+# decision and severity, enums, flow through step outputs.
+name: Red-team finding route
+
+on:
+  workflow_dispatch:
+    inputs:
+      finding:
+        description: "Accepted security-finding as JSON (id, title, severity, exposure, reproducing_test)"
+        required: true
+        type: string
+  repository_dispatch:
+    types: [redteam-finding]
+
+permissions:
+  contents: read
+  issues: write
+  security-events: write
+
+concurrency:
+  group: redteam-finding-route-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Classify (fail-closed) against the rules.yaml contract
+        id: classify
+        env:
+          FINDING_INPUT: ${{ inputs.finding }}
+          FINDING_DISPATCH: ${{ toJSON(github.event.client_payload) }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          import yaml
+          contract = yaml.safe_load(open("openbank-libs/governance/rules.yaml"))["redteam_finding_routing"]
+          raw = os.environ.get("FINDING_INPUT") or os.environ.get("FINDING_DISPATCH") or "{}"
+          finding = json.loads(raw) if raw.strip() not in ("", "null") else {}
+          expo = (contract.get("exposure_channel") or {})
+          channel = expo.get(finding.get("exposure"), contract["default_channel"])
+          # Fail-closed guard, independent of the map: an exploitable finding may never reach public.
+          if finding.get("exposure") != "mitigated" and channel == contract["public_channel"]:
+              channel = contract["private_channel"]
+          sev = str(finding.get("severity", "")).lower()
+          if sev not in ("critical", "high", "medium", "low"):
+              sev = "medium"
+          # Normalise untrusted free-text (id, title) to a FILE, never an output (newline injection).
+          with open("finding.norm.json", "w") as fh:
+              json.dump({"id": str(finding.get("id", "UNKNOWN")),
+                         "title": str(finding.get("title", "(no title)"))}, fh)
+          # Outputs: enums only.
+          print(f"channel={channel}")
+          print(f"severity={sev}")
+          print(f"public_channel={contract['public_channel']}")
+          print(f"private_channel={contract['private_channel']}")
+          PY
+
+      - name: Route to a PUBLIC issue (mitigated class only)
+        if: steps.classify.outputs.channel == steps.classify.outputs.public_channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEV: ${{ steps.classify.outputs.severity }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          FID="$(python3 -c 'import json;print(json.load(open("finding.norm.json"))["id"])')"
+          TITLE="$(python3 -c 'import json;print(json.load(open("finding.norm.json"))["title"])')"
+          labels="security,severity:${SEV}"
+          body="Red-team finding ${FID} (mitigated class, ADR-0404). Routed git-native from the HITL inbox. Closure requires a reproducing regression test red->green and deploy-proof (ADR-0386/0235/0398)."
+          gh issue create --repo "$REPO" \
+            --title "security: ${TITLE} (${FID})" \
+            --label "$labels" \
+            --body "$body"
+
+      - name: Route to a PRIVATE advisory (exploitable / unclassified) — fail-closed
+        if: steps.classify.outputs.channel == steps.classify.outputs.private_channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEV: ${{ steps.classify.outputs.severity }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          FID="$(python3 -c 'import json;print(json.load(open("finding.norm.json"))["id"])')"
+          TITLE="$(python3 -c 'import json;print(json.load(open("finding.norm.json"))["title"])')"
+          # Attempt a DRAFT private security advisory. If the token cannot create one, open
+          # NOTHING public — print the payload to the job summary for the maintainer to file.
+          if gh api -X POST "repos/${REPO}/security-advisories" \
+               -f summary="${TITLE} (${FID})" \
+               -f description="Exploitable-class red-team finding ${FID} (ADR-0404), routed privately per the fail-closed contract. Do not disclose publicly until mitigated and deployed." \
+               -f severity="$SEV" >/dev/null 2>&1; then
+            echo "Created a draft private Security Advisory for ${FID}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Red-team finding ${FID} needs a PRIVATE advisory (fail-closed)"
+              echo "The router could not create the advisory with this token, so it opened nothing public."
+              echo "File a private Security Advisory by hand: Security tab -> Advisories -> New draft."
+              echo "- Severity: ${SEV}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::advisory not created automatically; see job summary (no public issue opened — fail-closed)"
+          fi

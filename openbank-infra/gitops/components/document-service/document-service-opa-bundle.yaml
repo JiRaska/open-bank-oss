@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: document-service
     app.kubernetes.io/part-of: documents
   annotations:
-    openbank.tech/policy-checksum: "1d96acc4bc54841c"
+    openbank.tech/policy-checksum: "81e4d60fbf94073b"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2226,6 +2226,7 @@ data:
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
+      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -2547,6 +2548,21 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: redteam-router
+      enabled: true
+      data_scope: {}
+      tools:
+        allow:
+        - read.logs
+        - read.governance
+        - query.observability.readonly
+        - propose.security.finding
+        - draft.ticket
+        deny:
+        - gh.pr.merge
+        - gh.pr.approve
+        - gh.pr.open
+        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}

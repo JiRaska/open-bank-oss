@@ -408,7 +408,7 @@ is whether the decision stands, **Delivery** is whether it was built.
 | [0401](0401-signed-approval-receipts-for-customer-mcp-payment-proposals.md) | Signed approval receipts for customer MCP payment proposals | Proposed | Partial | payments,audit,crypto-keys,ai-agents | — |
 | [0402](0402-trusted-payment-contacts-one-sca-bound-payee-directory-for-retail-and-business-serving-ordinary-payments-and-mcp-mandates.md) | Trusted payment contacts: one SCA-bound payee directory for retail and business, serving ordinary payments and MCP mandates | Proposed | Planned | payments,sca,fraud,customer-edge | — |
 | [0403](0403-ml-dsa-post-quantum-signatures-for-bank-owned-signing.md) | ML-DSA post-quantum signatures for bank-owned signing | Accepted | Partial | security,crypto-keys,payments,compliance | — |
-| [0404](0404-red-team-finding-routing-git-native-triage-disposition-and-handoff.md) | Red-team finding routing: git-native triage, disposition and handoff | Proposed | Planned | security,security-ops,ai-agents,ci | — |
+| [0404](0404-red-team-finding-routing-git-native-triage-disposition-and-handoff.md) | Red-team finding routing: git-native triage, disposition and handoff | Proposed | Partial | security,security-ops,ai-agents,ci | — |
 
 ## By tag
 

@@ -1,11 +1,12 @@
 ---
 date: 2026-12-11
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
+followup: "none — the enforced gate (redteam-finding-routing), producer charter and router workflow ship with this ADR; the agent-service security-finding emitter and live advisory creation remain, gated on deploy"
 tags: [security, security-ops, ai-agents, ci]
 summary: "Amends ADR-0386. A red-team finding rides the existing HITL inbox, not a new admin-UI store; on accept it routes git-native — public issue if mitigated, private advisory if exploitable — closable only on a reproducing test passing live."
 ---
@@ -147,7 +148,10 @@ asserts, in both directions:
 Falsification command (what an auditor runs instead of trusting the status): list open
 `security`-labelled issues and confirm each high/critical one carries a mitigation-shipped
 marker; and confirm the gate id is `mode: enforced` with a `target_enforce_date` (ADR-0144).
-Until the gate ships, `delivery-status` stays `planned` and this is the build tail.
+The gate ships with this ADR (`mode: enforced`), so `delivery-status` is `partial`: the
+fail-closed contract, the producer charter and the router workflow are in the tree and gated;
+the agent-service `security-finding` emitter and live advisory creation are the build tail,
+gated on deploy.
 
 ## Compliance impact
 

@@ -6140,3 +6140,26 @@ signing_algorithm_exceptions:
       reason: "Signs IR revisions only through HmacIrSigner (HMAC-SHA256, offline test secret); it never calls the OpenBao Transit signer, so there is no asymmetric signature to dual-sign."
       owner: platform-security
       issue: "#18533"
+
+# ---------------------------------------------------------------------------------------------
+# Red-team finding routing (ADR-0404). Single source read by BOTH the router workflow
+# (.github/workflows/redteam-finding-route.yml) and check-redteam-finding-routing.py. A
+# red-team finding is a proposal (kind `security-finding`) on the HITL inbox (ADR-0031/0227),
+# never a bespoke admin-UI store; on accept it is routed git-native. This repo is PUBLIC, so the
+# split is FAIL-CLOSED: anything not explicitly a mitigated class goes to a private advisory.
+redteam_finding_routing:
+  finding_kind: security-finding
+  producer_charter: redteam-router          # agents.yaml id; least-privilege, propose-only
+  public_channel: public_issue              # a labelled GitHub issue (ADR-0052)
+  private_channel: private_advisory         # a private GitHub Security Advisory (ADR-0278, CRA Art.14)
+  default_channel: private_advisory         # fail-closed: unclassified -> private
+  exposure_channel:
+    mitigated: public_issue                 # the ONLY exposure allowed to reach the public channel
+    exploitable: private_advisory
+  public_issue:
+    template: bug_report                    # .github/ISSUE_TEMPLATE
+    labels: [security]                      # + severity:<sev> at route time; labels-as-code
+  closure_requires:
+    reproducing_test: true                  # no close without a red->green adversarial test (ADR-0386/0235)
+    deploy_proof: true                      # live re-probe flips (ADR-0398 rollout-lag / ADR-0236 drift)
+  router_workflow: .github/workflows/redteam-finding-route.yml

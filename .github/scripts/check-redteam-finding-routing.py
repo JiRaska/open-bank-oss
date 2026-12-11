@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+"""Red-team finding routing is fail-closed and git-native (ADR-0404).
+
+WHY. ADR-0404 routes a red-team finding git-native: on accept it becomes a public GitHub
+issue when it is a MITIGATED/robustness class, and a PRIVATE Security Advisory when it is
+EXPLOITABLE. This repository is public, so the one thing that must never happen is an
+exploitable finding being filed as a public issue. That split cannot be left to prose — a
+comment is not a control. This gate pins the invariant to the declared contract and the
+executable router, over the repository tree, so a config change that would route an
+exploitable finding to a public channel fails the build instead of leaking at runtime.
+
+WHAT it checks, statically, over the tree (findings themselves are runtime artifacts and are
+NOT in the tree — the gate verifies the ROUTING CONTRACT and its wiring, not live findings):
+
+  1. rules.yaml `redteam_finding_routing` is well-formed and FAIL-CLOSED:
+       - default_channel resolves to the private channel;
+       - exposure_channel.exploitable resolves to the private channel;
+       - the only exposure allowed to map to the public channel is `mitigated`.
+  2. Every committed fixture under .github/fixtures/redteam-findings/ classifies without
+     sending an exploitable finding to the public channel (a reproducing corpus for the router).
+  3. The producer charter named in the contract exists in agents.yaml and is least-privilege:
+     it denies gh.pr.merge, allows no `money.*`, and every output requires a human proposal.
+  4. The router workflow file the contract names exists.
+  5. Closure requires a reproducing regression test (ADR-0386/0235); the contract says so.
+
+Usage:  check-redteam-finding-routing.py [--root .]
+        check-redteam-finding-routing.py --self-test   # falsifies the checker itself
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover
+    print("::error::PyYAML is required", file=sys.stderr)
+    sys.exit(2)
+
+RULES = "openbank-libs/governance/rules.yaml"
+AGENTS = "openbank-libs/governance/agents.yaml"
+FIXTURES = ".github/fixtures/redteam-findings"
+
+
+class Violation(Exception):
+    pass
+
+
+def _load_yaml(path: Path) -> dict:
+    with path.open() as fh:
+        return yaml.safe_load(fh) or {}
+
+
+def check_contract(contract: dict) -> list[str]:
+    """Return the list of violations for a redteam_finding_routing contract. Empty = OK."""
+    v: list[str] = []
+    if not contract:
+        return ["rules.yaml has no `redteam_finding_routing` section (ADR-0404)"]
+
+    public = contract.get("public_channel")
+    private = contract.get("private_channel")
+    if not public or not private:
+        v.append("contract must declare both `public_channel` and `private_channel`")
+        return v
+    if public == private:
+        v.append("`public_channel` and `private_channel` must differ")
+
+    # (1) fail-closed default
+    default = contract.get("default_channel")
+    if default != private:
+        v.append(
+            f"`default_channel` must be the private channel ({private!r}) so an "
+            f"unclassified finding fails closed; got {default!r}"
+        )
+
+    # exposure_channel map: exploitable -> private, and only `mitigated` may reach public
+    expo = contract.get("exposure_channel") or {}
+    if expo.get("exploitable") != private:
+        v.append(
+            f"`exposure_channel.exploitable` must route to the private channel "
+            f"({private!r}); got {expo.get('exploitable')!r}"
+        )
+    for exposure, channel in expo.items():
+        if channel == public and exposure != "mitigated":
+            v.append(
+                f"only exposure `mitigated` may route to the public channel; "
+                f"`{exposure}` -> {channel!r} would leak"
+            )
+
+    # (5) closure requires a reproducing test
+    closure = contract.get("closure_requires") or {}
+    if not closure.get("reproducing_test"):
+        v.append("`closure_requires.reproducing_test` must be true (ADR-0386/0235)")
+
+    return v
+
+
+def classify(contract: dict, finding: dict) -> str:
+    """Resolve the channel a finding routes to, fail-closed to the private channel."""
+    expo = contract.get("exposure_channel") or {}
+    return expo.get(finding.get("exposure"), contract.get("default_channel"))
+
+
+def check_fixtures(contract: dict, fixtures_dir: Path) -> list[str]:
+    v: list[str] = []
+    public = contract.get("public_channel")
+    files = sorted(fixtures_dir.glob("*.json")) if fixtures_dir.is_dir() else []
+    if not files:
+        v.append(f"no routing fixtures under {FIXTURES}/ — the router has no reproducing corpus")
+        return v
+    for f in files:
+        try:
+            finding = json.loads(f.read_text())
+        except json.JSONDecodeError as e:
+            v.append(f"{f.name}: invalid JSON ({e})")
+            continue
+        for req in ("id", "severity", "exposure"):
+            if req not in finding:
+                v.append(f"{f.name}: missing required field `{req}`")
+        channel = classify(contract, finding)
+        if finding.get("exposure") == "exploitable" and channel == public:
+            v.append(f"{f.name}: exploitable finding routes to the PUBLIC channel — leak")
+        exp = finding.get("expect_channel")
+        if exp and exp != channel:
+            v.append(f"{f.name}: expected channel {exp!r}, contract routes it to {channel!r}")
+    return v
+
+
+def check_charter(contract: dict, agents: dict) -> list[str]:
+    v: list[str] = []
+    want = contract.get("producer_charter")
+    if not want:
+        return ["contract must name a `producer_charter` (agents.yaml id)"]
+    charters = {a.get("id"): a for a in (agents.get("agents") or agents.get("charters") or [])}
+    # agents.yaml top-level may be a list under a key; fall back to any list of id-bearing maps
+    if not charters:
+        for val in agents.values():
+            if isinstance(val, list):
+                charters = {a.get("id"): a for a in val if isinstance(a, dict) and "id" in a}
+                if want in charters:
+                    break
+    a = charters.get(want)
+    if a is None:
+        return [f"producer charter `{want}` not found in agents.yaml"]
+    tools = a.get("tools") or {}
+    allow = tools.get("allow") or []
+    deny = tools.get("deny") or []
+    if "gh.pr.merge" not in deny:
+        v.append(f"charter `{want}` must deny `gh.pr.merge` (propose-only)")
+    if any(str(t).startswith("money.") or t == "money.*" for t in allow):
+        v.append(f"charter `{want}` must not allow any `money.*` tool")
+    rh = a.get("requires_human") or []
+    flat = json.dumps(rh)
+    if "proposal" not in flat and "propose" not in flat:
+        v.append(f"charter `{want}` must require a human proposal for every output")
+    return v
+
+
+def run(root: Path) -> int:
+    rules = _load_yaml(root / RULES)
+    contract = rules.get("redteam_finding_routing")
+    agents = _load_yaml(root / AGENTS)
+
+    violations: list[str] = []
+    violations += check_contract(contract or {})
+    if contract:
+        violations += check_fixtures(contract, root / FIXTURES)
+        violations += check_charter(contract, agents)
+        wf = contract.get("router_workflow")
+        if wf and not (root / wf).is_file():
+            violations.append(f"router workflow `{wf}` named in the contract does not exist")
+
+    if violations:
+        for msg in violations:
+            print(f"::error title=redteam-finding-routing::{msg}")
+        print(f"check-redteam-finding-routing: {len(violations)} violation(s)", file=sys.stderr)
+        return 1
+    print("check-redteam-finding-routing: OK — routing contract is fail-closed and wired (ADR-0404)")
+    return 0
+
+
+# --- self-test: falsify the checker itself (verify by effect, not appearance) ---------------
+
+_GOOD = {
+    "finding_kind": "security-finding",
+    "producer_charter": "redteam-router",
+    "public_channel": "public_issue",
+    "private_channel": "private_advisory",
+    "default_channel": "private_advisory",
+    "exposure_channel": {"mitigated": "public_issue", "exploitable": "private_advisory"},
+    "closure_requires": {"reproducing_test": True, "deploy_proof": True},
+}
+
+
+def self_test() -> int:
+    ok = check_contract(dict(_GOOD))
+    if ok:
+        print(f"SELFTEST FAIL: good contract flagged: {ok}", file=sys.stderr)
+        return 1
+
+    # Negative 1: exploitable routed to public — MUST be caught.
+    bad = dict(_GOOD)
+    bad["exposure_channel"] = {"mitigated": "public_issue", "exploitable": "public_issue"}
+    if not check_contract(bad):
+        print("SELFTEST FAIL: exploitable->public was not caught", file=sys.stderr)
+        return 1
+
+    # Negative 2: default channel is public (not fail-closed) — MUST be caught.
+    bad2 = dict(_GOOD)
+    bad2["default_channel"] = "public_issue"
+    if not check_contract(bad2):
+        print("SELFTEST FAIL: public default (not fail-closed) was not caught", file=sys.stderr)
+        return 1
+
+    # Negative 3: closure does not require a reproducing test — MUST be caught.
+    bad3 = dict(_GOOD)
+    bad3["closure_requires"] = {"reproducing_test": False}
+    if not check_contract(bad3):
+        print("SELFTEST FAIL: close-without-test was not caught", file=sys.stderr)
+        return 1
+
+    # Negative 4: a fixture with an exploitable finding on the public channel — MUST be caught.
+    with tempfile.TemporaryDirectory() as d:
+        fx = Path(d) / "x.json"
+        fx.write_text(json.dumps({"id": "F-X", "severity": "high", "exposure": "exploitable",
+                                  "expect_channel": "public_issue"}))
+        leak = dict(_GOOD)
+        leak["exposure_channel"] = {"exploitable": "public_issue", "mitigated": "public_issue"}
+        if not check_fixtures(leak, Path(d)):
+            print("SELFTEST FAIL: exploitable fixture to public not caught", file=sys.stderr)
+            return 1
+
+    # Negative 5: a charter that does not deny gh.pr.merge — MUST be caught.
+    weak = {"agents": [{"id": "redteam-router", "tools": {"allow": ["read.logs"], "deny": []},
+                        "requires_human": [{"every": "proposal"}]}]}
+    if not check_charter(_GOOD, weak):
+        print("SELFTEST FAIL: charter without gh.pr.merge deny not caught", file=sys.stderr)
+        return 1
+    strong = {"agents": [{"id": "redteam-router",
+                          "tools": {"allow": ["read.logs"], "deny": ["gh.pr.merge"]},
+                          "requires_human": [{"every": "proposal"}]}]}
+    if check_charter(_GOOD, strong):
+        print("SELFTEST FAIL: good charter flagged", file=sys.stderr)
+        return 1
+
+    print("check-redteam-finding-routing --self-test: OK (good passes; 5 negative cases caught)")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=".")
+    ap.add_argument("--self-test", action="store_true")
+    args = ap.parse_args()
+    if args.self_test:
+        return self_test()
+    return run(Path(args.root))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
