@@ -9,8 +9,9 @@ import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.application.usecase.AccountRestrictionStandingService
 import com.openbank.account.integration.AccountRestrictionReplayResource.Companion.PRELOADED_ID
 import com.openbank.libs.restriction.RestrictionScope
-import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.uni
 import jakarta.inject.Inject
@@ -27,8 +28,20 @@ import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @QuarkusTest
-@QuarkusTestResource(AccountRestrictionReplayResource::class, restrictToAnnotatedClass = true)
+@TestProfile(AccountRestrictionReplayIT.IsolatedBrokerProfile::class)
 class AccountRestrictionReplayIT {
+    /**
+     * Own Quarkus boot with ONLY this class's broker resource: the module's shared Postgres+Redpanda
+     * resource is global, and a second `kafka.bootstrap.servers` in the same boot decides which broker
+     * the connector binds to (and which one the seed reached). `@TestProfile` is per class, like
+     * `AccountOutboxAtomicityIT`, so nothing here leaks into the other ITs.
+     */
+    class IsolatedBrokerProfile : QuarkusTestProfile {
+        override fun disableGlobalTestResources() = true
+
+        override fun testResources() = listOf(QuarkusTestProfile.TestResourceEntry(AccountRestrictionReplayResource::class.java))
+    }
+
     @Inject
     lateinit var projection: AccountRestrictionProjection
 

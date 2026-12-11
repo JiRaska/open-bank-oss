@@ -10,8 +10,9 @@ import com.openbank.account.infrastructure.kafka.KafkaAccountRestrictionCoverage
 import com.openbank.account.integration.AccountRestrictionBrokerResource.Companion.TOPIC
 import com.openbank.account.integration.AccountRestrictionBrokerResource.Companion.producer
 import com.openbank.account.integration.AccountRestrictionBrokerResource.Companion.snapshot
-import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
@@ -35,8 +36,20 @@ import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @QuarkusTest
-@QuarkusTestResource(AccountRestrictionBrokerResource::class, restrictToAnnotatedClass = true)
+@TestProfile(AccountRestrictionCoverageBrokerIT.IsolatedBrokerProfile::class)
 class AccountRestrictionCoverageBrokerIT {
+    /**
+     * Own Quarkus boot with ONLY this class's broker resource: the module's shared Postgres+Redpanda
+     * resource is global, and a second `kafka.bootstrap.servers` in the same boot decides which broker
+     * the connector binds to (and which one the seed reached). `@TestProfile` is per class, like
+     * `AccountOutboxAtomicityIT`, so nothing here leaks into the other ITs.
+     */
+    class IsolatedBrokerProfile : QuarkusTestProfile {
+        override fun disableGlobalTestResources() = true
+
+        override fun testResources() = listOf(QuarkusTestProfile.TestResourceEntry(AccountRestrictionBrokerResource::class.java))
+    }
+
     @Inject
     lateinit var standingService: AccountRestrictionStandingService
 
