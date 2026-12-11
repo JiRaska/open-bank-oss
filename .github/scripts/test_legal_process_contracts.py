@@ -22,6 +22,9 @@ CHECK = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = CHECK
 SPEC.loader.exec_module(CHECK)
 TODAY = dt.date(2026, 12, 2)
+# legal-process (78) + insolvency (CZ 19, SK 9, DE 8 = 36).
+LEGAL_PROCESS = 78
+ALL = LEGAL_PROCESS + 36
 
 
 class LegalProcessContractsTest(unittest.TestCase):
@@ -29,11 +32,12 @@ class LegalProcessContractsTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = pathlib.Path(self.temporary.name)
-        shutil.copytree(CHECK.ROOT / CHECK.DIRECTORY, self.root / CHECK.DIRECTORY)
+        for domain in CHECK.DOMAINS.values():
+            shutil.copytree(CHECK.ROOT / domain.directory, self.root / domain.directory)
         for shared in (CHECK.SCHEMA_PATH, CHECK.OBLIGATIONS, CHECK.CONTROLS, CHECK.CALENDARS):
             (self.root / shared).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(CHECK.ROOT / shared, self.root / shared)
-        for path in (self.root / CHECK.DIRECTORY).glob("[A-Z][A-Z].json"):
+        for path in (p for d in CHECK.DOMAINS.values() for p in (self.root / d.directory).glob("[A-Z][A-Z].json")):
             for source in json.loads(path.read_text())["sources"]:
                 if source["kind"] == "architecture":
                     dest = self.root / source["ref"]
@@ -58,13 +62,14 @@ class LegalProcessContractsTest(unittest.TestCase):
             code = CHECK.main(["--root", str(self.root), *args])
         return code, out.getvalue(), err.getvalue()
 
-    def test_real_contracts_cover_all_78_requirements(self):
-        self.assertEqual(78, CHECK.inspect(CHECK.ROOT, TODAY))
+    def test_real_contracts_cover_all_requirements(self):
+        self.assertEqual(ALL, CHECK.inspect(CHECK.ROOT, TODAY))
+        self.assertEqual(LEGAL_PROCESS, CHECK.inspect(CHECK.ROOT, TODAY, domains={"legal-process": CHECK.DOMAINS["legal-process"]}))
 
     def test_default_success_is_design_only(self):
         code, out, err = self.cli()
         self.assertEqual(0, code, err)
-        self.assertIn("SUBJECTS=78", out)
+        self.assertIn(f"SUBJECTS={ALL}", out)
         self.assertIn("DESIGN_CONTRACTS_OK", out)
         self.assertNotIn("LEGAL_PROCESS_CONTRACTS_OK", out)
 
@@ -252,7 +257,7 @@ class LegalProcessContractsTest(unittest.TestCase):
     def test_manifest_hash_is_canonical_not_byte_level(self):
         pack = json.loads(self.path("CZ").read_text())
         self.path("CZ").write_text(json.dumps(pack, indent=7, sort_keys=False))
-        self.assertEqual(78, CHECK.inspect(self.root, TODAY))
+        self.assertEqual(ALL, CHECK.inspect(self.root, TODAY))
 
     def test_readiness_lists_unverified_points(self):
         code, _, err = self.cli("--require-evidence")
@@ -342,7 +347,7 @@ class LegalProcessContractsTest(unittest.TestCase):
 
     def test_second_domain_is_validated_with_its_own_manifest(self):
         _, domains = self.second_domain()
-        self.assertEqual(78 + 34, CHECK.inspect(self.root, TODAY, domains=domains))
+        self.assertEqual(ALL + 34, CHECK.inspect(self.root, TODAY, domains=domains))
 
     def test_second_domain_requires_statutory_sources(self):
         domain, domains = self.second_domain()
@@ -411,6 +416,23 @@ class LegalProcessContractsTest(unittest.TestCase):
     def test_requirement_owner_wrong_type_fails_cleanly(self):
         self.mutate(lambda p: p["requirements"][0].update(owner=[]))
         self.rejects("unknown operational owner")
+
+    # --- insolvency domain (ADR-0396) ---------------------------------------------------------
+    def test_insolvency_packs_are_registered_and_validated(self):
+        self.assertIn("insolvency", CHECK.DOMAINS)
+        self.assertFalse(CHECK.DOMAINS["insolvency"].legacy)
+        path = self.root / CHECK.DOMAINS["insolvency"].directory / "SK.json"
+        pack = json.loads(path.read_text())
+        pack["requirements"][0]["controls"] = ["nope"]
+        path.write_text(json.dumps(pack))
+        self.rejects("unknown control ids")
+
+    def test_insolvency_coverage_is_enforced(self):
+        path = self.root / CHECK.DOMAINS["insolvency"].directory / "CZ.json"
+        pack = json.loads(path.read_text())
+        pack["requirements"] = [r for r in pack["requirements"] if r["id"] != "set-off-restriction"]
+        path.write_text(json.dumps(pack))
+        self.rejects("set-off-restriction")
 
 
 if __name__ == "__main__":
