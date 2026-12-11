@@ -46,6 +46,8 @@ class LocalMlDsaAnchorSigner(private val keyPair: KeyPair = generate()) :
 
     override fun publicKeyDer(keyId: String): ByteArray? = if (keyId == this.keyId) keyPair.public.encoded else null
 
+    override val trustsAnyKey: Boolean = true
+
     companion object {
         private const val KID_BYTES = 8
 
@@ -96,6 +98,8 @@ class KmsMlDsaAnchorSigner(private val kms: KmsClient, override val keyId: Strin
  */
 class KmsMlDsaAnchorTrust(private val kms: KmsClient, private val trustedArns: Set<String>) : MlDsaAnchorTrust {
     private val cache = ConcurrentHashMap<String, ByteArray>()
+
+    override val trustsAnyKey: Boolean get() = trustedArns.isNotEmpty()
 
     override fun publicKeyDer(keyId: String): ByteArray? {
         if (keyId !in trustedArns) return null

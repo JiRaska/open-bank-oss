@@ -251,4 +251,71 @@ class AuditAnchorMlDsaTest {
             assertThat(a.signature).isNull()
             assertThat(a.mlDsaSignature).isNull()
         }
+
+    private suspend fun captureAt(pq: AnchorPq, count: Long): AuditAnchor {
+        coEvery { auditRepo.chainHead() } returns ChainHead(entryId, head, count)
+        coEvery { auditRepo.verifyChain() } returns ChainVerification(true, count, count, 0)
+        val saved = slot<AuditAnchor>()
+        coEvery { anchorRepo.save(capture(saved)) } returns Unit
+        service(pq).captureAnchor()
+        return saved.captured
+    }
+
+    private suspend fun verdicts(anchors: List<AuditAnchor>, pq: AnchorPq) = run {
+        coEvery { anchorRepo.all() } returns anchors
+        coEvery { auditRepo.recordHashOf(entryId) } returns head
+        service(pq).verifyAnchors()
+    }
+
+    /** Rollback by config: the marker list is cleared, so only the DATA can still demand ML-DSA. */
+    private val rolledBack = AnchorPq(null, mlDsa, emptySet())
+
+    @Test
+    fun `after the first dual anchor a classical-only anchor is BROKEN even with the marker list cleared`(): Unit =
+        runBlocking {
+            val before = captureAt(AnchorPq.CLASSICAL, 5)
+            val dualAnchor = captureAt(dual, 7)
+            val after = captureAt(AnchorPq.CLASSICAL, 9)
+
+            val result = verdicts(listOf(before, dualAnchor, after), rolledBack)
+
+            assertThat(result.status).isEqualTo("BROKEN")
+            assertThat(result.firstBroken?.mlDsaMissing).isTrue()
+            assertThat(result.verifiedCount).isEqualTo(2)
+        }
+
+    @Test
+    fun `classical-only anchors before the first dual anchor still verify`(): Unit = runBlocking {
+        val before = captureAt(AnchorPq.CLASSICAL, 5)
+        val dualAnchor = captureAt(dual, 7)
+
+        val result = verdicts(listOf(before, dualAnchor), rolledBack)
+
+        assertThat(result.status).isEqualTo("INTACT")
+        assertThat(result.verifiedCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a classical anchor over a later head is BROKEN even if it sorts before the first dual anchor`(): Unit =
+        runBlocking {
+            // A forger who breaks ECDSA signs a fresh classical anchor over a rewritten, longer chain;
+            // where it lands in id order does not matter, its attested position is past the cutover.
+            val dualAnchor = captureAt(dual, 7)
+            val forged = captureAt(AnchorPq.CLASSICAL, 12)
+
+            val result = verdicts(listOf(forged, dualAnchor), rolledBack)
+
+            assertThat(result.firstBroken?.mlDsaMissing).isTrue()
+        }
+
+    @Test
+    fun `a classical anchor stored after the first dual anchor over the SAME head is BROKEN`(): Unit = runBlocking {
+        // No new audit rows since the dual checkpoint, so chainedCount is equal: only id order shows it is later.
+        val dualAnchor = captureAt(dual, 7)
+        val after = captureAt(AnchorPq.CLASSICAL, 7)
+
+        val result = verdicts(listOf(dualAnchor, after), rolledBack)
+
+        assertThat(result.firstBroken?.mlDsaMissing).isTrue()
+    }
 }

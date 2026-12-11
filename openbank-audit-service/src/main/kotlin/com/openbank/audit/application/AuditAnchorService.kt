@@ -143,8 +143,9 @@ class AuditAnchorService(
         var unsigned = 0L
         var unverifiable = 0L
         var firstBroken: AnchorBreak? = null
-        for (a in anchors) {
-            when (val result = verifyAnchor(a)) {
+        val afterCutover = afterDualCutover(anchors)
+        for ((index, a) in anchors.withIndex()) {
+            when (val result = verifyAnchor(a, afterCutover[index])) {
                 AnchorCheckResult.UNSIGNED -> unsigned++
                 AnchorCheckResult.UNVERIFIABLE -> unverifiable++
                 AnchorCheckResult.VERIFIED -> verified++
@@ -179,7 +180,7 @@ class AuditAnchorService(
         }
     }
 
-    private suspend fun verifyAnchor(anchor: AuditAnchor): AnchorCheckResult {
+    private suspend fun verifyAnchor(anchor: AuditAnchor, afterCutover: Boolean): AnchorCheckResult {
         val digest = AuditAnchor.digest(
             anchor.lastEntryId,
             anchor.lastRecordHash,
@@ -191,7 +192,7 @@ class AuditAnchorService(
         val capturedChainNotIntact = anchor.chainStatus != STATUS_INTACT
         val input = digest.toByteArray(Charsets.UTF_8)
         val classicalOk = anchor.signature?.let { signer.verify(input, it, anchor.keyId) }
-        val mlDsa = mlDsaVerdict(anchor, input, pq)
+        val mlDsa = mlDsaVerdict(anchor, input, pq, afterCutover)
         val signatureOk = combined(classicalOk, mlDsa)
         val headMatches = anchor.lastEntryId?.let { auditRepo.recordHashOf(it) } == anchor.lastRecordHash
         val checkpointInvalid = digestMismatch || capturedChainNotIntact
@@ -231,11 +232,11 @@ class AuditAnchorService(
  * NOT marked dual-required: the cutover is decided by the key, never by `signedAt`, which sits in
  * the signed digest and so would be backdatable by whoever breaks the classical scheme.
  */
-private fun mlDsaVerdict(anchor: AuditAnchor, input: ByteArray, pq: AnchorPq): MlDsaVerdict {
+private fun mlDsaVerdict(anchor: AuditAnchor, input: ByteArray, pq: AnchorPq, afterCutover: Boolean): MlDsaVerdict {
     val sig = anchor.mlDsaSignature
     val kid = anchor.mlDsaKeyId
     if (sig == null && kid == null) {
-        val required = anchor.signature != null && anchor.keyId in pq.dualRequiredKeyIds
+        val required = anchor.signature != null && (afterCutover || anchor.keyId in pq.dualRequiredKeyIds)
         return if (required) MlDsaVerdict.MISSING else MlDsaVerdict.ABSENT
     }
     // Half a pair, an ML-DSA half with no classical one, or one key used for both: malformed.
@@ -244,6 +245,18 @@ private fun mlDsaVerdict(anchor: AuditAnchor, input: ByteArray, pq: AnchorPq): M
         // A key id the runtime does not trust is a claim made by the row itself: reject it.
         ?: return MlDsaVerdict.INVALID
     return if (MlDsa87.verifies(spki, input, sig)) MlDsaVerdict.VALID else MlDsaVerdict.INVALID
+}
+
+/**
+ * ADR-0403 D5 cutover derived from DATA, not config: once the log holds a dual anchor, every anchor
+ * after it (later in id order, or attesting a higher chainedCount) must carry a valid ML-DSA half,
+ * whatever the operator later reconfigures.
+ */
+private fun afterDualCutover(anchors: List<AuditAnchor>): List<Boolean> {
+    val firstDual = anchors.indexOfFirst { it.mlDsaSignature != null || it.mlDsaKeyId != null }
+    if (firstDual < 0) return anchors.map { false }
+    val cutoverCount = anchors[firstDual].chainedCount
+    return anchors.mapIndexed { index, a -> index > firstDual || a.chainedCount > cutoverCount }
 }
 
 private fun malformedPair(anchor: AuditAnchor, mlDsaKeyId: String) =

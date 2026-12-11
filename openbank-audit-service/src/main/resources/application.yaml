@@ -344,7 +344,8 @@ openbank:
       # ADR-0403 D5: `classical` (default) signs the ECDSA half only; `dual` adds an ML-DSA-87
       # signature over the same digest. Flipping to dual needs a FRESH classical key in kms-key-id
       # (distinct from legacy-kms-key-id) that is listed in dual-required-key-ids, plus the
-      # ML-DSA-87 key. Keep dual-required-key-ids set forever after: it is the cutover marker.
+      # ML-DSA-87 key, and signing-required=true. Keep dual-required-key-ids set forever after; the
+      # verifier also derives the cutover from the first stored dual anchor.
       format: ${AUDIT_ANCHOR_FORMAT:classical}
       ml-dsa-kms-key-id: ${AUDIT_ANCHOR_ML_DSA_KMS_KEY_ID:}
       legacy-kms-key-id: ${AUDIT_ANCHOR_LEGACY_KMS_KEY_ID:}

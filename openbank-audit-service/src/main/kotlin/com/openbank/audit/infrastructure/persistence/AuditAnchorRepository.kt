@@ -77,6 +77,9 @@ class AuditAnchorRepository : PanacheRepository<AuditAnchorEntity> {
         find("ORDER BY id ASC").list()
     }.awaitSuspending().map { it.toDomain() }
 
+    /** Number of stored dual (ML-DSA-carrying) anchors, for the ADR-0403 D5 boot check. */
+    fun countDual(): io.smallrye.mutiny.Uni<Long> = Panache.withSession { count("mlDsaSignature is not null") }
+
     /** Limits public-key lookup to immutable key identifiers actually recorded on this audit log. */
     suspend fun hasKeyId(keyId: String): Boolean = Panache.withSession {
         count("keyId", keyId)

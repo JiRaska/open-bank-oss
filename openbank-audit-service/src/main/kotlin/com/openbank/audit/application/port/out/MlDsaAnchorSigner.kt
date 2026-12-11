@@ -26,9 +26,13 @@ interface MlDsaAnchorTrust {
     /** DER SubjectPublicKeyInfo of a trusted ML-DSA-87 key, or null when [keyId] is not trusted. */
     fun publicKeyDer(keyId: String): ByteArray?
 
+    /** False when no ML-DSA key at all is trusted, so every stored dual anchor would read BROKEN. */
+    val trustsAnyKey: Boolean
+
     companion object {
         val NONE: MlDsaAnchorTrust = object : MlDsaAnchorTrust {
             override fun publicKeyDer(keyId: String): ByteArray? = null
+            override val trustsAnyKey: Boolean = false
         }
     }
 }

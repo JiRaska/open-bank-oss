@@ -73,6 +73,7 @@ class AnchorPqSelectionTest {
         mlDsaKeyId = Optional.ofNullable(mlDsa),
         legacyKeyId = Optional.ofNullable(legacy),
         dualRequired = Optional.ofNullable(required),
+        signingRequired = true,
     )
 
     private fun select(config: AnchorSignerProducer.PqConfig, mode: LaunchMode = LaunchMode.NORMAL) =
@@ -188,14 +189,42 @@ class AnchorPqSelectionTest {
 
     @Test
     fun `dual under hmac is a dev and test convenience only`() {
-        assertThat(select(AnchorSignerProducer.PqConfig("dual", "hmac"), LaunchMode.TEST).signer)
+        assertThat(
+            select(AnchorSignerProducer.PqConfig("dual", "hmac", signingRequired = true), LaunchMode.TEST).signer,
+        )
             .isInstanceOf(LocalMlDsaAnchorSigner::class.java)
         assertThatIllegalStateException()
-            .isThrownBy { select(AnchorSignerProducer.PqConfig("dual", "hmac"), LaunchMode.NORMAL) }
+            .isThrownBy {
+                select(AnchorSignerProducer.PqConfig("dual", "hmac", signingRequired = true), LaunchMode.NORMAL)
+            }
     }
 
     @Test
     fun `an unknown format aborts boot`() {
         assertThatIllegalStateException().isThrownBy { select(AnchorSignerProducer.PqConfig("v3", "hmac")) }
+    }
+
+    @Test
+    fun `dual with optional signing is refused - a failed ML-DSA half would store an unsigned anchor`() {
+        describe()
+        assertThatIllegalArgumentException().isThrownBy { select(dualConfig().copy(signingRequired = false)) }
+            .withMessageContaining("signing-required=true")
+        assertThatIllegalArgumentException()
+            .isThrownBy { select(AnchorSignerProducer.PqConfig("dual", "hmac"), LaunchMode.TEST) }
+            .withMessageContaining("signing-required=true")
+    }
+
+    @Test
+    fun `classical with a dual-required marker but no trusted ML-DSA key is refused`() {
+        describe()
+        val noTrust = AnchorSignerProducer.PqConfig(
+            "classical",
+            "kms",
+            kmsKeyId = Optional.of("alias/legacy"),
+            dualRequired = Optional.of("alias/fresh"),
+        )
+        assertThatIllegalArgumentException().isThrownBy { select(noTrust) }
+            .withMessageContaining("ml-dsa-trusted-key-ids")
+        assertThat(select(noTrust.copy(trusted = Optional.of("alias/mldsa"))).trust.trustsAnyKey).isTrue()
     }
 }

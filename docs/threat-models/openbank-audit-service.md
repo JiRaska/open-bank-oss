@@ -33,9 +33,18 @@ columns, paired by a CHECK constraint; the V6 no-update/no-delete rules already 
   BROKEN (`mlDsaMissing`). Dual anchors must be signed under a FRESH classical key (boot compares
   it to `legacy-kms-key-id` by resolved ARN), and boot refuses `format=classical` with a key that
   is marked dual-required, so flipping back cannot create classical-only anchors under it.
-  Classical-only anchors under unmarked keys keep verifying (pre-cutover history; ADR-0403 D5
-  accepts that they stay classical-only). The verifier trusts only ML-DSA key ids from
-  configuration, never the one claimed by the row.
+  Independently of configuration, the cutover is also derived from the DATA: once the log holds a
+  dual anchor, every anchor after it (later in the table, or attesting a higher `chainedCount`)
+  must carry a valid ML-DSA half, so an operator rollback (classical key back to the legacy one, or
+  the marker list cleared) or a classical anchor forged over a rewritten, longer chain verifies
+  BROKEN rather than INTACT. Dual mode also requires `signing-required=true`, so a failed ML-DSA
+  half fails the capture instead of storing an unsigned anchor. The verifier trusts only ML-DSA key
+  ids from configuration, never the one claimed by the row; boot refuses a marker list with no
+  trusted ML-DSA key, refuses (in production) a table holding dual anchors with no trusted ML-DSA
+  key, and warns when such a table is being extended classical-only.
+- *Residual risk:* classical-only anchors captured BEFORE the first dual anchor stay ECDSA-only. Once
+  ECDSA P-256 is broken they are forgeable, bounded by the data-derived cutover to checkpoints at
+  positions before the first dual anchor (ADR-0403 D5 accepts this; no re-signing of history).
 - *Elevation through IAM:* the workload may sign with the ML-DSA key only under
   `kms:SigningAlgorithm = ML_DSA_SHAKE_256` and `kms:MessageType = RAW`, so `EXTERNAL_MU` is
   refused by policy as well as by code; it gets no `kms:Verify` on that key. `kms:DescribeKey` is

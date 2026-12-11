@@ -74,8 +74,10 @@ class AnchorSignerProducer {
         @ConfigProperty(name = "openbank.audit.anchor.dual-required-key-ids") dualRequired: Optional<String>,
         // Comma-separated: ML-DSA-87 keys trusted for verification (history after a key rotation).
         @ConfigProperty(name = "openbank.audit.anchor.ml-dsa-trusted-key-ids") trusted: Optional<String>,
+        @ConfigProperty(name = "openbank.audit.anchor.signing-required", defaultValue = "false") signingRequired:
+        Boolean,
     ): AnchorPq = selectPq(
-        PqConfig(format, signer, kmsKeyId, mlDsaKeyId, legacyKeyId, dualRequired, trusted),
+        PqConfig(format, signer, kmsKeyId, mlDsaKeyId, legacyKeyId, dualRequired, trusted, signingRequired),
         LaunchMode.current(),
     ) { KmsClient.builder().build() }
 
@@ -88,6 +90,7 @@ class AnchorSignerProducer {
         val legacyKeyId: Optional<String> = Optional.empty(),
         val dualRequired: Optional<String> = Optional.empty(),
         val trusted: Optional<String> = Optional.empty(),
+        val signingRequired: Boolean = false,
     )
 
     internal fun selectPq(config: PqConfig, launchMode: LaunchMode, kmsClient: () -> KmsClient): AnchorPq {
@@ -95,6 +98,11 @@ class AnchorSignerProducer {
             "classical" -> false
             "dual" -> true
             else -> error("Unsupported openbank.audit.anchor.format '${config.format}' (use classical or dual)")
+        }
+        // With signing optional, a failed ML-DSA half stores an UNSIGNED anchor: the capture
+        // "succeeds" with no evidence at all, which dual mode exists to prevent.
+        require(!dual || config.signingRequired) {
+            "openbank.audit.anchor.format=dual requires openbank.audit.anchor.signing-required=true"
         }
         val required = csv(config.dualRequired)
         val trusted = csv(config.trusted)
@@ -130,6 +138,10 @@ class AnchorSignerProducer {
             // KMS call at boot (and needs no permission it did not need before ADR-0403).
             require(requiredArns.isEmpty() || arnOf(kms, config.kmsKeyId.orElse("").trim()) !in requiredArns) {
                 "openbank.audit.anchor.kms-key-id is marked dual-required; format=classical may not sign with it"
+            }
+            // A marked key means dual anchors exist; with nothing trusted each would read BROKEN.
+            require(requiredArns.isEmpty() || trustedArns.isNotEmpty()) {
+                "openbank.audit.anchor.ml-dsa-trusted-key-ids must list the ML-DSA key(s) of existing dual anchors"
             }
             return AnchorPq(null, KmsMlDsaAnchorTrust(kms, trustedArns), requiredArns)
         }
