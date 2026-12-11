@@ -56,7 +56,7 @@ class RepoStateReadAdapter(private val config: ReleaseStewardConfig, private val
         val file = root.resolve("release-please-config.json")
         if (!file.exists()) return emptySet()
         return runCatching {
-            objectMapper.readTree(file.toFile()).get("packages")?.properties().map { it.key }?.asSequence()?.toSet()
+            objectMapper.readTree(file.toFile()).get("packages")?.properties()?.map { it.key }?.toSet()
                 ?: emptySet()
         }.getOrElse { e ->
             log.warnf(e, "Failed to parse %s", file)

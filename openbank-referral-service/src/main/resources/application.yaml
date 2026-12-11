@@ -129,7 +129,7 @@ mp:
       incoming:
         # No broker in tests: the ADR-0310 consumer is driven through InMemoryConnector.
         account-created-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
 
 "%dev":
   quarkus:

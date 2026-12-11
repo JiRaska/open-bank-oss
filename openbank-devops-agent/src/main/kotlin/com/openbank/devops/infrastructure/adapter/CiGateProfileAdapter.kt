@@ -140,7 +140,7 @@ class CiGateProfileAdapter(
             ARTIFACT.matchEntire(text(it, "name"))?.groupValues?.get(2) == attempt.toString()
         }
         ensure(candidates.isNotEmpty(), "NO_ATTEMPT_ARTIFACT")
-        ensure(rows.map { positive(it, "id") }.distinct().size == rows.size(), "DUPLICATE_ARTIFACT")
+        ensure(rows.values().map { positive(it, "id") }.distinct().size == rows.size(), "DUPLICATE_ARTIFACT")
         ensure(candidates.map { text(it, "name") }.distinct().size == candidates.size, "DUPLICATE_ARTIFACT")
         return candidates.minBy { text(it, "name") }
     }
@@ -196,7 +196,7 @@ class CiGateProfileAdapter(
         val bytes = archiveJson(archive, "gate-results-$slug.json")
         val rows = json.readTree(bytes)
         ensure(rows != null && rows.isArray && rows.size() in 1..MAX_GATES, "GATE_RECORDS_INVALID")
-        val result = rows.map(::gate)
+        val result = rows.values().map(::gate)
         ensure(result.map { it.id }.distinct().size == result.size, "DUPLICATE_GATE")
         return result
     }

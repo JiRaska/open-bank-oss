@@ -181,7 +181,7 @@ class AuditConsumer {
             // ungroupable: a caller reading "API" could not tell an onboarding channel from an
             // ingress one. See resolveChannel() for the mapping.
             channel = resolveChannel(node.textOrNull("channel"), address.topic),
-            actChain = node["actChain"]?.takeIf { it.isArray }?.map { it.asText() } ?: emptyList(),
+            actChain = node["actChain"]?.takeIf { it.isArray }?.values()?.map { it.asText() } ?: emptyList(),
             sessionId = node.textOrNull("sessionId"),
             // ADR-0232 D5: a delegated action names the grantor it was taken on behalf of and
             // the grant that permitted it. customer-edge flattens its audit details into the
