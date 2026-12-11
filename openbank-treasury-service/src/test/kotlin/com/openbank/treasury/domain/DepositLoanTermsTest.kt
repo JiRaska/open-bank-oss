@@ -4,14 +4,14 @@
 
 package com.openbank.treasury.domain
 
-import tools.jackson.module.kotlin.jacksonObjectMapper
-import tools.jackson.module.kotlin.readValue
 import com.openbank.treasury.domain.model.DealHeader
 import com.openbank.treasury.domain.model.DepositLoanTerms
 import com.openbank.treasury.domain.model.EarlyWithdrawalTerms
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 
 /** Typed deposit / loan terms on the deal header: bounded, and round-tripped by the stored header JSON. */
 class DepositLoanTermsTest {

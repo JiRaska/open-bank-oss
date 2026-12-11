@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.infrastructure.client
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.treasury.application.port.out.AccountingDayClosedException
 import com.openbank.treasury.domain.LedgerMapGolden
 import com.openbank.treasury.domain.model.JournalSpec
@@ -19,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID

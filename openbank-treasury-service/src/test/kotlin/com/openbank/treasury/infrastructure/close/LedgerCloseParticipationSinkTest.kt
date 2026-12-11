@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.infrastructure.close
 
-import tools.jackson.databind.ObjectMapper
 import com.openbank.libs.close.CloseOutcome
 import com.openbank.libs.close.CloseParticipationReport
 import io.mockk.every
@@ -14,6 +13,7 @@ import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 
 class LedgerCloseParticipationSinkTest {
