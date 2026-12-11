@@ -29,6 +29,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.json.JsonObject
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.persistence.LockModeType
 import org.hibernate.LockMode
 import org.hibernate.reactive.mutiny.Mutiny
 import java.time.Clock
@@ -203,7 +204,9 @@ class PostgresGenericCatalogRepository(
                 session.createQuery(
                     "FROM CatalogRevisionEntity WHERE id = :id AND revision = :revision",
                     CatalogRevisionEntity::class.java,
-                ).setParameter("id", revision.id).setParameter("revision", revision.revision).resultList
+                ).setParameter("id", revision.id).setParameter("revision", revision.revision)
+                    // Serialises with approveRevision, so no approval lands between recording and the lock move.
+                    .setLockMode(LockModeType.PESSIMISTIC_WRITE).resultList
                     .map {
                         it.firstOrNull()
                             ?: throw CatalogPreconditionFailedException("revision was modified concurrently")
@@ -212,8 +215,11 @@ class PostgresGenericCatalogRepository(
                         if (entity.state != RevisionState.DRAFT.name) {
                             throw CatalogConflictException("published revisions are immutable")
                         }
-                        entity.applyFrom(revision)
-                        session.flush()
+                        // Record unrecorded legacy approvals at the lock this write is about to move (#18049).
+                        approvalBindings.recordUnrecordedLegacy(session, entity.toDomain()).flatMap {
+                            entity.applyFrom(revision)
+                            session.flush()
+                        }
                             .flatMap { deleteRevisionChildren(session, revision.id) }
                             .flatMap { persistRevisionChildren(session, revision) }
                             .flatMap { recordChange(session, "REVISION", revision.id, "REVISION_UPDATED", actorId) }

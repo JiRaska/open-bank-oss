@@ -67,7 +67,7 @@ class CatalogJson(private val mapper: ObjectMapper) {
      * [ProductRevision.revision] instead. It is kept, never rehashed (ADR-0394 D7), because approvals were given
      * under it: a published revision verifies against the digest frozen at publication, and a draft's legacy
      * approvals verify by recomputing this form at the lock version recorded for them (Flyway V24,
-     * `PostgresGenericCatalogRepository.approvalDigestFor`), not at the draft's current one. New approvals use the
+     * `ApprovalDigestBindings.forDraft`), not at the draft's current one. New approvals use the
      * current form unless the draft already holds verifying legacy ones.
      */
     fun approvalDigest(revision: ProductRevision, legacy: Boolean = false): String = sha256(

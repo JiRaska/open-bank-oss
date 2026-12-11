@@ -72,6 +72,7 @@ class LegacyApprovalDigestIT {
         kept = draft("WIDGET_LEGACY_KEPT")
         edited = draft("WIDGET_LEGACY_EDITED")
         current = draft("WIDGET_CURRENT")
+        unrecorded = draft("WIDGET_LEGACY_UNRECORDED")
     }
 
     @Test
@@ -79,6 +80,8 @@ class LegacyApprovalDigestIT {
     fun `legacy approvals are seeded at lock version 0, as V24 records them`() {
         keptDigest = seedLegacyApproval(kept)
         seedLegacyApproval(edited)
+        // Given by a pre-#18049 pod during the rolling deployment, after V24 ran: no lock record.
+        unrecordedDigest = seedLegacyApproval(unrecorded, recorded = false)
         assertThat(keptDigest).isNotEqualTo(digest(kept, legacy = false))
     }
 
@@ -88,6 +91,9 @@ class LegacyApprovalDigestIT {
     fun `maker writes both drafts again, one unchanged and one with new content`() {
         put(kept, WIDGET_NAME, "\"0\"")
         put(edited, "Widget, renamed", "\"0\"")
+        put(unrecorded, WIDGET_NAME, "\"0\"")
+        assertThat(digest(unrecorded, legacy = true)).isNotEqualTo(unrecordedDigest)
+        assertThat(recordedLocks(unrecorded)).containsExactly(0L)
         // The pre-fix lookup recomputed the legacy form at the CURRENT lock version, and lost the approval.
         assertThat(digest(kept, legacy = true)).isNotEqualTo(keptDigest)
     }
@@ -112,6 +118,9 @@ class LegacyApprovalDigestIT {
         assertThat(approvals.map { it.get("role").asText() }).containsExactly("SAFETY_OFFICER")
         assertThat(approvals.single().get("digest").asText()).isEqualTo(keptDigest)
         assertThat(approvals(edited)).isEmpty()
+        // The draft write recorded the unrecorded approval's lock before moving it, so it survived too.
+        assertThat(approvals(unrecorded).single().get("digest").asText()).isEqualTo(unrecordedDigest)
+        approve(unrecorded, 409, "\"1\"")
         approve(kept, 409, "\"1\"") // the legacy approval still occupies its role
         approve(current, 201, "\"0\"")
         assertThat(approvals(current).single().get("digest").asText()).isEqualTo(digest(current, legacy = false))
@@ -123,6 +132,7 @@ class LegacyApprovalDigestIT {
     fun `the edited draft cannot publish, the other two publish with a frozen digest`() {
         publish(edited, 409, "\"1\"")
         keptFrozen = publish(kept, 200, "\"1\"").let { frozen(it) }
+        unrecordedFrozen = publish(unrecorded, 200, "\"1\"").let { frozen(it) }
         currentFrozen = publish(current, 200, "\"0\"").let { frozen(it) }
     }
 
@@ -143,7 +153,12 @@ class LegacyApprovalDigestIT {
     )
     fun `the frozen digest is the one every approval bound, as the pension consumer checks`() {
         assertThat(keptFrozen).isEqualTo(keptDigest)
-        listOf(kept to keptFrozen, current to currentFrozen).forEach { (target, frozen) ->
+        assertThat(unrecordedFrozen).isEqualTo(unrecordedDigest)
+        listOf(
+            kept to keptFrozen,
+            current to currentFrozen,
+            unrecorded to unrecordedFrozen,
+        ).forEach { (target, frozen) ->
             val approvals = approvals(target)
             assertThat(approvals).isNotEmpty()
             assertThat(approvals.map { it.get("digest").asText() }).allMatch { it == frozen }
@@ -198,6 +213,16 @@ class LegacyApprovalDigestIT {
         }
     }
 
+    private fun recordedLocks(target: Target): List<Long> = connection().use { connection ->
+        connection.prepareStatement(
+            "SELECT l.lock_revision FROM catalog_revision_role_approval_legacy_locks l " +
+                "JOIN catalog_revision_role_approvals a ON a.id = l.approval_id WHERE a.revision_id = ?",
+        ).use { statement ->
+            statement.setObject(1, UUID.fromString(target.revisionId))
+            statement.executeQuery().use { rs -> generateSequence { if (rs.next()) rs.getLong(1) else null }.toList() }
+        }
+    }
+
     private fun connection(): Connection {
         val config = ConfigProvider.getConfig()
         return DriverManager.getConnection(
@@ -207,7 +232,7 @@ class LegacyApprovalDigestIT {
         )
     }
 
-    private fun seedLegacyApproval(target: Target): String {
+    private fun seedLegacyApproval(target: Target, recorded: Boolean = true): String {
         val digest = digest(target, legacy = true)
         val approvalId = UUID.randomUUID()
         connection().use { connection ->
@@ -223,11 +248,13 @@ class LegacyApprovalDigestIT {
                 it.setTimestamp(5, Timestamp.from(Instant.now()))
                 assertThat(it.executeUpdate()).isEqualTo(1)
             }
-            connection.prepareStatement(
-                "INSERT INTO catalog_revision_role_approval_legacy_locks (approval_id, lock_revision) VALUES (?, 0)",
-            ).use {
-                it.setObject(1, approvalId)
-                assertThat(it.executeUpdate()).isEqualTo(1)
+            if (recorded) {
+                connection.prepareStatement(
+                    "INSERT INTO catalog_revision_role_approval_legacy_locks (approval_id, lock_revision) VALUES (?, 0)",
+                ).use {
+                    it.setObject(1, approvalId)
+                    assertThat(it.executeUpdate()).isEqualTo(1)
+                }
             }
         }
         return digest
@@ -282,6 +309,9 @@ class LegacyApprovalDigestIT {
         private lateinit var kept: Target
         private lateinit var edited: Target
         private lateinit var current: Target
+        private lateinit var unrecorded: Target
+        private lateinit var unrecordedDigest: String
+        private lateinit var unrecordedFrozen: String
         private lateinit var keptDigest: String
         private lateinit var keptFrozen: String
         private lateinit var currentFrozen: String
