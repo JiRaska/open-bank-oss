@@ -63,8 +63,9 @@ interface InterestIrDecisionPort {
  *
  * [deterministic]: the same revision and input refuse the same way on every attempt (an unmapped construct, a
  * currency mismatch, an evaluation error, a revision preflighted as not eligible for `ir`). A retry cannot
- * change it, so the daily run counts it as `IR_REFUSED` (alerted, nothing posted) instead of holding the
- * accounting day forever. A transient refusal (not preloaded yet, verifier unavailable, an identity
+ * change it, so the daily run counts it apart as `IR_REFUSED` (alerted, nothing posted) and reports it to the
+ * ledger as `PRODUCT_IR_REFUSED`, which holds the day: a refused account is never reported complete. The
+ * remediation is operator action (back to `shadow`, re-run the date), not a retry. A transient refusal (not preloaded yet, verifier unavailable, an identity
  * mismatch to investigate) is not deterministic and fails the account like any other accrual failure.
  */
 class ProductIrDecisionRefusedException(
@@ -105,11 +106,12 @@ internal fun InterestIrDecisionPort?.accrualOr(
 }
 
 /**
- * The gross of one capitalisation. A retried claim ([alreadyClaimed]) replays the gross frozen with the claim
- * (`claimed_gross_amount`, same pattern as the tax profile, #1355), so a mode change or a refusal between the
- * crashed attempt and the retry can neither change the amount nor stall the recovery; neither the IR nor the
- * legacy rounding is consulted. A fresh claim, or a claim committed before the column existed, decides now:
- * the IR's gross where it governs, else the legacy ledger-posting rounding of the raw sum.
+ * The gross of one capitalisation. A retried claim ([alreadyClaimed]) never consults the IR: it replays the
+ * gross frozen with the claim (`claimed_gross_amount`, same pattern as the tax profile, #1355), so a mode change
+ * or a refusal between the crashed attempt and the retry can neither change the amount nor stall the recovery.
+ * A claim committed before V23 carries no frozen gross; it was decided by the legacy rounding (the IR could not
+ * decide anything then), so it is re-derived with exactly that rounding. Only a fresh claim asks the IR, and
+ * falls back to the legacy rounding where the IR does not govern.
  */
 internal fun InterestIrDecisionPort?.claimGross(
     accountId: UUID,
@@ -119,9 +121,12 @@ internal fun InterestIrDecisionPort?.claimGross(
     accruals: List<InterestAccrual>,
     alreadyClaimed: Boolean,
 ): Uni<BigDecimal> {
-    val frozen = if (alreadyClaimed) accruals.firstNotNullOfOrNull { it.claimedGrossAmount } else null
-    if (frozen != null) return Uni.createFrom().item(frozen)
     val total = accruals.fold(BigDecimal.ZERO) { acc, a -> acc + a.accruedAmount }
+    if (alreadyClaimed) {
+        val gross = accruals.firstNotNullOfOrNull { it.claimedGrossAmount }
+            ?: RoundingPolicy.LEDGER_POSTING.round(total, ccy)
+        return Uni.createFrom().item(gross)
+    }
     return (this ?: InterestIrDecisionPort.LEGACY)
         .capitalisationGross(accountId, productId, ccy.code, periodTo, total, accruals.map { it.configId }.toSet())
         .map { it ?: RoundingPolicy.LEDGER_POSTING.round(total, ccy) }

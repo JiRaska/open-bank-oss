@@ -431,10 +431,13 @@ amount. **Fail-closed:** a pinned decision the IR cannot make is never decided b
 and nothing is posted. **Availability:** the preload preflights every revision with a probe accrual and
 capitalisation; a revision the IR cannot decide structurally is recorded as not eligible
 (`openbank_interest_product_ir_preload_refusals_total{reason}`). Such deterministic refusals are counted
-apart (`irRefused`) and alerted (`InterestProductIrRefused`) but do NOT hold the accounting day: holding
-it over a refusal no retry can change would stall day-close fleet-wide. The accepted cost is that an
-affected account accrues nothing until the revision is fixed or the mode returns to `shadow` and the
-business date is re-run. Transient refusals (not preloaded, identity mismatch) still hold the day.
+apart (`irRefused`, distinct from transient failures) and alerted (`InterestProductIrRefused`), and they
+DO hold the accounting day: the close evidence reports them as refused (`PRODUCT_IR_REFUSED`) and
+liveness records no success, because a refused account accrued nothing and a closed day cannot be
+re-posted into. A retry cannot clear such a refusal, so the remediation is operator action: the preload
+eligibility probe and the alert fire before the first refused run, the operator sets `decision-mode`
+back to `shadow` and re-runs the business date (idempotent per account and day). Transient refusals
+(not preloaded, identity mismatch) also hold the day and clear on a re-run.
 **Spoofing (product identity):** interest holds no productId-to-productCode mapping, so a revision is
 accepted only when its rate config was cached for the product being decided and its product code is
 pinned under no other product (`PRODUCT_IR_IDENTITY_MISMATCH` otherwise). Operator overrides, unpinned

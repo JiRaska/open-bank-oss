@@ -37,7 +37,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *   (`PRELOAD_ERROR`) and the others still load.
  * - [accrualAmount] / [capitalisationGross] read the account's pin and the preloaded IR only, and decide
  *   through [InterestIrDecider]. An ineligible revision refuses deterministically (never legacy, never
- *   posted; the daily run counts it as `IR_REFUSED` instead of holding the day). A pinned revision that is
+ *   posted; the daily run counts it apart as `IR_REFUSED` and the ledger holds the day). A pinned revision that is
  *   not preloaded (yet, or because verification failed) refuses with `PRODUCT_IR_NOT_PRELOADED`, transient.
  *
  * Product identity: interest holds no productId-to-productCode mapping, so the guard is the pin's own

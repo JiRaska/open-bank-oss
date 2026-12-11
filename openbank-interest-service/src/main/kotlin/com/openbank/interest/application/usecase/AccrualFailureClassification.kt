@@ -21,13 +21,14 @@ internal data class AccountAccrualResult(val state: AccrualState, val reason: St
  * the run must read incomplete and the ledger hold the day instead of closing it without that interest
  * (ADR-0341/0342); it keeps its WARN. The counter is incremented once, in `InterestService.accrue`, for
  * every caller. A deterministic product-IR refusal (`decision-mode: ir`) is IR_REFUSED: counted, alerted,
- * nothing posted, and not a reason to hold the day. Anything else is FAILED.
+ * nothing posted, kept apart from FAILED, and (like FAILED) reported so the ledger holds the day. Anything
+ * else is FAILED.
  */
 internal fun classifyAccrualFailure(account: AccountSnapshot, e: Throwable, log: Logger): AccountAccrualResult {
     val irRefusal = deterministicIrRefusal(e)
     if (irRefusal != null) {
-        // ADR-0352 §9: never decided by the code the switch retired, and never a day held forever over a refusal
-        // no retry can change. Counted (metric + run outcome), logged at ERROR, nothing accrued or posted.
+        // ADR-0352 §9: never decided by the code the switch retired. Counted apart (metric + run outcome), logged at
+        // ERROR, nothing accrued or posted; the run is not complete, so the ledger holds the day.
         log.errorf("accrual REFUSED by the product IR for account %s: %s", account.id, irRefusal.reason)
         return AccountAccrualResult(
             AccrualState.IR_REFUSED,
@@ -66,7 +67,7 @@ internal data class PairResult(
 
 /**
  * How one pair's thrown capitalisation counts. The ledger's closed-day 409 (ADR-0342 D4), found anywhere in the
- * cause chain, is a refusal; a deterministic product-IR refusal is counted apart and does not hold the day (the
+ * cause chain, is a refusal; a deterministic product-IR refusal is counted apart and also holds the day (the
  * gross is decided before the claim, so the accruals stay ACCRUING and nothing is posted); anything else FAILED.
  */
 internal fun classifyCapitalizationFailure(e: Throwable): PairResult {

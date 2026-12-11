@@ -184,7 +184,7 @@ class InterestServiceIrDecisionTest {
     }
 
     @Test
-    fun `a deterministic refusal saves no accrual, is counted apart and does not mark the run incomplete`() {
+    fun `a deterministic refusal saves no accrual, is counted apart, and the run is NOT complete`() {
         stubAccrualWorld()
         ir.accrual = { throw ProductIrDecisionRefusedException("PRODUCT_IR_RULE_UNMAPPED:bonus", deterministic = true) }
 
@@ -193,7 +193,8 @@ class InterestServiceIrDecisionTest {
         assertThat(outcome.irRefused).isEqualTo(1)
         assertThat(outcome.failed).isZero()
         assertThat(outcome.accrued).isZero()
-        assertThat(outcome.complete).isTrue()
+        // A refused account accrued nothing: never reported complete (the ledger holds the day).
+        assertThat(outcome.complete).isFalse()
         assertThat(outcome.firstFailure).isNull()
         verify(exactly = 0) { accrualRepo.save(any()) }
     }
@@ -247,7 +248,23 @@ class InterestServiceIrDecisionTest {
     }
 
     @Test
-    fun `a deterministic capitalisation refusal posts nothing and does not mark the run incomplete`() {
+    fun `a claim from before V23 (no frozen gross) retries at the legacy rounding and never asks the IR`() {
+        stubCapitalizationWorld()
+        val claimed = accrual("100.004999")
+            .copy(status = AccrualStatus.CAPITALIZING, claimedPeriodTo = date, claimedGrossAmount = null)
+        every { accrualRepo.findClaimedForCapitalization(accountId, "SAVINGS") } returns
+            Uni.createFrom().item(listOf(claimed))
+        ir.gross = { BigDecimal("77.77") }
+
+        val cap = service.capitalize(accountId, "SAVINGS", date).await().indefinitely()
+
+        assertThat(cap.grossAmount).isEqualByComparingTo("100.00")
+        assertThat(posting.captured.gross.amount).isEqualByComparingTo("100.00")
+        assertThat(ir.grossCalls).isZero()
+    }
+
+    @Test
+    fun `a deterministic capitalisation refusal posts nothing, is counted apart, and the run is NOT complete`() {
         stubCapitalizationWorld()
         every { accrualRepo.findAccountsWithPendingCapitalization(date) } returns
             Uni.createFrom().item(listOf(accountId to "SAVINGS"))
@@ -259,7 +276,7 @@ class InterestServiceIrDecisionTest {
 
         assertThat(outcome.irRefused).isEqualTo(1)
         assertThat(outcome.failed).isZero()
-        assertThat(outcome.complete).isTrue()
+        assertThat(outcome.complete).isFalse()
         verify(exactly = 0) { accrualRepo.claimForCapitalization(any(), any(), any(), any()) }
         verify(exactly = 0) { ledgerPostingPort.postWithReceipt(any()) }
     }

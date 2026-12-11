@@ -41,8 +41,8 @@ spec:
               business date; it is idempotent per account and day.
         # ADR-0352 §9 `decision-mode: ir`: the product IR refused a pinned accrual or capitalisation, or
         # the preload found a pinned revision the IR cannot decide. Nothing was posted for those accounts
-        # and, for a deterministic refusal, the day is NOT held (no retry could change it), so this
-        # counter is the only signal. Zero in `shadow` mode: the decision service is not wired there.
+        # and the ledger holds the day (PRODUCT_IR_REFUSED). The preload refusal fires before the first
+        # refused run; remediation is operator action, not a retry, so this alert carries it. Zero in `shadow` mode: the decision service is not wired there.
         - alert: InterestProductIrRefused
           expr: |
             sum(increase(openbank_interest_product_ir_refusals_total[2d])) > 0

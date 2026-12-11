@@ -4,6 +4,7 @@
 
 package com.openbank.interest.infrastructure.scheduler
 
+import com.openbank.interest.application.port.`in`.AccrualRunOutcome
 import com.openbank.interest.application.port.`in`.AccrueInterestUseCase
 import com.openbank.interest.application.port.out.CloseJobRunPort
 import com.openbank.libs.close.CloseJobRun
@@ -77,11 +78,12 @@ class InterestAccrualScheduler(
                         "accrual_failed" to outcome.failed,
                         "balance_unavailable" to outcome.unavailable,
                         "listing_failed" to if (outcome.listingFailed) 1 else 0,
+                        "product_ir_refused" to outcome.irRefused,
                     ),
                 )
                 if (outcome.irRefused > 0) {
-                    // ADR-0352 §9: deterministic product-IR refusals accrue and post nothing and do not hold
-                    // the day; openbank_interest_product_ir_refusals_total carries the alert.
+                    // ADR-0352 §9: a deterministic product-IR refusal accrues and posts nothing; it is reported
+                    // as a refusal below, so the ledger holds the day (never closed over missing interest).
                     log.errorf(
                         "interest accrual for %s: %d account(s) REFUSED by the product IR (nothing accrued)",
                         date,
@@ -111,13 +113,8 @@ class InterestAccrualScheduler(
                         journalsPosted = 0,
                         // Accounts that failed or could not be read accrued nothing: reported like a
                         // refusal so the day is held, not tied out over missing interest.
-                        refused = outcome.failed + outcome.unavailable + if (outcome.listingFailed) 1 else 0,
-                        refusalReason = if (outcome.complete) {
-                            null
-                        } else {
-                            "ACCRUAL_INCOMPLETE: ${outcome.failed} failed, ${outcome.unavailable} unavailable, " +
-                                "listingFailed=${outcome.listingFailed}"
-                        },
+                        refused = refusedCount(outcome),
+                        refusalReason = refusalReason(outcome),
                         completedAt = clock.instant(),
                     ),
                 )
@@ -127,7 +124,22 @@ class InterestAccrualScheduler(
             .replaceWithVoid()
     }
 
+    /** Accounts that accrued nothing; a product-IR refusal is held the same way (ADR-0352 §9). */
+    private fun refusedCount(outcome: AccrualRunOutcome): Int =
+        outcome.failed + outcome.unavailable + outcome.irRefused + if (outcome.listingFailed) 1 else 0
+
+    /** Why the day is held; a run held only by product-IR refusals says so explicitly. */
+    private fun refusalReason(outcome: AccrualRunOutcome): String? = when {
+        outcome.complete -> null
+        outcome.irRefused > 0 && outcome.failed + outcome.unavailable == 0 && !outcome.listingFailed ->
+            "$PRODUCT_IR_REFUSED: ${outcome.irRefused} account(s) refused by the product IR"
+        else ->
+            "ACCRUAL_INCOMPLETE: ${outcome.failed} failed, ${outcome.unavailable} unavailable, " +
+                "${outcome.irRefused} product-IR refused, listingFailed=${outcome.listingFailed}"
+    }
+
     private companion object {
         const val WORKFLOW_NAME = "interest-accrual"
+        const val PRODUCT_IR_REFUSED = "PRODUCT_IR_REFUSED"
     }
 }

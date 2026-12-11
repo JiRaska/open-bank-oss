@@ -4,6 +4,7 @@
 
 package com.openbank.interest.infrastructure.scheduler
 
+import com.openbank.interest.application.port.`in`.CapitalizationRunOutcome
 import com.openbank.interest.application.port.`in`.CapitalizeInterestUseCase
 import com.openbank.interest.application.port.out.CloseJobRunPort
 import com.openbank.libs.close.CloseJobRun
@@ -75,8 +76,8 @@ class InterestCapitalizationScheduler(
                     )
                 }
                 if (outcome.irRefused > 0) {
-                    // ADR-0352 §9: deterministic product-IR refusals post nothing and do not hold the day;
-                    // openbank_interest_product_ir_refusals_total carries the alert.
+                    // ADR-0352 §9: a deterministic product-IR refusal posts nothing; it is reported as a
+                    // refusal below, so the ledger holds the day (never closed over missing interest).
                     log.errorf(
                         "interest capitalization up to %s: %d pair(s) REFUSED by the product IR (not posted)",
                         toDate,
@@ -98,6 +99,7 @@ class InterestCapitalizationScheduler(
                     failedByReason = mapOf(
                         "refused_closed_day" to outcome.refusedClosedDay,
                         "capitalization_failed" to outcome.failed,
+                        "product_ir_refused" to outcome.irRefused,
                     ),
                 )
             }
@@ -113,13 +115,8 @@ class InterestCapitalizationScheduler(
                         // A pair that FAILED (not a closed-day 409) posted no interest either, so it is
                         // reported exactly like a refusal: a non-RAN outcome that holds the day. The
                         // reason says which it was.
-                        refused = outcome.refusedClosedDay + outcome.failed,
-                        refusalReason = if (outcome.refusedClosedDay + outcome.failed > 0) {
-                            "CAPITALIZATION_INCOMPLETE: ${outcome.refusedClosedDay} closed-day refusal(s), " +
-                                "${outcome.failed} pair(s) failed"
-                        } else {
-                            null
-                        },
+                        refused = outcome.refusedClosedDay + outcome.failed + outcome.irRefused,
+                        refusalReason = refusalReason(outcome),
                         completedAt = clock.instant(),
                     ),
                 )
@@ -161,6 +158,16 @@ class InterestCapitalizationScheduler(
         .onFailure().invoke { e -> log.errorf(e, "capitalization claim recovery sweep failed") }
         .onFailure().recoverWithItem(0)
         .replaceWithVoid()
+
+    /** Why the day is held; a product-IR refusal is held like a failure, with its own reason (ADR-0352 §9). */
+    private fun refusalReason(outcome: CapitalizationRunOutcome): String? = when {
+        outcome.complete -> null
+        outcome.refusedClosedDay + outcome.failed == 0 ->
+            "PRODUCT_IR_REFUSED: ${outcome.irRefused} pair(s) refused by the product IR"
+        else ->
+            "CAPITALIZATION_INCOMPLETE: ${outcome.refusedClosedDay} closed-day refusal(s), " +
+                "${outcome.failed} pair(s) failed, ${outcome.irRefused} product-IR refused"
+    }
 
     private companion object {
         const val APPROX_MONTHLY_HOURS = 720L
