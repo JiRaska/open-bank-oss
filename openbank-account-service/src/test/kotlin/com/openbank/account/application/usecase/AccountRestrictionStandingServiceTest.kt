@@ -180,9 +180,8 @@ class AccountRestrictionStandingServiceTest {
         override suspend fun findForAccount(accountId: UUID, partyId: UUID): List<AccountRestriction> =
             throw ProjectionUnavailable("projection database unavailable")
 
-        override suspend fun findForAccounts(
-            accounts: List<Pair<UUID, UUID>>,
-        ): Map<UUID, List<AccountRestriction>> = throw ProjectionUnavailable("projection database unavailable")
+        override suspend fun findForAccounts(accounts: List<Pair<UUID, UUID>>): Map<UUID, List<AccountRestriction>> =
+            throw ProjectionUnavailable("projection database unavailable")
 
         override suspend fun watermark(): AccountRestrictionWatermark? = null
     }
