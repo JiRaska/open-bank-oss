@@ -69,6 +69,29 @@ class ProductCatalogInterestSnapshotPactConsumerTest {
         .body(OFFERING)
         .toPact()
 
+    @Pact(consumer = "openbank-interest-service", provider = "openbank-product-catalog")
+    fun unknownOfferingPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(STATE)
+        .uponReceiving("GET an offering that does not exist")
+        .path("/api/v2/offerings/20000000-0000-0000-0000-000000000099")
+        .method("GET")
+        .headers(mapOf("Accept" to "application/json"))
+        .willRespondWith().status(404)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "unknownOfferingPact")
+    fun `an unknown offering is not disclosed as an existing catalog resource`(server: MockServer) {
+        val response = HttpClient.newHttpClient().send(
+            HttpRequest.newBuilder(URI.create(server.getUrl() + "/api/v2/offerings/$UNKNOWN_OFFERING_ID"))
+                .header("Accept", "application/json")
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+        assertThat(response.statusCode()).isEqualTo(404)
+    }
+
     @Test
     @PactTestFor(pactMethod = "publishedEventPact")
     fun `events response deserializes through the production client DTO`(server: MockServer) {
@@ -118,6 +141,7 @@ class ProductCatalogInterestSnapshotPactConsumerTest {
         const val STATE = "a published fixed-rate deposit revision exists for interest synchronization"
         const val SPECIFICATION_ID = "10000000-0000-0000-0000-000000000010"
         const val OFFERING_ID = "20000000-0000-0000-0000-000000000010"
+        const val UNKNOWN_OFFERING_ID = "20000000-0000-0000-0000-000000000099"
         const val REVISION_ID = "30000000-0000-0000-0000-000000000010"
         const val EVENT_ID = "40000000-0000-0000-0000-000000000010"
         const val EVENTS_PATH = "/api/v2/events"

@@ -4,6 +4,64 @@
   },
   "interactions": [
     {
+      "description": "POST an interest-capitalization journal without a caller identity",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "body": {
+          "createdBy": "00000000-0000-0000-0000-0000000000cc",
+          "description": "Interest capitalization SAVINGS_CZK to 2026-01-20",
+          "entryDate": "2026-01-20",
+          "idempotencyKey": "interest-capitalization-11111111-1111-1111-1111-111111111111-SAVINGS_CZK-2026-01-20",
+          "lines": [
+            {
+              "amount": 100.00,
+              "baseAmount": 100.00,
+              "baseCurrencyCode": "CZK",
+              "currencyCode": "CZK",
+              "fxRate": null,
+              "glAccountId": "a0000000-0000-0000-0000-000000004010",
+              "side": "DEBIT",
+              "subAccountId": null
+            },
+            {
+              "amount": 85.00,
+              "baseAmount": 85.00,
+              "baseCurrencyCode": "CZK",
+              "currencyCode": "CZK",
+              "fxRate": null,
+              "glAccountId": "a0000000-0000-0000-0000-000000000002",
+              "side": "CREDIT",
+              "subAccountId": "11111111-1111-1111-1111-111111111111"
+            },
+            {
+              "amount": 15.00,
+              "baseAmount": 15.00,
+              "baseCurrencyCode": "CZK",
+              "currencyCode": "CZK",
+              "fxRate": null,
+              "glAccountId": "a0000000-0000-0000-0000-000000002200",
+              "side": "CREDIT",
+              "subAccountId": null
+            }
+          ],
+          "transactionId": "ed038eb6-817f-36e4-af3b-01a53bca2274",
+          "valueDate": "2026-01-20"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/journals"
+      },
+      "response": {
+        "status": 401
+      }
+    },
+    {
       "description": "POST a balanced three-line CZK interest-capitalization journal with withholding tax",
       "providerStates": [
         {
