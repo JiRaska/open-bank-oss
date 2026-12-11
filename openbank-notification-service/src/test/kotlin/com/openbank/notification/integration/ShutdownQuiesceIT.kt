@@ -99,7 +99,8 @@ class ShutdownQuiesceIT {
         // done=true alone cannot tell the two apart, the elapsed time can.
         assertThat(drainMillis).describedAs("quiescer drained instead of timing out").isLessThan(DRAIN_BOUND_MILLIS)
 
-        Thread.sleep(1_000) // five probe intervals
+        // Two full trigger-check periods (SimpleScheduler.CHECK_PERIOD = 1 s); a 1 s window can miss a tick.
+        Thread.sleep(2_500)
         assertThat(ShutdownQuiesceProbeJob.runs.get()).isEqualTo(runsAtRelease)
     }
 }
@@ -136,7 +137,10 @@ class ShutdownQuiesceDisabledIT {
         quiescer.onShutdown(ShutdownEvent())
         assertThat(scheduler.isRunning).isTrue()
         val before = ShutdownQuiesceProbeJob.runs.get()
-        Thread.sleep(1_000)
+        // The simple scheduler checks triggers on a fixed 1 s period (SimpleScheduler.CHECK_PERIOD),
+        // so a 1 s window sees zero or one tick depending on phase. Wait up to several periods.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (ShutdownQuiesceProbeJob.runs.get() <= before && System.nanoTime() < deadline) Thread.sleep(50)
         assertThat(ShutdownQuiesceProbeJob.runs.get()).isGreaterThan(before)
     }
 }
