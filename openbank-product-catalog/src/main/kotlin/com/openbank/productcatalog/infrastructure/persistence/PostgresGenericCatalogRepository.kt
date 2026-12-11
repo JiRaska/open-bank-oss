@@ -249,12 +249,13 @@ class PostgresGenericCatalogRepository(
                             checkNotNull(offering) { "offering ${draft.offeringId} disappeared during publication" }
                             approvalPolicy(session, SchemaRef(draft.schemaId, draft.schemaVersion)).flatMap { policy ->
                                 policy?.requireVerifiedActor(checkerId, "checker")
-                                requireRoleApprovals(session, draft, policy).flatMap {
-                                    preparePublication(session, draft, at, checkerId)
-                                }.map { policy }
-                            }.flatMap { policy ->
-                                if (policy != null) {
-                                    draft.approvalDigest = catalogJson.approvalDigest(draft.toDomain())
+                                requireRoleApprovals(session, draft, policy).flatMap { approvedDigest ->
+                                    preparePublication(session, draft, at, checkerId).map { approvedDigest }
+                                }
+                            }.flatMap { approvedDigest ->
+                                if (approvedDigest != null) {
+                                    // Freeze the digest the approvals actually bound (current or legacy, #18049).
+                                    draft.approvalDigest = approvedDigest
                                     draft.approvedEffectiveTo = draft.effectiveTo
                                 }
                                 draft.state = RevisionState.PUBLISHED.name
@@ -304,8 +305,12 @@ class PostgresGenericCatalogRepository(
                     }
                 }
                 .flatMap { draft ->
-                    val digest = catalogJson.approvalDigest(draft.toDomain())
-                    currentApprovals(session, revisionId, digest).flatMap { existing ->
+                    approvalDigestFor(session, draft.toDomain()).flatMap { digest ->
+                        currentApprovals(session, revisionId, digest).map { digest to it }
+                    }
+                }
+                .flatMap { (digest, existing) ->
+                    run {
                         if (existing.any { it.role == role }) {
                             throw CatalogConflictException("this role already approved the current revision")
                         }
@@ -332,20 +337,30 @@ class PostgresGenericCatalogRepository(
 
     override suspend fun revisionApprovals(revisionId: UUID): List<RevisionApproval> = sessions.withSession { session ->
         session.find(CatalogRevisionEntity::class.java, revisionId).flatMap { revision ->
-            val digest = when {
-                revision == null -> null
-                revision.state == RevisionState.DRAFT.name -> catalogJson.approvalDigest(revision.toDomain())
-                else -> revision.approvalDigest
+            val digest: Uni<String?> = when {
+                revision == null -> Uni.createFrom().nullItem()
+                revision.state == RevisionState.DRAFT.name ->
+                    approvalDigestFor(session, revision.toDomain()).map<String?> { it }
+                else -> Uni.createFrom().item(revision.approvalDigest)
             }
-            if (digest ==
-                null
-            ) {
-                Uni.createFrom().item(emptyList())
-            } else {
-                currentApprovals(session, revisionId, digest)
+            digest.flatMap { value ->
+                if (value == null) Uni.createFrom().item(emptyList()) else currentApprovals(session, revisionId, value)
             }
         }
     }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
+
+    /**
+     * The digest a draft's role approvals bind. [CatalogJson.approvalDigest] for every draft, except one that
+     * already holds approvals under the legacy [CatalogJson.approvalDigest] (given before #18049): that draft
+     * keeps collecting and verifying under the legacy form, so its approvals are never silently invalidated and its
+     * approval set stays under a single digest (ADR-0394 D7, wrap, never rehash).
+     */
+    private fun approvalDigestFor(session: Mutiny.Session, revision: ProductRevision): Uni<String> {
+        val current = catalogJson.approvalDigest(revision)
+        val legacy = catalogJson.approvalDigest(revision, legacy = true)
+        if (legacy == current) return Uni.createFrom().item(current)
+        return currentApprovals(session, revision.id, legacy).map { rows -> if (rows.isEmpty()) current else legacy }
+    }
 
     private fun currentApprovals(session: Mutiny.Session, revisionId: UUID, digest: String) = session.createQuery(
         "FROM RevisionRoleApprovalEntity WHERE revisionId = :id AND digest = :digest ORDER BY approvedAt, role",
@@ -360,25 +375,27 @@ class PostgresGenericCatalogRepository(
         session: Mutiny.Session,
         draft: CatalogRevisionEntity,
         policy: RevisionApprovalPolicy?,
-    ): Uni<Void> {
-        if (policy == null) return Uni.createFrom().voidItem()
+    ): Uni<String?> {
+        if (policy == null) return Uni.createFrom().nullItem()
         val revision = draft.toDomain()
         policy.requireApprovable(revision)
-        val digest = catalogJson.approvalDigest(revision)
-        return currentApprovals(session, draft.id, digest).invoke { rows ->
-            val byRole = policy.roles.map { spec -> rows.singleOrNull { it.role == spec.code } }
-            val complete = byRole.all { it != null }
-            val principals = byRole.filterNotNull().map { it.issuer to it.subject }
-            val distinct = principals.toSet().size == principals.size
-            val makerExcluded = rows.none {
-                it.subject == draft.makerId || catalogPrincipalKey(it.issuer, it.subject) == draft.makerId
+        return approvalDigestFor(session, revision).flatMap { digest ->
+            currentApprovals(session, draft.id, digest).map { rows ->
+                val byRole = policy.roles.map { spec -> rows.singleOrNull { it.role == spec.code } }
+                val complete = byRole.all { it != null }
+                val principals = byRole.filterNotNull().map { it.issuer to it.subject }
+                val distinct = principals.toSet().size == principals.size
+                val makerExcluded = rows.none {
+                    it.subject == draft.makerId || catalogPrincipalKey(it.issuer, it.subject) == draft.makerId
+                }
+                if (!complete || !distinct || !makerExcluded) {
+                    throw CatalogConflictException(
+                        "revision requires independent approvals by ${policy.roles.joinToString { it.code }}",
+                    )
+                }
+                digest
             }
-            if (!complete || !distinct || !makerExcluded) {
-                throw CatalogConflictException(
-                    "revision requires independent approvals by ${policy.roles.joinToString { it.code }}",
-                )
-            }
-        }.replaceWithVoid()
+        }
     }
 
     private fun RevisionRoleApprovalEntity.toDomain() = RevisionApproval(

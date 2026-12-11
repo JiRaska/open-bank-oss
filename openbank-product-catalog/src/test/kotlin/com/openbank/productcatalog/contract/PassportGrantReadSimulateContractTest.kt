@@ -270,6 +270,25 @@ class PassportGrantReadSimulateContractTest {
         assertNull(third.getString("nextCursor"))
     }
 
+    /** The list filter's SQL CASE and the detail's `PassportGrantView.stateAt` must agree on every state. */
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `the list state filter agrees with the derived detail state for every state`() {
+        val offering = seed(Fixture()).offering
+        seed(Fixture(revoked = true), offering = offering)
+        seed(Fixture(approved = false), offering = offering)
+        seed(Fixture(grantFromHours = -48, grantUntilHours = -1), offering = offering)
+        listOf("APPROVED", "REVOKED", "PROPOSED", "EXPIRED").forEach { state ->
+            val ids = given().queryParam("offeringId", offering).queryParam("state", state)
+                .get("/api/v2/passport-grants").then().statusCode(200).extract().jsonPath()
+                .getList<String>("items.grantId")
+            assertEquals(1, ids.size, state)
+            val detail = given().get("/api/v2/passport-grants/${ids.single()}").then().statusCode(200)
+                .extract().jsonPath()
+            assertEquals(state, detail.getString("state"))
+        }
+    }
+
     private fun page(offering: UUID, after: String?): JsonPath {
         val request = given().queryParam("offeringId", offering).queryParam("limit", 2)
         if (after != null) request.queryParam("after", after)
