@@ -59,12 +59,23 @@ class CatalogJson(private val mapper: ObjectMapper) {
         .digest(canonicalBytes(node))
         .joinToString("") { "%02x".format(it) }
 
-    /** Approval binds the complete authored revision, including its schema and effective interval. */
-    fun approvalDigest(revision: ProductRevision): String = sha256(
+    /**
+     * Approval binds the complete authored revision, including its schema and effective interval, and its
+     * business revision [ProductRevision.number] (#18049).
+     *
+     * [legacy] selects the form computed before #18049, whose `revisionNumber` carried the optimistic-lock
+     * [ProductRevision.revision] instead. It is kept, never rehashed (ADR-0394 D7), because the digest is
+     * persisted twice: in every `revision_role_approvals.digest` an approver gave, and frozen in
+     * `catalog_revisions.approval_digest` at publication. A published revision keeps the digest it was frozen
+     * with, and a draft whose approvals were collected under the legacy form keeps collecting and verifying
+     * under it (`PostgresGenericCatalogRepository.approvalDigestFor`), so no approval given before the fix
+     * stops verifying. New drafts use the current form only.
+     */
+    fun approvalDigest(revision: ProductRevision, legacy: Boolean = false): String = sha256(
         mapper.createObjectNode().apply {
             put("offeringId", revision.offeringId.toString())
             put("revisionId", revision.id.toString())
-            put("revisionNumber", revision.revision)
+            put("revisionNumber", if (legacy) revision.revision else revision.number)
             put("schemaId", revision.schemaRef.id)
             put("schemaVersion", revision.schemaRef.version)
             put("effectiveFrom", revision.effectiveFrom?.toString())
