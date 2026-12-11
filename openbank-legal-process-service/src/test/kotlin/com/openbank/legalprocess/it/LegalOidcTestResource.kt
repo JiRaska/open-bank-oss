@@ -25,7 +25,15 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
         val realm = mapOf(
             "realm" to REALM,
             "enabled" to true,
-            "roles" to mapOf("realm" to listOf("ROLE_API", "ROLE_LEGAL_INTAKE").map { mapOf("name" to it) }),
+            "roles" to mapOf(
+                "realm" to listOf(
+                    "ROLE_API",
+                    "ROLE_LEGAL_INTAKE",
+                    "ROLE_LEGAL_OFFICER",
+                    "ROLE_LEGAL_COUNSEL",
+                    "ROLE_LEGAL_SUPERVISOR",
+                ).map { mapOf("name" to it) },
+            ),
             "clients" to listOf(
                 mapOf(
                     "clientId" to "openbank-admin-ui",
@@ -47,6 +55,16 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
                     "email" to "legal-intake-human@example.invalid",
                     "emailVerified" to true,
                     "realmRoles" to listOf("ROLE_LEGAL_INTAKE"),
+                    "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
+                ),
+                mapOf(
+                    "username" to "legal-officer-human",
+                    "enabled" to true,
+                    "firstName" to "Synthetic",
+                    "lastName" to "Officer",
+                    "email" to "legal-officer-human@example.invalid",
+                    "emailVerified" to true,
+                    "realmRoles" to listOf("ROLE_LEGAL_OFFICER"),
                     "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
                 ),
                 serviceUser("openbank-account"),
@@ -115,7 +133,7 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
         "username" to "service-account-$id",
         "enabled" to true,
         "serviceAccountClientId" to id,
-        "realmRoles" to listOf("ROLE_API", "ROLE_LEGAL_INTAKE"),
+        "realmRoles" to listOf("ROLE_API", "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"),
     )
 
     private fun audienceMapper() = mapOf(

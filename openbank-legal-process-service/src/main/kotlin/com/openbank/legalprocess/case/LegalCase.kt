@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.case
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -45,6 +46,7 @@ internal data class LegalInstrumentSnapshot(
     val packRevision: String,
     val reviewData: Map<String, String>,
 ) {
+    @get:JsonIgnore
     val verificationStatus: VerificationStatus get() = VerificationStatus.REVIEW_REQUIRED
 
     fun validated(): LegalInstrumentSnapshot = apply {

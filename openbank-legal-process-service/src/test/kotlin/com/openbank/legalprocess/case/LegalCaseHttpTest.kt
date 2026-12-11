@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.LegalInboxDatabase
+import com.openbank.legalprocess.reply.ReplySettings
+import com.openbank.legalprocess.reply.sha256Hex
 import com.openbank.legalprocess.review.LEGAL_OFFICER
 import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
 import com.openbank.libs.domain.identifiers.Ids
@@ -19,6 +21,7 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -26,6 +29,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.LocalDate
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -39,11 +43,21 @@ class LegalCaseHttpTest {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    internal lateinit var settings: ReplySettings
+
     @TestHTTPResource("/api/v1/legal-cases")
     lateinit var url: URI
 
     private val client = HttpClient.newHttpClient()
     private val json = jacksonObjectMapper()
+
+    @BeforeEach
+    fun seedEvidence() {
+        listOf("evidence/first.zfo", "evidence/second.zfo").forEach {
+            settings.evidence.put(it, EVIDENCE_BYTES, LocalDate.now().plusYears(1))
+        }
+    }
 
     @Test
     @TestSecurity(user = "case-workflow", roles = [LEGAL_OFFICER])
@@ -69,6 +83,8 @@ class LegalCaseHttpTest {
         val instrument = created.required("instruments").single()
         val instrumentId = instrument.required("instrumentId").asText()
         assertEquals("REVIEW_REQUIRED", instrument.required("verification").required("status").asText())
+        assertFalse(instrument.required("snapshot").has("verificationStatus"))
+        assertEquals("CZ", instrument.required("snapshot").required("jurisdiction").asText())
         assertFalse(createdResponse.body().contains("VERIFIED\""))
         assertFalse(createdResponse.body().contains("appliedAt"))
 
@@ -101,6 +117,36 @@ class LegalCaseHttpTest {
             actions.toString(),
         )
         assertTrue(accessAudits("case-workflow").contains("LIST"))
+    }
+
+    @Test
+    @TestSecurity(user = "case-evidence", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "client_id", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "human-subject"),
+            Claim(key = "preferred_username", value = "case-evidence"),
+        ],
+    )
+    fun `create and revise reject absent and foreign evidence bytes as client errors`() {
+        settings.evidence.put("evidence/foreign.zfo", byteArrayOf(9, 8, 7), LocalDate.now().plusYears(1))
+        listOf("evidence/absent.zfo", "evidence/foreign.zfo").forEachIndexed { index, reference ->
+            val response = post("", createBody(reference = "EVIDENCE-$index", evidenceReference = reference))
+            assertEquals(400, response.statusCode(), response.body())
+        }
+
+        val created = tree(post("", createBody(reference = "EVIDENCE-VALID")))
+        val caseId = created.required("caseId").asText()
+        val instrumentId = created.required("instruments").single().required("instrumentId").asText()
+        listOf("evidence/absent.zfo", "evidence/foreign.zfo").forEach { reference ->
+            val response = post(
+                "/$caseId/instruments/$instrumentId/revisions",
+                """{"expectedRevision":1,"instrument":${instrumentBody(evidenceReference = reference)}}""",
+            )
+            assertEquals(400, response.statusCode(), response.body())
+        }
+        assertEquals(1, tree(get("/$caseId")).required("revision").asInt())
     }
 
     @Test
@@ -332,8 +378,12 @@ class LegalCaseHttpTest {
         )
     }
 
-    private fun createBody(reference: String, kind: String = "ENFORCEMENT", restricted: Boolean = false) =
-        """{"reference":"$reference","restricted":$restricted,"instrument":${instrumentBody(kind = kind)}}"""
+    private fun createBody(
+        reference: String,
+        kind: String = "ENFORCEMENT",
+        restricted: Boolean = false,
+        evidenceReference: String = "evidence/first.zfo",
+    ) = """{"reference":"$reference","restricted":$restricted,"instrument":${instrumentBody(kind, evidenceReference)}}"""
 
     private fun instrumentBody(kind: String = "ENFORCEMENT", evidenceReference: String = "evidence/first.zfo") =
         """
@@ -348,7 +398,7 @@ class LegalCaseHttpTest {
           "knownAt":"2026-12-03T10:00:00Z",
           "authorityReference":"EX-2026-1",
           "evidenceReference":"$evidenceReference",
-          "evidenceDigest":"${"a".repeat(64)}",
+          "evidenceDigest":"${sha256Hex(EVIDENCE_BYTES)}",
           "packRevision":"cz-2026.1",
           "reviewData":{"authorityReference":"EX-2026-1","requestedScope":"ACCOUNT_BALANCE"}
         }
@@ -386,6 +436,10 @@ class LegalCaseHttpTest {
             sql.setString(1, subject)
             sql.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
         }
+    }
+
+    private companion object {
+        val EVIDENCE_BYTES = byteArrayOf(1, 2, 3)
     }
 
     private fun count(sql: String, vararg parameters: Any): Long = dataSource.connection.use { db ->

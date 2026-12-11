@@ -26,3 +26,32 @@ test_person_can_attest if {
 test_machine_cannot_attest_even_with_intake_role if {
 	not allow with input as {"principal": machine, "action": "legal.inbox.court-notice.attest"}
 }
+
+case_read_actions := {"legal.case.browse", "legal.case.inspect", "legal.case.timeline.inspect"}
+case_write_actions := {"legal.case.create", "legal.case.assign", "legal.case.instrument.revise"}
+
+test_legal_staff_roles_can_read_cases if {
+	some role in ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"]
+	principal := object.union(human, {"roles": [role]})
+	some action in case_read_actions
+	allow with input as {"principal": principal, "action": action}
+}
+
+test_only_officers_and_supervisors_can_write_cases if {
+	some role in ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"]
+	principal := object.union(human, {"roles": [role]})
+	some action in case_write_actions
+	allow with input as {"principal": principal, "action": action}
+}
+
+test_counsel_cannot_write_cases if {
+	principal := object.union(human, {"roles": ["ROLE_LEGAL_COUNSEL"]})
+	some action in case_write_actions
+	not allow with input as {"principal": principal, "action": action}
+}
+
+test_machine_cannot_write_cases_even_with_legal_roles if {
+	principal := object.union(machine, {"roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"]})
+	some action in case_write_actions
+	not allow with input as {"principal": principal, "action": action}
+}

@@ -3,6 +3,8 @@
 
 package com.openbank.legalprocess.case
 
+import com.openbank.legalprocess.reply.sha256Hex
+import com.openbank.legalprocess.worm.PostgresEvidenceStore
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -19,6 +21,7 @@ import java.lang.reflect.Proxy
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -33,7 +36,8 @@ class PostgresLegalCaseStoreTest {
         user = postgres.username
         password = postgres.password
     }
-    private val store = PostgresLegalCaseStore(dataSource)
+    private val evidence = PostgresEvidenceStore(dataSource)
+    private val store = PostgresLegalCaseStore(dataSource, evidence)
 
     init {
         dataSource.connection.use { connection ->
@@ -47,6 +51,30 @@ class PostgresLegalCaseStoreTest {
 
     @AfterAll
     fun close() = postgres.stop()
+
+    @Test
+    fun `create and revise reject absent evidence and digest mismatch using the real store adapter`() {
+        val absent = command("ABSENT-EVIDENCE").instrument.copy(evidenceReference = "evidence/absent.zfo")
+        assertThrows<IllegalArgumentException> {
+            store.create(actor(), CreateLegalCase("ABSENT-EVIDENCE", false, absent))
+        }
+
+        evidence.put("evidence/foreign.zfo", byteArrayOf(9, 8, 7), LocalDate.now().plusYears(1))
+        val foreign = command("FOREIGN-EVIDENCE").instrument.copy(evidenceReference = "evidence/foreign.zfo")
+        assertThrows<IllegalArgumentException> {
+            store.create(actor(), CreateLegalCase("FOREIGN-EVIDENCE", false, foreign))
+        }
+
+        val created = create(reference = "REVISE-EVIDENCE")
+        val instrumentId = created.instruments.single().instrumentId
+        assertThrows<IllegalArgumentException> {
+            store.reviseInstrument(created.caseId, instrumentId, actor(), 1, absent)
+        }
+        assertThrows<IllegalArgumentException> {
+            store.reviseInstrument(created.caseId, instrumentId, actor(), 1, foreign)
+        }
+        assertEquals(1, store.detail(created.caseId, actor()).revision)
+    }
 
     @Test
     fun `created durable case and instrument identifiers use UUIDv7`() {
@@ -191,7 +219,7 @@ class PostgresLegalCaseStoreTest {
         val commit = CountDownLatch(1)
         val returned = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(2)
-        val writerStore = PostgresLegalCaseStore(pausingAfterUpdate("UPDATE legal_case SET", updated, commit))
+        val writerStore = PostgresLegalCaseStore(pausingAfterUpdate("UPDATE legal_case SET", updated, commit), evidence)
         val writer = pool.submit<LegalCaseView> {
             writerStore.assign(created.caseId, actor("writer"), 1, "legal-team")
         }
@@ -227,7 +255,7 @@ class PostgresLegalCaseStoreTest {
         val commit = CountDownLatch(1)
         val returned = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(2)
-        val writerStore = PostgresLegalCaseStore(pausingAfterUpdate("UPDATE legal_instrument SET", updated, commit))
+        val writerStore = PostgresLegalCaseStore(pausingAfterUpdate("UPDATE legal_instrument SET", updated, commit), evidence)
         val writer = pool.submit<LegalInstrumentRevisionView> {
             writerStore.reviseInstrument(
                 created.caseId,
@@ -298,10 +326,12 @@ class PostgresLegalCaseStoreTest {
         knownAt = Instant.parse("2026-12-03T10:00:00Z"),
         authorityReference = "EX-2026-1",
         evidenceReference = evidenceReference,
-        evidenceDigest = "a".repeat(64),
+        evidenceDigest = sha256Hex(EVIDENCE_BYTES),
         packRevision = "cz-2026.1",
         reviewData = mapOf("authorityReference" to "EX-2026-1", "requestedScope" to "ACCOUNT_BALANCE"),
-    )
+    ).also {
+        evidence.put(evidenceReference, EVIDENCE_BYTES, LocalDate.now().plusYears(1))
+    }
 
     private fun actor(subject: String = "uncleared", clearance: Boolean = false) =
         LegalCaseActor(subject = subject, restrictedClearance = clearance)
@@ -356,6 +386,7 @@ class PostgresLegalCaseStoreTest {
     }
 
     private companion object {
+        val EVIDENCE_BYTES = byteArrayOf(1, 2, 3)
         val MIGRATIONS = listOf(
             "V1__legal_delivery_inbox.sql",
             "V2__isds_signed_evidence.sql",

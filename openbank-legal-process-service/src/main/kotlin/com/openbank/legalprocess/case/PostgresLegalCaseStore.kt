@@ -5,6 +5,7 @@ package com.openbank.legalprocess.case
 
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.legalprocess.worm.EvidenceObjectStore
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import org.postgresql.util.PGobject
@@ -34,13 +35,17 @@ private val MAP_TYPE = object : TypeReference<Map<String, String>>() {}
 
 @ApplicationScoped
 @Suppress("TooManyFunctions", "MagicNumber")
-internal class PostgresLegalCaseStore(private val dataSource: DataSource) : LegalCaseStore {
+internal class PostgresLegalCaseStore(
+    private val dataSource: DataSource,
+    private val evidence: EvidenceObjectStore,
+) : LegalCaseStore {
     override fun create(actor: LegalCaseActor, command: CreateLegalCase): LegalCaseView {
         validateActor(actor)
         require(command.reference.isNotBlank() && command.reference.length <= MAX_REFERENCE) {
             "Invalid case reference"
         }
         val snapshot = command.instrument.validated()
+        validateEvidence(snapshot)
         val caseId = Ids.newId()
         val instrumentId = Ids.newId()
         return transaction { db ->
@@ -121,6 +126,7 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource) : Lega
         validateActor(actor)
         require(expectedRevision >= 0) { "Invalid expected revision" }
         val valid = snapshot.validated()
+        validateEvidence(valid)
         return transaction { db ->
             val state = findInstrument(db, caseId, instrumentId, actor)
             val replay = state.revision == expectedRevision + 1 &&
@@ -286,6 +292,12 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource) : Lega
                     ),
                 )
             }
+        }
+    }
+
+    private fun validateEvidence(snapshot: LegalInstrumentSnapshot) {
+        requireNotNull(evidence.get(snapshot.evidenceReference, snapshot.evidenceDigest)) {
+            "Evidence object is absent"
         }
     }
 
