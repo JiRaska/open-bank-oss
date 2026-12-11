@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -162,6 +163,67 @@ def check_charter(contract: dict, agents: dict) -> list[str]:
     return v
 
 
+# The router may carry only an opaque proposal id plus the two routing enums. A public repo
+# shows every workflow_dispatch input on the run page and its logs are world-readable, so the
+# finding's title / reproducing test must never travel on the wire (ADR-0404 fail-closed).
+ALLOWED_DISPATCH_FIELDS = {"proposal_id", "exposure", "severity"}
+
+
+def check_router_workflow_freetext(text: str) -> list[str]:
+    """The router must read only {proposal_id, exposure, severity} from inputs / client_payload and
+    never toJSON() the whole payload, so attacker free-text cannot reach a public run page or log."""
+    v: list[str] = []
+
+    # (a) whole-payload serialization leaks every field, free-text included.
+    if re.search(r"toJSON\s*\(\s*(?:github\.event\.client_payload|inputs)\b", text):
+        v.append(
+            "router workflow toJSON()s the whole client_payload/inputs — that puts attacker "
+            "free-text (title, reproducing_test) into env/logs; pass only the allowlisted scalars "
+            f"{sorted(ALLOWED_DISPATCH_FIELDS)}"
+        )
+
+    # Scan only ${{ ... }} expression contexts (a YAML key like `inputs:` is not a reference).
+    blob = "\n".join(re.findall(r"\$\{\{(.*?)\}\}", text, re.DOTALL))
+
+    # (b) every inputs.<f> / client_payload.<f> reference must name an allowlisted scalar.
+    for m in re.finditer(r"(?:github\.event\.client_payload|inputs)\.([A-Za-z0-9_]+)", blob):
+        field = m.group(1)
+        if field not in ALLOWED_DISPATCH_FIELDS:
+            v.append(
+                f"router reads dispatch/input field `{field}`, which is not routing-safe; it may "
+                f"read only {sorted(ALLOWED_DISPATCH_FIELDS)} (opaque id + enums) so attacker "
+                "free-text never reaches a public run page or log"
+            )
+
+    # (c) a bare `inputs` / `client_payload` (the whole object, no field) is forbidden too.
+    for ctx in (r"github\.event\.client_payload", r"\binputs"):
+        if re.search(ctx + r"(?![\w.])", blob):
+            v.append(
+                "router references the whole inputs/client_payload object; reference only the "
+                f"allowlisted scalar fields {sorted(ALLOWED_DISPATCH_FIELDS)}"
+            )
+
+    return v
+
+
+def check_router_workflow_inputs(text: str) -> list[str]:
+    """Declared workflow_dispatch inputs must be a subset of the allowlist, so a free-text input
+    (e.g. `finding`) cannot even be declared — it would show publicly on the run page."""
+    try:
+        doc = yaml.safe_load(text) or {}
+    except yaml.YAMLError as e:
+        return [f"router workflow is not valid YAML: {e}"]
+    # `on` is a YAML 1.1 boolean; pyyaml may key it as True.
+    on = doc.get("on", doc.get(True)) or {}
+    inputs = (on.get("workflow_dispatch") or {}).get("inputs") or {}
+    return [
+        f"router declares workflow_dispatch input `{key}`; only {sorted(ALLOWED_DISPATCH_FIELDS)} "
+        "are allowed (a free-text input would show publicly on the run page)"
+        for key in inputs
+        if key not in ALLOWED_DISPATCH_FIELDS
+    ]
+
+
 def run(root: Path) -> int:
     rules = _load_yaml(root / RULES)
     contract = rules.get("redteam_finding_routing")
@@ -173,8 +235,14 @@ def run(root: Path) -> int:
         violations += check_fixtures(contract, root / FIXTURES)
         violations += check_charter(contract, agents)
         wf = contract.get("router_workflow")
-        if wf and not (root / wf).is_file():
-            violations.append(f"router workflow `{wf}` named in the contract does not exist")
+        if wf:
+            wf_path = root / wf
+            if not wf_path.is_file():
+                violations.append(f"router workflow `{wf}` named in the contract does not exist")
+            else:
+                wf_text = wf_path.read_text()
+                violations += check_router_workflow_freetext(wf_text)
+                violations += check_router_workflow_inputs(wf_text)
 
     if violations:
         for msg in violations:
@@ -253,7 +321,40 @@ def self_test() -> int:
         print("SELFTEST FAIL: good charter flagged", file=sys.stderr)
         return 1
 
-    print("check-redteam-finding-routing --self-test: OK (good passes; 5 negative cases caught)")
+    # Negative 6: toJSON of the whole payload into a context — MUST be caught.
+    if not check_router_workflow_freetext("env:\n  X: ${{ toJSON(github.event.client_payload) }}"):
+        print("SELFTEST FAIL: toJSON(client_payload) not caught", file=sys.stderr)
+        return 1
+
+    # Negative 7: a free-text client_payload field reference — MUST be caught.
+    if not check_router_workflow_freetext("env:\n  T: ${{ github.event.client_payload.title }}"):
+        print("SELFTEST FAIL: client_payload.title not caught", file=sys.stderr)
+        return 1
+
+    # Negative 8: an inputs.finding reference — MUST be caught.
+    if not check_router_workflow_freetext("env:\n  F: ${{ inputs.finding }}"):
+        print("SELFTEST FAIL: inputs.finding not caught", file=sys.stderr)
+        return 1
+
+    # Negative 9: a free-text workflow_dispatch input declaration — MUST be caught.
+    bad_wf = "on:\n  workflow_dispatch:\n    inputs:\n      finding:\n        type: string\n"
+    if not check_router_workflow_inputs(bad_wf):
+        print("SELFTEST FAIL: free-text `finding` input declaration not caught", file=sys.stderr)
+        return 1
+
+    # Positive: the allowlisted shape (opaque id + enums) passes both router checks.
+    good_wf = (
+        "on:\n  workflow_dispatch:\n    inputs:\n      proposal_id:\n        type: string\n"
+        "      exposure:\n        type: choice\n      severity:\n        type: choice\n"
+        "jobs:\n  route:\n    steps:\n      - env:\n"
+        "          E: ${{ github.event.client_payload.exposure || inputs.exposure }}\n"
+        "          P: ${{ github.event.client_payload.proposal_id || inputs.proposal_id }}\n"
+    )
+    if check_router_workflow_freetext(good_wf) or check_router_workflow_inputs(good_wf):
+        print("SELFTEST FAIL: good router workflow flagged", file=sys.stderr)
+        return 1
+
+    print("check-redteam-finding-routing --self-test: OK (good passes; 9 negative cases caught)")
     return 0
 
 
