@@ -5981,10 +5981,16 @@ signing_algorithm_exceptions:
       pq_status: dual
       evidence: "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpochLedger.kt"
       issue: "#18533"
+    - id: "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fpersistence%2FCatalogEntities.kt"
+      pq_status: dual
+      evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
+      reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V24) of a dual-signed IR revision; signs nothing itself."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: IR revision signatures (OpenBao Transit, ADR-0352) gain an ML-DSA-87 signature next to the classical one."
+      pq_status: dual
+      evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
+      reason: "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting; DualIrSignatureVerifier enforces the key marker and the data-derived cutover. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FJose4jDpopProofParser.kt"

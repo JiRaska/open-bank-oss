@@ -12,7 +12,7 @@ import java.util.UUID
 
 /** Row <-> domain mapping for the ADR-0352 publish-path signature (V16). */
 internal fun CatalogRevisionIrSignatureEntity.toDomain() =
-    RevisionIrSignature(revisionHash, keyId, algorithm, signature, signedAt)
+    RevisionIrSignature(revisionHash, keyId, algorithm, signature, signedAt, mlDsaKeyId, mlDsaSignature)
 
 internal fun signatureEntity(revisionId: UUID, sig: RevisionIrSignature) = CatalogRevisionIrSignatureEntity().apply {
     this.revisionId = revisionId
@@ -21,6 +21,8 @@ internal fun signatureEntity(revisionId: UUID, sig: RevisionIrSignature) = Catal
     algorithm = sig.algorithm
     signature = sig.signature
     signedAt = sig.signedAt
+    mlDsaKeyId = sig.mlDsaKeyId
+    mlDsaSignature = sig.mlDsaSignature
 }
 
 /** Every revision read carries its IR signature (ADR-0352 §4): null means unsigned, never "not loaded". */

@@ -78,6 +78,28 @@ Residual: the dry run does not model an exact-operation replay or a retained com
 (both keyed by an operation id the dry run does not take), and it reads the revision's current
 state even for a past `evaluationTime`.
 
+## ML-DSA-87 half of product IR revision signatures (ADR-0403 D5)
+
+`publish-ir` can add an ML-DSA-87 signature next to the classical IR revision signature
+(ADR-0352), over the same revision identity envelope. It sits behind
+`openbank.catalog.ir-signing.format`, default `classical`, so deployed behaviour is unchanged
+until an operator flips it. The ML-DSA key is an OpenBao Transit `mldsa-87` key (OpenBao 2.7.0+),
+non-exportable, with the same custody as the classical key.
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| PQ1 | A wrong-type or swapped Transit key signs, and a half that verifies under nothing is persisted | The signer checks every half locally before returning it: exactly 4627 bytes, and it must verify under the ML-DSA-87 public key from configuration. At boot, `format=dual` signs a domain-separated probe and verifies it the same way, which proves the key type with a sign-only policy. | `IrMlDsaSigningTest` |
+| PQ2 | A verifier trusts whatever ML-DSA key a signature names | `DualIrSignatureVerifier` looks keys up only in its configured trusted set and refuses any key that is not ML-DSA-87. A half under an unknown key, or under a known name holding a different key, is BROKEN. | `IrMlDsaSigningTest` |
+| PQ3 | The ML-DSA half is stripped from a dual revision so that only the classical half is checked | Key marker: `format=dual` requires a FRESH classical key listed in `dual-required-key-ids` and not in `legacy-key-ids`. A verifier reports a classical-only signature under that key as BROKEN. Data-derived: once a product has a dual revision, any later classical-only revision of that product is BROKEN, whatever the configuration. The stored row is immutable (V16 trigger), so the half cannot be removed in the database. | `IrMlDsaSigningTest`, `IrPublishDualContractTest` |
+| PQ4 | Turning the format on breaks older revisions | Revisions signed before the cutover, under the legacy key and with no earlier dual revision, still verify as classical. | `IrMlDsaSigningTest` |
+| PQ5 | A misconfigured dual deployment publishes classical-only revisions | Boot is refused for `format=dual` when signing is disabled, when the classical key is not the marker or is a legacy key, or when the configured public key is missing or not ML-DSA-87. When the dual format is on, a failure of either half refuses the publication. | `IrSigningFormatTest` |
+
+Residual: billing and interest still verify only the classical half. Their shadow copies do not
+yet store the ML-DSA half, and no trusted ML-DSA key is configured for them. Until that is wired
+(#18533), the half protects the catalog's stored evidence and any verifier that reads it, not the
+consumers' shadow comparison. The `ObservedIrMlDsaCutover` ratchet is in memory. A consumer with a
+store should derive the cutover from that store.
+
 ## Residual risk / follow-ups
 - **No subject-evidence writer exists yet.** `admit_passport_account` requires an unexpired row
   in `passport_grant_subject_evidence`, and nothing in this change writes one. In production,

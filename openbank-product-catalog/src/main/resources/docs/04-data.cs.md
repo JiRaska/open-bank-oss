@@ -98,6 +98,7 @@ Produktový katalog drží **pouze referenční data — žádná osobní data**
 | `V14__generic_revision_role_approvals.sql` | Přejmenuje důkazy pension schválení na `catalog_revision_role_approvals` a sloupce na `approval_digest` / `approved_effective_to`, beze ztráty dat. Přidá append-only tabulku `catalog_schema_approval_policies`. (ADR-0345) |
 | `V15__price_component_role.sql` | Přidává do `catalog_price_components` nullable sloupec `role` uzavřený CHECKem (FEE, RATE, LIMIT, THRESHOLD); FEE musí být AMOUNT. Stávající řádky mají NULL a hash obsahu jejich revizí se nemění, protože složka bez role se serializuje přesně jako dřív (#13230). Rollback: drop sloupce. |
 | `V16__revision_ir_signatures.sql` | Přidá `catalog_revision_ir_signatures`: jeden neměnný řádek na revizi s IR publikovanou přes `publish-ir` — kanonický `revision_hash`, `key_id`, `algorithm`, oddělený `signature` a `signed_at`. Rollback: odstranit trigger, funkci a tabulku; bezpečné jen dokud žádný konzument nemá připnutou podepsanou revizi. (ADR-0352) |
+| `V24__revision_ir_signature_ml_dsa.sql` | Přidá do `catalog_revision_ir_signatures` nullovatelné `ml_dsa_key_id` a `ml_dsa_signature`: aditivní ML-DSA-87 polovinu duálně podepsané revize IR (ADR-0403 D5). U řádku jen s klasickým podpisem jsou obě NULL a CHECK vyžaduje obě, nebo žádnou. Trigger z V16 dál zakazuje UPDATE a DELETE, takže polovinu nelze dodatečně přidat ani odebrat. Rollback: odstranit constraint a oba sloupce. Bezpečné jen dokud žádný řádek polovinu nenese. |
 
 
 ## Převod objektů katalogu

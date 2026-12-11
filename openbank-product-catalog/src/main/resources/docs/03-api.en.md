@@ -211,6 +211,25 @@ CA it trusts for that connection (the deployment points it at the private CA of 
 unset, the JVM default trust store applies. The Transit key, policy and role are provisioned by
 runbook 0027, section "Product IR signing".
 
+**ML-DSA-87 half (ADR-0403 D5, contract 2.22.0).** `openbank.catalog.ir-signing.format` selects
+`classical` (the default, unchanged behaviour) or `dual`. Under `dual`, `publish-ir` also signs
+the same revision identity envelope with an OpenBao Transit `mldsa-87` key
+(`openbank.catalog.ir-signing.ml-dsa.key-id`, OpenBao 2.7.0+). The response's `irSignature`
+then carries `mlDsaKeyId` and `mlDsaSignature`: base64 of the raw 4627-byte pure ML-DSA-87
+signature. The catalog verifies the half against the public key in
+`openbank.catalog.ir-signing.ml-dsa.public-key` (base64, the raw key as Transit reports it or a
+SubjectPublicKeyInfo, from configuration only) before it stores anything. If either half fails, the publication is refused.
+Boot refuses `dual` in these cases:
+- signing is `disabled`;
+- `key-id` is not listed in `dual-required-key-ids` (the key marker for a fresh classical key);
+- `key-id` is listed in `legacy-key-ids`;
+- under `openbao`, the public key is missing or is not ML-DSA-87.
+
+Under `openbao`, boot also signs a domain-separated probe and verifies it, which proves the
+Transit key type. A verifier treats a classical-only signature under a marker key as broken. It
+also treats as broken any classical-only revision that comes after a product's first dual
+revision.
+
 ### Linting a product IR (ADR-0352 phase 5b)
 
 `POST /api/v2/product-ir/lint` is the server-side dry run behind the Studio IR editor. The body is `{"ir": {...}}`, a Product IR v1 document exactly as it would be sent as a revision's `behaviour`. The endpoint applies the same trusted-profile bound and the same shared `ProductIrParser` as a revision write, so the editor cannot accept an IR the write would refuse, nor refuse one it would accept. It stores, signs and publishes nothing.

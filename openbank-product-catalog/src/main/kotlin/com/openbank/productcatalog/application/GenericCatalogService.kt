@@ -63,6 +63,7 @@ class GenericCatalogService(
     private val catalogJson: CatalogJson,
     private val clock: Clock,
     private val irSigner: IrSignerPort,
+    private val irMlDsa: IrMlDsaSigning,
 ) {
     suspend fun listSchemas(): List<CatalogSchema> = repository.listSchemas()
 
@@ -214,16 +215,24 @@ class GenericCatalogService(
                 irVersion = ir.irVersion,
                 revisionHash = ir.revisionHash,
             )
-            withContext(Dispatchers.IO) { irSigner.sign(identity) }
+            withContext(Dispatchers.IO) {
+                // ADR-0403 D5: the ML-DSA-87 half (format=dual) is over the SAME envelope and is
+                // self-verified by its signer before it is returned; a failure of either half refuses
+                // the publication, so a dual-format catalog never persists a classical-only revision.
+                irSigner.sign(identity) to irMlDsa.signer?.signMlDsa(identity)
+            }
         } catch (e: IrSigningException) {
             throw CatalogConflictException("revision cannot be signed: ${e.message}", e)
         }
+        val (classical, mlDsa) = signature
         val evidence = RevisionIrSignature(
             revisionHash = ir.revisionHash,
-            keyId = signature.keyId,
-            algorithm = signature.algorithm,
-            signature = signature.signature,
+            keyId = classical.keyId,
+            algorithm = classical.algorithm,
+            signature = classical.signature,
             signedAt = Instant.now(clock),
+            mlDsaKeyId = mlDsa?.keyId,
+            mlDsaSignature = mlDsa?.signature,
         )
         return publishChecked(draft, expectedRevision, checkerId, reason, evidence)
     }
