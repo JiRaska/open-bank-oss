@@ -750,18 +750,40 @@
       "id": "code-signer:openbank-libs-fincrime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Ffincrime%2Fpack%2FCountShadowEpoch.kt",
       "kind": "code-signer",
       "subject": "openbank-libs-fincrime: CountShadowEpoch.kt",
-      "algorithm": "EdDSA",
+      "algorithm": "EdDSA+ML-DSA",
       "implicit": false,
       "family": "EdDSA",
       "exception": null,
-      "pqStatus": "pending-dual",
+      "pqStatus": "dual",
       "pq": {
         "counterparty": null,
-        "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5: Ed25519 evidence from a trusted publisher gains an ML-DSA half.",
-        "owner": "platform-security",
+        "reviewDate": "",
+        "reason": null,
+        "owner": null,
         "issue": "#18533",
-        "evidence": null
+        "evidence": "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpoch.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpochLedger.kt",
+      "id": "code-signer:openbank-libs-fincrime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Ffincrime%2Fpack%2FCountShadowEpochLedger.kt",
+      "kind": "code-signer",
+      "subject": "openbank-libs-fincrime: CountShadowEpochLedger.kt",
+      "algorithm": "ML-DSA",
+      "implicit": false,
+      "family": "ML-DSA",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": null,
+        "owner": null,
+        "issue": "#18533",
+        "evidence": "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpochLedger.kt"
       }
     },
     {

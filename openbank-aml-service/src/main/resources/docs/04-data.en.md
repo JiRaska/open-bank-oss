@@ -84,6 +84,13 @@ references its immutable predecessor and advances the effective time. Retrying a
 envelope replays the existing row. Rollback creates a new verified epoch referring to the
 earlier artifact. Stop the shadow publisher and retain these rows when reverting the code.
 
+The stored envelope may also carry an optional ML-DSA-87 signature half over the same signing
+input as the Ed25519 signature (ADR-0403 D3 step 1). It is kept inside `envelope_json`, so no
+schema change is needed. An envelope without the half keeps its original digest unchanged.
+When the half is present the reader verifies it with the trusted ML-DSA-87 key and fails
+closed: a dual envelope with no trusted key, or with an invalid half, is rejected rather than
+pinned. No publisher signs the second half yet.
+
 ## Retention
 
 | Table | Retention | Reason |
