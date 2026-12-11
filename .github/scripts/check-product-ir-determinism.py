@@ -229,7 +229,14 @@ def static_findings(root: pathlib.Path) -> tuple[list[str], list[str], list[str]
     return findings, notices, names
 
 
-def junit_findings(junit_dir: pathlib.Path, names: list[str]) -> list[str]:
+def listed_difference_tests(root: pathlib.Path) -> list[str]:
+    """The test-function phrases of the active equivalence row's listed differences (none when one version)."""
+    supported = supported_versions(root) or set()
+    row = EQUIVALENCE.get(tuple(sorted(supported))) if len(supported) == 2 else None
+    return sorted((row or {}).get("differences", {}).values())
+
+
+def junit_findings(junit_dir: pathlib.Path, names: list[str], differences: list[str] | None = None) -> list[str]:
     findings: list[str] = []
     reports = sorted(junit_dir.rglob(f"TEST-*{TEST_CLASS}.xml"))
     if not reports:
@@ -245,6 +252,10 @@ def junit_findings(junit_dir: pathlib.Path, names: list[str]) -> list[str]:
     for n in names:
         if n not in passed:
             findings.append(f"{TEST_CLASS}: no passed test case for scenario {n}")
+    # A listed difference is only demonstrated by a test that RAN and PASSED — its source existing is not enough.
+    for phrase in differences or []:
+        if not any(name == f"{phrase}()" or phrase in name for name in passed):
+            findings.append(f"{TEST_CLASS}: no passed test case for listed difference '{phrase}'")
     return findings
 
 
@@ -252,7 +263,7 @@ def run(root: pathlib.Path, junit: pathlib.Path | None, enforce: bool) -> int:
     findings, notices, names = static_findings(root)
     print(f"SUBJECTS={len(names)}")
     if junit is not None:
-        findings += junit_findings(junit, names)
+        findings += junit_findings(junit, names, listed_difference_tests(root))
     for n in notices:
         print(f"::notice::{n}")
     for f in findings:
@@ -347,6 +358,15 @@ def self_test() -> int:
     case("a scenario absent from the JUnit report is red", 1, "no passed test case for scenario b.json", {a: _scenario(a), b: _scenario(b)}, [a, b], junit_cases={a: True})
     case("green static run says the cross-version half is a no-op", 0, "cross-irVersion equivalence: NO-OP", {a: _scenario(a), b: _scenario(b)}, [a, b])
     case("green static run reports SUBJECTS=2", 0, "SUBJECTS=2", {a: _scenario(a), b: _scenario(b)}, [a, b])
+    diff_test = ("class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n    fun `every golden re-tagged as the newer irVersion is identical`() = 1\n"
+                 "    @Test\n    fun `capitalise then accrue on one hook differs between v1 and v2`() = 1 }\n")
+    diff_name = "capitalise then accrue on one hook differs between v1 and v2()"
+    case("a listed difference whose JUnit case FAILED is red", 1, "no passed test case for listed difference", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text=diff_test, junit_cases={a: True, diff_name: False})
+    case("a listed difference absent from the JUnit report is red", 1, "no passed test case for listed difference", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text=diff_test, junit_cases={a: True})
+    case("a listed difference whose JUnit case passed is green", 0, "JUnit verdict green", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text=diff_test, junit_cases={a: True, diff_name: True})
     case("green JUnit run is green", 0, "JUnit verdict green", {a: _scenario(a)}, [a], junit_cases={a: True, "one supported irVersion makes the cross-version half a no-op()": True})
 
     # Equivalence-row kinds: a row whose kind cannot be true, or whose difference is demonstrated by nothing, is red.

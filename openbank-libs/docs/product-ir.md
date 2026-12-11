@@ -241,8 +241,14 @@ does, while a fee floor and the overdraw check use the projected balance.
 
 **Consumers adopting v2.** No service evaluates `prePosting` or `postPosting` today.
 The billing and interest shadow comparators and `ProductReplayScenario` evaluate
-`scheduled` only. `ProductReplay`, the golden runner and the toolkit's portfolio
-replay apply the customer posting between the two hooks. A consumer that starts
+`scheduled` only. `ProductReplay` and the golden runner apply the customer posting
+between the two hooks. The toolkit's portfolio replay (`ProductToolkit.simulate`,
+behind `obp simulate` and the agent-service `simulate` MCP tool) takes caller-supplied
+fixtures, so it enforces the contract on input: a `postPosting` step carrying a
+posting must directly follow the accepted `prePosting` step of the same posting, whose
+acceptance applied it to the state. A lone `postPosting` with a posting, one after a
+rejected or different posting, or one whose `prePosting` fell outside the window is
+refused as a `ProductInputException`, for v1 and v2 alike. A consumer that starts
 evaluating a v2 revision on these hooks must pass the balance contract stated on
 `ProductState`: before the posting on `prePosting`, after it on `postPosting`. It
 must also have a test showing a v2 fee floor on `postPosting` reads the
