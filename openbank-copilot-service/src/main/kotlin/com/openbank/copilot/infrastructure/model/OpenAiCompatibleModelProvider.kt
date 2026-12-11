@@ -355,8 +355,8 @@ class OpenAiCompatibleModelProvider : ModelProvider {
         val content = message.path("content").let { if (it.isNull || it.isMissingNode) "" else it.asText() }
 
         val toolCallsNode = message.path("tool_calls")
-        val invocations = if (toolCallsNode is ArrayNode) {
-            toolCallsNode.map { tc ->
+        val invocations: List<ToolInvocation> = if (toolCallsNode is ArrayNode) {
+            toolCallsNode.asSequence().map { tc ->
                 val fn = tc.path("function")
                 val argsRaw = fn.path("arguments").asText("{}")
                 val args = runCatching { objectMapper.readTree(argsRaw) }
@@ -366,7 +366,7 @@ class OpenAiCompatibleModelProvider : ModelProvider {
                     name = fn.path("name").asText(""),
                     arguments = args,
                 )
-            }
+            }.toList()
         } else {
             emptyList()
         }
