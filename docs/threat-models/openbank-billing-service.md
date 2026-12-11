@@ -428,5 +428,13 @@ balance history, or a posting predicate (no posting in a scheduled run; the eval
 false and silently skip or waive) (no billing read port yet) are refused up front as `FACT_UNSUPPORTED`, counted
 separately for alerting. Blast radius: every account on such a product is withheld until manual
 correction, so operators confirm no pinned revision reads these facts before enabling `ir`.
+**Accepted residual risk.** The final `NO_IR` for an account pinned to an unmigrated revision rests
+on two reads from the SAME catalog (the terms read and the IR read of that revision id); they are
+consistent evidence, not independent evidence. A catalog fault that strips `behaviour` consistently
+from both answers would persist `NO_IR` and withhold that revision's fees for the cycle. Accepted
+because: every such skip is counted (`openbank_billing_assessment_skipped_total{reason="PRODUCT_IR_NO_IR"}`),
+`ir` is enabled per environment only after shadow evidence for the product, and a withheld fee is
+recovered by a manual, reviewed correction. A revision pinned WITH an IR identity can never reach
+`NO_IR`, so this does not reach migrated products.
 Rollback: set `decision-mode` back to `shadow`; no schema change.
 
