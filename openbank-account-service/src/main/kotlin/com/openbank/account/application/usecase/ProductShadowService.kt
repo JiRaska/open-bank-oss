@@ -6,6 +6,7 @@ package com.openbank.account.application.usecase
 
 import com.openbank.account.application.port.out.CatalogRevisionIrPort
 import com.openbank.account.application.port.out.CatalogRevisionMismatchException
+import com.openbank.account.application.port.out.CatalogRevisionNotFoundException
 import com.openbank.account.application.port.out.CatalogRevisionUnavailableException
 import com.openbank.account.application.port.out.ProductShadowQueuePort
 import com.openbank.account.application.port.out.QueuedShadowInput
@@ -15,7 +16,6 @@ import com.openbank.account.application.port.out.ShadowLegacySourcePort
 import com.openbank.account.application.port.out.StoredRevisionIr
 import com.openbank.account.domain.model.ProductRevisionPin
 import com.openbank.libs.product.ir.ProductEvaluationException
-import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.PinnedRevisionLoader
 import com.openbank.libs.productrevision.PinnedRevisionUnavailableException
@@ -24,6 +24,7 @@ import com.openbank.libs.productrevision.RevisionLoadOutcome
 import com.openbank.libs.productrevision.SignedRevisionCopy
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
 import com.openbank.libs.productrevision.shadow.ShadowNotComparable
+import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,19 +48,25 @@ data class ProductShadowSources(
  * later, separate switch.
  *
  * Trust: the IR is used only after [PinnedRevisionLoader] has verified the publish-path signature over
- * its canonical hash. With verification switched off ([verifier] null) nothing is compared, and that is
- * counted as its own reason, never as agreement. The loader is blocking (an OpenBao verify is an HTTP
- * call), so it runs on [Dispatchers.IO], never on the Vert.x event loop.
+ * its canonical hash. With verification switched off ([verifier] null) nothing is fetched and nothing is
+ * compared, and that is counted as its own reason, never as agreement. The loader is blocking (an OpenBao
+ * verify is an HTTP call), so it runs on [Dispatchers.IO], never on the Vert.x event loop.
+ *
+ * Accounting: every metric an item produces is emitted only after its queue row was written, so a
+ * retried item never double-counts a comparison; every terminal row is also counted once on
+ * [COMPLETED]`{outcome}`, so inputs reconcile with outcomes. A transient failure (database, network)
+ * is retried and eventually exhausted, never recorded as an IR verdict.
  */
 class ProductShadowService(
     private val sources: ProductShadowSources,
     verifier: IrSignatureVerifierPort?,
     private val comparator: OpeningShadowComparator,
     private val recorder: ProductShadowRecorder,
-    meters: MeterRegistry? = null,
+    private val meters: MeterRegistry? = null,
 ) {
-    private val verifiedSource = ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>()
-    private val loader = verifier?.let { PinnedRevisionLoader({ pin -> verifiedSource[pin] }, it, meters) }
+    /** Only the copy being verified right now, for the loader's source; removed again after every load. */
+    private val inFlight = ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>()
+    private val loader = verifier?.let { PinnedRevisionLoader({ pin -> inFlight[pin] }, it, meters) }
     private val log = Logger.getLogger(ProductShadowService::class.java)
 
     /** Enqueues newly committed openings; each is counted as a queued input. */
@@ -69,54 +76,99 @@ class ProductShadowService(
         return n
     }
 
-    /** Processes one batch; returns how many inputs were claimed. */
+    /** Deletes completed queue rows older than [retentionDays]. */
+    suspend fun purge(retentionDays: Long): Int = sources.queue.purgeDone(retentionDays)
+
+    /** Processes one batch; returns how many inputs were claimed. One item's failure never stops the batch. */
     suspend fun runOnce(limit: Int): Int {
         val batch = sources.queue.claim(limit)
         for (item in batch) {
-            when (val outcome = processGuarded(item)) {
-                is Outcome.Done -> sources.queue.complete(item.id, outcome.completion)
-                is Outcome.Retry -> if (item.attempts + 1 >= MAX_ATTEMPTS) {
-                    sources.queue.complete(item.id, ShadowCompletion("${outcome.label}_EXHAUSTED"))
-                } else {
-                    sources.queue.retryLater(item.id, outcome.label)
-                }
+            val outcome = if (item.attempts >= MAX_ATTEMPTS) {
+                // Reclaimed after its lease expired too often: it keeps killing its claimer. Terminal.
+                Outcome.Done(ShadowCompletion(CLAIM_EXHAUSTED))
+            } else {
+                processGuarded(item)
             }
+            settle(item, outcome)
         }
         return batch.size
     }
 
     private sealed interface Outcome {
-        data class Done(val completion: ShadowCompletion) : Outcome
-        data class Retry(val label: String) : Outcome
+        val emit: List<() -> Unit>
+
+        data class Done(val completion: ShadowCompletion, override val emit: List<() -> Unit> = emptyList()) : Outcome
+        data class Retry(val label: String, override val emit: List<() -> Unit> = emptyList()) : Outcome
     }
 
-    /** One item's failure is that item's outcome, never the batch's. Cancellation and JVM errors propagate. */
+    /** Writes the row, then (only then) emits the item's metrics. A failed write is logged and counted, not thrown. */
+    private suspend fun settle(item: QueuedShadowInput, outcome: Outcome) {
+        runCatching {
+            when (outcome) {
+                is Outcome.Done -> complete(item, outcome.completion)
+                is Outcome.Retry -> if (item.attempts + 1 >= MAX_ATTEMPTS) {
+                    complete(item, ShadowCompletion("${outcome.label}$EXHAUSTED_SUFFIX"))
+                } else {
+                    sources.queue.retryLater(item.id, outcome.label)
+                }
+            }
+        }.onSuccess {
+            outcome.emit.forEach { it() }
+        }.onFailure { e ->
+            if (e is CancellationException || e is Error) throw e
+            // The row stays CLAIMED; the lease reclaims it with attempts + 1, so it cannot return forever.
+            log.warnf("product shadow: queue row %s not written (%s)", item.id, e.javaClass.simpleName)
+            meters?.let { Counter.builder(PERSIST_FAILED).tag(TAG_CONSUMER, CONSUMER).register(it).increment() }
+        }
+    }
+
+    private suspend fun complete(item: QueuedShadowInput, completion: ShadowCompletion) {
+        sources.queue.complete(item.id, completion)
+        meters?.let {
+            Counter.builder(COMPLETED).tag(TAG_CONSUMER, CONSUMER).tag("outcome", completion.outcome)
+                .register(it).increment()
+        }
+    }
+
+    /**
+     * Only an evaluation defect is a verdict on the IR; anything else (a database failover, a pool
+     * timeout) is transient and retried. Cancellation and JVM errors propagate.
+     */
     private suspend fun processGuarded(item: QueuedShadowInput): Outcome = runCatching { process(item) }
         .getOrElse { e ->
             if (e is CancellationException || e is Error) throw e
-            log.warnf("product shadow: input %s not evaluable (%s)", item.id, e.javaClass.simpleName)
-            notComparable(ShadowNotComparable.IR_EVALUATION_FAILED)
+            if (e is ProductEvaluationException) {
+                notComparable(ShadowNotComparable.IR_EVALUATION_FAILED)
+            } else {
+                log.warnf("product shadow: input %s failed transiently (%s); retried", item.id, e.javaClass.simpleName)
+                Outcome.Retry(TRANSIENT_FAILURE)
+            }
         }
 
     private suspend fun process(item: QueuedShadowInput): Outcome {
         val legacy = sources.legacy.load(item.accountId)
-            ?: return Outcome.Done(ShadowCompletion("SOURCE_MISSING"))
+            ?: return notComparable(ShadowNotComparable.INPUT_UNKNOWN, label = SOURCE_MISSING)
         // A pin without an IR hash is a v1 compatibility projection: there is no IR to compare with.
         if (legacy.pin.irRevisionHash == null) return notComparable(ShadowNotComparable.NO_IR)
+        // Verification off: nothing may be compared, so nothing is fetched either.
+        val loader = loader ?: return notComparable(ShadowNotComparable.VERIFICATION_DISABLED)
         val revisionId = legacy.pin.revisionId.toString()
         val stored = try {
             localCopy(revisionId)
         } catch (e: CatalogRevisionMismatchException) {
             log.warnf("product shadow: %s; copy not stored", e.message)
             return notComparable(ShadowNotComparable.VERIFICATION_FAILED)
+        } catch (e: CatalogRevisionNotFoundException) {
+            log.warnf("product shadow: %s", e.message)
+            return notComparable(ShadowNotComparable.REVISION_UNAVAILABLE, label = REVISION_NOT_FOUND)
         } ?: return notComparable(ShadowNotComparable.REVISION_UNAVAILABLE, retry = true)
-        if (!stored.hasIr) return notComparable(ShadowNotComparable.NO_IR)
-        val loader = loader ?: return notComparable(ShadowNotComparable.VERIFICATION_DISABLED)
+        // The account's pin names an IR hash; a copy without IR contradicts it and is never stored.
+        if (!stored.hasIr) return notComparable(ShadowNotComparable.VERIFICATION_FAILED, label = PIN_MISMATCH)
         // The copy must be the revision the ACCOUNT is pinned to, never only what the copy claims.
-        val pin = pinFor(stored, legacy.pin)
-            ?: return notComparable(ShadowNotComparable.VERIFICATION_FAILED, label = "PIN_MISMATCH")
+        val (pin, copy) = pinFor(stored, legacy.pin)
+            ?: return notComparable(ShadowNotComparable.VERIFICATION_FAILED, label = PIN_MISMATCH)
         val revision = try {
-            load(loader, pin)
+            loadVerified(loader, inFlight, pin, copy)
         } catch (e: PinnedRevisionUnavailableException) {
             return if (e.outcome == RevisionLoadOutcome.VERIFIER_UNAVAILABLE) {
                 notComparable(ShadowNotComparable.VERIFIER_UNAVAILABLE, retry = true)
@@ -132,12 +184,8 @@ class ProductShadowService(
         }
         // Verified: only now may the immutable local copy be written (or must it equal what is there).
         if (sources.copies.store(stored) != stored) return notComparable(ShadowNotComparable.VERIFICATION_FAILED)
-        return Outcome.Done(record(revision.productCode, results))
+        return record(revision.productCode, results)
     }
-
-    /** The pure, blocking loader call, off the event loop. */
-    private suspend fun load(loader: PinnedRevisionLoader, pin: RevisionIdentity): ProductRevisionIr =
-        withContext(Dispatchers.IO) { loader.load(pin) }
 
     private suspend fun localCopy(revisionId: String): StoredRevisionIr? = sources.copies.find(revisionId) ?: try {
         sources.catalog.fetch(revisionId)
@@ -146,35 +194,20 @@ class ProductShadowService(
         null
     }
 
-    private fun record(productCode: String, results: List<OpeningShadowResult>): ShadowCompletion {
+    private fun record(productCode: String, results: List<OpeningShadowResult>): Outcome {
         val compared = results.filterIsInstance<OpeningShadowResult.Compared>()
-        compared.forEach { recorder.compared(productCode, it.ruleId, it.diverged) }
-        results.filterIsInstance<OpeningShadowResult.Unmapped>()
-            .forEach { _ -> recorder.notComparable(ShadowNotComparable.RULE_UNMAPPED) }
+        val unmapped = results.count { it is OpeningShadowResult.Unmapped }
+        val emit = compared.map { c -> { recorder.compared(productCode, c.ruleId, c.diverged) } } +
+            List(unmapped) { { recorder.notComparable(ShadowNotComparable.RULE_UNMAPPED) } }
         val diverged = compared.firstOrNull { it.diverged }
-        return when {
+        val completion = when {
             diverged != null -> ShadowCompletion("DIVERGED", diverged.ruleId)
-            results.any { it is OpeningShadowResult.Unmapped } -> ShadowCompletion("RULE_UNMAPPED")
+            unmapped > 0 -> ShadowCompletion("RULE_UNMAPPED")
             // Nothing was compared: that must never read as agreement (ADR-0252 phase 0).
             compared.isEmpty() -> ShadowCompletion(NOTHING_COMPARED)
             else -> ShadowCompletion("AGREED", compared.first().ruleId)
         }
-    }
-
-    private fun pinFor(stored: StoredRevisionIr, accountPin: ProductRevisionPin): RevisionIdentity? {
-        val identity = stored.identity ?: return null
-        val matches = identity.revisionId == accountPin.revisionId &&
-            stored.revisionId == accountPin.revisionId.toString() &&
-            identity.revisionNumber == accountPin.revisionNumber &&
-            identity.irVersion == accountPin.irVersion &&
-            identity.revisionHash == accountPin.irRevisionHash &&
-            stored.revisionHash == identity.revisionHash &&
-            (accountPin.contentHash == null || stored.contentHash == accountPin.contentHash)
-        if (!matches) return null
-        val json = stored.irJson ?: return null
-        val signature = stored.signature ?: return null
-        verifiedSource.putIfAbsent(identity, SignedRevisionCopy(json, identity, signature))
-        return identity
+        return Outcome.Done(completion, emit)
     }
 
     private fun notComparable(
@@ -182,12 +215,63 @@ class ProductShadowService(
         retry: Boolean = false,
         label: String = reason.name,
     ): Outcome {
-        recorder.notComparable(reason)
-        return if (retry) Outcome.Retry(label) else Outcome.Done(ShadowCompletion(label))
+        val emit = listOf { recorder.notComparable(reason) }
+        return if (retry) Outcome.Retry(label, emit) else Outcome.Done(ShadowCompletion(label), emit)
     }
 
     companion object {
         const val MAX_ATTEMPTS = 12
         const val NOTHING_COMPARED = "NOTHING_COMPARED"
+        const val SOURCE_MISSING = "SOURCE_MISSING"
+        const val PIN_MISMATCH = "PIN_MISMATCH"
+        const val REVISION_NOT_FOUND = "REVISION_NOT_FOUND"
+        const val TRANSIENT_FAILURE = "TRANSIENT_FAILURE"
+        const val CLAIM_EXHAUSTED = "CLAIM_EXHAUSTED"
+        const val EXHAUSTED_SUFFIX = "_EXHAUSTED"
+
+        /** One series per terminal queue row, by outcome: what reconciles inputs with outcomes. */
+        const val COMPLETED = "openbank_product_shadow_completed_total"
+
+        /** A queue row that could not be written; the lease reclaims it. */
+        const val PERSIST_FAILED = "openbank_product_shadow_persist_failed_total"
+        const val CONSUMER = "account"
+        private const val TAG_CONSUMER = "consumer"
+    }
+}
+
+/** The verified-to-be copy, only when it is exactly the revision the ACCOUNT is pinned to. */
+private fun pinFor(
+    stored: StoredRevisionIr,
+    accountPin: ProductRevisionPin,
+): Pair<RevisionIdentity, SignedRevisionCopy>? {
+    val identity = stored.identity ?: return null
+    val matches = identity.revisionId == accountPin.revisionId &&
+        stored.revisionId == accountPin.revisionId.toString() &&
+        identity.revisionNumber == accountPin.revisionNumber &&
+        identity.irVersion == accountPin.irVersion &&
+        identity.revisionHash == accountPin.irRevisionHash &&
+        stored.revisionHash == identity.revisionHash &&
+        (accountPin.contentHash == null || stored.contentHash == accountPin.contentHash)
+    if (!matches) return null
+    val json = stored.irJson ?: return null
+    val signature = stored.signature ?: return null
+    return identity to SignedRevisionCopy(json, identity, signature)
+}
+
+/**
+ * The pure, blocking loader call, off the event loop. The unverified copy is visible to the loader only for
+ * this call ([inFlight] is the loader's source): a body that fails verification is never left behind.
+ */
+private suspend fun loadVerified(
+    loader: PinnedRevisionLoader,
+    inFlight: ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>,
+    pin: RevisionIdentity,
+    copy: SignedRevisionCopy,
+) = withContext(Dispatchers.IO) {
+    inFlight[pin] = copy
+    try {
+        loader.load(pin)
+    } finally {
+        inFlight.remove(pin, copy)
     }
 }

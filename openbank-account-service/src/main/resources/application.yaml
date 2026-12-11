@@ -361,6 +361,8 @@ openbank:
       batch-size: "${ACCOUNT_PRODUCT_SHADOW_BATCH_SIZE:200}"
       max-batches-per-run: "${ACCOUNT_PRODUCT_SHADOW_MAX_BATCHES:10}"
       lookback-days: "${ACCOUNT_PRODUCT_SHADOW_LOOKBACK_DAYS:35}"
+      # Completed queue rows are purged after this many days.
+      retention-days: "${ACCOUNT_PRODUCT_SHADOW_RETENTION_DAYS:90}"
       verification:
         mode: "${ACCOUNT_PRODUCT_SHADOW_VERIFICATION_MODE:disabled}"
         key-id: "${ACCOUNT_PRODUCT_SHADOW_VERIFICATION_KEY_ID:product-ir-publish}"

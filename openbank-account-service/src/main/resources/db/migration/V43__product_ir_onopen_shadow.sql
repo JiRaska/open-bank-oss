@@ -21,16 +21,21 @@ CREATE TABLE account_product_shadow_input (
     claimed_at       TIMESTAMPTZ,
     outcome          VARCHAR(64),
     -- The onOpen rule the outcome concerns (the diverging one, if any), so a divergence is readable.
-    rule_id          VARCHAR(64),
+    rule_id          VARCHAR(128),
     created_at       TIMESTAMPTZ NOT NULL,
     completed_at     TIMESTAMPTZ,
     CONSTRAINT ux_account_product_shadow_account UNIQUE (account_id)
 );
 
-CREATE INDEX idx_account_product_shadow_input_due ON account_product_shadow_input (status, next_attempt_at);
+-- Only open rows are ever claimed; DONE rows are purged by the scheduler after the retention period.
+CREATE INDEX idx_account_product_shadow_input_open ON account_product_shadow_input (created_at)
+    WHERE status IN ('PENDING', 'CLAIMED');
+CREATE INDEX idx_account_product_shadow_input_done ON account_product_shadow_input (completed_at)
+    WHERE status = 'DONE';
 
 -- Account's own immutable copy of a pinned revision's product IR and its publish-path signature
--- (ADR-0352 §6). A revision without IR is recorded too (has_ir = false), because a revision is immutable.
+-- (ADR-0352 §6). Only verified copies are stored; the account pin already says whether a revision has IR,
+-- so a catalog answer without IR for an IR-pinned revision is a mismatch and is never stored.
 CREATE TABLE account_product_revision_ir (
     revision_id      UUID PRIMARY KEY,
     has_ir           BOOLEAN     NOT NULL,

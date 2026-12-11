@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.CatalogRevisionIrPort
 import com.openbank.account.application.port.out.CatalogRevisionMismatchException
+import com.openbank.account.application.port.out.CatalogRevisionNotFoundException
 import com.openbank.account.application.port.out.CatalogRevisionUnavailableException
 import com.openbank.account.application.port.out.StoredRevisionIr
 import com.openbank.libs.productrevision.IrSignature
@@ -40,6 +41,9 @@ class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogR
     override suspend fun fetch(revisionId: String): StoredRevisionIr = try {
         parse(revisionId, catalog.revisionJson(revisionId).awaitSuspending())
     } catch (e: WebApplicationException) {
+        if (e.response?.status == HTTP_NOT_FOUND) {
+            throw CatalogRevisionNotFoundException("catalog does not know revision $revisionId")
+        }
         throw CatalogRevisionUnavailableException("catalog answered HTTP ${e.response?.status}", e)
     } catch (e: ProcessingException) {
         throw CatalogRevisionUnavailableException("catalog unreachable", e)
@@ -89,4 +93,8 @@ class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogR
                 hash.asText(),
             )
         }.getOrNull()
+
+    private companion object {
+        const val HTTP_NOT_FOUND = 404
+    }
 }

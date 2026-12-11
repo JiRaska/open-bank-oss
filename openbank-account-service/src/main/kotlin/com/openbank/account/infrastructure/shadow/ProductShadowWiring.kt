@@ -20,6 +20,7 @@ import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
 import com.openbank.libs.security.CachingOpenBaoTokenSource
 import com.openbank.libs.security.OpenBaoKubernetesLogin
 import com.openbank.libs.security.OpenBaoTransport
+import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.LaunchMode
 import io.quarkus.runtime.Startup
@@ -27,6 +28,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.jboss.logging.Logger
 import java.net.URI
 import java.nio.file.Path
 import java.util.Optional
@@ -40,6 +42,9 @@ import java.util.Optional
  * - [OPENBAO]: OpenBao Transit `verify` on the publish key; account's role would hold `verify` only.
  * - [HMAC]: the dev/test secret product-catalog signs with in those profiles; refused at boot in a
  *   production launch.
+ *
+ * Turning on [OPENBAO] needs, outside this code: an OpenBao role for account holding `verify` only on the
+ * publish key, the CA file of OpenBao's listener, and an egress NetworkPolicy to OpenBao.
  */
 object IrVerificationMode {
     const val DISABLED = "disabled"
@@ -83,26 +88,47 @@ class ProductShadowWiring(
     @ConfigProperty(name = "openbank.account.product-shadow.verification.openbao.ca-file")
     private val caFile: Optional<String>,
 ) {
-    /** Null when verification is disabled: the service then compares nothing and says so. */
-    fun verifier(): IrSignatureVerifierPort? = when (IrVerificationMode.parse(mode)) {
-        IrVerificationMode.DISABLED -> null
-        IrVerificationMode.OPENBAO -> {
-            val transport = OpenBaoTransport(
-                URI.create(baoAddress),
-                caFile.map { OpenBaoTransport.pemTrustSslContext(Path.of(it)) }.orElse(null),
-            )
-            OpenBaoTransitIrSigner(
-                transport,
+    /**
+     * Null when verification is disabled, and also when it is MISCONFIGURED (an unknown mode, HMAC in a
+     * production launch, a missing secret, an unreadable CA file): a shadow misconfiguration must never take
+     * down account openings, so it degrades to "compare nothing" (counted `verification_disabled`), logs, and
+     * raises [VERIFIER_CONFIG_FAILED].
+     */
+    fun verifier(
+        meters: MeterRegistry? = null,
+        launchMode: LaunchMode = LaunchMode.current(),
+    ): IrSignatureVerifierPort? = runCatching { buildVerifier(launchMode) }.getOrElse { e ->
+        if (e is Error) throw e
+        log.errorf("product shadow: verification misconfigured (%s); comparing nothing", e.message)
+        meters?.let { Counter.builder(VERIFIER_CONFIG_FAILED).tag("consumer", CONSUMER).register(it).increment() }
+        null
+    }
+
+    private fun buildVerifier(launchMode: LaunchMode): IrSignatureVerifierPort? {
+        val parsed = IrVerificationMode.parse(mode)
+        check(IrVerificationMode.permitted(parsed, launchMode)) {
+            "${IrVerificationMode.PROPERTY}=hmac is refused in launch mode $launchMode (ADR-0352 §4)"
+        }
+        return when (parsed) {
+            IrVerificationMode.DISABLED -> null
+            IrVerificationMode.OPENBAO -> {
+                val transport = OpenBaoTransport(
+                    URI.create(baoAddress),
+                    caFile.map { OpenBaoTransport.pemTrustSslContext(Path.of(it)) }.orElse(null),
+                )
+                OpenBaoTransitIrSigner(
+                    transport,
+                    keyId,
+                    CachingOpenBaoTokenSource(OpenBaoKubernetesLogin(transport, role, Path.of(saTokenPath))::login),
+                )
+            }
+            else -> HmacIrSigner(
+                hmacSecret.orElseThrow {
+                    IllegalStateException("${IrVerificationMode.PROPERTY}=hmac needs a verification.hmac-secret")
+                }.toByteArray(Charsets.UTF_8),
                 keyId,
-                CachingOpenBaoTokenSource(OpenBaoKubernetesLogin(transport, role, Path.of(saTokenPath))::login),
             )
         }
-        else -> HmacIrSigner(
-            hmacSecret.orElseThrow {
-                IllegalStateException("${IrVerificationMode.PROPERTY}=hmac needs a verification.hmac-secret")
-            }.toByteArray(Charsets.UTF_8),
-            keyId,
-        )
     }
 
     @Produces
@@ -115,14 +141,17 @@ class ProductShadowWiring(
         meters: MeterRegistry,
     ): ProductShadowService = ProductShadowService(
         sources = ProductShadowSources(queue, legacy, copies, catalog),
-        verifier = verifier(),
+        verifier = verifier(meters),
         comparator = OpeningShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
         recorder = ProductShadowRecorder(meters, CONSUMER),
         meters = meters,
     )
 
+    private val log = Logger.getLogger(ProductShadowWiring::class.java)
+
     companion object {
         const val CONSUMER = "account"
+        const val VERIFIER_CONFIG_FAILED = "openbank_product_shadow_verifier_config_failed_total"
     }
 }
 
@@ -137,23 +166,18 @@ object ProductIrDecisionMode {
 }
 
 /**
- * Boot-time validation (`@Startup`: an `@ApplicationScoped` bean's `init` would otherwise run on first
- * use): an unknown verification mode, HMAC in a production launch, or any decision mode other than
- * `shadow` fails the boot.
+ * Boot-time validation of the DECISION mode only (`@Startup`: an `@ApplicationScoped` bean's `init` would
+ * otherwise run on first use): any value other than `shadow` fails the boot, because that would change who
+ * decides an opening. A verification misconfiguration does not fail the boot; it degrades the shadow
+ * ([ProductShadowWiring.verifier]).
  */
 @Startup
 @ApplicationScoped
 class ProductIrModeGuard(
-    @ConfigProperty(name = IrVerificationMode.PROPERTY, defaultValue = IrVerificationMode.DISABLED)
-    verification: String,
     @ConfigProperty(name = ProductIrDecisionMode.PROPERTY, defaultValue = ProductIrDecisionMode.SHADOW)
     decision: String,
 ) {
     init {
-        val parsed = IrVerificationMode.parse(verification)
-        check(IrVerificationMode.permitted(parsed, LaunchMode.current())) {
-            "${IrVerificationMode.PROPERTY}=hmac is refused in launch mode ${LaunchMode.current()} (ADR-0352 §4)"
-        }
         check(decision == ProductIrDecisionMode.SHADOW) {
             "${ProductIrDecisionMode.PROPERTY}=$decision is not available: account decides openings on the " +
                 "legacy path until the product-IR onOpen shadow shows zero divergence (ADR-0352 §9)"

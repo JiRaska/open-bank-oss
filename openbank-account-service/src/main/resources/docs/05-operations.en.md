@@ -133,6 +133,15 @@ Series (`consumer="account"`): `openbank_product_shadow_inputs_total`,
 - `not_comparable{reason="rule_unmapped"}`: an `onOpen` rule is gated on customer attributes the opening
   state does not carry; it is counted, not compared.
 - Workflow stale: the scheduler stopped succeeding; check pod logs for `product shadow`.
+- `openbank_product_shadow_completed_total{outcome}` counts every finished queue row once (inputs reconcile
+  with it); `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written (the
+  lease reclaims them with one more attempt). Completed rows are purged after `retention-days` (90).
+- `openbank_product_shadow_verifier_config_failed_total` above zero: verification is misconfigured (unknown
+  mode, `hmac` in production, missing secret, unreadable CA file). The service still boots and openings are
+  unaffected, but the shadow compares nothing until the configuration is fixed.
+- Prerequisites for `verification.mode=openbao` (not provided by this service): an OpenBao role for account
+  with `verify` only on the publish key, `verification.openbao.ca-file` pointing at OpenBao's CA, and an
+  egress NetworkPolicy to OpenBao.
 
 ## Tech-stack version matrix
 

@@ -131,6 +131,15 @@ Série (`consumer="account"`): `openbank_product_shadow_inputs_total`,
 - `not_comparable{reason="rule_unmapped"}`: pravidlo `onOpen` závisí na atributech zákazníka, které stav
   při otevření nenese; počítá se, neporovnává.
 - Workflow stale: scheduler přestal uspívat; hledejte v logu podu `product shadow`.
+- `openbank_product_shadow_completed_total{outcome}` počítá každý dokončený řádek fronty jednou (vstupy se
+  s ním sesouhlasí); `openbank_product_shadow_persist_failed_total` počítá řádky, které nešlo zapsat (lease je
+  vrátí s dalším pokusem). Dokončené řádky se mažou po `retention-days` (90).
+- `openbank_product_shadow_verifier_config_failed_total` nad nulou: ověření je špatně nastavené (neznámý režim,
+  `hmac` v produkci, chybějící secret, nečitelný CA soubor). Služba přesto startuje a otevírání účtů to
+  neovlivní, shadow ale nic neporovnává, dokud se konfigurace neopraví.
+- Předpoklady pro `verification.mode=openbao` (tato služba je nezajišťuje): role v OpenBao pro account
+  s `verify` jen na publikační klíč, `verification.openbao.ca-file` s CA OpenBao a egress NetworkPolicy
+  do OpenBao.
 
 ## Tech-stack version matrix
 

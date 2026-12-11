@@ -24,13 +24,19 @@ interface ProductShadowQueuePort {
     /** Enqueues up to [limit] pinned accounts opened within the last [lookbackDays]; returns how many. */
     suspend fun intake(lookbackDays: Long, limit: Int): Int
 
-    /** Claims up to [limit] due inputs; a claim not completed within the lease is offered again. */
+    /**
+     * Claims up to [limit] due inputs. A claim not completed within the lease is offered again with its
+     * [QueuedShadowInput.attempts] increased, so a row that keeps killing its claimer is eventually exhausted.
+     */
     suspend fun claim(limit: Int): List<QueuedShadowInput>
 
     suspend fun complete(id: UUID, completion: ShadowCompletion)
 
     /** Transient failure: offered again after a back-off. */
     suspend fun retryLater(id: UUID, outcome: String)
+
+    /** Deletes completed rows older than [retentionDays]; returns how many. */
+    suspend fun purgeDone(retentionDays: Long): Int
 }
 
 /** Reads the committed opening a queue input points at, with its ADR-0341 revision pin. */
@@ -66,10 +72,16 @@ interface RevisionIrCopyPort {
 /** The catalog answered with a revision other than the one asked for. Never stored, never retried. */
 class CatalogRevisionMismatchException(message: String) : RuntimeException(message)
 
+/** The catalog does not know the revision (HTTP 404): permanent, completed rather than retried. */
+class CatalogRevisionNotFoundException(message: String) : RuntimeException(message)
+
 class CatalogRevisionUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 /** Reads a revision's IR and signature from product-catalog. Called only by the comparator, never on the opening path. */
 interface CatalogRevisionIrPort {
-    /** Throws [CatalogRevisionUnavailableException] when the catalog cannot answer. */
+    /**
+     * Throws [CatalogRevisionNotFoundException] for an unknown revision and [CatalogRevisionUnavailableException]
+     * when the catalog cannot answer.
+     */
     suspend fun fetch(revisionId: String): StoredRevisionIr
 }

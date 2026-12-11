@@ -16,6 +16,7 @@ import com.openbank.account.infrastructure.persistence.entity.ProductRevisionIrE
 import com.openbank.account.infrastructure.persistence.entity.ProductShadowInputEntity
 import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.RevisionIdentity
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.PersistenceException
@@ -40,22 +41,36 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
     private val lease: Duration = Duration.ofMinutes(LEASE_MINUTES)
     private val backoff: Duration = Duration.ofMinutes(BACKOFF_MINUTES)
 
+    /**
+     * One pod per tick: the transaction-scoped advisory lock makes a concurrent intake on another pod a
+     * no-op instead of a second scan of the window. The scan itself is an index range on
+     * `accounts.opened_at` plus a unique-index anti-join on the queue.
+     */
     override suspend fun intake(lookbackDays: Long, limit: Int): Int {
         val now = clock.instant()
         val since = OffsetDateTime.ofInstant(now.minus(Duration.ofDays(lookbackDays)), ZoneOffset.UTC)
         val nowTs = OffsetDateTime.ofInstant(now, ZoneOffset.UTC)
         return sf.withTransaction { s ->
-            s.createNativeQuery<Int>(
-                "INSERT INTO account_product_shadow_input " +
-                    "(id, account_id, status, attempts, next_attempt_at, created_at) " +
-                    "SELECT gen_random_uuid(), a.id, 'PENDING', 0, :now, :now FROM accounts a " +
-                    "WHERE a.product_revision_id IS NOT NULL AND a.opened_at >= :since AND NOT EXISTS " +
-                    "(SELECT 1 FROM account_product_shadow_input q WHERE q.account_id = a.id) " +
-                    "ORDER BY a.opened_at LIMIT :lim ON CONFLICT (account_id) DO NOTHING",
-            ).setParameter("now", nowTs)
-                .setParameter("since", since)
-                .setParameter("lim", limit)
-                .executeUpdate()
+            s.createNativeQuery<Boolean>("SELECT pg_try_advisory_xact_lock(:key)")
+                .setParameter("key", INTAKE_LOCK_KEY)
+                .singleResult
+                .flatMap { locked ->
+                    if (locked != true) {
+                        Uni.createFrom().item(0)
+                    } else {
+                        s.createNativeQuery<Int>(
+                            "INSERT INTO account_product_shadow_input " +
+                                "(id, account_id, status, attempts, next_attempt_at, created_at) " +
+                                "SELECT gen_random_uuid(), a.id, 'PENDING', 0, :now, :now FROM accounts a " +
+                                "WHERE a.product_revision_id IS NOT NULL AND a.opened_at >= :since AND NOT EXISTS " +
+                                "(SELECT 1 FROM account_product_shadow_input q WHERE q.account_id = a.id) " +
+                                "ORDER BY a.opened_at LIMIT :lim ON CONFLICT (account_id) DO NOTHING",
+                        ).setParameter("now", nowTs)
+                            .setParameter("since", since)
+                            .setParameter("lim", limit)
+                            .executeUpdate()
+                    }
+                }
         }.awaitSuspending()
     }
 
@@ -75,6 +90,8 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
                 .resultList
                 .map { rows ->
                     rows.map { row ->
+                        // A stale claim means its claimer died or could not write the row: that counts as an attempt.
+                        if (row.status == STATUS_CLAIMED) row.attempts += 1
                         row.status = STATUS_CLAIMED
                         row.claimedAt = now
                         QueuedShadowInput(row.id, row.accountId, row.attempts)
@@ -86,7 +103,7 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
     override suspend fun complete(id: UUID, completion: ShadowCompletion) = update(id) { row ->
         row.status = STATUS_DONE
         row.outcome = completion.outcome
-        row.ruleId = completion.ruleId
+        row.ruleId = completion.ruleId?.take(RULE_ID_MAX)
         row.completedAt = clock.instant()
     }
 
@@ -98,6 +115,13 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         row.nextAttemptAt = clock.instant().plus(backoff.multipliedBy(row.attempts.toLong()))
     }
 
+    override suspend fun purgeDone(retentionDays: Long): Int = sf.withTransaction { s ->
+        s.createMutationQuery("DELETE FROM ProductShadowInputEntity WHERE status = :done AND completedAt < :cutoff")
+            .setParameter("done", STATUS_DONE)
+            .setParameter("cutoff", clock.instant().minus(Duration.ofDays(retentionDays)))
+            .executeUpdate()
+    }.awaitSuspending()
+
     private suspend fun update(id: UUID, change: (ProductShadowInputEntity) -> Unit) {
         sf.withTransaction { s ->
             s.find(ProductShadowInputEntity::class.java, id).map { row -> row?.let(change) }
@@ -107,6 +131,10 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
     companion object {
         private const val LEASE_MINUTES = 15L
         private const val BACKOFF_MINUTES = 10L
+        private const val RULE_ID_MAX = 128
+
+        /** Arbitrary, fixed: the advisory-lock key of the account shadow's intake. */
+        private const val INTAKE_LOCK_KEY = 0x0A_CC_05_AD_0EL
         const val STATUS_PENDING = "PENDING"
         const val STATUS_CLAIMED = "CLAIMED"
         const val STATUS_DONE = "DONE"

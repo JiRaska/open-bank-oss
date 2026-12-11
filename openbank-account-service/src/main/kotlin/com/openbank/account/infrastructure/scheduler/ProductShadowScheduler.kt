@@ -39,6 +39,11 @@ class ProductShadowScheduler(
     private val maxBatches: Int,
     @ConfigProperty(name = "openbank.account.product-shadow.lookback-days")
     private val lookbackDays: Long,
+    /** The same value the `every` of [tick] reads, so the liveness expectation follows an override. */
+    @ConfigProperty(name = "openbank.account.product-shadow.every")
+    private val every: Duration,
+    @ConfigProperty(name = "openbank.account.product-shadow.retention-days")
+    private val retentionDays: Long,
 ) {
 
     private var liveness: WorkflowLivenessRecorder? = null
@@ -47,7 +52,7 @@ class ProductShadowScheduler(
     init {
         if (enabled) {
             liveness =
-                domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, Duration.ofMinutes(EXPECTED_INTERVAL_MINUTES))
+                domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, every)
         }
     }
 
@@ -60,9 +65,10 @@ class ProductShadowScheduler(
         runOnce()
     }
 
-    /** One run: enqueue, then drain up to [maxBatches] batches. Split from [tick] so tests drive it directly. */
+    /** One run: purge, enqueue, then drain up to [maxBatches] batches. Split from [tick] so tests drive it directly. */
     suspend fun runOnce(): Int {
         if (!enabled) return 0
+        service.purge(retentionDays)
         service.intake(lookbackDays, batchSize * maxBatches)
         var total = 0
         repeat(maxBatches) {
@@ -80,6 +86,5 @@ class ProductShadowScheduler(
 
     companion object {
         const val WORKFLOW_NAME = "account-product-shadow"
-        private const val EXPECTED_INTERVAL_MINUTES = 5L
     }
 }

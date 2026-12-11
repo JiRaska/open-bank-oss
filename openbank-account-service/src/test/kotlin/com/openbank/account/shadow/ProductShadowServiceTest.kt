@@ -5,6 +5,7 @@
 package com.openbank.account.shadow
 
 import com.openbank.account.application.port.out.CatalogRevisionIrPort
+import com.openbank.account.application.port.out.CatalogRevisionNotFoundException
 import com.openbank.account.application.port.out.CatalogRevisionUnavailableException
 import com.openbank.account.application.port.out.ProductShadowQueuePort
 import com.openbank.account.application.port.out.QueuedShadowInput
@@ -56,12 +57,19 @@ class ProductShadowServiceTest {
         }
         override suspend fun claim(limit: Int) = pending.take(limit).also { pending.removeAll(it) }
         override suspend fun complete(id: UUID, completion: ShadowCompletion) {
+            completeHook(completion)
             completed[id] = completion
         }
         override suspend fun retryLater(id: UUID, outcome: String) {
+            retryHook()
             retried[id] = outcome
         }
-        override suspend fun load(accountId: UUID) = rows[accountId]
+        override suspend fun load(accountId: UUID) = loadHook(accountId) ?: rows[accountId]
+        override suspend fun purgeDone(retentionDays: Long) = 0
+
+        var loadHook: (UUID) -> ShadowLegacyOpening? = { null }
+        var completeHook: (ShadowCompletion) -> Unit = {}
+        var retryHook: () -> Unit = {}
     }
 
     private class Copies : RevisionIrCopyPort {
@@ -74,11 +82,12 @@ class ProductShadowServiceTest {
         world: World,
         fetch: (String) -> StoredRevisionIr = { ShadowFixtures.signed(it) },
         verifier: IrSignatureVerifierPort? = ShadowFixtures.signer,
+        copies: Copies = Copies(),
     ) = ProductShadowService(
         ProductShadowSources(
             world,
             world,
-            Copies(),
+            copies,
             object : CatalogRevisionIrPort {
                 override suspend fun fetch(revisionId: String) = fetch(revisionId)
             },
@@ -116,6 +125,90 @@ class ProductShadowServiceTest {
         )
             .isEqualTo(2.0)
         assertThat(world.completed.values.map { it.outcome }).containsOnly("VERIFICATION_DISABLED")
+    }
+
+    @Test
+    fun `verification disabled never asks the catalog`() {
+        val world = World(ShadowFixtures.opening())
+        drain(service(world, { error("catalog must not be called with verification disabled") }, verifier = null))
+        assertThat(world.completed.values.single().outcome).isEqualTo("VERIFICATION_DISABLED")
+    }
+
+    @Test
+    fun `a transient failure reading the opening is retried, never recorded as an IR verdict`() {
+        val world = World(ShadowFixtures.opening())
+        world.loadHook = { error("pool timeout") }
+        drain(service(world))
+        assertThat(world.completed).isEmpty()
+        assertThat(world.retried.values).containsExactly(ProductShadowService.TRANSIENT_FAILURE)
+        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_evaluation_failed")).isZero()
+    }
+
+    @Test
+    fun `a queue write that fails emits no comparison and does not stop the batch`() {
+        val first = ShadowFixtures.opening()
+        val second = ShadowFixtures.opening()
+        val world = World(first, second)
+        var calls = 0
+        world.completeHook = { if (calls++ == 0) error("value too long for rule_id") }
+        drain(service(world))
+
+        assertThat(world.completed.values.map { it.outcome }).containsExactly("AGREED")
+        // Only the written row is counted: each onOpen rule once, not twice.
+        assertThat(count(ProductShadowRecorder.COMPARED, "rule_id", "open.welcome")).isEqualTo(1.0)
+        assertThat(count(ProductShadowService.PERSIST_FAILED, "consumer", "account")).isEqualTo(1.0)
+        assertThat(count(ProductShadowService.COMPLETED, "outcome", "AGREED")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a retry write that fails is counted and the batch continues`() {
+        val world = World(ShadowFixtures.opening(), ShadowFixtures.opening())
+        world.retryHook = { error("connection reset") }
+        drain(service(world, { throw CatalogRevisionUnavailableException("down") }))
+        assertThat(count(ProductShadowService.PERSIST_FAILED, "consumer", "account")).isEqualTo(2.0)
+        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "revision_unavailable")).isZero()
+    }
+
+    @Test
+    fun `a row reclaimed too often is completed as exhausted without being processed`() {
+        val world = World(ShadowFixtures.opening())
+        runBlocking { world.intake(35, 10) }
+        val item = world.pending.removeAt(0)
+        world.pending += item.copy(attempts = ProductShadowService.MAX_ATTEMPTS)
+        runBlocking { service(world, { error("must not be processed") }).runOnce(10) }
+        assertThat(world.completed.values.single().outcome).isEqualTo(ProductShadowService.CLAIM_EXHAUSTED)
+        assertThat(count(ProductShadowService.COMPLETED, "outcome", "CLAIM_EXHAUSTED")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `an unknown revision (404) is completed, not retried`() {
+        val world = World(ShadowFixtures.opening())
+        drain(service(world, { throw CatalogRevisionNotFoundException("gone") }))
+        assertThat(world.retried).isEmpty()
+        assertThat(world.completed.values.single().outcome).isEqualTo(ProductShadowService.REVISION_NOT_FOUND)
+    }
+
+    @Test
+    fun `a body that failed verification is not kept for a later load of the same revision`() {
+        val revision = UUID.randomUUID()
+        val world = World(ShadowFixtures.opening(revisionId = revision), ShadowFixtures.opening(revisionId = revision))
+        val good = ShadowFixtures.signed(revision.toString())
+        val forged = good.copy(signature = good.signature!!.copy(signature = "AAAA"))
+        val copies = Copies()
+        var fetches = 0
+        drain(service(world, { if (fetches++ == 0) forged else good }, copies = copies))
+
+        assertThat(world.completed.values.map { it.outcome }).containsExactly("VERIFICATION_FAILED", "AGREED")
+        assertThat(copies.rows.values.single()).isEqualTo(good)
+    }
+
+    @Test
+    fun `an opening that no longer exists is completed and counted as input_unknown`() {
+        val world = World()
+        world.pending += QueuedShadowInput(UUID.randomUUID(), UUID.randomUUID(), 0)
+        runBlocking { service(world).runOnce(10) }
+        assertThat(world.completed.values.single().outcome).isEqualTo(ProductShadowService.SOURCE_MISSING)
+        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "input_unknown")).isEqualTo(1.0)
     }
 
     @Test
