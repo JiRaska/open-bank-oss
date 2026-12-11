@@ -8,7 +8,7 @@ import { ShortId, StatusBadge } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { CatalogV2Error } from '@/lib/product-catalog-v2'
 import {
-  buildReadinessMatrix, cellKey, listAllPassportGrants, type PassportGrant, type ReadinessState,
+  PASSPORT_READINESS_MAX_GRANTS, PASSPORT_READINESS_MAX_PAGES, PASSPORT_READINESS_PAGE_LIMIT, buildReadinessMatrix, cellKey, listAllPassportGrants, type PassportGrant, type ReadinessState,
 } from '@/lib/passport-grants'
 
 const TONE: Record<ReadinessState, 'success' | 'info' | 'warning' | 'neutral' | 'danger'> = {
@@ -47,7 +47,10 @@ export function PassportReadinessMatrix({ now }: { now?: Date }) {
           'Slice A: today’s grants only. An approved, effective grant is ACTIVE because admission accepts it; the activation sign-off (D6) is not tracked yet, so it is marked degraded. Distribution arrangements, programmes, reviews and layers are not tracked yet.',
         )}
       </p>
-      {truncated && <p role="status" style={{ margin: 0, color: 'var(--warning)' }}>{t('Zobrazena jen část grantů.', 'Only part of the grants is shown.')}</p>}
+      {truncated && <p role="status" style={{ margin: 0, color: 'var(--warning)' }}>{t(
+        `Zobrazeno jen prvních ${PASSPORT_READINESS_MAX_GRANTS} grantů: čtení se zastavilo na limitu ${PASSPORT_READINESS_MAX_PAGES} stránek po ${PASSPORT_READINESS_PAGE_LIMIT}. Matice může být neúplná.`,
+        `Only the first ${PASSPORT_READINESS_MAX_GRANTS} grants are shown: reading stopped at the cap of ${PASSPORT_READINESS_MAX_PAGES} pages of ${PASSPORT_READINESS_PAGE_LIMIT}. The matrix may be incomplete.`,
+      )}</p>}
       <div style={{ overflowX: 'auto' }}>
         <table className="table">
           <thead>
