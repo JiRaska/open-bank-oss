@@ -31,7 +31,7 @@ kódu (CEÚ, GSFT) nebyly vidět. Registr to obrací — každá povinnost je ř
 
 ## Souhrn
 
-Celkem povinností: **74**.
+Celkem povinností: **80**.
 
 | Stav | Počet |
 |---|---|
@@ -39,7 +39,7 @@ Celkem povinností: **74**.
 | `computed-preview` — backend počítá náhled, nelze podat (chybí podací dokument a transport) | 7 |
 | `bff-only` — výkaz v katalogu, počítá jen admin-ui (dluh ADR-0367) | 5 |
 | `data-only` — data existují, výkaz chybí | 10 |
-| `missing` — chybí | 35 |
+| `missing` — chybí | 41 |
 | `external` — mimo platformu záměrně | 6 |
 | `conditional` — jen za podmínky | 11 |
 
@@ -765,6 +765,82 @@ Celkem povinností: **74**.
 - **Druh / kanál:** event · datová schránka
 - **Osobní údaje:** yes
 - **Pokrytí:** `missing` — chybí; sleduje ADR-0395
+
+### Insolvenční řízení dlužníka: rejstřík, účinky a insolvenční správce
+
+*Debtor insolvency proceedings* · `cz-insolvency-proceedings`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** zákon č. 182/2006 Sb. § 101, § 109, § 111, § 140e, § 229, § 246, § 249
+- **Zdroj:** [znění předpisu](https://www.e-sbirka.cz/sb/2006/182)
+- **Lhůta:** Účinky nastávají zveřejněním vyhlášky o zahájení v insolvenčním rejstříku (§ 101 odst. 1, § 109 odst. 4); plnění po zveřejnění rozhodnutí o úpadku jde správci (§ 249 odst. 2). *(ověřeno)*
+- **Druh / kanál:** event · insolvenční rejstřík
+- **Osobní údaje:** yes
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0396
+
+### Přihláška pohledávky banky jako věřitele
+
+*Bank's own claim filing as creditor* · `cz-insolvency-claim-filing`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** zákon č. 182/2006 Sb. § 136 odst. 2 písm. d), § 173
+- **Zdroj:** [znění předpisu](https://www.e-sbirka.cz/sb/2006/182)
+- **Lhůta:** Lhůta k přihlášení stanovená v rozhodnutí o úpadku, nejvýše 2 měsíce (§ 136 odst. 2 písm. d)). *(ověřeno)*
+- **Druh / kanál:** event · insolvenční soud (elektronický formulář)
+- **Osobní údaje:** yes
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0396
+
+### Slovensko: konkurz a restrukturalizace dlužníka
+
+*Slovakia: debtor bankruptcy and restructuring* · `sk-insolvency-proceedings`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** zákon č. 7/2005 Z. z. § 23, § 44, § 48, § 114
+- **Zdroj:** [znění předpisu](https://www.slov-lex.sk/pravne-predpisy/SK/ZZ/2005/7/)
+- **Lhůta:** Konkurz je vyhlásený zverejnením uznesenia v insolvenčnom registri (§ 23 ods. 1). *(ověřeno)*
+- **Druh / kanál:** event · insolvenčný register
+- **Osobní údaje:** yes
+- **Použitelnost:** SK jurisdiction activated (ADR-0396)
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0396
+
+### Slovensko: přihláška pohledávky banky
+
+*Slovakia: bank's own claim filing* · `sk-insolvency-claim-filing`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** zákon č. 7/2005 Z. z. § 28 ods. 2–3
+- **Zdroj:** [znění předpisu](https://www.slov-lex.sk/pravne-predpisy/SK/ZZ/2005/7/)
+- **Lhůta:** 45 dní od vyhlásenia konkurzu (§ 28 ods. 2). *(ověřeno)*
+- **Druh / kanál:** event · insolvenčný register (správca)
+- **Osobní údaje:** yes
+- **Použitelnost:** SK jurisdiction activated (ADR-0396)
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0396
+
+### Německo: insolvenční řízení dlužníka
+
+*Germany: debtor insolvency proceedings* · `de-insolvency-proceedings`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** InsO § 9, § 21, § 80–82, § 88–89, § 115–116
+- **Zdroj:** [znění předpisu](https://www.gesetze-im-internet.de/inso/)
+- **Lhůta:** Zveřejnění na insolvenzbekanntmachungen.de; doručení se má za provedené 2 dny po zveřejnění (§ 9 Abs. 1). *(ověřeno)*
+- **Druh / kanál:** event · Insolvenzbekanntmachungen
+- **Osobní údaje:** yes
+- **Použitelnost:** DE jurisdiction activated (ADR-0396)
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0396
+
+### Německo: přihláška pohledávky banky
+
+*Germany: bank's own claim filing* · `de-insolvency-claim-filing`
+
+- **Adresát:** Soudy, exekutoři a orgány činné v trestním řízení
+- **Právní základ:** InsO § 28, § 174
+- **Zdroj:** [znění předpisu](https://www.gesetze-im-internet.de/inso/)
+- **Lhůta:** Lhůtu určí soud, 2 týdny až 3 měsíce (§ 28 Abs. 1). *(ověřeno)*
+- **Druh / kanál:** event · Insolvenzverwalter
+- **Osobní údaje:** yes
+- **Použitelnost:** DE jurisdiction activated (ADR-0396)
+- **Pokrytí:** `missing` — chybí; sleduje ADR-0396
 
 ### Chráněný účet
 

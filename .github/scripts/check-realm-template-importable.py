@@ -145,8 +145,19 @@ MCP_SCOPED_M2M_CLIENTS = {"openbank-keycloak-mcp", "openbank-mcp-read-issuer", "
 LEGAL_ROLES = {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
 # Every AI/agent client is barred from the legal roles for the same reason, not only the staff MCP service.
 AI_AGENT_CLIENTS = ("openbank-mcp-service", "openbank-mcp", "openbank-agent", "openbank-copilot")
-SCOPE_EXCLUDED_ROLES = {cid: set(LEGAL_ROLES) for cid in AI_AGENT_CLIENTS}
+# The pension legal-review roles carry the same tipping-off exposure: an AI token that can act as
+# pension legal counsel or approver is out of scope for every agent client.
+PENSION_LEGAL_ROLES = {"ROLE_PENSION_LEGAL_COUNSEL", "PENSION_LEGAL_APPROVER"}
+SCOPE_EXCLUDED_ROLES = {cid: LEGAL_ROLES | PENSION_LEGAL_ROLES for cid in AI_AGENT_CLIENTS}
 SCOPE_EXCLUDED_ROLES["openbank-mcp-service"] |= {"ROLE_DEMO", "ROLE_VIEWER"}
+# Explicit allowlist for the ADR-0397 legal-process roles: the ONLY clients whose tokens may carry
+# them. R11's every-role rule exists so a human's role cannot silently vanish from the client they
+# log in through; for the legal roles that client is the staff admin UI, where the legal inbox and
+# case screens live. Every other client (M2M service-accounts, admin-cli, ops tooling such as
+# argocd, grafana, openbao) has no legal-staff use, and a legal role in its token is pure exposure.
+# Every other client in the staff realm must therefore NOT map them. Add a client here only with a
+# legal-staff journey that runs through it.
+LEGAL_ROLE_CLIENTS = {"openbank-admin-ui"}
 
 
 class DuplicateKey(ValueError):
@@ -333,7 +344,9 @@ def check_realm(name, realm):
                     f"(R11, ADR-0385 D1), got {sorted(m.get('roles') or [])}."
                 )
             continue
-        excluded = SCOPE_EXCLUDED_ROLES.get(cid, set()) if name == "openbank" else set()
+        excluded = set(SCOPE_EXCLUDED_ROLES.get(cid, set())) if name == "openbank" else set()
+        if name == "openbank" and cid not in LEGAL_ROLE_CLIENTS:
+            excluded |= LEGAL_ROLES
         leaked = sorted(excluded & set(m.get("roles") or []))
         if leaked:
             findings.append(
@@ -630,6 +643,33 @@ def self_test():
         f, _ = check_realm("openbank", ai)
         cases.append((f"R11 {cid} mapped to a legal role flagged (ADR-0397)",
                       any(cid in x and "ROLE_LEGAL_OFFICER" in x and "least privilege" in x for x in f), f))
+        ai["scopeMappings"][0]["roles"] = ["A", "B"] + sorted(PENSION_LEGAL_ROLES)
+        f, _ = check_realm("openbank", ai)
+        for role in sorted(PENSION_LEGAL_ROLES):
+            cases.append((f"R11 {cid} mapped to {role} flagged (tipping-off)",
+                          any(cid in x and role in x and "least privilege" in x for x in f), f))
+    # Legal-role allowlist, both directions.
+    lg = copy.deepcopy(sm)
+    lg["realm"] = "openbank"
+    lg["roles"]["realm"] += [{"name": r} for r in sorted(LEGAL_ROLES)]
+    lg["clients"][1]["clientId"] = "openbank-admin-ui"
+    lg["scopeMappings"] = [{"client": "openbank-admin-ui", "roles": ["A", "B"] + sorted(LEGAL_ROLES)}]
+    f, _ = check_realm("openbank", lg)
+    cases.append(("R11 openbank-admin-ui mapping every legal role passes", f == [], f))
+    d = copy.deepcopy(lg)
+    d["scopeMappings"][0]["roles"] = ["A", "B"]
+    f, _ = check_realm("openbank", d)
+    cases.append(("R11 openbank-admin-ui missing a legal role flagged",
+                  any("openbank-admin-ui" in x and "omits" in x and "ROLE_LEGAL_INTAKE" in x for x in f), f))
+    d = copy.deepcopy(lg)
+    d["clients"][1]["clientId"] = "argocd"
+    d["scopeMappings"] = [{"client": "argocd", "roles": ["A", "B"]}]
+    f, _ = check_realm("openbank", d)
+    cases.append(("R11 non-allowlisted client without legal roles passes", f == [], f))
+    d["scopeMappings"][0]["roles"].append("ROLE_LEGAL_SUPERVISOR")
+    f, _ = check_realm("openbank", d)
+    cases.append(("R11 non-allowlisted client mapped to a legal role flagged",
+                  any("argocd" in x and "ROLE_LEGAL_SUPERVISOR" in x and "least privilege" in x for x in f), f))
     for cid in sorted(MCP_SCOPED_M2M_CLIENTS):
         staff = copy.deepcopy(sm)
         staff["realm"] = "openbank"

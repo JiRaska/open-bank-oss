@@ -973,6 +973,103 @@ obligations:
     applicability: always
     controls: [legal-order-enforcement, protected-funds]
     coverage: { status: missing, reports: [], services: [], tracking: ADR-0395 }
+  # ADR-0396 insolvency. Design only: the insolvency packs map each requirement to these ids.
+  - id: cz-insolvency-proceedings
+    area: requests
+    name: { cs: "Insolvenční řízení dlužníka: rejstřík, účinky a insolvenční správce", en: Debtor insolvency proceedings }
+    authority: courts
+    legal_basis: zákon č. 182/2006 Sb. § 101, § 109, § 111, § 140e, § 229, § 246, § 249
+    sources:
+      law: https://www.e-sbirka.cz/sb/2006/182
+      spec: null
+    cadence: "Účinky nastávají zveřejněním vyhlášky o zahájení v insolvenčním rejstříku (§ 101 odst. 1, § 109 odst. 4); plnění po zveřejnění rozhodnutí o úpadku jde správci (§ 249 odst. 2)."
+    cadence_confidence: verified
+    kind: event
+    transport: insolvenční rejstřík
+    personal_data: "yes"
+    applicability: always
+    controls: [legal-order-enforcement, legal-capacity-authority]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0396 }
+  - id: cz-insolvency-claim-filing
+    area: requests
+    name: { cs: "Přihláška pohledávky banky jako věřitele", en: Bank's own claim filing as creditor }
+    authority: courts
+    legal_basis: zákon č. 182/2006 Sb. § 136 odst. 2 písm. d), § 173
+    sources:
+      law: https://www.e-sbirka.cz/sb/2006/182
+      spec: null
+    cadence: "Lhůta k přihlášení stanovená v rozhodnutí o úpadku, nejvýše 2 měsíce (§ 136 odst. 2 písm. d))."
+    cadence_confidence: verified
+    kind: event
+    transport: insolvenční soud (elektronický formulář)
+    personal_data: "yes"
+    applicability: always
+    controls: [insolvency-creditor-claims]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0396 }
+  - id: sk-insolvency-proceedings
+    area: requests
+    name: { cs: "Slovensko: konkurz a restrukturalizace dlužníka", en: "Slovakia: debtor bankruptcy and restructuring" }
+    authority: courts
+    legal_basis: zákon č. 7/2005 Z. z. § 23, § 44, § 48, § 114
+    sources:
+      law: https://www.slov-lex.sk/pravne-predpisy/SK/ZZ/2005/7/
+      spec: null
+    cadence: "Konkurz je vyhlásený zverejnením uznesenia v insolvenčnom registri (§ 23 ods. 1)."
+    cadence_confidence: verified
+    kind: event
+    transport: insolvenčný register
+    personal_data: "yes"
+    applicability: "conditional: SK jurisdiction activated (ADR-0396)"
+    controls: [legal-order-enforcement, legal-capacity-authority]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0396 }
+  - id: sk-insolvency-claim-filing
+    area: requests
+    name: { cs: "Slovensko: přihláška pohledávky banky", en: "Slovakia: bank's own claim filing" }
+    authority: courts
+    legal_basis: zákon č. 7/2005 Z. z. § 28 ods. 2–3
+    sources:
+      law: https://www.slov-lex.sk/pravne-predpisy/SK/ZZ/2005/7/
+      spec: null
+    cadence: "45 dní od vyhlásenia konkurzu (§ 28 ods. 2)."
+    cadence_confidence: verified
+    kind: event
+    transport: insolvenčný register (správca)
+    personal_data: "yes"
+    applicability: "conditional: SK jurisdiction activated (ADR-0396)"
+    controls: [insolvency-creditor-claims]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0396 }
+  - id: de-insolvency-proceedings
+    area: requests
+    name: { cs: "Německo: insolvenční řízení dlužníka", en: "Germany: debtor insolvency proceedings" }
+    authority: courts
+    legal_basis: InsO § 9, § 21, § 80–82, § 88–89, § 115–116
+    sources:
+      law: https://www.gesetze-im-internet.de/inso/
+      spec: null
+    cadence: "Zveřejnění na insolvenzbekanntmachungen.de; doručení se má za provedené 2 dny po zveřejnění (§ 9 Abs. 1)."
+    cadence_confidence: verified
+    kind: event
+    transport: Insolvenzbekanntmachungen
+    personal_data: "yes"
+    applicability: "conditional: DE jurisdiction activated (ADR-0396)"
+    controls: [legal-order-enforcement, legal-capacity-authority]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0396 }
+  - id: de-insolvency-claim-filing
+    area: requests
+    name: { cs: "Německo: přihláška pohledávky banky", en: "Germany: bank's own claim filing" }
+    authority: courts
+    legal_basis: InsO § 28, § 174
+    sources:
+      law: https://www.gesetze-im-internet.de/inso/
+      spec: null
+    cadence: "Lhůtu určí soud, 2 týdny až 3 měsíce (§ 28 Abs. 1)."
+    cadence_confidence: verified
+    kind: event
+    transport: Insolvenzverwalter
+    personal_data: "yes"
+    applicability: "conditional: DE jurisdiction activated (ADR-0396)"
+    controls: [insolvency-creditor-claims]
+    coverage: { status: missing, reports: [], services: [], tracking: ADR-0396 }
   - id: cz-protected-account
     area: requests
     name: { cs: Chráněný účet, en: Protected account }
