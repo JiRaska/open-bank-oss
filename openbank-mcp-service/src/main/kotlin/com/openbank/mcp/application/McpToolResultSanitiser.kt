@@ -7,7 +7,7 @@ package com.openbank.mcp.application
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
-import tools.jackson.databind.node.TextNode
+import tools.jackson.databind.node.StringNode
 import java.text.Normalizer
 
 /**
@@ -77,7 +77,7 @@ object McpToolResultSanitiser {
     private fun sanitiseNode(node: JsonNode, fieldName: String?): JsonNode = when {
         node.isObject -> factory.objectNode().also { out -> sanitiseObject(node, out) }
         node.isArray -> factory.arrayNode().apply { node.forEach { add(sanitiseNode(it, fieldName)) } }
-        node.isTextual -> TextNode.valueOf(
+        node.isTextual -> StringNode.valueOf(
             sanitiseText(node.asText(), maskIdentifiers = !isExemptValue(fieldName, node.asText())),
         )
         else -> node

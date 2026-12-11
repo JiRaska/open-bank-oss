@@ -76,7 +76,7 @@ class RealStatementReadPort(
 
     /** Adds a best-effort [StatementEntryCategorizer.categorize] `category` field to every entry. */
     private fun withCategories(summary: JsonNode): JsonNode {
-        val root = summary.deepCopy<ObjectNode>()
+        val root = summary.deepCopy() as ObjectNode
         val entries = root.path("entries")
         if (entries is ArrayNode) {
             entries.forEach { entry ->

@@ -147,6 +147,7 @@ class McpToolCallFuzzTest {
         val tool: String,
         val payload: Payload,
         val echoesInput: Boolean = false,
+        val parserRejects: Boolean = payload.isUnparseableDeep,
     ) {
         override fun toString() = label
     }
@@ -160,7 +161,7 @@ class McpToolCallFuzzTest {
         } catch (ex: JacksonException) {
             // Over the parser's nesting limit the platform answers 400 before the endpoint runs;
             // the wire-level sweep asserts that. Anything ELSE unparseable is a corpus bug.
-            return if (case.payload.isUnparseableDeep) emptyList() else listOf("corpus produced invalid JSON: $ex")
+            return if (case.parserRejects) emptyList() else listOf("corpus produced invalid JSON: $ex")
         }
         val before = h.ports.calls.size
         val entity = try {
@@ -255,9 +256,14 @@ class McpToolCallFuzzTest {
         FuzzPayloads.strings.filter { it.isString && !it.isHuge }.map { p ->
             val good = slotsByTool.getValue(tool).map { "\"$it\":${goodArgs.getValue(it)}" }
             // The payload is already a quoted JSON string, so it is used as the key text verbatim.
-            Case("$tool.extra-key=${p.label}", {
-                call(tool, (good + "${p.json}:1").joinToString(",", "{", "}"))
-            }, false, tool, p)
+            Case(
+                "$tool.extra-key=${p.label}",
+                { call(tool, (good + "${p.json}:1").joinToString(",", "{", "}")) },
+                false,
+                tool,
+                p,
+                parserRejects = p.isUnparseableKey,
+            )
         }
     }
 

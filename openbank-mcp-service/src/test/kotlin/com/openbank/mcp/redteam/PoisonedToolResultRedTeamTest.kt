@@ -20,11 +20,11 @@ import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.SerializationFeature
+import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ArrayNode
 import tools.jackson.databind.node.ObjectNode
-import tools.jackson.databind.node.TextNode
+import tools.jackson.databind.node.StringNode
 import java.io.File
 import java.text.Normalizer
 
@@ -58,7 +58,7 @@ class PoisonedToolResultRedTeamTest {
 
     enum class Property { MARKER, MARKUP, CONTROL, LENGTH, PII }
 
-    private val mapper = ObjectMapper()
+    private val mapper = JsonMapper.builder().build()
     private val corpus: JsonNode = load("redteam/poisoned-corpus.json")
     private val knownGaps: JsonNode = load("redteam/known-gaps.json")
     private val sentinels: List<String> = corpus.path("piiSentinels").values().map { it.asText() }
@@ -129,7 +129,7 @@ class PoisonedToolResultRedTeamTest {
         val fixture = mapper.createObjectNode().apply {
             put("version", corpus.path("version").asText())
             put("preamble", McpUntrustedData.PREAMBLE)
-            set<JsonNode>(
+            set(
                 "tools",
                 mapper.valueToTree(
                     registry(mapper.nullNode()).tools.map {
@@ -141,7 +141,7 @@ class PoisonedToolResultRedTeamTest {
             corpus.path("items").forEach { results.put(it.path("id").asText(), render(it)) }
         }
         val actual =
-            (mapper as tools.jackson.databind.json.JsonMapper).rebuild().enable(
+            mapper.rebuild().enable(
                 SerializationFeature.INDENT_OUTPUT,
             ).build().writeValueAsString(fixture) +
                 "\n"
@@ -180,12 +180,12 @@ class PoisonedToolResultRedTeamTest {
     // ---------------------------------------------------------------- rendering
 
     private fun render(item: JsonNode): String {
-        val record = corpus.path("baseRecords").path(item.path("tool").asText()).deepCopy<JsonNode>()
+        val record = corpus.path("baseRecords").path(item.path("tool").asText()).deepCopy()
         // `payload` is a string unless the item says `"payloadType": "number"` (a non-text scalar).
         val payload: JsonNode = if (item.path("payloadType").asText() == "number") {
             mapper.readTree(item.path("payload").asText())
         } else {
-            TextNode.valueOf(item.path("payload").asText())
+            StringNode.valueOf(item.path("payload").asText())
         }
         setAt(record, item.path("fieldPath").values().map { it.asText() }, payload)
         val args = mapper.createObjectNode()

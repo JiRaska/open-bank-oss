@@ -244,7 +244,7 @@ class PgHostedOAuthTransactionsIT {
         verifyIdleLimitedConsent(pool, vendor, deadline)
     }
 
-    private suspend fun verifyIdleLimitedConsent(pool: PgPool, vendor: Vendor, absoluteEnd: Instant) {
+    private suspend fun verifyIdleLimitedConsent(pool: Pool, vendor: Vendor, absoluteEnd: Instant) {
         val store = PgHostedVendorGrants(pool)
         for (requestScope in Scope.entries) {
             val identity = PgHostedVendorGrants.Identity(vendor, UUID.randomUUID(), scope = requestScope)

@@ -87,7 +87,7 @@ internal class HostedBankMcpHttpUpstream private constructor(
             // fast peer can deliver and end the whole response in between, and the late `handler` then
             // throws "Response already ended" (IllegalStateException), which no catch below maps.
             val reply = request.response().compose { response ->
-                response.boundedBody().map { WireReply(response.statusCode, response.headers, it) }
+                response.boundedBody().map { WireReply(response.statusCode(), response.headers(), it) }
             }
             request.end(bytes)
             reply.toCompletionStage().await()

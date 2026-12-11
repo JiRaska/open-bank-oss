@@ -38,7 +38,10 @@ class McpPiiMaskerKnownKeysTest {
                 type.contentType?.let(::walk)
                 return
             }
-            mapper.serializationConfig.introspect(type).findProperties().forEach { p ->
+            val config = mapper.serializationConfig()
+            val introspector = config.classIntrospectorInstance().forOperation(config)
+            val annotated = introspector.introspectClassAnnotations(type)
+            introspector.introspectForSerialization(type, annotated).findProperties().forEach { p ->
                 names += p.name
                 walk(p.primaryType)
             }

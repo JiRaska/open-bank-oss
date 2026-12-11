@@ -131,7 +131,7 @@ enum class McpProtocolProfile(val version: String) {
                 ?: body.path("params").path("_meta").path("protocolVersion").takeIf { it.isTextual }?.asText()
             if (named != null) return of(named)?.let { Resolution.Supported(it) } ?: Resolution.Unsupported
             val proposed = body.path("params").path("protocolVersion")
-            return if (body.path("method").asText() == "initialize" && proposed.isTextual) {
+            return if (body.path("method").takeIf { it.isTextual }?.asText() == "initialize" && proposed.isTextual) {
                 Resolution.Supported(negotiate(proposed.asText()))
             } else {
                 Resolution.Supported(LEGACY)

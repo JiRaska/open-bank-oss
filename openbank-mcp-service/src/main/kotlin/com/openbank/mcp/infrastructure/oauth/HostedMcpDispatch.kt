@@ -123,7 +123,7 @@ internal class HostedMcpDispatch(
             else -> "OTHER_RPC"
         }
         log.infof("Hosted MCP refused category=%s", category)
-        if (McpInputBounds.containsNul(request) || request.get("params")?.isContainerNode == false) {
+        if (McpInputBounds.containsNul(request) || request.get("params")?.isContainer == false) {
             return Outcome.Refused.INVALID_REQUEST
         }
         val id = request.get("id") ?: return Outcome.NotificationAccepted
@@ -208,7 +208,7 @@ private fun bankToolRequest(vendor: Vendor, method: String, request: ObjectNode)
     }
     val arguments = params.path("arguments")
     val routingValue = arguments.get(CHATGPT_LINK_ID) ?: return request
-    val linkId = routingValue.textValue() ?: return null
+    val linkId = routingValue.takeIf { it.isTextual }?.asText() ?: return null
     if (linkId.isBlank() || linkId.length > MAX_CHATGPT_LINK_ID_LENGTH || McpInputBounds.containsNul(routingValue)) {
         return null
     }

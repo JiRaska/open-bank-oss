@@ -113,7 +113,7 @@ class McpAccountRefs(
             if (carriesIban(raw)) onUnavailable(OP_ISSUE)
             return shaped
         }
-        val out = shaped.deepCopy<JsonNode>()
+        val out = shaped.deepCopy()
         pair(ctx, raw, out)
         return out
     }

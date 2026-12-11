@@ -83,7 +83,7 @@ class HostedMcpDispatchTest {
         val readTools = profile["tools"].values().map { it.asText() }
         val proposalTools = profile["proposalTools"].values().map { it.asText() }
         assertThat(names).containsExactlyInAnyOrderElementsOf(readTools)
-        assertThat(descriptors.map { it.path("name").asText() })
+        assertThat(descriptors.values().map { it.path("name").asText() })
             .containsExactlyInAnyOrderElementsOf(readTools + proposalTools)
         val proposal = descriptors.single { it.path("name").asText() == "propose_payment" }
         assertThat(proposal.at("/securitySchemes/0/scopes").values().map { it.asText() })
@@ -133,20 +133,17 @@ class HostedMcpDispatchTest {
         val list = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
         val projected = enabled.dispatch("enhanced", list) as Outcome.Forwarded
         val tools = projected.reply.body!!.path("result").path("tools")
-        assertThat(tools.map { it.path("name").asText() })
+        assertThat(tools.values().map { it.path("name").asText() })
             .containsExactly("get_balance", "get_payment_proposal_status", "propose_payment")
         assertThat(tools[1].path("annotations").path("readOnlyHint").booleanValue()).isTrue()
         assertThat(tools[1].path("annotations").path("title").asText()).isEqualTo("Draft status")
         val disabledCatalogue = disabled.dispatch("enhanced", list) as Outcome.Forwarded
-        assertThat(
-            disabledCatalogue.reply.body!!.path("result").path("tools").values().map {
-                it.path("name").asText()
-            },
-        )
-            .containsExactly("get_balance")
+        val disabledTools = disabledCatalogue.reply.body!!.path("result").path("tools")
+        assertThat(disabledTools.values().map { it.path("name").asText() }).containsExactly("get_balance")
         val readCatalogue = enabled.dispatch("read", list) as Outcome.Forwarded
         val readTools = readCatalogue.reply.body!!.path("result").path("tools")
-        assertThat(readTools.map { it.path("name").asText() }).containsExactly("get_balance", "propose_payment")
+        assertThat(readTools.values().map { it.path("name").asText() })
+            .containsExactly("get_balance", "propose_payment")
         val readOffer = readTools.last()
         assertThat(readOffer.path("inputSchema").path("properties").has("debtorAccountId")).isTrue()
         assertThat(readOffer.path("securitySchemes")).isEqualTo(readOffer.path("_meta").path("securitySchemes"))

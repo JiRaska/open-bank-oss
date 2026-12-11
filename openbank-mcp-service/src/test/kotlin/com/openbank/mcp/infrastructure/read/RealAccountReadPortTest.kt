@@ -55,7 +55,7 @@ class RealAccountReadPortTest {
 
         val result = port.listAccounts(ctx)
 
-        assertThat(result.map { it.path("id").asText() }).containsExactlyInAnyOrder(A1, A2)
+        assertThat(result.values().map { it.path("id").asText() }).containsExactlyInAnyOrder(A1, A2)
         assertThat(consent.lastRequest?.requiredScope).isEqualTo(ConsentScopes.ACCOUNTS_READ)
     }
 

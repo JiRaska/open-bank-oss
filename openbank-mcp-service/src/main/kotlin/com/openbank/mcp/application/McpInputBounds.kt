@@ -48,7 +48,7 @@ object McpInputBounds {
             val n = stack.removeLast()
             if (n.isTextual && hasNul(n.textValue())) return true
             if (n.isObject && n.properties().map { it.key }.asSequence().any(::hasNul)) return true
-            if (n.isContainerNode) n.forEach(stack::add)
+            if (n.isContainer) n.forEach(stack::add)
         }
         return false
     }

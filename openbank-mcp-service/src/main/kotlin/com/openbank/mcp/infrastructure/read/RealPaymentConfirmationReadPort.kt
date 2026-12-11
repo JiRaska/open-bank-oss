@@ -51,7 +51,7 @@ class RealPaymentConfirmationReadPort(
         // done here instead, now that the debtor account is known (see class KDoc).
         gate.validate(consentContext, ConsentScopes.PAYMENTS_STATUS_READ, accountIban = debtorIban)
 
-        return payment.deepCopy<ObjectNode>().put("rail", rail)
+        return (payment.deepCopy() as ObjectNode).put("rail", rail)
     }
 
     private fun fetchPayment(id: UUID): Pair<JsonNode, String> {

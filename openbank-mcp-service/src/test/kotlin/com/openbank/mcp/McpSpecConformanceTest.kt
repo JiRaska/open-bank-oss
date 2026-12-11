@@ -376,7 +376,8 @@ class McpSpecConformanceTest {
     fun `tools list is deterministic and every inputSchema is structurally valid JSON Schema`() {
         val first = bodyOf(send(request("tools/list"))).path("result").path("tools")
         val second = bodyOf(send(request("tools/list"))).path("result").path("tools")
-        assertThat(second.map { it.path("name").asText() }).isEqualTo(first.map { it.path("name").asText() })
+        assertThat(second.values().map { it.path("name").asText() })
+            .isEqualTo(first.values().map { it.path("name").asText() })
 
         val validTypes = setOf("string", "integer", "number", "boolean", "object", "array", "null")
         first.forEach { tool ->
@@ -385,15 +386,16 @@ class McpSpecConformanceTest {
             val schema = tool.path("inputSchema")
             assertThat(schema.path("properties").isObject).`as`("%s: properties must be an object", name).isTrue()
             val props = schema.path("properties").properties().map { it.key }.asSequence().toSet()
-            schema.path("properties").fields().forEach { (prop, def) ->
+            schema.path("properties").properties().forEach { (prop, def) ->
                 assertThat(validTypes).`as`("%s.%s type", name, prop).contains(def.path("type").asText())
             }
             val required = schema.path("required")
             if (schema.has("required")) {
                 assertThat(required.isArray).`as`("%s: required must be an array", name).isTrue()
-                assertThat(required.map { it.asText() }).`as`("%s: required names an undeclared property", name)
+                assertThat(required.values().map { it.asText() })
+                    .`as`("%s: required names an undeclared property", name)
                     .isSubsetOf(props)
-                assertThat(required.map { it.asText() }).doesNotHaveDuplicates()
+                assertThat(required.values().map { it.asText() }).doesNotHaveDuplicates()
             }
         }
     }

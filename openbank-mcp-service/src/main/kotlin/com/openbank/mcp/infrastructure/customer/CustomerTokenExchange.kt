@@ -119,7 +119,7 @@ class KeycloakCustomerTokenExchange @Inject constructor(
         val claims = claimsOf(token)
         refuseUnless(claims.path("sub").asText(null) == subject, "exchanged token is not the customer's")
         val aud = claims.path("aud")
-        val audiences = if (aud.isArray) aud.map { it.asText() } else listOf(aud.asText(""))
+        val audiences = if (aud.isArray) aud.values().map { it.asText() } else listOf(aud.asText(""))
         refuseUnless(audience.clientId in audiences, "exchanged token is not for ${audience.clientId}")
         // Issued to mcp-service's own exchange client, and carrying no scope beyond the one read scope
         // asked for: a realm that added a default or optional scope would otherwise widen the token.
