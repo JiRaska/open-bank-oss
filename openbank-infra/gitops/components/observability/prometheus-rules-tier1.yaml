@@ -23,6 +23,29 @@ spec:
   groups:
     - name: openbank.tier1.health
       rules:
+        # The *ServiceDown alerts read up == 0, which exists only while Prometheus still has the target.
+        # A running service container with no target at all (PodMonitor selector, namespace list or port
+        # name drift) makes them silent. Zero running pods is the workload-availability alerts' job.
+        - alert: ServiceScrapeTargetAbsent
+          expr: |
+            (
+              count by (namespace, container) (
+                kube_pod_container_status_running{namespace=~"payments|fx|ledger|accounts|balances|sdd|interest|sca|consent|fraud|billing|sanctions|delegation|lending|campaign", container=~".+-service|sepa-payment|sepa-instant|domestic-payment"} == 1
+              )
+              unless on (namespace, container)
+              count by (namespace, container) (up{job="observability/openbank-services"})
+            )
+            or absent(up{job="observability/openbank-services"})
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Running service has no scrape target: {{ $labels.namespace }}/{{ $labels.container }}"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#servicescrapetargetabsent"
+            description: >-
+              Prometheus has no openbank-services target for a running service container (or for the
+              whole job when no namespace is named), so its ServiceDown and metric alerts cannot fire.
+
         - alert: PaymentServiceDown
           # The payment microservices are scraped by the fleet PodMonitor under the
           # job `observability/openbank-services` (the service name is the `container`
@@ -40,6 +63,7 @@ spec:
           labels:
             severity: critical
           annotations:
+            absence: "covered-by:ServiceScrapeTargetAbsent"
             summary: "Payment service {{ $labels.container }} is down"
             description: "{{ $labels.container }} ({{ $labels.namespace }}) has been unreachable for >2m."
         - alert: MoneyPathServiceDown
@@ -64,6 +88,7 @@ spec:
           labels:
             severity: critical
           annotations:
+            absence: "covered-by:ServiceScrapeTargetAbsent"
             summary: "Money-path service {{ $labels.container }} is down"
             description: "{{ $labels.container }} ({{ $labels.namespace }}) has failed scraping for >10m — the pod exists but is not answering."
         - alert: HighErrorRate
