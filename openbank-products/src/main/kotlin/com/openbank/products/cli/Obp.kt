@@ -58,10 +58,12 @@ import kotlin.system.exitProcess
  * ```
  *
  * Exit codes: [EXIT_OK] 0 success · [EXIT_FAILURE] 1 the subject is invalid / a check failed ·
- * [EXIT_REFUSED] 2 the command refuses (a non-test signing key) · [EXIT_USAGE] 64 bad arguments ·
+ * [EXIT_REFUSED] 2 the command refuses (a non-test signing key) ·
+ * [EXIT_PUBLISHED_MISMATCH] 3 `sign --publish`: the revision IS NOW PUBLISHED but the catalog's signature is not
+ * over the local IR's hash (or is absent) — the publish cannot be undone, act on it · [EXIT_USAGE] 64 bad arguments ·
  * [EXIT_INPUT] 65 an input file or JSON argument is missing or malformed (portfolio, instruction) ·
  * [EXIT_UNAVAILABLE] 69 `propose --execute` / `sign --publish`: the catalog was unreachable or did not answer
- * 201 / 200 ·
+ * 201 / 200 (for `sign --publish` an I/O failure or timeout after sending means the outcome is unknown) ·
  * [EXIT_INTERNAL] 70 a defect: an exception thrown during evaluation, printed with its stack trace.
  */
 object Obp {
@@ -69,6 +71,7 @@ object Obp {
     const val EXIT_OK = 0
     const val EXIT_FAILURE = 1
     const val EXIT_REFUSED = 2
+    const val EXIT_PUBLISHED_MISMATCH = 3
     const val EXIT_USAGE = 64
     const val EXIT_INPUT = 65
     const val EXIT_UNAVAILABLE = 69
@@ -415,8 +418,12 @@ object Obp {
     /**
      * `obp sign <ir> --publish --catalog-url URL --offering <uuid> --revision-id <uuid> --if-match <n>
      * --reason <text>`: the real signature, produced by the catalog publish path ([CatalogCalls.publishSign]).
-     * Exit 1 when the catalog signed a hash other than the local IR's; 69 when it could not be asked or
-     * refused (403 for anyone but a verified human checker, 409 for a stale If-Match).
+     * The catalog revision is read and its IR hashed first: exit 1, nothing posted, when that differs from
+     * the local IR's. Exit 3 when the publish went through but the returned signature is not over the local
+     * hash (the revision IS published). Exit 69 when the catalog could not be asked or refused: 401/403
+     * (anyone but a verified human checker other than the maker), 404, 409 (no `behaviour`), 412 (stale
+     * If-Match), 422, 428 (no If-Match); and on an I/O failure or timeout after sending, where the outcome is
+     * unknown and the revision must be checked before retrying.
      */
     private fun publishSign(target: String, args: List<String>, out: Appendable, err: Appendable): Int {
         val base = option(args, "--catalog-url") ?: usageError("sign --publish needs --catalog-url URL")
@@ -430,7 +437,10 @@ object Obp {
             is CatalogCalls.PublishSignResult.Signed -> EXIT_OK.also { emit(out, r.report) }
             is CatalogCalls.PublishSignResult.Unavailable -> unavailable(r.why, err, "sign")
             is CatalogCalls.PublishSignResult.Mismatch -> EXIT_FAILURE.also {
-                emit(err, mapOf("ok" to false, "command" to "sign", "mismatch" to r.why))
+                emit(err, mapOf("ok" to false, "command" to "sign", "published" to false, "mismatch" to r.why))
+            }
+            is CatalogCalls.PublishSignResult.PublishedMismatch -> EXIT_PUBLISHED_MISMATCH.also {
+                emit(err, mapOf("ok" to false, "command" to "sign", "published" to true, "mismatch" to r.why))
             }
         }
     }
@@ -476,6 +486,7 @@ object Obp {
     private fun executeProposal(base: String, plan: Map<String, Any?>, out: Appendable, err: Appendable): Int {
         val response = when (val answer = CatalogCalls.send(base, plan["path"].toString(), emptyMap(), plan["body"])) {
             is CatalogCalls.Answer.Unavailable -> return unavailable(answer.why, err)
+            is CatalogCalls.Answer.Unknown -> return unavailable(answer.why, err)
             is CatalogCalls.Answer.Response -> answer.response
         }
         if (response.status != HTTP_CREATED) return unavailable("catalog answered ${response.status}", err)
