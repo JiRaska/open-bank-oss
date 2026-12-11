@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.5.0
+  version: 1.6.0
 security:
   - operatorToken: []
 paths:
@@ -402,6 +402,122 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
+  /api/v1/legal-cases:
+    get:
+      operationId: listLegalCases
+      summary: List legal cases visible to the legal reader; the read is audited without case identifiers
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: A page of visible cases
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, hasMore]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/LegalCase'}}
+                  hasMore: {type: boolean}
+        "400": {description: Invalid offset}
+        "401": {description: Authentication required}
+        "403": {description: Legal read permission missing}
+    post:
+      operationId: createLegalCase
+      summary: Atomically create a case and its mandatory initial review-only instrument revision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateLegalCaseRequest'}
+      responses:
+        "201":
+          description: Case and initial instrument revision created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalCase'}
+        "400": {description: Invalid or incomplete strict request}
+        "401": {description: Authentication required}
+        "403": {description: Human legal write permission missing}
+        "409": {description: Case reference already exists}
+  /api/v1/legal-cases/{caseId}:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      operationId: readLegalCase
+      summary: Read one visible case and current instruments; restricted absence is indistinguishable from nonexistence
+      responses:
+        "200":
+          description: Case detail
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalCase'}
+        "401": {description: Authentication required}
+        "403": {description: Legal read permission missing}
+        "404": {description: Case absent or unavailable without restricted clearance}
+  /api/v1/legal-cases/{caseId}/assignment:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    post:
+      operationId: assignLegalCase
+      summary: Append an assignment revision if the expected case revision is current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LegalCaseAssignmentRequest'}
+      responses:
+        "200":
+          description: Assignment appended or identically replayed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalCase'}
+        "400": {description: Invalid strict assignment}
+        "401": {description: Authentication required}
+        "403": {description: Human legal write permission missing}
+        "404": {description: Case absent or unavailable without restricted clearance}
+        "409": {description: Expected revision is stale or replay digest differs}
+  /api/v1/legal-cases/{caseId}/instruments/{instrumentId}/revisions:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - $ref: '#/components/parameters/InstrumentId'
+    post:
+      operationId: reviseLegalCaseInstrument
+      summary: Append a complete unverified instrument snapshot with review-only verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateLegalInstrumentRevisionRequest'}
+      responses:
+        "200":
+          description: Instrument revision appended or identically replayed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalInstrumentRevision'}
+        "400": {description: Invalid kind, timestamps, evidence, digest or strict request}
+        "401": {description: Authentication required}
+        "403": {description: Human legal write permission missing}
+        "404": {description: Case or instrument absent or unavailable without restricted clearance}
+        "409": {description: Expected revision is stale or replay digest differs}
+  /api/v1/legal-cases/{caseId}/timeline:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      operationId: readLegalCaseTimeline
+      summary: Read append-only case revisions, instrument revisions, review states and audit
+      responses:
+        "200":
+          description: Complete visible legal-case timeline
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalCaseTimeline'}
+        "401": {description: Authentication required}
+        "403": {description: Legal read permission missing}
+        "404": {description: Case absent or unavailable without restricted clearance}
 components:
   securitySchemes:
     operatorToken:
@@ -409,6 +525,16 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    CaseId:
+      name: caseId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    InstrumentId:
+      name: instrumentId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     ReceiptId:
       name: id
       in: path
@@ -430,6 +556,127 @@ components:
             properties:
               status: {const: ok}
   schemas:
+    LegalInstrumentKind:
+      type: string
+      enum: [ENFORCEMENT, INFO_REQUEST, INSOLVENCY]
+    LegalInstrumentSnapshotRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, jurisdiction, subjectPartyId, issuedAt, triggerAt, knownAt, authorityReference, evidenceReference, evidenceDigest, packRevision, reviewData]
+      properties:
+        kind: {$ref: '#/components/schemas/LegalInstrumentKind'}
+        jurisdiction: {type: string, pattern: '^[A-Z]{2}$'}
+        subjectPartyId: {type: string, format: uuid}
+        issuedAt: {type: string, format: date-time}
+        servedAt: {type: [string, "null"], format: date-time}
+        publishedAt: {type: [string, "null"], format: date-time}
+        triggerAt: {type: string, format: date-time}
+        knownAt: {type: string, format: date-time}
+        authorityReference: {type: string, minLength: 1, maxLength: 200}
+        evidenceReference: {type: string, minLength: 1, maxLength: 512}
+        evidenceDigest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        packRevision: {type: string, minLength: 1, maxLength: 128}
+        reviewData:
+          description: Unverified extraction retained for human review, never a legal decision.
+          type: object
+          minProperties: 1
+          additionalProperties: {type: string, minLength: 1}
+    CreateLegalCaseRequest:
+      type: object
+      additionalProperties: false
+      required: [reference, restricted, instrument]
+      properties:
+        reference: {type: string, minLength: 1, maxLength: 200}
+        restricted: {type: boolean}
+        instrument: {$ref: '#/components/schemas/LegalInstrumentSnapshotRequest'}
+    LegalCaseAssignmentRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedRevision, assignee]
+      properties:
+        expectedRevision: {type: integer, minimum: 0}
+        assignee: {type: string, minLength: 1, maxLength: 255}
+    CreateLegalInstrumentRevisionRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedRevision, instrument]
+      properties:
+        expectedRevision: {type: integer, minimum: 0}
+        instrument: {$ref: '#/components/schemas/LegalInstrumentSnapshotRequest'}
+    LegalInstrumentSnapshot:
+      allOf:
+        - $ref: '#/components/schemas/LegalInstrumentSnapshotRequest'
+    LegalVerificationReview:
+      type: object
+      additionalProperties: false
+      required: [status, caseId, instrumentId, revision, subjectPartyId, evidenceDigest, packRevision]
+      properties:
+        status: {type: string, const: REVIEW_REQUIRED}
+        caseId: {type: string, format: uuid}
+        instrumentId: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        subjectPartyId: {type: string, format: uuid}
+        evidenceDigest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        packRevision: {type: string}
+    LegalInstrumentRevision:
+      type: object
+      additionalProperties: false
+      required: [caseId, instrumentId, revision, snapshot, digest, verification, actorSubject, recordedAt]
+      properties:
+        caseId: {type: string, format: uuid}
+        instrumentId: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        snapshot: {$ref: '#/components/schemas/LegalInstrumentSnapshot'}
+        digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        verification: {$ref: '#/components/schemas/LegalVerificationReview'}
+        actorSubject: {type: string}
+        recordedAt: {type: string, format: date-time}
+    LegalCase:
+      type: object
+      additionalProperties: false
+      required: [caseId, reference, restricted, revision, assignee, createdAt, instruments]
+      properties:
+        caseId: {type: string, format: uuid}
+        reference: {type: string}
+        restricted: {type: boolean}
+        revision: {type: integer, minimum: 1}
+        assignee: {type: [string, "null"]}
+        createdAt: {type: string, format: date-time}
+        instruments: {type: array, items: {$ref: '#/components/schemas/LegalInstrumentRevision'}}
+    LegalCaseRevision:
+      type: object
+      additionalProperties: false
+      required: [caseId, revision, reference, restricted, assignee, digest, actorSubject, recordedAt]
+      properties:
+        caseId: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        reference: {type: string}
+        restricted: {type: boolean}
+        assignee: {type: [string, "null"]}
+        digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+        actorSubject: {type: string}
+        recordedAt: {type: string, format: date-time}
+    LegalCaseAudit:
+      type: object
+      additionalProperties: false
+      required: [id, caseId, actorSubject, action, objectRevision, resultCount, recordedAt]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        caseId: {type: [string, "null"], format: uuid}
+        actorSubject: {type: string}
+        action: {type: string, enum: [CREATE, LIST, READ_DETAIL, ASSIGN, REVISE_INSTRUMENT, READ_TIMELINE]}
+        objectRevision: {type: [integer, "null"], minimum: 1}
+        resultCount: {type: integer, minimum: 0}
+        recordedAt: {type: string, format: date-time}
+    LegalCaseTimeline:
+      type: object
+      additionalProperties: false
+      required: [case, caseRevisions, instrumentRevisions, audit]
+      properties:
+        case: {$ref: '#/components/schemas/LegalCase'}
+        caseRevisions: {type: array, items: {$ref: '#/components/schemas/LegalCaseRevision'}}
+        instrumentRevisions: {type: array, items: {$ref: '#/components/schemas/LegalInstrumentRevision'}}
+        audit: {type: array, items: {$ref: '#/components/schemas/LegalCaseAudit'}}
     Team:
       type: string
       enum: [ENFORCEMENT_CZ, LEGAL_REVIEW_CZ]
