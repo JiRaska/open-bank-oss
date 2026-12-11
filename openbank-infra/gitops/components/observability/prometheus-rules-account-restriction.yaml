@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+# ADR-0397 D2: any durable source-failure barrier deliberately makes all restriction standing
+# UNKNOWN. The consumer may remain healthy and caught up, so only this current-state gauge exposes
+# the resulting money-path availability incident. Recovery closes only the exact reconciled offset.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-account-restriction-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.account.restriction
+      rules:
+        - alert: AccountRestrictionSourceFailureActive
+          expr: max(openbank_account_restriction_source_failure_active) > 0
+          for: 5m
+          labels:
+            severity: critical
+            team: payments
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-account-service/src/main/resources/docs/07-resilience-bounds.en.md
+            absence: "covered-by:AccountRestrictionBarrierEvidenceUnavailable"
+            summary: "A durable restriction-source failure keeps account standing UNKNOWN"
+            description: >-
+              account-service has at least one durable restriction-source failure barrier. Debit and
+              credit standing intentionally fail closed until authorized DLQ inspection, source
+              repair, controlled replay, all-partition verification and exact-row closure complete.
+              Do not clear the table globally or commit offsets manually.
+        - alert: AccountRestrictionBarrierEvidenceUnavailable
+          expr: >-
+            min(openbank_account_restriction_source_failure_active) < 0
+            or absent(openbank_account_restriction_source_failure_active)
+          for: 5m
+          labels:
+            severity: warning
+            team: payments
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-account-service/src/main/resources/docs/07-resilience-bounds.en.md
+            summary: "Restriction failure-barrier evidence is unavailable"
+            description: >-
+              account-service cannot establish whether a durable source-failure barrier exists, or
+              the gauge is absent. A previous zero is not proof of an empty barrier. Check the
+              account-service scheduler, PostgreSQL read and metrics scrape before trusting standing.
