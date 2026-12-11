@@ -5,7 +5,7 @@ metadata:
   name: legal-process-opa-bundle
   namespace: legal-process
   annotations:
-    openbank.tech/policy-checksum: "72cbe9ca05aaa49f"
+    openbank.tech/policy-checksum: "1340d8cdbc4559cf"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1381,6 +1381,7 @@ data:
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
+      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -1702,6 +1703,21 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: redteam-router
+      enabled: true
+      data_scope: {}
+      tools:
+        allow:
+        - read.logs
+        - read.governance
+        - query.observability.readonly
+        - propose.security.finding
+        - draft.ticket
+        deny:
+        - gh.pr.merge
+        - gh.pr.approve
+        - gh.pr.open
+        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}
