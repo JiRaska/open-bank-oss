@@ -74,6 +74,31 @@ class IrPublishDualContractTest {
         .readBytes().toString(Charsets.UTF_8)
 
     @Test
+    @TestSecurity(user = "catalog-reader", roles = ["ROLE_CUSTOMER"])
+    fun `a caller without the publish role gets 403 and no dual signature is written`() {
+        val offeringId = UUID.randomUUID()
+        val revisionId = UUID.randomUUID()
+        Given {
+            contentType("application/json")
+            body("""{"reason":"approved savings behaviour"}""")
+            header("If-Match", "\"0\"")
+        } When {
+            post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir")
+        } Then {
+            statusCode(403)
+        }
+        dataSource.connection.use { c ->
+            c.prepareStatement("SELECT count(*) FROM catalog_revision_ir_signatures WHERE revision_id = ?").use { st ->
+                st.setObject(1, revisionId)
+                st.executeQuery().use { rs ->
+                    rs.next()
+                    assertThat(rs.getInt(1)).isZero()
+                }
+            }
+        }
+    }
+
+    @Test
     @OidcSecurity(
         claims = [
             Claim(key = "azp", value = "openbank-admin-ui"),

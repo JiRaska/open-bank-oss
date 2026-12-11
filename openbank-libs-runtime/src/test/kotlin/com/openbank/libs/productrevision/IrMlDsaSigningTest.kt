@@ -122,8 +122,8 @@ class IrMlDsaSigningTest {
         val raw = spki.copyOfRange(spki.size - IrMlDsa87.PUBLIC_KEY_BYTES, spki.size)
         val parsed = IrMlDsa87.publicKey(Base64.getEncoder().encodeToString(raw))
         assertThat(parsed.encoded).isEqualTo(spki)
-        assertThat(IrMlDsa87.verifies(parsed, ID.signingInput(), LocalMlDsaIrSigner("k", CUSTODY).signMlDsa(ID).signature))
-            .isTrue()
+        val half = LocalMlDsaIrSigner("k", CUSTODY).signMlDsa(ID)
+        assertThat(IrMlDsa87.verifies(parsed, ID.signingInput(), half.signature)).isTrue()
     }
 
     // ---- DualIrSignatureVerifier -------------------------------------------------------------

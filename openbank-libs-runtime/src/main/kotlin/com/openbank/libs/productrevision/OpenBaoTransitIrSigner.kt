@@ -192,10 +192,7 @@ object IrMlDsa87 {
     const val PUBLIC_KEY_BYTES = 2592
 
     /** DER prefix of an ML-DSA-87 SubjectPublicKeyInfo (OID 2.16.840.1.101.3.4.3.19) before the raw key. */
-    private val SPKI_PREFIX = byteArrayOf(
-        0x30, 0x82.toByte(), 0x0A, 0x32, 0x30, 0x0B, 0x06, 0x09, 0x60, 0x86.toByte(), 0x48, 0x01, 0x65, 0x03,
-        0x04, 0x03, 0x13, 0x03, 0x82.toByte(), 0x0A, 0x21, 0x00,
-    )
+    private val SPKI_PREFIX = java.util.HexFormat.of().parseHex("30820a32300b060960864801650304031303820a2100")
 
     /**
      * Parses a base64 ML-DSA-87 public key — either the raw 2592-byte FIPS 204 encoding that OpenBao
@@ -298,28 +295,25 @@ class OpenBaoTransitMlDsaIrSigner(
     private fun signVerified(input: ByteArray): String {
         val data = transit.call("sign", mapOf("input" to Base64.getEncoder().encodeToString(input)))
         val transitSig = data["signature"]?.takeIf { it.isTextual }?.asText()
-            ?: throw IrSigningException("Transit sign for ML-DSA key '$keyName' returned no signature")
-        val match = TRANSIT_SIGNATURE.matchEntire(transitSig)
-            ?: throw IrSigningException("Transit sign for ML-DSA key '$keyName' returned a malformed signature")
-        val raw = try {
-            Base64.getDecoder().decode(match.groupValues[1])
-        } catch (e: IllegalArgumentException) {
-            throw IrSigningException("Transit sign for ML-DSA key '$keyName' returned a malformed signature", e)
-        }
+            ?: reject("returned no signature")
+        val match = TRANSIT_SIGNATURE.matchEntire(transitSig) ?: reject("returned a malformed signature")
+        val raw = runCatching { Base64.getDecoder().decode(match.groupValues[1]) }
+            .getOrElse { reject("returned a malformed signature", it) }
         if (raw.size != IrMlDsa87.SIGNATURE_BYTES) {
-            throw IrSigningException(
-                "Transit key '$keyName' produced a ${raw.size}-byte signature, not ML-DSA-87 " +
-                    "(${IrMlDsa87.SIGNATURE_BYTES}); is it type ${IrMlDsa87.TRANSIT_KEY_TYPE}?",
+            reject(
+                "produced a ${raw.size}-byte signature, not ML-DSA-87 (${IrMlDsa87.SIGNATURE_BYTES}); " +
+                    "is it type ${IrMlDsa87.TRANSIT_KEY_TYPE}?",
             )
         }
         val b64 = Base64.getEncoder().encodeToString(raw)
         if (!IrMlDsa87.verifies(trustedPublicKey, input, b64)) {
-            throw IrSigningException(
-                "Transit ML-DSA signature for key '$keyName' does not verify under the configured public key",
-            )
+            reject("signature does not verify under the configured public key")
         }
         return b64
     }
+
+    private fun reject(what: String, cause: Throwable? = null): Nothing =
+        throw IrSigningException("Transit sign for ML-DSA key '$keyName' $what", cause)
 
     private companion object {
         val TRANSIT_SIGNATURE = Regex("^vault:v[0-9]+:([A-Za-z0-9+/=]+)$")
