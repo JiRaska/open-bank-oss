@@ -46,7 +46,11 @@ class AccountRestrictionDlqBrokerIT {
     class IsolatedBrokerProfile : QuarkusTestProfile {
         override fun disableGlobalTestResources() = true
 
-        override fun testResources() = listOf(QuarkusTestProfile.TestResourceEntry(AccountRestrictionBrokerResource::class.java))
+        override fun testResources() = listOf(
+
+            QuarkusTestProfile.TestResourceEntry(AccountRestrictionBrokerResource::class.java),
+
+        )
     }
 
     @Inject

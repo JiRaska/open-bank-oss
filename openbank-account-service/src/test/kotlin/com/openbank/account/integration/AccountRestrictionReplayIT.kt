@@ -39,7 +39,11 @@ class AccountRestrictionReplayIT {
     class IsolatedBrokerProfile : QuarkusTestProfile {
         override fun disableGlobalTestResources() = true
 
-        override fun testResources() = listOf(QuarkusTestProfile.TestResourceEntry(AccountRestrictionReplayResource::class.java))
+        override fun testResources() = listOf(
+
+            QuarkusTestProfile.TestResourceEntry(AccountRestrictionReplayResource::class.java),
+
+        )
     }
 
     @Inject
