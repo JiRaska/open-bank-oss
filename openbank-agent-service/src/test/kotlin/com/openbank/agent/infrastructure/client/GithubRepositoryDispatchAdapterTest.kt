@@ -82,6 +82,15 @@ class GithubRepositoryDispatchAdapterTest {
     }
 
     @Test
+    fun `fails closed and sends nothing when the proposal id is not an opaque token`() {
+        val malformed = finding.copy(proposalId = "not an id; <script>")
+        val ok = adapter(Optional.of("ghp_test"), Optional.of("owner/repo")).dispatch(malformed)
+
+        assertThat(ok).isFalse()
+        assertThat(hits.get()).isZero()
+    }
+
+    @Test
     fun `fails closed and sends nothing when the token is absent`() {
         val ok = adapter(Optional.empty(), Optional.of("owner/repo")).dispatch(finding)
 

@@ -56,6 +56,19 @@ class GithubRepositoryDispatchAdapter(
             return false
         }
 
+        // proposal_id is the only dispatched value that reaches a public surface router-side (issue,
+        // advisory, run page). Emit ONLY an opaque token; refuse anything else, fail-closed, so a
+        // malformed id can never inject free text into a public issue. The router re-validates the
+        // same pattern as its first step; this is the producer half of that invariant.
+        if (!PROPOSAL_ID_PATTERN.matches(finding.proposalId)) {
+            log.error(
+                "red-team routing: proposal id for finding {} is not an opaque token; " +
+                    "NOT dispatched — fail-closed",
+                finding.findingId,
+            )
+            return false
+        }
+
         // The dispatch carries NO attacker free-text. On a PUBLIC repo a workflow_dispatch input is
         // shown on the run page and run logs are world-readable, so the finding title / reproducing
         // test must never be on the wire. Send ONLY an opaque proposal id plus the two routing enums;
@@ -98,6 +111,9 @@ class GithubRepositoryDispatchAdapter(
     companion object {
         private val log = LoggerFactory.getLogger(GithubRepositoryDispatchAdapter::class.java)
         const val EVENT_TYPE = "redteam-finding"
+
+        /** An opaque proposal id: the router re-validates the identical pattern before any use. */
+        private val PROPOSAL_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,64}$")
         private const val CONNECT_TIMEOUT_SECONDS = 5L
         private const val REQUEST_TIMEOUT_SECONDS = 10L
         private const val HTTP_OK_MIN = 200
