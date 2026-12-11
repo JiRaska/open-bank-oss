@@ -70,7 +70,7 @@ class RemediationProposalAdapterTest {
     }
 
     private fun adapter() = RemediationProposalAdapter(config).also {
-        it.objectMapper = ObjectMapper()
+        it.objectMapper = wireMapper()
         it.allowedHosts = listOf("stub.test:${server.address.port};http;private")
         it.resolver = EgressResolver { listOf(InetAddress.getLoopbackAddress()) }
     }

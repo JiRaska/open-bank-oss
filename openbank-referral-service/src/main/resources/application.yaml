@@ -127,7 +127,7 @@ mp:
   mp:
     messaging:
       incoming:
-        # No broker in tests: the ADR-0310 consumer is driven through InMemoryConnector.
+        # No broker in tests: the ADR-0310 consumer is driven through TestingConnector (smallrye-testing).
         account-created-in:
           connector: smallrye-testing
 

@@ -18,7 +18,6 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import tools.jackson.databind.ObjectMapper
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.time.Clock
@@ -53,7 +52,7 @@ class GitHubMetricsAdapterEgressTest {
         mockk<GitHubReadBudget> { coEvery { reserve(any()) } returns true },
         Clock.systemUTC(),
     ).also {
-        it.objectMapper = ObjectMapper()
+        it.objectMapper = wireMapper()
         it.allowedHosts = listOf("stub.test:${server.address.port};http;private")
         it.resolver = EgressResolver { listOf(InetAddress.getLoopbackAddress()) }
     }

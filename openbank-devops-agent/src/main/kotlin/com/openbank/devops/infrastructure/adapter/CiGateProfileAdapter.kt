@@ -34,9 +34,9 @@ class CiGateProfileAdapter(
     private val config: DevOpsConfig,
     private val clock: Clock,
 ) : CiGateProfilePort {
-    private val json = (mapper as tools.jackson.databind.json.JsonMapper).rebuild()
-        .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-        .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build()
+    private val json = mapper.reader()
+        .with(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun collect(): CiGateProfileEvidence {

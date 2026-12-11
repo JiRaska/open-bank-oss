@@ -14,13 +14,12 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 class GitHubDeliveryEvidenceAdapterTest {
     private val github = mockk<GitHubMetricsAdapter>()
     private val config = mockk<DevOpsConfig>()
-    private val mapper = ObjectMapper()
+    private val mapper = wireMapper()
     private val adapter = GitHubDeliveryEvidenceAdapter(github, mapper, config)
     private val start = Instant.parse("2026-01-01T00:00:00Z")
     private val end = Instant.parse("2026-01-02T00:00:00Z")

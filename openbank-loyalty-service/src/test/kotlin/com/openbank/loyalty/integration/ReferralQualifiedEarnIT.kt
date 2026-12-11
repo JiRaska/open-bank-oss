@@ -8,11 +8,11 @@ import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
-import io.smallrye.reactive.messaging.memory.InMemorySource
-import jakarta.enterprise.inject.Any
+import io.smallrye.reactive.messaging.memory.TestIncoming
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
 import java.sql.Timestamp
 import java.time.Duration
@@ -35,9 +35,9 @@ class ReferralQualifiedEarnIT {
     @Inject
     lateinit var dataSource: DataSource
 
-    @Any
     @Inject
-    lateinit var connector: InMemoryConnector
+    @Connector(TestingConnector.CONNECTOR)
+    lateinit var connector: TestingConnector
 
     @Test
     fun `a qualified referral earns the referrer once per invite however often it arrives`() {
@@ -88,18 +88,18 @@ class ReferralQualifiedEarnIT {
 
     @Test
     fun `a payload without a referrer is skipped and the channel keeps flowing`() {
-        source().send(
+        source().deliver(
             """{"eventType":"Qualified","eventId":"${UUID.randomUUID()}","inviteId":"${UUID.randomUUID()}"}""",
         )
-        source().send("not json at all")
+        source().deliver("not json at all")
         awaitSentinel()
     }
 
-    private fun source(): InMemorySource<String> =
+    private fun source(): TestIncoming<String> =
         connector.source<String>("referral-qualified-in").also { it.runOnVertxContext(true) }
 
     private fun qualified(eventId: UUID, invite: UUID, referrer: UUID, referee: UUID) {
-        source().send(
+        source().deliver(
             """{"eventId":"$eventId","occurredAt":"${Instant.now()}","programId":"${UUID.randomUUID()}",""" +
                 """"inviteId":"$invite","referrerPartyId":"$referrer","refereePartyId":"$referee",""" +
                 """"qualificationEventId":"${UUID.randomUUID()}","eventType":"Qualified"}""",

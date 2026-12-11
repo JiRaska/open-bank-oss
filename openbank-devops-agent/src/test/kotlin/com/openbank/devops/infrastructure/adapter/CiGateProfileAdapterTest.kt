@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.node.ObjectNode
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
@@ -32,7 +31,7 @@ import java.util.zip.ZipOutputStream
 class CiGateProfileAdapterTest {
     private val github = mockk<GitHubMetricsAdapter>()
     private val config = mockk<DevOpsConfig>()
-    private val mapper = ObjectMapper()
+    private val mapper = wireMapper()
     private val now = Instant.parse("2026-11-08T08:00:00Z")
     private val source = "a".repeat(40)
     private val ref = "/git/ref/heads/main"

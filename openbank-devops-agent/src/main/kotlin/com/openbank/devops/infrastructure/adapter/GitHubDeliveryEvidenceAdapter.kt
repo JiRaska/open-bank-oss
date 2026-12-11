@@ -40,7 +40,7 @@ class GitHubDeliveryEvidenceAdapter(
                             total.canConvertToLong() &&
                             total.asLong() >= rows.size(),
                     )
-                    Page(rows.map(::workflow), total.asLong(), rows.size() < PAGE_SIZE)
+                    Page(rows.values().map(::workflow), total.asLong(), rows.size() < PAGE_SIZE)
                 },
                 key = { it.id.toString() },
             )
@@ -49,7 +49,7 @@ class GitHubDeliveryEvidenceAdapter(
                 path = { "/pulls?state=closed&sort=updated&direction=desc&per_page=$PAGE_SIZE&page=$it" },
                 decode = { root ->
                     require(root.isArray)
-                    val rows = root.map(::pullRequest)
+                    val rows = root.values().map(::pullRequest)
                     rows.forEach { row ->
                         require(previousUpdated?.let { !row.updatedAt.isAfter(it) } != false)
                         previousUpdated = row.updatedAt
