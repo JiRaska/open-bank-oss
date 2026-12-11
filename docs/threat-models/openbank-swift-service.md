@@ -414,8 +414,29 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 
 ## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
 
-The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA
-grants, data flows and stored data. Jackson annotations and reactive SQL client types change without
-widening request acceptance or authorization. Existing negative authorization and persistence tests
-remain the controls. Residual risk: incompatible serialized payloads or SQL behavior at runtime;
-module tests and contract replay cover the ported paths. Rollback: revert the platform port.
+Corrected 2026-12-11 against measurements; the first version of this section asserted equivalence
+without evidence.
+
+- **Wire format.** Shared `WireDefaults` pins the Jackson 2 behaviours this service relies on
+  (BigDecimal plain/trailing-zero handling, date and enum shapes). Measured 2026-12-11: pact replay green (12 consumer and 2
+  provider interactions, regenerated pact files identical to the committed ones), and `oasdiff`
+  of the generated OpenAPI against `main` reports no endpoint or schema change. The one
+  difference is that Quarkus 4 no longer lists local `servers` entries (port 8122) in the
+  generated document; the published `openapi.yaml` is unaffected.
+- **Behaviour change found and fixed.** `TreasuryPaymentReleasedConsumer.textList` read array
+  elements through a Jackson 2 iteration that changed meaning in Jackson 3 (`JsonNode.map` now binds
+  to a member function). Ported to iterate `values()`; a null element still makes the whole list
+  null, so a malformed release is rejected exactly as before.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an
+  `IOException`). The consumer's handlers were reviewed; the fleet gate
+  `jackson3-ioexception-catch` now fails any `IOException`-only catch around a Jackson 3 parse.
+- **Logging.** `quarkus.log.console.json` became a config group in Quarkus 4 and the scalar opt-out
+  was silently ignored; the service config now uses `json.enabled`, and the
+  `json-logging-extension-present` gate fails on the dead form. No log field is added or removed.
+- **Metrics.** Prometheus client 1.x drops the trailing comma inside the label set; series names
+  and labels are unchanged, so alerts and dashboards are unaffected.
+- **Messaging tests.** The in-memory test connector is deprecated in SmallRye Reactive Messaging 5;
+  tests use the testing connector. Production channel configuration is unchanged.
+
+Measured: 338 tests, 0 failed, 1 skipped, all 17 `@QuarkusTest` classes ran.
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.
