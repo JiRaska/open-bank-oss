@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural proof of the durable fail-closed barrier alerts against the shipped expressions.
+rule_files:
+  - prometheus-rules-account-restriction.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "an active durable barrier fires after five minutes"
+    input_series:
+      - series: 'openbank_account_restriction_source_failure_active{pod="account-0"}'
+        values: "1+0x7"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AccountRestrictionSourceFailureActive
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AccountRestrictionSourceFailureActive
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: payments
+            exp_annotations:
+              absence: "covered-by:AccountRestrictionBarrierEvidenceUnavailable"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-account-service/src/main/resources/docs/07-resilience-bounds.en.md"
+              summary: "A durable restriction-source failure keeps account standing UNKNOWN"
+              description: "account-service has at least one durable restriction-source failure barrier. Debit and credit standing intentionally fail closed until authorized DLQ inspection, source repair, controlled replay, all-partition verification and exact-row closure complete. Do not clear the table globally or commit offsets manually."
+
+  - interval: 1m
+    name: "an empty measured barrier fires neither alert"
+    input_series:
+      - series: 'openbank_account_restriction_source_failure_active{pod="account-0"}'
+        values: "0+0x7"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AccountRestrictionSourceFailureActive
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AccountRestrictionBarrierEvidenceUnavailable
+        exp_alerts: []
+
+  - interval: 1m
+    name: "an unreadable durable barrier fires the evidence alert"
+    input_series:
+      - series: 'openbank_account_restriction_source_failure_active{pod="account-0"}'
+        values: "-1+0x7"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AccountRestrictionBarrierEvidenceUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: payments
+            exp_annotations:
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-account-service/src/main/resources/docs/07-resilience-bounds.en.md"
+              summary: "Restriction failure-barrier evidence is unavailable"
+              description: "account-service cannot establish whether a durable source-failure barrier exists, or the gauge is absent. A previous zero is not proof of an empty barrier. Check the account-service scheduler, PostgreSQL read and metrics scrape before trusting standing."
+
+  - interval: 1m
+    name: "an absent gauge is unavailable evidence rather than an empty barrier"
+    input_series: []
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AccountRestrictionBarrierEvidenceUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: payments
+            exp_annotations:
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-account-service/src/main/resources/docs/07-resilience-bounds.en.md"
+              summary: "Restriction failure-barrier evidence is unavailable"
+              description: "account-service cannot establish whether a durable source-failure barrier exists, or the gauge is absent. A previous zero is not proof of an empty barrier. Check the account-service scheduler, PostgreSQL read and metrics scrape before trusting standing."
+      - eval_time: 6m
+        alertname: AccountRestrictionSourceFailureActive
+        exp_alerts: []

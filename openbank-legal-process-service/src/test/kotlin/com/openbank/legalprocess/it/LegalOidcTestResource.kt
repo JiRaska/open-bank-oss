@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.legalprocess.it
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.builder.Transferable
 import org.testcontainers.utility.DockerImageName
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Path
 import java.time.Duration
 import java.util.UUID
@@ -25,7 +25,15 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
         val realm = mapOf(
             "realm" to REALM,
             "enabled" to true,
-            "roles" to mapOf("realm" to listOf("ROLE_API", "ROLE_LEGAL_INTAKE").map { mapOf("name" to it) }),
+            "roles" to mapOf(
+                "realm" to listOf(
+                    "ROLE_API",
+                    "ROLE_LEGAL_INTAKE",
+                    "ROLE_LEGAL_OFFICER",
+                    "ROLE_LEGAL_COUNSEL",
+                    "ROLE_LEGAL_SUPERVISOR",
+                ).map { mapOf("name" to it) },
+            ),
             "clients" to listOf(
                 mapOf(
                     "clientId" to "openbank-admin-ui",
@@ -39,16 +47,8 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
                 serviceClient("openbank-no-audience", secret, false),
             ),
             "users" to listOf(
-                mapOf(
-                    "username" to "legal-intake-human",
-                    "enabled" to true,
-                    "firstName" to "Synthetic",
-                    "lastName" to "Intake",
-                    "email" to "legal-intake-human@example.invalid",
-                    "emailVerified" to true,
-                    "realmRoles" to listOf("ROLE_LEGAL_INTAKE"),
-                    "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
-                ),
+                humanUser("legal-intake-human", "Intake", "ROLE_LEGAL_INTAKE", password),
+                humanUser("legal-officer-human", "Officer", "ROLE_LEGAL_OFFICER", password),
                 serviceUser("openbank-account"),
                 serviceUser("openbank-other"),
                 serviceUser("openbank-no-audience"),
@@ -111,11 +111,22 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
         "protocolMappers" to if (audience) listOf(audienceMapper()) else emptyList(),
     )
 
+    private fun humanUser(username: String, lastName: String, role: String, password: String) = mapOf(
+        "username" to username,
+        "enabled" to true,
+        "firstName" to "Synthetic",
+        "lastName" to lastName,
+        "email" to "$username@example.invalid",
+        "emailVerified" to true,
+        "realmRoles" to listOf(role),
+        "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
+    )
+
     private fun serviceUser(id: String) = mapOf(
         "username" to "service-account-$id",
         "enabled" to true,
         "serviceAccountClientId" to id,
-        "realmRoles" to listOf("ROLE_API", "ROLE_LEGAL_INTAKE"),
+        "realmRoles" to listOf("ROLE_API", "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"),
     )
 
     private fun audienceMapper() = mapOf(

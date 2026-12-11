@@ -1030,7 +1030,7 @@ class PaymentProposalApiIT {
         val expected = approvals.associate { (it.toString() to "payment-proposal.approved") to 1 } +
             revokedRows.associate { (it.toString() to "payment-proposal.system_rejected") to 1 }
         assertThat(links).isEqualTo(expected)
-        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+        assertChainHeadMatchesEnvelopeCount()
         assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
     }
 
@@ -1085,7 +1085,7 @@ class PaymentProposalApiIT {
         // The recorded execution outcome is the bank's, not the customer's.
         assertActor(id, "payment-proposal.executed", "SYSTEM", "delegation-service")
         // Every link of the chain has exactly one persisted record: the head never runs ahead.
-        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+        assertChainHeadMatchesEnvelopeCount()
     }
 
     private fun assertActor(proposal: UUID, operation: String, actorType: String, actorId: String) {
@@ -1108,6 +1108,19 @@ class PaymentProposalApiIT {
         c.createStatement().executeQuery("select seq from delegation_audit_chain_head").use {
             it.next()
             it.getLong(1)
+        }
+    }
+
+    private fun assertChainHeadMatchesEnvelopeCount() {
+        val chain = com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter.AGGREGATE_ID
+        jdbc().use { c ->
+            c.createStatement().executeQuery(
+                "select h.seq, (select count(*) from delegation_outbox where aggregate_id = '$chain') " +
+                    "from delegation_audit_chain_head h",
+            ).use {
+                it.next()
+                assertThat(it.getLong(1)).isEqualTo(it.getLong(2))
+            }
         }
     }
 

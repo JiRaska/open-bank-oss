@@ -11,6 +11,7 @@ plugins {
 
 dependencies {
     implementation(project(":openbank-libs-market"))
+    implementation(project(":openbank-libs-restriction"))
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.hibernate.reactive.panache)
@@ -40,6 +41,7 @@ dependencies {
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)
+    testImplementation("io.quarkus:quarkus-junit-mockito")
     testImplementation(libs.mockk)
     // Provider-side message Pact verification for the AccountCreated event (ADR-0063 P1).
     testImplementation(libs.pact.provider)

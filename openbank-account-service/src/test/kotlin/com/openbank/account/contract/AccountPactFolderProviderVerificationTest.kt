@@ -15,6 +15,8 @@ import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFilter
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
 import com.openbank.account.application.port.out.AccountRepository
+import com.openbank.account.application.port.out.AccountRestrictionCoverage
+import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.application.port.out.BalanceQueryPort
 import com.openbank.account.application.port.out.DelegationProjectionRepository
 import com.openbank.account.domain.event.AccountCreatedEvent
@@ -22,9 +24,11 @@ import com.openbank.account.domain.model.Account
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.AccountType
 import com.openbank.account.domain.model.DelegatedAccessGrant
+import com.openbank.account.domain.model.restriction.AccountRestriction
 import com.openbank.libs.domain.account.Iban
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
+import io.quarkus.test.InjectMock
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -37,10 +41,12 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mockito
 import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Instant
@@ -134,6 +140,12 @@ class AccountPactFolderProviderVerificationTest {
     @Inject
     lateinit var accountRepository: AccountRepository
 
+    @InjectMock
+    lateinit var restrictionCoverage: AccountRestrictionCoverage
+
+    @InjectMock
+    lateinit var restrictionProjection: AccountRestrictionProjection
+
     @Inject
     lateinit var delegationProjectionRepository: DelegationProjectionRepository
 
@@ -182,6 +194,11 @@ class AccountPactFolderProviderVerificationTest {
             HttpTestTarget("localhost", testPort.toInt())
         }
         context.addStateChangeHandlers(this)
+    }
+
+    @BeforeEach
+    fun resetRestrictionPorts() {
+        Mockito.reset(restrictionCoverage, restrictionProjection)
     }
 
     @TestTemplate
@@ -278,23 +295,30 @@ class AccountPactFolderProviderVerificationTest {
      * second call for the same account would fail on the primary key rather than upsert.
      */
     @State("an account owned by a known party exists")
-    fun accountOwnedByKnownParty() = runOnVertxContext {
-        if (accountRepository.findById(ACCOUNT_ID) != null) return@runOnVertxContext
-        accountRepository.save(
-            Account(
-                id = ACCOUNT_ID,
-                accountNumber = Iban("CZ6508000000192000145399"),
-                accountType = AccountType.CURRENT,
-                partyId = OWNER_PARTY_ID,
-                productId = UUID.fromString("99999999-8888-4777-8666-555555555555"),
-                currency = CurrencyCode("CZK"),
-                status = AccountStatus.ACTIVE,
-                openedAt = Instant.parse("2026-01-01T00:00:00Z"),
-                closedAt = null,
-                version = 0,
-            ),
-        )
-        Unit
+    fun accountOwnedByKnownParty() {
+        runBlocking {
+            Mockito.doReturn(Instant.now()).`when`(restrictionCoverage).verifiedAt()
+            Mockito.doReturn(mapOf(ACCOUNT_ID to emptyList<AccountRestriction>()))
+                .`when`(restrictionProjection).findForAccounts(listOf(ACCOUNT_ID to OWNER_PARTY_ID))
+        }
+        runOnVertxContext {
+            if (accountRepository.findById(ACCOUNT_ID) != null) return@runOnVertxContext
+            accountRepository.save(
+                Account(
+                    id = ACCOUNT_ID,
+                    accountNumber = Iban("CZ6508000000192000145399"),
+                    accountType = AccountType.CURRENT,
+                    partyId = OWNER_PARTY_ID,
+                    productId = UUID.fromString("99999999-8888-4777-8666-555555555555"),
+                    currency = CurrencyCode("CZK"),
+                    status = AccountStatus.ACTIVE,
+                    openedAt = Instant.parse("2026-01-01T00:00:00Z"),
+                    closedAt = null,
+                    version = 0,
+                ),
+            )
+            Unit
+        }
     }
 
     /**

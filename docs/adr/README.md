@@ -400,14 +400,14 @@ is whether the decision stands, **Delivery** is whether it was built.
 | [0393](0393-defer-tail-sampling-until-the-fleet-span-rate-is-measured.md) | Defer tail sampling until the fleet span rate is measured | Proposed | Planned | observability,finops | — |
 | [0394](0394-generic-offering-model-licensed-entities-distribution-and-core-as-a-service.md) | Generic offering model: licensed entities, distribution arrangements and core-as-a-service | Proposed | Partial | architecture,compliance,product-catalog,ledger | — |
 | [0395](0395-jurisdictional-legal-processes-and-protected-funds.md) | Jurisdictional legal processes, protected funds and legal capacity | Accepted | Partial | accounts,payments,authz,compliance | — |
-| [0396](0396-insolvency-as-a-legal-case-type-register-monitoring-and-per-country-insolvency-packs.md) | Insolvency as a legal case type, register monitoring and per-country insolvency packs | Proposed | Planned | accounts,lending,compliance,architecture | — |
+| [0396](0396-insolvency-as-a-legal-case-type-register-monitoring-and-per-country-insolvency-packs.md) | Insolvency as a legal case type, register monitoring and per-country insolvency packs | Proposed | Partial | accounts,lending,compliance,architecture | — |
 | [0397](0397-legal-orders-operating-model-and-a-shared-account-restriction-model.md) | Legal Orders operating model and a shared account-restriction model | Proposed | Partial | accounts,compliance,authz,admin-ui | — |
 | [0398](0398-flag-money-path-services-whose-deployed-pin-predates-a-shared-library-security-fix.md) | Flag money-path services whose deployed pin predates a shared-library security fix | Accepted | Partial | ci,gitops,security,supply-chain | — |
 | [0399](0399-staff-step-up-authentication-for-high-impact-actions.md) | Staff step-up authentication for high-impact actions | Proposed | Partial | authn,authz,security,admin-ui | — |
 | [0400](0400-customer-spending-mandates-per-account-time-boxed-scopes-and-agent-origin-marking-for-customer-mcp-connections.md) | Customer spending mandates, per-account time-boxed scopes and agent-origin marking for customer MCP connections | Proposed | Partial | ai-agents,payments,authz,sca | — |
 | [0401](0401-signed-approval-receipts-for-customer-mcp-payment-proposals.md) | Signed approval receipts for customer MCP payment proposals | Proposed | Partial | payments,audit,crypto-keys,ai-agents | — |
 | [0402](0402-trusted-payment-contacts-one-sca-bound-payee-directory-for-retail-and-business-serving-ordinary-payments-and-mcp-mandates.md) | Trusted payment contacts: one SCA-bound payee directory for retail and business, serving ordinary payments and MCP mandates | Proposed | Planned | payments,sca,fraud,customer-edge | — |
-| [0403](0403-ml-dsa-post-quantum-signatures-for-bank-owned-signing.md) | ML-DSA post-quantum signatures for bank-owned signing | Proposed | Partial | security,crypto-keys,payments,compliance | — |
+| [0403](0403-ml-dsa-post-quantum-signatures-for-bank-owned-signing.md) | ML-DSA post-quantum signatures for bank-owned signing | Accepted | Partial | security,crypto-keys,payments,compliance | — |
 
 ## By tag
 

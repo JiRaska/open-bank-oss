@@ -41,3 +41,12 @@ V profilu `%test` je odchozí kanál `fraud-outbox-out` vypnutý vedle již vypn
 - **Kdy se příjemce považuje za známého.** Příjemce se zaznamená jen při verdiktu `ALLOW`; platba s výzvou, k přezkoumání nebo zamítnutá z příjemce známého neudělá.
 - **Chybějící klíč.** Bez klíče není signál příjemce k dispozici: žádná náhradní cesta bez klíče neexistuje, služba při startu jednou zaloguje varování a každý dotčený požadavek započítá do `openbank.fraud.counterparty.key.missing`.
 - **Retence.** Touto funkcí se nemění: řádky s pseudonymem mají stejnou retenci jako zbytek `payee_history`.
+
+## Důkazy epoch SHADOW count-packů
+
+Uložená obálka může nést také volitelnou podpisovou polovinu ML-DSA-87 nad stejným
+podepisovaným vstupem jako podpis Ed25519 (ADR-0403 D3 krok 1). Je uložena v `envelope_json`,
+takže schéma se nemění. Obálka bez této poloviny si zachovává původní otisk beze změny.
+Je-li polovina přítomna, čtenář ji ověří důvěryhodným klíčem ML-DSA-87 a selhává uzavřeně:
+duální obálka bez důvěryhodného klíče nebo s neplatnou polovinou je odmítnuta, ne připnuta.
+Zatím žádný vydavatel druhou polovinu nepodepisuje.

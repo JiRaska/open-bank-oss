@@ -51,7 +51,7 @@ class AmlCountShadowEpochStore(private val pool: Pool, private val mapper: Objec
         val exactRecord = record.copy(recordedAt = record.recordedAt.truncatedTo(ChronoUnit.MICROS))
         if (!followsPredecessor(record)) return CountShadowAppendOutcome.CONFLICT
 
-        val stored = StoredEnvelope(epoch, record.envelope.signature)
+        val stored = StoredEnvelope(epoch, record.envelope.signature, record.envelope.mlDsaSignature)
         val result = pool.preparedQuery(INSERT).execute(
             Tuple.tuple()
                 .addLong(epoch.number)
@@ -81,7 +81,7 @@ class AmlCountShadowEpochStore(private val pool: Pool, private val mapper: Objec
 
     private fun Row.toRecord(): RecordedCountShadowEpoch {
         val stored = mapper.readValue(getString("envelope_json"), StoredEnvelope::class.java)
-        val signed = SignedCountShadowEpoch(stored.epoch, stored.signature)
+        val signed = SignedCountShadowEpoch(stored.epoch, stored.signature, stored.mlDsaSignature)
         val matchingEpoch = stored.epoch.number == getLong("epoch_number") &&
             stored.epoch.proposalId == getUUID("proposal_id")
         val matchingEvidence = stored.epoch.effectiveAt == getOffsetDateTime("effective_at").toInstant() &&
@@ -101,7 +101,11 @@ class AmlCountShadowEpochStore(private val pool: Pool, private val mapper: Objec
         "only AML shadow epochs belong in the AML ledger"
     }
 
-    private data class StoredEnvelope(val epoch: CountShadowEpoch, val signature: String)
+    private data class StoredEnvelope(
+        val epoch: CountShadowEpoch,
+        val signature: String,
+        val mlDsaSignature: String? = null,
+    )
 
     private companion object {
         // The predecessor is immutable. The unique epoch key selects one competing writer, and

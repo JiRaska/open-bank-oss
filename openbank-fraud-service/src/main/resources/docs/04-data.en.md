@@ -40,6 +40,13 @@ Readers choose the epoch effective at the evaluation time and reverify its signe
 before obtaining a request pin. The ledger is separate from the live threshold-set table.
 The V12 rollback leaves evidence rows in place and stops the shadow reader.
 
+The stored envelope may also carry an optional ML-DSA-87 signature half over the same signing
+input as the Ed25519 signature (ADR-0403 D3 step 1). It is kept inside `envelope_json`, so no
+schema change is needed. An envelope without the half keeps its original digest unchanged.
+When the half is present the reader verifies it with the trusted ML-DSA-87 key and fails
+closed: a dual envelope with no trusted key, or with an invalid half, is rejected rather than
+pinned. No publisher signs the second half yet.
+
 ## Payee history: keyed counterparty pseudonym (ADR-0377 D3)
 
 `POST /api/v1/fraud/score` accepts an optional `counterparty` object (`scheme` is `IBAN` or `DOMESTIC_ACCOUNT`, plus `value`; API contract 1.4.0). The service never stores the raw value: it keys it with HMAC-SHA-256 under `openbank.fraud.counterparty-hmac.key` and writes `cp2:<keyId>:<hex>` (key id from `openbank.fraud.counterparty-hmac.key-id`) into `payee_history.payee_identifier`, then drops the raw identifier.

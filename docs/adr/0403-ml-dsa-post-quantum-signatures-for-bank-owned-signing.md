@@ -1,8 +1,8 @@
 ---
 date: 2026-12-10
-decision-status: proposed
+decision-status: accepted
 delivery-status: partial
-followup: "#18533 — dual ML-DSA signers (receipts, audit anchors, CountShadowEpoch, IR revisions) not yet emitting; the inventory gate enforces their pending-dual status"
+followup: "#18533 — publishers and remaining audit-anchor/IR verifiers still need dual ML-DSA emission or verification; deployment and fresh-key cutovers remain operational steps"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -93,6 +93,10 @@ For an approval receipt, `v: 2` has this exact wire format:
   `alg: "ML-DSA-87"`, `use: "sig"`, `publicKey` as unpadded base64url of the raw 2,592-byte public
   key, and the same `notBefore`/`notAfter` rules as the EC entry. A v2 verifier resolves and checks
   the validity windows of both keys independently.
+- The ES256 key that signs v2 is a fresh key marked `receiptVersion: 2`, and the key set publishes
+  a top-level `v2CutoverAt`, required as soon as any key carries that mark. A v1 receipt verifies
+  only under an unmarked ES256 key whose `notAfter` is at or before `v2CutoverAt` and with
+  `approvedAt` before it; a set with a marked key and no `v2CutoverAt` rejects every v1 receipt.
 - The complete signing input MUST be at most 4,096 bytes. The signer uses KMS
   `ML_DSA_SHAKE_256` with `MessageType: RAW`; an oversized v2 receipt is rejected rather than
   silently switching to `EXTERNAL_MU`. This keeps JDK 25 and offline verification interoperable.
@@ -118,9 +122,27 @@ or extend a retired key's published window. This bounds the downgrade to receipt
 issued before cutover; those stay ES256-only and so remain forgeable by a quantum adversary, which
 D5 accepts.
 
+For `CountShadowEpoch`, the canonical input is the unchanged `CountShadowEpoch.signingInput()` bytes.
+Ed25519 and ML-DSA-87 sign exactly those bytes; ML-DSA is the pure JCA `ML-DSA-87` form with an empty
+context, never HashML-DSA. Before enforcement an absent ML-DSA half remains valid and observable as
+`mlDsaVerified = false`; a present half with no trusted key, the wrong parameter set, or an invalid
+signature is rejected even when Ed25519 is valid. Once a fresh signer `keyId` requires ML-DSA, absence
+under that key is rejected too.
+
+The legacy envelope digest stays `openbank.fincrime.signed-count-shadow-epoch.v1` byte-for-byte when
+`mlDsaSignature` is absent. A present ML-DSA half joins that same versioned envelope's canonical digest;
+it does not silently redefine a historical digest. Historical JSON without the new field remains valid.
+
+The CountShadow cutover has four mandatory operational gates: release and deploy the verifier to every
+replica; provision and verify the corresponding ML-DSA-87 trust on every replica; begin dual publication
+under a fresh `signerKeyId` (or an equivalently explicit versioned cutover); require ML-DSA only for that
+fresh key/version. A classical-only key with history never becomes dual-required. Retired classical and
+ML-DSA public keys remain in verifier trust for the full retention of every row they authenticate;
+rotation does not rewrite history, and removing a still-needed key intentionally makes its rows unreadable.
+
 **D4 — The offline verifier stays installable-free for ES256.** The ES256 half keeps verifying
-with the standard library alone. The ML-DSA half uses `cryptography` 47 or newer AND a backend
-that implements ML-DSA-87; merely installing the package is not sufficient because some builds
+with the standard library alone. The ML-DSA half uses `cryptography` with a backend that implements
+ML-DSA-87: 47 only on AWS-LC/BoringSSL builds, 48 or newer also on OpenSSL 3.5+; merely installing the package is not sufficient because some builds
 and wheels do not provide that backend. The verifier detects the actual capability, not just the
 package version. Without it, a v2 receipt gets the distinct `PARTIALLY VERIFIED (classical only)`
 outcome and exit code 3, never VERIFIED; exit 0 remains exclusive to full VERIFIED. Exit 3 applies

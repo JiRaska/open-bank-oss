@@ -20,4 +20,14 @@ class McpPiiMaskerDetailTest {
         assertEquals("***", out.path("entries").path(0).path("detail").asText())
         assertEquals("-1.00", out.path("entries").path(0).path("amount").asText(), "amounts are never masked")
     }
+
+    @Test
+    fun `a restriction reason passes only as a code`() {
+        val masker = McpPiiMasker(mapper)
+        val code = masker.mask(mapper.readTree("""{"standing":{"restrictionReason":"ACCOUNT_RESTRICTION_UNKNOWN"}}"""))
+        val text = masker.mask(mapper.readTree("""{"standing":{"restrictionReason":"Exekuce, Jana Testova"}}"""))
+
+        assertEquals("ACCOUNT_RESTRICTION_UNKNOWN", code.path("standing").path("restrictionReason").asText())
+        assertEquals("***", text.path("standing").path("restrictionReason").asText())
+    }
 }

@@ -144,6 +144,15 @@ class DomesticPaymentOutcomeConsumerIT {
     private fun outcomeCount(label: String): Double =
         meters.find(DomesticPaymentOutcomeConsumer.METRIC).tag("outcome", label).counter()?.count() ?: 0.0
 
+    private fun awaitOutcomeCount(label: String, expected: Double) {
+        val deadline = System.nanoTime() + AWAIT.toNanos()
+        while (System.nanoTime() < deadline) {
+            if (outcomeCount(label) == expected) return
+            Thread.sleep(POLL_MS)
+        }
+        assertThat(outcomeCount(label)).isEqualTo(expected)
+    }
+
     private fun producer() = KafkaProducer<String, String>(
         Properties().apply {
             put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, PostgresRedpandaTestResource.bootstrapServers)
@@ -260,7 +269,7 @@ class DomesticPaymentOutcomeConsumerIT {
         send(STATUS_CHANGED, statusChanged(grantId, confirmed, "RETURNED"))
         awaitState(reserved, "RELEASED")
         awaitState(confirmed, "RELEASED")
-        assertThat(outcomeCount("returned_released")).isEqualTo(returnedReleased + 1)
+        awaitOutcomeCount("returned_released", returnedReleased + 1)
     }
 
     @Test
