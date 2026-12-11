@@ -2768,15 +2768,25 @@ gates:
   # own outcome rather than success (unknown kid, missing signature).
   - id: approval-receipt-offline-verifier
     selftest_exempt: "is-a-test-suite — the run: IS the verifier's own --self-test"
-    name: "offline approval-receipt verifier self-test (ADR-0401)"
+    name: "offline approval-receipt verifier self-test (ADR-0401, ADR-0403 v2)"
     group: security
     mode: enforced
-    min_subjects: 12   # 3 acceptances/equalities + 7 rejections + 2 distinct UNVERIFIABLE outcomes
-    budget_seconds: 30
+    min_subjects: 94   # v1/v2, required-field, Unicode, JCS resource and exact UTF-8 boundary cases
+    budget_seconds: 120   # includes the hash-pinned venv install of the ML-DSA backend
     rationale: "A signed receipt is only evidence if a party who does not trust the bank can check it, and the only check that party runs is this script; its rejection paths would otherwise be code that has never run, so a verifier whose only observed behaviour is VERIFIED would read as proof while proving nothing — and the person misled is the customer or the dispute handler."
     review_after: "2027-06-04"
+    # ADR-0403 D4: the self-test FAILS without an ML-DSA backend, so the gate provisions one —
+    # hash-pinned (OpenSSF Pinned-Dependencies), in a private venv so `-I` still isolates the run
+    # from user site-packages. The verifier itself stays stdlib-only for ES256 for everyone else.
     run: |
-      python3 -I .github/scripts/verify-approval-receipt.py --self-test
+      venv="${RUNNER_TEMP:-/tmp}/receipt-verifier-venv"
+      log="${RUNNER_TEMP:-/tmp}/receipt-verifier-install.log"
+      rm -rf "$venv"
+      python3 -m venv "$venv" >"$log" 2>&1 \
+        && "$venv/bin/python" -m pip install --quiet --require-hashes --only-binary=:all: \
+          -r .github/scripts/receipt-verifier-requirements.txt >>"$log" 2>&1 \
+        || { echo "::error::ML-DSA backend install failed — pip said:"; cat "$log"; exit 1; }
+      "$venv/bin/python" -I .github/scripts/verify-approval-receipt.py --self-test
 
   # can-i-deploy block classifier unit test (issue #2549). The reconcile probe above
   # decides WHICH stranded services to re-drive; this one decides whether a block that
