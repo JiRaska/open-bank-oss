@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: pid-service
     app.kubernetes.io/part-of: pid
   annotations:
-    openbank.tech/policy-checksum: "82271032df8679ac"
+    openbank.tech/policy-checksum: "11100631008eb803"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1395,6 +1395,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1485,6 +1486,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

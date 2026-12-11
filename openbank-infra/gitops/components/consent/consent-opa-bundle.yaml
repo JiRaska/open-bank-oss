@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: consent-service
     app.kubernetes.io/part-of: consent
   annotations:
-    openbank.tech/policy-checksum: "9a9be0475ad16e6b"
+    openbank.tech/policy-checksum: "8fe4d1bf70acc837"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1461,6 +1461,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1551,6 +1552,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

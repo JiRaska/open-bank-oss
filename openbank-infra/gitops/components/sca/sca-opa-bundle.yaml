@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sca-service
     app.kubernetes.io/part-of: sca
   annotations:
-    openbank.tech/policy-checksum: "4c147da603b07d5b"
+    openbank.tech/policy-checksum: "9414d959633425f9"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1463,6 +1463,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1553,6 +1554,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

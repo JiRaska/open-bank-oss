@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: audit-service
     app.kubernetes.io/part-of: audit
   annotations:
-    openbank.tech/policy-checksum: "e120243bd6e74de6"
+    openbank.tech/policy-checksum: "b68d73e4133d268a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1367,6 +1367,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1457,6 +1458,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: context-service
     app.kubernetes.io/part-of: context
   annotations:
-    openbank.tech/policy-checksum: "c5ab8ef6b2c3af45"
+    openbank.tech/policy-checksum: "899200e3c081ab2e"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2219,6 +2219,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -2309,6 +2310,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:
