@@ -43,12 +43,10 @@ THIN_DOMAIN_BRANCHES = 12
 
 # Money-path modules deliberately outside the weekly mutation matrix. Reasons must stay true:
 # the check re-measures the branch count and fails when an exclusion outgrows the thin-domain bar.
-EXCLUDED = {
-    "openbank-clearing-service": "domain is plain data models (measured 1 branch site)",
-    "openbank-billing-service": "domain layer does not branch; fee logic lives in application/usecase, outside domain.* (ADR-0143)",
-    "openbank-settlement-service": "single data-model domain file, 0 branch sites",
-    "openbank-psd2-service": "single domain file, 0 branch sites",
-}
+# 2026-12-10: the last four entries (billing, clearing, psd2, settlement — the Test Intelligence
+# evidence-gap closure) entered the pitest.yml matrix; the dict is EMPTY. It stays in place as
+# the mechanism for the next justified exclusion — a new entry needs a measured reason.
+EXCLUDED: dict[str, str] = {}
 # Exclusions that exceeded the thin bar were tracked here as debt until they entered the
 # pitest.yml matrix (2026-11-18: swift, lending, card-processing). Keep this set empty;
 # a new over-thin exclusion lands here with its measurement and an issue, shrink-only.
