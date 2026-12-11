@@ -264,6 +264,7 @@ openbao:
     - keycloak/account-service
     - keycloak/agent-service
     - keycloak/analytics-sink
+    - keycloak/balance-service
     - keycloak/billing-service
     - keycloak/campaign-service
     - keycloak/card-issuance-service

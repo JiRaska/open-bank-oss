@@ -23,3 +23,20 @@ The runtime Ledger restriction-permit API from PR #18401 must be deployed before
 Human release actions are granted separately with machine principals explicitly denied. Both remain in shadow step-up mode, not enforcement. Operators must monitor the provisional-parameter and overdue-unbooked-permit alerts before enabling integration traffic.
 
 See `openapi.yaml`, migration `V18__legal_protected_funds.sql`, and `docs/threat-models/openbank-balance-service.md` for the API contract, storage guarantees, and abuse cases.
+
+## Ledger restriction identity (#16324)
+
+Restriction inspection, permit issuance and permit revocation call the ledger as balance's own
+machine identity: Keycloak client `openbank-balance` (service account
+`service-account-openbank-balance`, role `ROLE_API` only), selected by the named oidc-client
+`ledger-restriction`. Every other outbound call keeps the shared service client. The ledger admits
+these three actions for this identity only.
+
+The credential comes from `OIDC_M2M_CLIENT_SECRET` (KV entry `keycloak/balance-service`, optional
+secret ref). Without it balance still starts, logs a `ledger-restriction: no credential` warning at
+boot, exports `openbank_balance_ledger_restriction_identity_configured` = 0, and refuses every
+restriction inspect/permit/revoke call before it reaches the ledger. The refusal fails closed: no
+permit is issued and the hold stays.
+
+Owner steps: create the `openbank-balance` client in the live realm and the realm import artifact,
+seed `keycloak/balance-service` (`client_secret`), restart balance, and confirm the gauge reads 1.

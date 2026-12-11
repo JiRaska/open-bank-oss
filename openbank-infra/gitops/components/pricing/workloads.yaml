@@ -26,7 +26,7 @@ spec:
         app.kubernetes.io/name: pricing-service
         app.kubernetes.io/part-of: pricing
       annotations:
-        openbank.tech/policy-checksum: "007c5e4850c96015"
+        openbank.tech/policy-checksum: "af482d82fb9c9b32"
     spec:
       containers:
       - env:

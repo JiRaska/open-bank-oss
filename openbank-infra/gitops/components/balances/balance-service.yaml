@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-balance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "1dc955e1fc273686"
+        openbank.tech/policy-checksum: "7580d4335259ad93"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -160,6 +160,18 @@ spec:
                 secretKeyRef:
                   name: balance-service-oidc
                   key: OIDC_CLIENT_SECRET
+            # balance's OWN Keycloak client (openbank-balance, ROLE_API only) for the ledger
+            # restriction fence (ADR-0397 D2) — the named oidc-client `ledger-restriction`.
+            # optional: true so a sync before the KV entry is seeded never crash-loops balance;
+            # LedgerRestrictionIdentity (@Startup) then WARNs, exports
+            # openbank_balance_ledger_restriction_identity_configured=0 and refuses only the
+            # restriction permit path (fail closed).
+            - name: OIDC_M2M_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: balance-service-m2m-oidc
+                  key: OIDC_M2M_CLIENT_SECRET
+                  optional: true
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://tempo.observability.svc:4317"
             - name: OTEL_TRACES_SAMPLER_ARG

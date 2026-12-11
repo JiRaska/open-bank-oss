@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: Apache-2.0
+# ServiceScrapeTargetAbsent (#18145): companion of the *ServiceDown alerts.
+rule_files:
+  - prometheus-rules-tier1.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "running service without a target fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="payments",container="transaction-service",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: [{"exp_labels": {"namespace": "payments", "container": "transaction-service", "severity": "warning"}, "exp_annotations": {"summary": "Running service has no scrape target: payments/transaction-service", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#servicescrapetargetabsent", "description": "Prometheus has no openbank-services target for a running service container (or for the whole job when no namespace is named), so its ServiceDown and metric alerts cannot fire."}}]
+  - interval: 1m
+    name: "a payment rail container without the -service suffix fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="payments",container="sepa-payment",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: [{"exp_labels": {"namespace": "payments", "container": "sepa-payment", "severity": "warning"}, "exp_annotations": {"summary": "Running service has no scrape target: payments/sepa-payment", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#servicescrapetargetabsent", "description": "Prometheus has no openbank-services target for a running service container (or for the whole job when no namespace is named), so its ServiceDown and metric alerts cannot fire."}}]
+  - interval: 1m
+    name: "the clearing simulator, watched by PaymentServiceDown, fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="payments",container="clearing-simulator",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: [{"exp_labels": {"namespace": "payments", "container": "clearing-simulator", "severity": "warning"}, "exp_annotations": {"summary": "Running service has no scrape target: payments/clearing-simulator", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#servicescrapetargetabsent", "description": "Prometheus has no openbank-services target for a running service container (or for the whole job when no namespace is named), so its ServiceDown and metric alerts cannot fire."}}]
+  - interval: 1m
+    name: "the product catalog, watched by MoneyPathServiceDown, fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="accounts",container="product-catalog",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: [{"exp_labels": {"namespace": "accounts", "container": "product-catalog", "severity": "warning"}, "exp_annotations": {"summary": "Running service has no scrape target: accounts/product-catalog", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#servicescrapetargetabsent", "description": "Prometheus has no openbank-services target for a running service container (or for the whole job when no namespace is named), so its ServiceDown and metric alerts cannot fire."}}]
+  - interval: 1m
+    name: "same container name scraped in another namespace still fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="lending",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: [{"exp_labels": {"namespace": "lending", "container": "ledger-service", "severity": "warning"}, "exp_annotations": {"summary": "Running service has no scrape target: lending/ledger-service", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#servicescrapetargetabsent", "description": "Prometheus has no openbank-services target for a running service container (or for the whole job when no namespace is named), so its ServiceDown and metric alerts cannot fire."}}]
+  - interval: 1m
+    name: "scraped service is silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "target present but down is silent (ServiceDown owns it)"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "0+0x30"
+      - series: 'kube_pod_container_status_running{namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "sidecar and cache containers are silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="ledger",container="opa",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="ledger",container="redis",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "namespace outside the list is silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="observability",container="x-service",pod="a"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "container not running is silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="a"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_running{namespace="payments",container="swift-service",pod="a"}'
+        values: "0+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "whole job gone fires"
+    input_series:
+      - series: 'up{job="other"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceScrapeTargetAbsent
+        exp_alerts: [{"exp_labels": {"job": "observability/openbank-services", "severity": "warning"}, "exp_annotations": {"summary": "Running service has no scrape target: /", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#servicescrapetargetabsent", "description": "Prometheus has no openbank-services target for a running service container (or for the whole job when no namespace is named), so its ServiceDown and metric alerts cannot fire."}}]
