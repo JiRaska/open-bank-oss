@@ -22,7 +22,7 @@ spec:
         app.kubernetes.io/part-of: payments
         app.kubernetes.io/component: temporal-worker
       annotations:
-        openbank.tech/policy-checksum: 67dead0ef414a21a
+        openbank.tech/policy-checksum: "fa90efa5a9b0da64" # transaction-opa-bundle
         openbank.tech/worker-image-digest: 4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1
     spec:
       securityContext:
@@ -342,7 +342,7 @@ spec:
         app.kubernetes.io/part-of: payments
         app.kubernetes.io/component: temporal-worker
       annotations:
-        openbank.tech/policy-checksum: 67dead0ef414a21a
+        openbank.tech/policy-checksum: "fa90efa5a9b0da64" # transaction-opa-bundle
         openbank.tech/worker-image-digest: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
         openbank.tech/worker-recovery-token: '2026-12-10T16:45:23Z'
     spec:
