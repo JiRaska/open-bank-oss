@@ -31,6 +31,7 @@ spec:
           labels:
             severity: critical
           annotations:
+            absence: "covered-by:SubledgerTieOutBreakCounterAbsent"
             # Subject: ledger-service TieOutScheduler, cron `0 0 6 * * ?`. No `for:`, so one true evaluation fires.
             subject_period: 24h
             summary: "Sub-ledger tie-out break detected by the 06:00 ledger tie-out run"
@@ -40,3 +41,16 @@ spec:
               (ADR-0039 Phase B). This is a confirmed integrity incident, not a transient:
               consult ledger-service logs for the per-currency BREAK lines (control code,
               glNet, subLedgerNet, delta) and the ledger_tieout_runs table for the run record.
+
+        - alert: SubledgerTieOutBreakCounterAbsent
+          expr: |
+            absent(openbank_subledger_tieout_break_total{namespace="ledger"})
+            and on() (count(up{job="observability/openbank-services", namespace="ledger", container="ledger-service"} == 1) > 0)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ledger is running but publishes no tie-out break counter"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#subledgertieoutbreakcounterabsent"
+            description: >-
+              ledger-service pods are up, yet openbank_subledger_tieout_break_total, registered at boot, does not exist, so SubledgerTieOutBreak cannot see a break.

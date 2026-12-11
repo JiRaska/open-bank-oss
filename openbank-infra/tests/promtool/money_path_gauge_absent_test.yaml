@@ -1,0 +1,218 @@
+# SPDX-License-Identifier: Apache-2.0
+# Money-path gauge-absence companions (#18145): each fires when the control reports itself alive
+# but the series its critical alert reads is missing; one silent case per gate clause.
+rule_files:
+  - prometheus-rules-reconciliation.yaml
+  - prometheus-rules-pension.yaml
+  - prometheus-rules-pension-fund.yaml
+  - prometheus-rules-tieout.yaml
+  - prometheus-rules-treasury-funding.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "BalanceReconciliationDriftAbsent: fires"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="balance-reconciliation",pod="p1"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BalanceReconciliationDriftAbsent
+        exp_alerts: [{"exp_labels": {"control": "balance_deposit_control", "severity": "warning"}, "exp_annotations": {"summary": "The balance reconciliation succeeded but publishes no drift gauge", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#balancereconciliationdriftabsent", "description": "The balance-reconciliation job recorded a success, yet no openbank_balance_reconciliation_drift series for the deposit control exists. BalanceReconciliationSustainedDrift cannot fire: either the run compared no currency or the gauge was not published."}}]
+  - interval: 1m
+    name: "BalanceReconciliationDriftAbsent: only another control publishes -> fires"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="balance-reconciliation",pod="p1"}'
+        values: "1+0x45"
+      - series: 'openbank_balance_reconciliation_drift{control="other",currency="CZK"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BalanceReconciliationDriftAbsent
+        exp_alerts: [{"exp_labels": {"control": "balance_deposit_control", "severity": "warning"}, "exp_annotations": {"summary": "The balance reconciliation succeeded but publishes no drift gauge", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#balancereconciliationdriftabsent", "description": "The balance-reconciliation job recorded a success, yet no openbank_balance_reconciliation_drift series for the deposit control exists. BalanceReconciliationSustainedDrift cannot fire: either the run compared no currency or the gauge was not published."}}]
+  - interval: 1m
+    name: "BalanceReconciliationDriftAbsent: not yet succeeded -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="balance-reconciliation",pod="p1"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BalanceReconciliationDriftAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "BalanceReconciliationDriftAbsent: another job succeeded -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="value-date-roll",pod="p1"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BalanceReconciliationDriftAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "BalanceReconciliationDriftAbsent: gauge present -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="balance-reconciliation",pod="p1"}'
+        values: "1+0x45"
+      - series: 'openbank_balance_reconciliation_drift{control="balance_deposit_control",currency="CZK"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BalanceReconciliationDriftAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "PensionStateContributionDeadlineGaugeAbsent: fires"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="pension-state-contribution-deadlines",pod="p1"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionStateContributionDeadlineGaugeAbsent
+        exp_alerts: [{"exp_labels": {"severity": "warning", "team": "pension"}, "exp_annotations": {"summary": "The state-contribution check succeeded but publishes no breach gauge", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionstatecontributiondeadlinegaugeabsent", "description": "The daily state-contribution check recorded a success, yet openbank_pension_state_contribution_deadline_breaches does not exist, so PensionStateContributionDeadlineBreached cannot fire."}}]
+  - interval: 1m
+    name: "PensionStateContributionDeadlineGaugeAbsent: not yet succeeded -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="pension-state-contribution-deadlines",pod="p1"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionStateContributionDeadlineGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "PensionStateContributionDeadlineGaugeAbsent: another job succeeded -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="pension-state-gauges",pod="p1"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionStateContributionDeadlineGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "PensionStateContributionDeadlineGaugeAbsent: gauge present -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="pension-state-contribution-deadlines",pod="p1"}'
+        values: "1+0x45"
+      - series: 'openbank_pension_state_contribution_deadline_breaches{kind="return_due",pod="p1"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionStateContributionDeadlineGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "PensionFundNavAgeGaugeAbsent: fires"
+    input_series:
+      - series: 'openbank_pension_fund_net_assets{fund="X",currency="CZK",pod="p1"}'
+        values: "100+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionFundNavAgeGaugeAbsent
+        exp_alerts: [{"exp_labels": {"severity": "warning", "team": "pension"}, "exp_annotations": {"summary": "Pension fund net assets are published but no NAV age", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionfundnavagegaugeabsent", "description": "pension-fund-service publishes net assets for an ACTIVE fund with a PUBLISHED NAV, yet no NAV age series, so PensionFundNavNotPublishedByCutoff cannot fire for any fund."}}]
+  - interval: 1m
+    name: "PensionFundNavAgeGaugeAbsent: active fund unpublished, closed fund holds a published NAV -> silent"
+    input_series:
+      - series: 'openbank_pension_fund_aggregates{aggregate="fund",status="ACTIVE",pod="p1"}'
+        values: "1+0x45"
+      - series: 'openbank_pension_fund_aggregates{aggregate="nav",status="PUBLISHED",pod="p1"}'
+        values: "3+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionFundNavAgeGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "PensionFundNavAgeGaugeAbsent: gauge present -> silent"
+    input_series:
+      - series: 'openbank_pension_fund_net_assets{fund="X",currency="CZK",pod="p1"}'
+        values: "100+0x45"
+      - series: 'openbank_pension_fund_nav_last_published_age_seconds{fund="X",pod="p1"}'
+        values: "60+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionFundNavAgeGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "TreasuryFundingBalanceGaugeAbsent: fires"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="treasury-funding-monitor",pod="p1"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: TreasuryFundingBalanceGaugeAbsent
+        exp_alerts: [{"exp_labels": {"severity": "warning", "team": "treasury"}, "exp_annotations": {"summary": "The treasury funding monitor succeeded but publishes no contra balance", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#treasuryfundingbalancegaugeabsent", "description": "The treasury-funding-monitor recorded a success, yet no contra-account balance series exists, so TreasuryFundingExceeded cannot fire. A ledger accounting-class map with no nostro account produces exactly this."}}]
+  - interval: 1m
+    name: "TreasuryFundingBalanceGaugeAbsent: not yet succeeded -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="treasury-funding-monitor",pod="p1"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: TreasuryFundingBalanceGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "TreasuryFundingBalanceGaugeAbsent: another job succeeded -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="balance-reconciliation",pod="p1"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: TreasuryFundingBalanceGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "TreasuryFundingBalanceGaugeAbsent: gauge present -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="treasury-funding-monitor",pod="p1"}'
+        values: "1+0x45"
+      - series: 'openbank_treasury_funding_contra_balance{currency="CZK",gl="1"}'
+        values: "5+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: TreasuryFundingBalanceGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "SubledgerTieOutBreakCounterAbsent: fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="l"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SubledgerTieOutBreakCounterAbsent
+        exp_alerts: [{"exp_labels": {"namespace": "ledger", "severity": "warning"}, "exp_annotations": {"summary": "Ledger is running but publishes no tie-out break counter", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#subledgertieoutbreakcounterabsent", "description": "ledger-service pods are up, yet openbank_subledger_tieout_break_total, registered at boot, does not exist, so SubledgerTieOutBreak cannot see a break."}}]
+  - interval: 1m
+    name: "SubledgerTieOutBreakCounterAbsent: only the other ledger instance exports it -> fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="l"}'
+        values: "1+0x45"
+      - series: 'openbank_subledger_tieout_break_total{namespace="ledger-pension-co",pod="c"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SubledgerTieOutBreakCounterAbsent
+        exp_alerts: [{"exp_labels": {"namespace": "ledger", "severity": "warning"}, "exp_annotations": {"summary": "Ledger is running but publishes no tie-out break counter", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#subledgertieoutbreakcounterabsent", "description": "ledger-service pods are up, yet openbank_subledger_tieout_break_total, registered at boot, does not exist, so SubledgerTieOutBreak cannot see a break."}}]
+  - interval: 1m
+    name: "SubledgerTieOutBreakCounterAbsent: target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="l"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SubledgerTieOutBreakCounterAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "SubledgerTieOutBreakCounterAbsent: ledger not deployed -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="billing",container="ledger-service",pod="l"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SubledgerTieOutBreakCounterAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "SubledgerTieOutBreakCounterAbsent: counter present -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="ledger",container="ledger-service",pod="l"}'
+        values: "1+0x45"
+      - series: 'openbank_subledger_tieout_break_total{namespace="ledger",pod="l"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SubledgerTieOutBreakCounterAbsent
+        exp_alerts: []
