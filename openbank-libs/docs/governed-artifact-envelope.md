@@ -92,3 +92,10 @@ returns the first refusal it hits.
 | `governed.signature_invalid` | The port rejects the signature. |
 | `governed.not_yet_effective` | `at` is before `effectiveFrom`. |
 | `governed.expired` | `at` is at or after the exclusive end of the interval. |
+
+Two further codes come from separate entry points, not from `verify`:
+
+| Code | When |
+|---|---|
+| `governed.pack_version_overlap` | `verifySet`: two versions of one pack (`artifactType`, `id`) have overlapping effective intervals. An absent `effectiveUntil` is infinite; an exclusive end equal to the next `effectiveFrom` is adjacent, not overlapping. |
+| `governed.ref_outside_payload` | `verifyNewPublication`: a new publication carries a non-empty envelope `dependencies`. References belong in `payload`. `dependencies` is the only reference-carrying envelope field; existing signed v1 envelopes keep it and still pass `verify`. |
