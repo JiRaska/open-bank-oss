@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: openbank-fetch-broker
     app.kubernetes.io/part-of: fetch-broker
   annotations:
-    openbank.tech/policy-checksum: "befddae1ef560862"
+    openbank.tech/policy-checksum: "98ae453cf06215a6"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1295,7 +1295,6 @@ data:
       - product.lint
       - product.compile
       - product.simulate
-      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1386,7 +1385,6 @@ data:
         - product.lint
         - product.compile
         - product.simulate
-        - product.diff
         - product.explain
         - product.propose
         deny:
@@ -2181,6 +2179,11 @@ data:
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
           - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+        # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
+        # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
+        # approves), so the four eyes already happened upstream; a second human gate here would park
+        # every approved release. Dedicated client (openbank-balance), no human-reachable flow.
+        ledger.restriction.revoke: [service-account-openbank-balance]
 
     step_up:
       gate: step-up-actions
