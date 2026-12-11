@@ -3282,6 +3282,7 @@ gates:
     selftest: python3 .github/scripts/check-redteam-finding-routing.py --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-redteam-finding-routing.py"]
+    min_subjects: 2
     run: |
       python3 .github/scripts/check-redteam-finding-routing.py --root .
 

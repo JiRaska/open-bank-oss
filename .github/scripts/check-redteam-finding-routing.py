@@ -181,6 +181,10 @@ def run(root: Path) -> int:
             print(f"::error title=redteam-finding-routing::{msg}")
         print(f"check-redteam-finding-routing: {len(violations)} violation(s)", file=sys.stderr)
         return 1
+    fixtures = sorted((root / FIXTURES).glob("*.json")) if (root / FIXTURES).is_dir() else []
+    # The reproducing corpus the gate actually classifies — declared as its subject floor so the
+    # gate cannot pass vacuously if the fixtures disappear (gate-subject-floor, #4339).
+    print(f"SUBJECTS={len(fixtures)}  # routing fixtures classified")
     print("check-redteam-finding-routing: OK — routing contract is fail-closed and wired (ADR-0404)")
     return 0
 
