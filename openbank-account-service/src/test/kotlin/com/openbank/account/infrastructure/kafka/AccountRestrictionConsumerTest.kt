@@ -9,6 +9,7 @@ import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.application.usecase.AccountRestrictionConflictException
 import com.openbank.account.domain.model.restriction.AccountRestriction
 import com.openbank.account.domain.model.restriction.AccountRestrictionWatermark
+import com.openbank.libs.json.WireDefaults
 import com.openbank.libs.restriction.RevisionOutcome
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import kotlinx.coroutines.CompletableDeferred
@@ -25,7 +26,6 @@ import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import tools.jackson.core.StreamReadFeature
-import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.Instant
@@ -56,7 +56,9 @@ class AccountRestrictionConsumerTest {
         logger.level = Level.ALL
         handler.level = Level.ALL
         try {
-            val mapper = JsonMapper.builder().enable(StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION).build()
+            val mapper = JsonMapper.builder().also {
+                WireDefaults.apply(it)
+            }.enable(StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION).build()
             val consumer = AccountRestrictionConsumer(
                 NoopProjection,
                 NoopFailureStore,
@@ -81,7 +83,7 @@ class AccountRestrictionConsumerTest {
         val consumer = AccountRestrictionConsumer(
             ConflictProjection(events),
             store,
-            ObjectMapper(),
+            wireMapper(),
             Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
         )
         val job = async(start = CoroutineStart.UNDISPATCHED) { consumer.consumeSnapshot(outcome.message) }
@@ -113,7 +115,7 @@ class AccountRestrictionConsumerTest {
         val consumer = AccountRestrictionConsumer(
             NoopProjection,
             store,
-            ObjectMapper(),
+            wireMapper(),
             Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
         )
         val job = async(start = CoroutineStart.UNDISPATCHED) { consumer.consumeSnapshot(outcome.message) }
@@ -169,7 +171,7 @@ class AccountRestrictionConsumerTest {
         val consumer = AccountRestrictionConsumer(
             projection,
             store,
-            ObjectMapper(),
+            wireMapper(),
             Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
         )
 
@@ -193,7 +195,7 @@ class AccountRestrictionConsumerTest {
         val consumer = AccountRestrictionConsumer(
             NoopProjection,
             NoopFailureStore,
-            ObjectMapper(),
+            wireMapper(),
             Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
         )
 
@@ -223,7 +225,7 @@ class AccountRestrictionConsumerTest {
         val consumer = AccountRestrictionConsumer(
             ConflictProjection(mutableListOf()),
             store,
-            ObjectMapper(),
+            wireMapper(),
             Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
         )
         val scope = CoroutineScope(SupervisorJob())
@@ -329,3 +331,6 @@ class AccountRestrictionConsumerTest {
             )}","watermark":"2026-12-10T00:00:00Z"}"""
     }
 }
+
+/** The mapper production receives: Quarkus' Jackson 3 mapper with the fleet WireDefaults pins. */
+private fun wireMapper() = JsonMapper.builder().also { WireDefaults.apply(it) }.build()
