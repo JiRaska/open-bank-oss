@@ -47,6 +47,8 @@ class BehaviouralDiffBudgetTiming {
             (System.nanoTime() - t0) / 1_000_000
         }
         System.err.println("TIMING accountDays=199655 runsMs=$millis")
-        assertThat(millis.min()).isLessThan(10_000)
+        // A printed measurement with a coarse guard: about twice the slowest run observed (2.7 s), so a
+        // regression of that order fails while machine noise does not.
+        assertThat(millis.min()).isLessThan(5_000)
     }
 }

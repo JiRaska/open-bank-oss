@@ -131,8 +131,16 @@ object ProductAuthoringTools {
             return failed(ProductToolkit.problems(e))
         }
         val rendered = try {
-            // The character bound is the parser's (shared with obp, same message); this is only a ceiling.
-            val portfolio = required(args, "portfolio", BehaviouralDiffInput.MAX_DOCUMENT_CEILING)
+            // The character bound is the parser's (shared with obp, same message); this is only a
+            // ceiling, answered as the same inputError line obp prints for its byte ceiling.
+            val portfolio = args["portfolio"]?.asText()?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("Required field 'portfolio' is missing or blank")
+            val ceiling = BehaviouralDiffInput.MAX_DOCUMENT_CEILING
+            if (portfolio.length > ceiling) {
+                throw ProductInputException(
+                    "portfolio is ${portfolio.length} characters, over the $ceiling-character ceiling",
+                )
+            }
             BehaviouralDiffInput.run(revA, revB, portfolio, FinanceProductArithmetic, engine)
         } catch (e: ProductInputException) {
             return failed(mapOf("ok" to false, "inputError" to e.message))

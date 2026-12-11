@@ -213,9 +213,9 @@ the field and the limit:
 | Limit | Value |
 |---|---|
 | `MAX_RANGE_DAYS` | 3 660 days in `range` |
-| `MAX_ACCOUNT_DAYS` | 200 000 for accounts × range days. Replay cost is about linear in this product. The cap comes from `BehaviouralDiffBudgetTiming` (libs-domain tests, off by default: `OPENBANK_PERF=1 ./gradlew :openbank-libs-domain:test --tests '*BehaviouralDiffBudgetTiming*'`). It diffs savings-fixed against a repriced copy over one year at 199 655 account-days, which took about 1.6 to 2.7 s over two runs on a developer laptop on 2026-12-11. A revision with more schedules costs more per day; that worst case is unmeasured |
+| `MAX_ACCOUNT_DAYS` | 200 000 for accounts × range days. Replay cost is about linear in this product. The cap comes from `BehaviouralDiffBudgetTiming` (libs-domain tests, off by default: `OPENBANK_PERF=1 ./gradlew :openbank-libs-domain:test --tests '*BehaviouralDiffBudgetTiming*'`). It diffs savings-fixed against a repriced copy over one year at 199 655 account-days, which took about 1.6 to 2.7 s across six timed runs in two builds on a developer laptop on 2026-12-11. A revision with more schedules costs more per day; that worst case is unmeasured |
 | `MAX_POSTINGS_PER_ACCOUNT` | 1 000 per account. The document bound below caps the account count and the posting total |
-| `MAX_DOCUMENT_CHARS` | 262 144 characters, counted by the parser on both surfaces. Before that, obp and MCP refuse anything over the `MAX_DOCUMENT_CEILING` of 4 × that, in bytes or characters, without parsing it |
+| `MAX_DOCUMENT_CHARS` | 262 144 characters, counted by the parser on both surfaces. Before that, obp and MCP refuse anything over the `MAX_DOCUMENT_CEILING` of 4 × that without parsing it, both as an `inputError` (exit 65 for obp). obp measures the file in bytes and MCP the argument in characters, so the ceiling message names its unit |
 | decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
 
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible

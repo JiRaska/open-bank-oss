@@ -41,21 +41,22 @@ import java.time.ZoneId
  * }
  * ```
  *
- * `range` and `accounts` are required; postings must fall inside `range`; `materialityThreshold` (decimal string, default `1.00`) and
- * `seed` (integer or integer string) are optional. `initialState` is the golden scenario's state
- * grammar. Strict and total: an unknown member, a missing or mistyped field, or a value a
- * `ReplayModel` invariant rejects is a [ProductInputException] naming the field's path — never a
- * partial parse.
+ * `range` and `accounts` are required; postings must fall inside `range`; `materialityThreshold`
+ * (decimal string, default `1.00`) and `seed` (integer or integer string) are optional.
+ * `initialState` is the golden scenario's state grammar. Strict and total: an unknown member, a
+ * missing or mistyped field, or a value a `ReplayModel` invariant rejects is a
+ * [ProductInputException] naming the field's path — never a partial parse.
  */
 object BehaviouralDiffInput {
 
     /**
      * The work budget of one diff (the MCP tool runs it in-process on caller input). Replay cost is
      * about linear in account-days, so that product is the binding limit. The cap was chosen from
-     * `com.openbank.libs.perf.BehaviouralDiffBudgetTiming` (savings-fixed vs a repriced copy, one year,
-     * 199 655 account-days; ~1.6-2.7 s over two runs on a developer laptop, 2026-12-11) — rerun it to re-measure.
-     * Its fixture is one ordinary product; a revision with more schedules costs more per day, unmeasured. [MAX_DOCUMENT_CHARS] bounds the account and posting counts (an account is ~90
-     * characters), so they need no limit of their own.
+     * `com.openbank.libs.perf.BehaviouralDiffBudgetTiming` (savings-fixed vs a repriced copy, one
+     * year, 199 655 account-days): ~1.6-2.7 s across six timed runs in two builds on a developer
+     * laptop, 2026-12-11; rerun it to re-measure. Its fixture is one ordinary product; a revision
+     * with more schedules costs more per day, unmeasured. [MAX_DOCUMENT_CHARS] bounds the account and
+     * posting counts (an account is ~90 characters), so they need no limit of their own.
      */
     const val MAX_POSTINGS_PER_ACCOUNT: Int = 1_000
     const val MAX_RANGE_DAYS: Long = 3_660
