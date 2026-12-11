@@ -294,6 +294,14 @@ change_requirements:
     enforced: advisory
     target_enforce_date: "2027-06-02"   # ADR-0394: enforce at the gate's review_after; the baseline only shrinks
     ci_producer: ".github/scripts/check-no-hardcoded-market-constraint.py"
+  pocket_posting_record_only:
+    detect: ["modules whose src/main has a REST client on /api/v1/journals with a @POST (derived from code) vs rules.yaml pocket_posting_modules vs a syntactic method call on a RecordOnlyTransactionClient-typed instance in src/main"]
+    require:
+      - "every module that posts ledger journals declares customer_pocket true|false; a `true` client module calls RecordOnlyTransactionClient (declaration/injection alone is insufficient), `record_only: owner` is exclusive to openbank-transaction-service, and a `false` module builds no customer-pocket leg (ADR-0392, #17826)"
+    gate: pocket-posting-record-only
+    enforced: advisory
+    target_enforce_date: "2027-02-15"   # release condition: the StatementPostingWithoutTransaction alert (#17819) is routed to on-call by 2027-01-31, because the gate cannot see a wrongly-declared `false` that avoids every token it looks for
+    ci_producer: ".github/scripts/check-pocket-posting-record-only.py"
   ci_artifact_fetch_via_resolver:
     detect: ["curl / wget / helm pull / helm repo add of github.com/*/releases/download, *.github.io or openpolicyagent.org/downloads under .github/, outside fetch-artifact.py"]
     require:
@@ -766,6 +774,8 @@ change_requirements:
     # tracking issue (#NNN); a stale entry (the topic now has a producer, or is no longer consumed)
     # is reported, and fails under --enforce only in the first case.
     consumer_allowlist:
+      - topic: "openbank.restriction.snapshots"
+        reason: "ADR-0397 D2 consumer-first read-model intake: the authoritative restriction writer is an external legal-operations boundary, not an in-tree OpenBank producer. Account-service verifies broker source metadata and fail-closed coverage before using snapshots. The V22/transaction environment acceptance is tracked separately and is not closed by the account barrier PR. TRACKING (2026-12-10, #18547): #18547."
       - topic: "openbank.treasury.payments"
         reason: "ADR-0344 split of #13413: swift-service's TreasuryPaymentReleasedConsumer and audit-service's subscription land first (bank-own transfer rail slice); the treasury-service producer arrives with the market-and-payments slice, which MUST remove this entry in the same PR. Until then the consumer is inert, not faked. TRACKING (2026-10-23, #13698): #13698."
       - topic: "openbank.accounts.account.status-changed"
@@ -1253,6 +1263,37 @@ close_participants:
     treasury:                               # #13167: hourly deal accrual + the day's deal journals
       service: openbank-treasury-service
       principal: service-account-openbank-treasury
+
+# ADR-0392 / #17826: which modules post ledger journals that touch a customer pocket. The POSTER set is
+# derived from code (gate pocket-posting-record-only) — this file only carries the declaration the code
+# cannot express. `baseline: #n` marks a known gap tracked at that issue; the gate fails a baseline
+# whose gap has closed, so the debt cannot outlive its fix.
+pocket_posting_modules:
+  modules:
+    openbank-transaction-service:
+      customer_pocket: true
+      record_only: owner                    # writes the transaction itself (#17821 adds the record-only entry point)
+    openbank-interest-service:
+      customer_pocket: true                 # capitalization credits the customer's deposit-control pocket
+      record_only: client
+      baseline: "#17822"
+    openbank-billing-service:
+      customer_pocket: true                 # fee debit on the customer's deposit-control pocket
+      record_only: client
+      baseline: "#17823"
+    openbank-settlement-service:
+      customer_pocket: true                 # triage #17830: GL 2100 legs with subAccountId payer/payee, no backing transaction
+      record_only: client
+      baseline: "#17837"
+    openbank-treasury-service:
+      customer_pocket: false
+      reason: "treasury deal and nostro journals post bank-own GL accounts only"
+    openbank-clearing-service:
+      customer_pocket: false
+      reason: "clearing/suspense GL legs only; customer money moves through transaction-service"
+    openbank-lending-service:
+      customer_pocket: false
+      reason: "loan-book GL legs; no sub-ledger leg is built in its journal factories (gate cross-check, 2026-12-01)"
 
 money_path_services:
   - openbank-ledger-service
