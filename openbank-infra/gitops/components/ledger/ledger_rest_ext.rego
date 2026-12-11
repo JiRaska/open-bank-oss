@@ -262,6 +262,21 @@ allowed_reasons contains "service-close-participation" if {
 # the grant lands together with that client. Until then every principal is denied here. Any
 # machine identity other than that one requires an amendment of the ADR.
 
+# ── ledger.restriction.inspect / .permit / .revoke: Balance-funded permits (ADR-0397 D2) ──
+# GET  /api/v1/ledger/restrictions/accounts/{accountId}            -> ledger.restriction.inspect
+# POST /api/v1/ledger/restrictions/permits                         -> ledger.restriction.permit
+# POST /api/v1/ledger/restrictions/permits/{transactionId}/revocation -> ledger.restriction.revoke
+# Balance decides HOW MUCH may leave an attached pocket and asks the ledger for a single-use permit
+# bound to that exact posting (LedgerRestrictionPermitClient, named oidc-client
+# `ledger-restriction`, Keycloak client `openbank-balance`, ROLE_API only). Identity-pinned: no
+# staff role, not the shared openbank-services client, no other service account. Never
+# ledger.restriction.apply (the restriction owner's projection, above) and never ledger.create.
+allowed_reasons contains "service-balance-restriction-permit" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-balance")
+	input.action in {"ledger.restriction.inspect", "ledger.restriction.permit", "ledger.restriction.revoke"}
+}
+
 allowed_reasons contains "service-clearing-ledger-post" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-clearing")
