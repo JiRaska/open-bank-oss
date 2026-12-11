@@ -122,6 +122,8 @@ internal fun csv(value: Optional<String>): Set<String> =
  * classpath-guard rule 1); the producer lives here. Mode validation happens at boot in
  * [IrSigningModeGuard]; this producer only builds what the validated mode names.
  */
+// Every parameter is one config property; grouping them would hide which setting a deployment lacks.
+@Suppress("LongParameterList")
 @ApplicationScoped
 class IrSignerProducer(
     @ConfigProperty(name = IrSigningMode.PROPERTY, defaultValue = IrSigningMode.DEFAULT)
