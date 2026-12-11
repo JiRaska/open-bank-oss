@@ -28,7 +28,9 @@ import java.util.Optional
  * SRCFG00040 at boot, and an empty one is the SRCFG00014 trap): when either is absent the adapter
  * sends NOTHING and returns false, so an unconfigured environment cannot leak and cannot crash.
  * It never opens a public channel of its own. The channel decision lives in the router + the
- * enforced `redteam-finding-routing` gate; this adapter only transports the finding.
+ * enforced `redteam-finding-routing` gate; this adapter only transports an opaque proposal id and
+ * the two routing enums — never the finding's title or reproducing test (those would leak on a
+ * public run page / log), which stay in the private agent HITL inbox.
  */
 @ApplicationScoped
 class GithubRepositoryDispatchAdapter(
@@ -54,16 +56,19 @@ class GithubRepositoryDispatchAdapter(
             return false
         }
 
+        // The dispatch carries NO attacker free-text. On a PUBLIC repo a workflow_dispatch input is
+        // shown on the run page and run logs are world-readable, so the finding title / reproducing
+        // test must never be on the wire. Send ONLY an opaque proposal id plus the two routing enums;
+        // the router decides the channel from `exposure` and references the finding by proposal id.
+        // The sensitive detail stays in the private agent HITL inbox. Enforced statically by the
+        // redteam-finding-routing gate (router may read only {proposal_id, exposure, severity}).
         val payload = mapOf(
             "event_type" to EVENT_TYPE,
-            "client_payload" to buildMap {
-                put("id", finding.findingId)
-                put("title", finding.title)
-                put("exposure", finding.exposure.name.lowercase())
-                put("severity", finding.severity.name.lowercase())
-                put("proposal_id", finding.proposalId)
-                finding.reproducingTest?.let { put("reproducing_test", it) }
-            },
+            "client_payload" to mapOf(
+                "proposal_id" to finding.proposalId,
+                "exposure" to finding.exposure.name.lowercase(),
+                "severity" to finding.severity.name.lowercase(),
+            ),
         )
         val request = HttpRequest.newBuilder(URI.create("$apiBase/repos/$repoValue/dispatches"))
             .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))

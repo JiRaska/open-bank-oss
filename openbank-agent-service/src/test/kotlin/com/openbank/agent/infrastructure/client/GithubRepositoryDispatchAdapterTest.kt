@@ -35,10 +35,8 @@ class GithubRepositoryDispatchAdapterTest {
 
     private val finding = RoutedFinding(
         findingId = "F-1",
-        title = "a finding",
         exposure = FindingExposure.EXPLOITABLE,
         severity = FindingSeverity.HIGH,
-        reproducingTest = "SomeIT",
         proposalId = "11111111-1111-4111-8111-111111111111",
     )
 
@@ -66,7 +64,7 @@ class GithubRepositoryDispatchAdapterTest {
         GithubRepositoryDispatchAdapter(token, repo, baseUrl, ObjectMapper())
 
     @Test
-    fun `dispatches a repository_dispatch with the finding payload`() {
+    fun `dispatches a repository_dispatch with only the opaque id and routing enums`() {
         val ok = adapter(Optional.of("ghp_test"), Optional.of("owner/repo")).dispatch(finding)
 
         assertThat(ok).isTrue()
@@ -74,9 +72,13 @@ class GithubRepositoryDispatchAdapterTest {
         assertThat(lastMethod).isEqualTo("POST")
         assertThat(lastPath).isEqualTo("/repos/owner/repo/dispatches")
         assertThat(lastBody).contains("\"event_type\":\"redteam-finding\"")
-        assertThat(lastBody).contains("\"id\":\"F-1\"")
-        assertThat(lastBody).contains("\"exposure\":\"exploitable\"")
         assertThat(lastBody).contains("\"proposal_id\":\"11111111-1111-4111-8111-111111111111\"")
+        assertThat(lastBody).contains("\"exposure\":\"exploitable\"")
+        assertThat(lastBody).contains("\"severity\":\"high\"")
+        // SECURITY: no attacker free-text on the wire — a public run page / log must never carry
+        // the finding title or reproducing test (ADR-0404 fail-closed).
+        assertThat(lastBody).doesNotContain("\"title\"")
+        assertThat(lastBody).doesNotContain("\"reproducing_test\"")
     }
 
     @Test

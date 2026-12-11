@@ -38,10 +38,8 @@ class RouteApprovedFindingService(
 
         val finding = RoutedFinding(
             findingId = proposal.metadata["finding_id"]?.takeIf { it.isNotBlank() } ?: proposal.id.toString(),
-            title = proposal.title,
             exposure = FindingExposure.parse(proposal.metadata["exposure"]),
             severity = FindingSeverity.parse(proposal.metadata["severity"]),
-            reproducingTest = proposal.metadata["reproducing_test"]?.takeIf { it.isNotBlank() },
             proposalId = proposal.id.toString(),
         )
         return if (router.dispatch(finding)) RouteOutcome.ROUTED else RouteOutcome.NOT_CONFIGURED

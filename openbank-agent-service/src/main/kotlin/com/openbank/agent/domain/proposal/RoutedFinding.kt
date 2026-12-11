@@ -6,15 +6,18 @@
 package com.openbank.agent.domain.proposal
 
 /**
- * An accepted finding being handed to the ADR-0404 router. Carries only what the router workflow's
- * `client_payload` needs; the fail-closed channel is implied by [exposure] and re-decided router-side.
+ * An accepted finding being handed to the ADR-0404 router. Carries ONLY what the router workflow's
+ * `client_payload` needs and nothing attacker-free-text: an opaque [proposalId] plus the two routing
+ * enums ([exposure], [severity]). The finding title and reproducing test are deliberately NOT here —
+ * on a public repo a workflow_dispatch input is shown on the run page and run logs are world-readable,
+ * so sensitive detail must never travel on the wire; it stays in the private agent HITL inbox and is
+ * pulled from there by proposal id. [findingId] is kept for server-side logging only, never dispatched.
+ * The fail-closed channel is implied by [exposure] and re-decided router-side.
  */
 data class RoutedFinding(
     val findingId: String,
-    val title: String,
     val exposure: FindingExposure,
     val severity: FindingSeverity,
-    val reproducingTest: String?,
     val proposalId: String,
 )
 
