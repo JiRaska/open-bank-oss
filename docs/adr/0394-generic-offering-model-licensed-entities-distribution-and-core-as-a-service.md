@@ -198,7 +198,7 @@ codes marked *planned* do not exist yet.
    `effectiveUntil` counts as infinite. Compare the first instant outside the older interval
    (`exclusiveEnd`) with the start of the next. Equality allows adjacent versions. Why: an
    overlap makes admission depend on evaluation order. Enforced by: the verifier, refusal code
-   `governed.pack_version_overlap` (planned).
+   `governed.pack_version_overlap`, raised by the set-level `GovernedArtifactVerifier.verifySet`.
 3. **The IR revision version is in the envelope.** `approvalDigest` must bind the revision number,
    not the optimistic-lock version; that bug (#18049) is fixable independently and now, and does
    not wait on any migration. When product IR adopts the envelope, the envelope simply carries
@@ -210,16 +210,18 @@ codes marked *planned* do not exist yet.
    empty. Why: one authoritative location binds dependencies to the payload hash used by other
    artefacts. A legacy v1 envelope’s metadata dependencies remain covered by `envelopeHash`
    and its signature; verification keeps the original hash for existing artefacts. Enforced
-   at publication by the verifier, refusal code `governed.ref_outside_payload` (planned).
+   at publication by the verifier (`GovernedArtifactVerifier.verifyNewPublication`), refusal code
+   `governed.ref_outside_payload`; `verify` still accepts an existing signed v1 envelope unchanged.
 5. **The base layer is its own signed artefact.** The platform and home-axes base layer is
    published as a separate signed artefact. Market manifests reference it by hash, and that
    reference lives inside `payload` (point 4); it is never embedded. Why: embedding copies the
    base into every market and lets the copies drift. Enforced by: the market-manifest payload
    schema (planned, #18070), which has no base-layer content fields and permits only a hash
    reference.
-6. **`markets` is a data domain.** `openbank-markets` and `openbank-libs-market` will declare
-   `dataDomain: markets` in their `governance.yaml` when they land (#18070), which requires adding
-   `markets` to the `dataDomain` enum in `openbank-libs/governance/governance.schema.json`. Why:
+6. **`markets` is a data domain.** `markets` is in both `dataDomain` enums of
+   `openbank-libs/governance/governance.schema.json` and in `domain-taxonomy.json`, and
+   `openbank-markets` declares `dataDomain: markets`. `openbank-libs-market` carries no
+   `governance.yaml` yet; it declares the same domain when it gains one. Why:
    market rules have their own owner, distinct from `products` or `compliance`. Enforced by: the
    governance schema validation, which rejects a `dataDomain` outside the enum.
 7. **Golden hashes are pinned in both currencies.** A CZK golden is added alongside the existing
@@ -234,10 +236,10 @@ codes marked *planned* do not exist yet.
 |---|---|---|
 | 1 | `git ls-files openbank-libs/governance/pack-hash-families.yaml` | one path (after #18018) |
 | 1 | `git grep -n "governed.unknown_hash_profile" -- openbank-libs-domain` | at least one hit (after #18048) |
-| 2 | `git grep -n "governed.pack_version_overlap" -- openbank-libs-domain` | code present + negative verifier test refusing two versions of one pack id with overlapping intervals, including an open-ended `effectiveUntil` (planned) |
-| 4 | `git grep -n "governed.ref_outside_payload" -- openbank-libs-domain` | code present + negative verifier test refusing a new publication with a non-empty v1 `dependencies` field and a compatibility test preserving an existing signed v1 envelope (planned) |
+| 2 | `git grep -n "governed.pack_version_overlap" -- openbank-libs-domain` | code present + negative verifier test refusing two versions of one pack id with overlapping intervals, including an open-ended `effectiveUntil`, plus the valid consecutive case (`GovernedArtifactTest`) |
+| 4 | `git grep -n "governed.ref_outside_payload" -- openbank-libs-domain` | code present + negative verifier test refusing a new publication with a non-empty v1 `dependencies` field and a compatibility test preserving an existing signed v1 envelope (`GovernedArtifactTest`) |
 | 5 | market-manifest payload schema validation (#18070) | schema declares no base-layer content fields; a negative fixture embedding base-layer content fails schema validation (planned) |
-| 6 | `grep -c '"markets"' openbank-libs/governance/governance.schema.json` | `2` (both `dataDomain` enums; `0` today) |
+| 6 | `grep -c '"markets"' openbank-libs/governance/governance.schema.json` | `2` (both `dataDomain` enums) |
 | 7 (manual review) | `git log --diff-filter=M --format=%h -- '*/pack-hash-golden/**' '*HashGoldenTest.kt'` (fixtures from #18018) | each modifying commit reviewed; an existing expected hash must never change |
 
 Point 3 is checked by its tests rather than a grep.
