@@ -1,7 +1,8 @@
 ---
 date: 2026-12-02
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#17926 — runtime unbuilt: register feed, stay/redirect, lending ground, engagement AdverseState; only the design packs and their gate are delivered"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
