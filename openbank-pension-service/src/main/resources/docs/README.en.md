@@ -73,6 +73,19 @@ ISO 4217 code is refused when it is created. The `openbank_pension_state_contrib
 metric is labelled per currency; any value that is not ISO 4217 is recorded as `currency="INVALID"`,
 so the label set stays bounded.
 
+## Contribution allocation provenance
+
+Before the first order for a credited contribution reaches pension-fund-service, the service records
+the whole allocation decision in the fund order plan (`V17__fund_contribution_allocation_snapshot`):
+the contribution identity (id, payment id, source, employer, value date, receipt time), the provider,
+the jurisdiction-pack version, the decision date (the value date), the strategy elected on that date
+with its register id, version and target weights, and one order key per leg. A retry replays that
+plan and never re-reads the strategy, so a strategy that takes effect between attempts or a NAV
+change cannot alter the legs. The same payment key arriving with a different contribution is
+refused. Plans saved before this change carry provenance `UNKNOWN` and replay with their original
+order keys; nothing is backfilled. The target weights and version are the register's values at
+first placement, not a historical lookup.
+
 ## Participant reporting for the ČNB returns
 
 `GET /api/v2/pension/reporting/participant-aggregates` serves one period's aggregates for the
