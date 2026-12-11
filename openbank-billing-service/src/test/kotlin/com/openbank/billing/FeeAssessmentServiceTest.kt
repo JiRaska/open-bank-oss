@@ -461,6 +461,23 @@ class FeeAssessmentServiceTest {
         }
 
     @Test
+    fun `an integrity, evaluation or input refusal on a scheduled run throws, never a persisted skip`(): Unit =
+        runBlocking {
+            for (reason in listOf(
+                "PRODUCT_IR_VERIFICATION_FAILED",
+                "PRODUCT_IR_VERIFICATION_DISABLED",
+                "PRODUCT_IR_IR_EVALUATION_FAILED",
+                "PRODUCT_IR_INPUT_UNKNOWN",
+            )) {
+                val thrown = runCatching {
+                    irService(IrFeeOutcome.Refused(reason)).assess("c", "acc", "CZK", scheduledCadence = "MONTHLY")
+                }.exceptionOrNull()
+                assertThat(thrown).withFailMessage(reason).isInstanceOf(ProductIrFeeRefusedException::class.java)
+                assertThat(skipCount(reason)).withFailMessage(reason).isZero()
+            }
+        }
+
+    @Test
     fun `a persistent IR refusal on a scheduled run is a counted skip with no shadow input, never legacy`(): Unit =
         runBlocking {
             val a = irService(IrFeeOutcome.Refused("PRODUCT_IR_RULE_UNMAPPED"))

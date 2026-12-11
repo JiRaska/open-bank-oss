@@ -142,10 +142,9 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
     private suspend fun decideWithIr(assessment: BillingAssessment, shadow: ProductShadowInput): BillingAssessment =
         when (val ir = irDecision.decide(shadow)) {
             null -> assessment
-            is IrFeeOutcome.Refused -> if (ir.retry ||
-                shadow.scheduledCadence == null &&
-                shadow.scheduledTrigger == null
-            ) {
+            // Deny by default: only a refusal fixed by the revision's own content may become a persisted
+            // skip; every other refusal (verification, catalog, evaluation, input) throws and is retried.
+            is IrFeeOutcome.Refused -> if (mustRetry(ir, shadow)) {
                 refuse(ir.reason)
             } else {
                 skipped(assessment.cycleId, assessment.accountId, assessment.currency, ir.reason)
@@ -299,3 +298,12 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
         )
     }
 }
+
+/** IR refusals decided by the signed revision's content alone: a rerun cannot change them. */
+internal val PERSISTENT_IR_REFUSALS: Set<String> = setOf("PRODUCT_IR_RULE_UNMAPPED")
+
+/** A refusal throws (unpersisted, retried) unless the revision itself fixes it and a schedule fired. */
+private fun mustRetry(ir: IrFeeOutcome.Refused, shadow: ProductShadowInput): Boolean =
+    ir.retry || ir.reason !in PERSISTENT_IR_REFUSALS || shadow.manualPost()
+
+private fun ProductShadowInput.manualPost(): Boolean = scheduledCadence == null && scheduledTrigger == null
