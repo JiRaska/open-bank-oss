@@ -214,6 +214,18 @@ revision yet.
 | `interest.finalResidue` | `CARRY` \| `WRITE_OFF` (`CARRY`) | Applies only to the final capitalisation: `MATURE` with `CAPITALISE` or `PAY_OUT` (a `ROLL_OVER` is not final), or `CAPITALISE_INTEREST` on `onClose`. `WRITE_OFF` posts the residue `r = accrued - posted` as `ACCRUED_INTEREST_PAYABLE` against `INTEREST_EXPENSE`: debit the liability when `r > 0`, credit it when `r < 0`. Accrued interest ends at exactly 0, also when nothing could be posted. A pay-out pays the posted interest, never the residue |
 | `fees[].floor` | amount >= 0 (absent) | `CHARGE_FEE` posts `min(amount, max(balance - floor, 0))`. A non-zero uncollected part is emitted as `Notify` with template `product.fee.uncollected` and variables `feeCode`, `charged`, `uncollected` (scale-free decimal strings), so it is never dropped silently. Absent: the fee posts in full, as v1 |
 
+**Running state within one evaluation (v2 only).** A v2 evaluation keeps a running
+deposit balance and a running accrued interest. Each emitted `Post` updates them, so
+the floor of a second `CHARGE_FEE`, or of a fee charged after a capitalisation or
+penalty on the same hook, applies to the balance those instructions left. A
+capitalisation after an `ACCRUE_INTEREST` on the same hook capitalises, and on the
+final capitalisation writes off, accrued interest that includes that day's accrual.
+v1 reads the pre-evaluation snapshot, as it always has, and its goldens are
+byte-identical. A v2 evaluation also refuses, with `ProductEvaluationException`, an
+account whose currency differs from the revision's, because a floor is an amount in
+the revision's currency. v1 is not checked, so its behaviour is unchanged. The v2
+schema keeps the two interest keys optional, exactly as the parser does.
+
 In the v2 canonical form, `capitalisationRounding` and `finalResidue` are always
 written, defaults included. An absent key and its default value are therefore one
 revision with one hash. `capitalisationRounding: DOWN` truncates through

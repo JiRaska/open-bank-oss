@@ -94,6 +94,21 @@ def supported_versions(root: pathlib.Path) -> set[int] | None:
     return out
 
 
+def _strip_kotlin_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def has_test_factory(text: str, phrase: str) -> bool:
+    """True only when a `@TestFactory fun `...`` whose backticked NAME contains [phrase] exists in code —
+    a comment, a KDoc or a string literal carrying the phrase does not count."""
+    code = _strip_kotlin_comments(text)
+    for m in re.finditer(r"@TestFactory\s+fun\s+`([^`]*)`", code):
+        if phrase in m.group(1):
+            return True
+    return False
+
+
 def static_findings(root: pathlib.Path) -> tuple[list[str], list[str], list[str]]:
     """Return (findings, notices, scenario names)."""
     findings: list[str] = []
@@ -112,8 +127,8 @@ def static_findings(root: pathlib.Path) -> tuple[list[str], list[str], list[str]
         else:
             notices.append(f"cross-irVersion equivalence: {pair[0]} -> {pair[1]} must be {row[0]} (GoldenDeterminismTest: '{row[1]}')")
             test = root / TEST_FILE
-            if test.is_file() and row[1] not in test.read_text(encoding="utf-8"):
-                findings.append(f"{TEST_FILE}: no test named '{row[1]}' — the {pair[0]} -> {pair[1]} equivalence row is asserted by nothing")
+            if test.is_file() and not has_test_factory(test.read_text(encoding="utf-8"), row[1]):
+                findings.append(f"{TEST_FILE}: no @TestFactory whose name contains '{row[1]}' — the {pair[0]} -> {pair[1]} equivalence row is asserted by nothing")
     dirs = golden_dirs(root)
     if not dirs:
         findings.append(f"no {GOLDEN_DIR_NAME}/ directory found — the determinism test has nothing to run")
@@ -267,7 +282,11 @@ def self_test() -> int:
     case("two supported versions without an equivalence row is red", 1, "have no row in this script's equivalence table", {a: _scenario(a)}, [a], supported="V1, 3")
     case("an equivalence row whose test is gone is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2")
     case("an equivalence row with its test is green", 0, "cross-irVersion equivalence: 1 -> 2 must be identical", {a: _scenario(a)}, [a], supported="V1, V2",
-         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names() }\n// `every golden re-tagged as the newer irVersion`\n")
+         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n    fun `every golden re-tagged as the newer irVersion is identical`() = 1 }\n")
+    case("an equivalence row whose phrase is only in a comment is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names() }\n// @TestFactory fun `every golden re-tagged as the newer irVersion`\n")
+    case("an equivalence row whose phrase names a plain @Test is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @Test\n    fun `every golden re-tagged as the newer irVersion`() = 1 }\n")
     case("a failed JUnit case is red", 1, "a.json did not pass", {a: _scenario(a)}, [a], junit_cases={a: False})
     case("a scenario absent from the JUnit report is red", 1, "no passed test case for scenario b.json", {a: _scenario(a), b: _scenario(b)}, [a, b], junit_cases={a: True})
     case("green static run says the cross-version half is a no-op", 0, "cross-irVersion equivalence: NO-OP", {a: _scenario(a), b: _scenario(b)}, [a, b])

@@ -48,7 +48,7 @@ class GoldenDeterminismTest {
         val v1Goldens = GoldenScenarios.names()
             .map { GoldenScenarios.load(it) }
             .filter { it.revision.irVersion == IrVersion.V1 }
-        assertThat(v1Goldens).isNotEmpty
+        assertThat(v1Goldens).isNotEmpty()
         return v1Goldens.map { scenario ->
             DynamicTest.dynamicTest("${scenario.name} re-tagged as v2") {
                 @Suppress("UNCHECKED_CAST")

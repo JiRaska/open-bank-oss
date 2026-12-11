@@ -58,6 +58,24 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             private set
         private val currency = CurrencyCode.of(state.currency)
 
+        /**
+         * IR v2 running state: the deposit balance and accrued interest AS OF the instructions this
+         * evaluation has already emitted, so a second fee, or a capitalisation after an accrual in the same
+         * hook, sees what the first one did. Only v2 reads them; v1 reads the snapshot, as it always has.
+         */
+        private var runBalance: BigDecimal = state.balance
+        private var runAccrued: BigDecimal = state.accruedInterest
+
+        init {
+            // A v2 fee floor is a bare amount in the revision's currency; evaluating it against an account in
+            // another currency would compare unlike amounts. v1 keeps its behaviour and is not checked here.
+            if (revision.irVersion >= IrVersion.V2 && state.currency != revision.currency) {
+                throw ProductEvaluationException(
+                    "state currency ${state.currency} differs from revision currency ${revision.currency}",
+                )
+            }
+        }
+
         fun finish(): List<Instruction> = out.toList()
 
         private fun emit(i: Instruction) {
@@ -70,6 +88,16 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                 )
             }
             out += i
+            if (i is Instruction.Post) {
+                for (l in i.lines) {
+                    val signed = if (l.direction == PostingDirection.CREDIT) l.amount else l.amount.negate()
+                    when (l.accountingClass) {
+                        AccountingClass.CUSTOMER_DEPOSIT -> runBalance += signed
+                        AccountingClass.ACCRUED_INTEREST_PAYABLE -> runAccrued += signed
+                        else -> Unit
+                    }
+                }
+            }
         }
 
         private fun post(ruleId: String, narrative: String, vararg lines: PostingLine) {
@@ -162,7 +190,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
          */
         private fun capitalise(ruleId: String, final: Boolean): BigDecimal {
             val terms = revision.interest ?: return BigDecimal.ZERO
-            val accrued = state.accruedInterest
+            val accrued = if (v2) runAccrued else state.accruedInterest
             val rounded = if (v2 && terms.capitalisationRounding == CapitalisationRounding.DOWN) {
                 arithmetic.capitaliseTruncated(accrued, currency)
             } else {
@@ -213,7 +241,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             val charged = if (floor == null) {
                 fee.amount
             } else {
-                fee.amount.min((state.balance - floor).max(BigDecimal.ZERO))
+                fee.amount.min((runBalance - floor).max(BigDecimal.ZERO))
             }
             if (charged.signum() > 0) {
                 post(
@@ -251,7 +279,8 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             when (term.maturityAction) {
                 MaturityAction.CAPITALISE -> Unit
                 MaturityAction.PAY_OUT -> {
-                    val total = state.balance + posted
+                    // v2: the running balance already holds the capitalisation (and anything earlier in this hook).
+                    val total = if (v2) runBalance else state.balance + posted
                     if (total.signum() > 0) {
                         post(
                             ruleId,

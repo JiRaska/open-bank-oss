@@ -296,7 +296,128 @@ class ProductIrV2Test {
         }
     }
 
+    // --- running state within one evaluation (review of #18646) ----------------------------------
+
+    /** A minimal v2 revision whose scheduled tag `RUN` executes [rules] (JSON action objects) in order. */
+    private fun v2Run(
+        fees: String,
+        rules: List<String>,
+        interest: String = INTEREST_DOWN_WRITE_OFF,
+        hook: String = "scheduled",
+    ): ProductRevisionIr {
+        val ruleJson = rules.mapIndexed { i, a ->
+            val trigger = if (hook == "scheduled") "\"trigger\": \"RUN\", " else ""
+            "{ \"ruleId\": \"run.r$i\", $trigger\"action\": $a }"
+        }.joinToString(",")
+        val schedule = if (hook == "scheduled") {
+            "\"onOpen\": [{ \"ruleId\": \"open.run\", \"action\": { \"type\": \"SCHEDULE\", " +
+                "\"hook\": \"scheduled\", \"tag\": \"RUN\", \"cadence\": \"MONTHLY\" } }],"
+        } else {
+            ""
+        }
+        return ProductIrParser.parse(
+            "{ \"irVersion\": 2, \"productCode\": \"RUN\", \"currency\": \"EUR\", \"interest\": $interest, " +
+                "\"fees\": [$fees], \"hooks\": { $schedule \"$hook\": [$ruleJson] } }",
+        )
+    }
+
+    private fun fee(id: String, amount: String) =
+        "{ \"ruleId\": \"$id\", \"feeCode\": \"F\", \"amount\": \"$amount\", \"cadence\": \"MONTHLY\", " +
+            "\"accountingClass\": \"FEE_INCOME\", \"floor\": \"0\" }"
+
+    private fun plain(v: BigDecimal) = v.stripTrailingZeros().toPlainString()
+
+    private fun charge(id: String) = "{ \"type\": \"CHARGE_FEE\", \"feeRuleId\": \"$id\" }"
+
+    @Test
+    fun `two floored fees in one evaluation cannot together take the deposit below the floor`() {
+        val rev = v2Run(fee("fee.a", "80") + "," + fee("fee.b", "80"), listOf(charge("fee.a"), charge("fee.b")))
+        val state = IrFixtures.state(balance = "100.00")
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.SCHEDULED, tag = "RUN"), clock)
+        assertThat(posts(out).map { plain(it.lines.first().amount) }).containsExactly("80", "20")
+        assertThat(out.filterIsInstance<Instruction.Notify>().single().variables)
+            .containsEntry("charged", "20").containsEntry("uncollected", "60")
+        assertThat(ProductStateTransition.apply(state, out, IrFixtures.day).balance.signum()).isZero()
+    }
+
+    @Test
+    fun `a floored fee after a capitalisation in the same evaluation sees the capitalised balance`() {
+        val rev = v2Run(fee("fee.a", "10"), listOf("{ \"type\": \"CAPITALISE_INTEREST\" }", charge("fee.a")))
+        val state = IrFixtures.state(balance = "0.00", accrued = "5.00")
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.SCHEDULED, tag = "RUN"), clock)
+        assertThat(posts(out).map { it.narrative to plain(it.lines.first().amount) })
+            .containsExactly("interest capitalisation" to "5", "fee F" to "5")
+        assertThat(out.filterIsInstance<Instruction.Notify>().single().variables).containsEntry("uncollected", "5")
+    }
+
+    @Test
+    fun `an accrual and the final capitalisation on one hook capitalise and write off the running accrued`() {
+        val rev = v2Run(
+            fees = "",
+            rules = listOf("{ \"type\": \"ACCRUE_INTEREST\" }", "{ \"type\": \"CAPITALISE_INTEREST\" }"),
+            hook = "onClose",
+        )
+        // Stub accrual: 3650 x 0.01 / 365 = 0.100000; running accrued 1.004 + 0.1 = 1.104.
+        val state = IrFixtures.state(balance = "3650.00", accrued = "1.004")
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.ON_CLOSE), clock)
+        assertThat(posts(out).map { it.narrative to plain(it.lines.first().amount) }).containsExactly(
+            "interest accrual" to "0.1",
+            "interest capitalisation" to "1.1",
+            "interest residue write-off" to "0.004",
+        )
+        assertThat(ProductStateTransition.apply(state, out, IrFixtures.day).accruedInterest.signum()).isZero()
+    }
+
+    @Test
+    fun `a v2 evaluation refuses an account in another currency, v1 keeps its behaviour`() {
+        val czk = IrFixtures.state().copy(currency = "CZK")
+        assertThatThrownBy { interpreter.evaluate(savingsV2, czk, ProductEvent(Hook.ON_OPEN), clock) }
+            .isInstanceOf(ProductEvaluationException::class.java)
+            .hasMessageContaining("state currency CZK differs from revision currency EUR")
+        assertThat(interpreter.evaluate(IrFixtures.savings(), czk, ProductEvent(Hook.ON_OPEN), clock)).isNotEmpty()
+    }
+
+    @Test
+    fun `DOWN never posts more than accrued in a 0-digit and a 3-digit currency`() {
+        val cases = listOf(
+            Triple("JPY", "123.9", "123"),
+            Triple("JPY", "0.99", null),
+            Triple("BHD", "1.23456", "1.234"),
+            Triple("KWD", "0.0009", null),
+        )
+        for ((ccy, accrued, expected) in cases) {
+            val rev = ProductIrParser.parse(savingsV2Json.replace("\"EUR\"", "\"$ccy\""))
+            val state = IrFixtures.state(accrued = accrued).copy(currency = ccy)
+            val out = interpreter.evaluate(rev, state, ProductEvent(Hook.SCHEDULED, tag = "CAPITALISATION"), clock)
+            val posted = posts(out).singleOrNull()?.lines?.first()?.amount
+            if (expected == null) assertThat(posted).isNull() else assertThat(posted).isEqualByComparingTo(expected)
+            val remainder = accruedAfter(state, out)
+            assertThat(remainder.signum()).describedAs("$ccy remainder").isGreaterThanOrEqualTo(0)
+            assertThat(posted ?: BigDecimal.ZERO).isLessThanOrEqualTo(BigDecimal(accrued))
+        }
+    }
+
+    @Test
+    fun `the v2 schema and the parser both accept an interest section without the optional v2 keys`() {
+        val mapper = ObjectMapper()
+        val v2Schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
+            .getSchema(checkNotNull(javaClass.getResourceAsStream("/product-ir/v2.schema.json")))
+        val absent = termV2Json.replace(
+            ",\n    \"capitalisationRounding\": \"HALF_UP\",\n    \"finalResidue\": \"WRITE_OFF\"",
+            "",
+        )
+        assertThat(absent).doesNotContain("capitalisationRounding", "finalResidue")
+        assertThat(v2Schema.validate(mapper.readTree(absent))).isEmpty()
+        assertThat(ProductIrParser.parse(absent).interest!!.finalResidue).isEqualTo(FinalResidue.CARRY)
+    }
+
     private companion object {
+        const val INTEREST_DOWN_WRITE_OFF =
+            "{ \"ruleId\": \"interest.base\", \"rateType\": \"FIXED\", \"rate\": \"0.01\", " +
+                "\"dayCount\": \"ACT_365_FIXED\", \"accrualCadence\": \"DAILY\", " +
+                "\"capitalisationCadence\": \"MONTHLY\", " +
+                "\"accrualRounding\": \"INTEREST_ACCRUAL\", \"postingRounding\": \"LEDGER_POSTING\", " +
+                "\"capitalisationRounding\": \"DOWN\", \"finalResidue\": \"WRITE_OFF\" }"
         const val SAVINGS_V2_HASH = "44e641005241e14f7c62bf1507833e5d772fed661df39825aba7d3615ffcebd6"
         const val TERM_DEPOSIT_V2_HASH = "b870508e2032cf538b2f8f4f436ba03e3bb0008b69a8cda5a169cad627dc38f9"
     }

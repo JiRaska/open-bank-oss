@@ -138,7 +138,7 @@
     },
     "interest": {
       "type": "object", "additionalProperties": false,
-      "required": ["ruleId", "rateType", "dayCount", "accrualCadence", "capitalisationCadence", "accrualRounding", "postingRounding", "capitalisationRounding", "finalResidue"],
+      "required": ["ruleId", "rateType", "dayCount", "accrualCadence", "capitalisationCadence", "accrualRounding", "postingRounding"],
       "properties": {
         "ruleId": { "$ref": "#/$defs/ruleId" },
         "rateType": { "type": "string", "enum": ["FIXED", "TIERED"] },
@@ -150,11 +150,11 @@
         "accrualRounding": { "$ref": "#/$defs/roundingPolicy" },
         "postingRounding": { "$ref": "#/$defs/roundingPolicy" },
         "capitalisationRounding": {
-          "description": "IR v2. HALF_UP: round under postingRounding (the v1 behaviour). DOWN: post only whole accrued minor units; the carried remainder is never negative.",
+          "description": "IR v2, optional (default HALF_UP). HALF_UP: round under postingRounding (the v1 behaviour). DOWN: post only whole accrued minor units; the carried remainder is never negative.",
           "type": "string", "enum": ["HALF_UP", "DOWN"]
         },
         "finalResidue": {
-          "description": "IR v2. What the final capitalisation (maturity that does not roll over, or CAPITALISE_INTEREST on onClose) does with the unposted residue. CARRY: leave it accrued (the v1 behaviour). WRITE_OFF: post it against INTEREST_EXPENSE so accrued interest ends at zero.",
+          "description": "IR v2, optional (default CARRY). What the final capitalisation (maturity that does not roll over, or CAPITALISE_INTEREST on onClose) does with the unposted residue. CARRY: leave it accrued (the v1 behaviour). WRITE_OFF: post it against INTEREST_EXPENSE so accrued interest ends at zero.",
           "type": "string", "enum": ["CARRY", "WRITE_OFF"]
         },
         "bonus": {
