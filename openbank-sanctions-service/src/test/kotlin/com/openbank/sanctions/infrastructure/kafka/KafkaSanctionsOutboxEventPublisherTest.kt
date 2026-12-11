@@ -11,7 +11,7 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -28,17 +28,17 @@ class KafkaSanctionsOutboxEventPublisherTest {
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
         override fun start(): Map<String, String> =
-            InMemoryConnector.switchOutgoingChannelsToInMemory("sanctions-events-out", "oversight-events-out")
+            TestingConnector.switchOutgoingChannelsToTesting("sanctions-events-out", "oversight-events-out")
 
-        override fun stop() = InMemoryConnector.clear()
+        override fun stop() = TestingConnector.clear()
     }
 
     @Inject
     lateinit var publisher: OutboxEventPublisher
 
     @Inject
-    @Connector("smallrye-in-memory")
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Test
     fun `a sanctions hit fans out a minimal oversight trigger without screening PII`(): Unit = runBlocking {
@@ -96,13 +96,13 @@ class KafkaSanctionsOutboxEventPublisherTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun domainMessages(entry: OutboxEntry): List<Message<String>> =
-        connector.sink<String>("sanctions-events-out").received()
+        connector.outgoing<String>("sanctions-events-out").sent()
             .map { it as Message<String> }
             .filter { eventId(it) == entry.eventId.toString() }
 
     @Suppress("UNCHECKED_CAST")
     private fun oversightMessages(entry: OutboxEntry): List<Message<String>> =
-        connector.sink<String>("oversight-events-out").received()
+        connector.outgoing<String>("oversight-events-out").sent()
             .map { it as Message<String> }
             .filter { eventId(it) == entry.eventId.toString() }
 

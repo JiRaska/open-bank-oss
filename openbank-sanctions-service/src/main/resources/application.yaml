@@ -91,7 +91,7 @@ quarkus:
     messaging:
       outgoing:
         sanctions-events-out:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
 "%prod":
   quarkus:
     http:

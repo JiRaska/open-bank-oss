@@ -23,7 +23,7 @@ import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import kotlinx.coroutines.CoroutineScope
@@ -144,8 +144,8 @@ class MonitoredSubjectMatchedMessageProducers {
     @Suppress("UNCHECKED_CAST")
     private fun emitted(eventId: UUID): MessageAndMetadata {
         val connector = Arc.container()
-            .instance(InMemoryConnector::class.java, ConnectorLiteral.of("smallrye-in-memory")).get()
-        val message = connector.sink<String>(CHANNEL).received()
+            .instance(TestingConnector::class.java, ConnectorLiteral.of("smallrye-testing")).get()
+        val message = connector.outgoing<String>(CHANNEL).sent()
             .map { it as Message<String> }
             .last { headers(it)[OutboxKafkaHeaders.HEADER_EVENT_ID] == eventId.toString() }
         return MessageAndMetadata(message.payload.toByteArray(StandardCharsets.UTF_8), headers(message))
