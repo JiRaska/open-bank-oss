@@ -82,8 +82,12 @@ components:
           type: boolean
         violations:
           type: array
+          description: Typed ProblemViolation objects; a legacy contract opted in through the kernel compatibility path renders
+            plain strings instead (never mixed, ADR-0326).
           items:
-            $ref: '#/components/schemas/ProblemViolation'
+            oneOf:
+            - $ref: '#/components/schemas/ProblemViolation'
+            - type: string
         traceId: *id001
         message: *id001
         timestamp:

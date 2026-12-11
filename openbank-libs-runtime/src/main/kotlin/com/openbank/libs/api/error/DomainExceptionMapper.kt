@@ -72,6 +72,7 @@ class DomainExceptionMapper : ExceptionMapper<DomainException> {
             MDC.remove(LOG_FIELD_ERROR_CODE)
         }
         ApiErrorMetrics.domainError(code.code, exception.category.name, status)
+        val legacyViolations = exception.legacyViolations
         return ProblemDetail(
             type = ProblemDetail.typeOf(code.code),
             title = code.title,
@@ -87,7 +88,7 @@ class DomainExceptionMapper : ExceptionMapper<DomainException> {
             timestamp = Instant.now(),
             details = exception.violations.map { FieldError(it.field, it.message) }.ifEmpty { null },
             error = exception.legacyError,
-        )
+        ).also { it.legacyViolations = legacyViolations }
     }
 
     /**
