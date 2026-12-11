@@ -5583,6 +5583,9 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                     and git("merge-base", "--is-ancestor", live_main, hview["head_sha"], check=False).returncode == 0
                     and gh.app_statuses(hview["head_sha"]).get(CARRIER_YIELD_CONTEXT, ("", ""))[0] != "success"
                     and gh.app_statuses(hview["head_sha"]).get(DEFER_CONTEXT, ("", ""))[0] != "success"):
+                # INERT since #18657 (STRICT_FIRST_MAX_MEMBERS = 0, no carrier has <= 0 members): kept only so
+                # the limit can be raised again without re-deriving the guards. The history below explains
+                # why the rule existed; today every verified green carrier takes the path after this block.
                 # Green holder first, ONE tick per holder head: the holder is green on a head that contains
                 # live main (re-checked against live main, since an earlier carrier of this tick may have
                 # moved it), so it merges in THIS tick's strict_lane. A carrier merging first would push it
@@ -5605,7 +5608,7 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                                context=CARRIER_YIELD_CONTEXT)
                 # The holder's merge moves main, so next tick this carrier is rejected as "main moved since
                 # publish" and rebuilt: yielding VOIDS the carrier, it does not delay it. That is why the
-                # yield is limited to a carrier of STRICT_FIRST_MAX_MEMBERS (see there).
+                # yield is limited to a carrier of STRICT_FIRST_MAX_MEMBERS (see there; now 0, so never).
                 log(f"carrier #{carrier}: green, but strict-lane #{holder} is green and up to date — it merges "
                     f"first; this {len(chain[1])}-member carrier is voided by that merge and rebuilt")
                 continue
