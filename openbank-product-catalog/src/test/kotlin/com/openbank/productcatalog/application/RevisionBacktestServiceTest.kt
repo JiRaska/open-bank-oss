@@ -4,6 +4,7 @@
 
 package com.openbank.productcatalog.application
 
+import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.productcatalog.domain.catalog.ProductRevision
 import io.mockk.coEvery
@@ -42,7 +43,7 @@ class RevisionBacktestServiceTest {
         every { c.parseBehaviour(any()) } returns ir
     }
     private val clock = Clock.fixed(Instant.parse("2026-06-01T00:00:00Z"), ZoneOffset.UTC)
-    private val service = RevisionBacktestService(catalog, clock)
+    private val service = RevisionBacktestService(catalog, clock, FinanceProductArithmetic)
 
     private val command = BacktestCommand(
         offeringId = offeringId,

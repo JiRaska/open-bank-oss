@@ -4,7 +4,7 @@
 
 package com.openbank.productcatalog.application
 
-import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.product.ir.ProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.ir.ProductRevisionIr
@@ -49,9 +49,13 @@ class BacktestBusyException : RuntimeException("backtest capacity exhausted")
  * caller sends. The replay is CPU-bound, so it runs off the event loop, after both revisions are loaded.
  */
 @ApplicationScoped
-class RevisionBacktestService(private val catalog: GenericCatalogService, private val clock: Clock) {
+class RevisionBacktestService(
+    private val catalog: GenericCatalogService,
+    private val clock: Clock,
+    arithmetic: ProductArithmetic,
+) {
 
-    private val diff = ProductBehaviourDiff(ProductInterpreter(FinanceProductArithmetic))
+    private val diff = ProductBehaviourDiff(ProductInterpreter(arithmetic))
 
     /** At most [MAX_CONCURRENT] replays at once per replica; a request beyond that is refused, never queued. */
     private val permits = Semaphore(MAX_CONCURRENT)
