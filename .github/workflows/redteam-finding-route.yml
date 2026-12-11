@@ -32,8 +32,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  security-events: write
 
 concurrency:
   group: redteam-finding-route-${{ github.run_id }}
@@ -42,8 +40,14 @@ concurrency:
 jobs:
   route:
     runs-on: ubuntu-latest
+    # Writes are scoped to the one job that uses them (public issue / private advisory), not
+    # top-level — workflow-supply-chain requires least-privilege per job.
+    permissions:
+      contents: read
+      issues: write
+      security-events: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Classify (fail-closed) against the rules.yaml contract
         id: classify
