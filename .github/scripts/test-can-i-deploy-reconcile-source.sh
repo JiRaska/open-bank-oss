@@ -191,11 +191,19 @@ else
     */environments) echo '{"_embedded":{"environments":[{"name":"sandbox"}]}}' ;;
     */latest-version/main) echo "{\"number\":\"${LATEST_MAIN_SHA:-${OLDER_SHA:-}}\"}" ;;
     */integrations)
+      # Real brokers negotiate: without an explicit HAL Accept this fixture answers HTML.
+      if ! printf '%s\n' "$@" | grep -Fxq 'Accept: application/hal+json'; then
+        echo '<html>fixture-private-body</html>'
+        [ "$wire_status" != true ] || printf '\nbroker-http-status:200'
+        exit 0
+      fi
       case "${INTEGRATIONS_MODE:-none}" in
         none) echo '{"_embedded":{"integrations":[{"consumer":{"name":"openbank-a"},"provider":{"name":"openbank-b"}}]}}' ;;
         some) echo '{"_embedded":{"integrations":[{"consumer":{"name":"openbank-a"},"provider":{"name":"openbank-stray-service"}}]}}' ;;
         malformed) echo '{"integrations":"fixture-private-body"}' ;;
         parse) echo '{"_embedded":{"integrations":[]}} fixture-private-body' ;;
+        html) echo '<html>fixture-private-body</html>' ;;
+        array) echo '[{"consumer":{"name":"fixture-private-body"}}]' ;;
         missing-frame) echo '{"_embedded":{"integrations":[]}}'; exit 0 ;;
         transport)
           echo 'fixture-private-curl-stderr' >&2
@@ -711,7 +719,7 @@ echo "PASS: mid-history source recovery selects exact successful CI/Pact SHA ove
     exit 1
   fi
   echo "PASS: contract-free service with green CI and no broker integration deploys without a Pact version"
-  for integ in some malformed parse fail transport missing-frame; do
+  for integ in some malformed parse html array fail transport missing-frame; do
     : > "$GITHUB_OUTPUT"; : > "$GITHUB_STEP_SUMMARY"; : > "$PACT_CLI_LOG"; : > "$SERVICE_CI_LOG"
     integ_log="$tmp/contract-free-$integ-log"
     if RESOLVER_MODE=contract-free INTEGRATIONS_MODE="$integ" PACT_CLI_MODE=success \
@@ -725,11 +733,19 @@ echo "PASS: mid-history source recovery selects exact successful CI/Pact SHA ove
     case "$integ" in
       some) diagnostic= ;;
       malformed) diagnostic='unexpected JSON schema' ;;
-      parse) diagnostic='JSON parse or evaluation failure' ;;
+      parse) diagnostic= ; shape='JSON parse or evaluation failure \(bytes=[0-9]+ json=no lead=json-open\)' ;;
+      html) diagnostic= ; shape='JSON parse or evaluation failure \(bytes=[0-9]+ json=no lead=angle\)' ;;
+      array) diagnostic= ; shape='JSON parse or evaluation failure \(bytes=[0-9]+ json=array keys=\[\]\)' ;;
       fail) diagnostic='HTTP 503' ;;
       transport) diagnostic='transport (curl exit 28)' ;;
       missing-frame) diagnostic='invalid HTTP status frame' ;;
     esac
+    if [ -n "${shape:-}" ] && ! grep -Eq "^::notice::Broker integrations unavailable: ${shape}\$" "$integ_log"; then
+      echo "FAIL: broker integrations parse diagnostic lacks the body shape for '$integ'" >&2
+      cat "$integ_log" >&2
+      exit 1
+    fi
+    shape=
     if { [ -n "$diagnostic" ] && ! grep -Fxq "::notice::Broker integrations unavailable: $diagnostic" "$integ_log"; } || \
        grep -Fq 'fixture-private-' "$integ_log"; then
       echo "FAIL: incomplete or unsanitized broker integrations diagnostic for '$integ'" >&2
