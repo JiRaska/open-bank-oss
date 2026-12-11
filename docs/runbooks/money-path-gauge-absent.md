@@ -22,3 +22,11 @@ The warning stays silent between a pod restart and the next successful daily run
 1. Check the ledger-service metrics endpoint for `openbank_subledger_tieout_break_total`.
 2. If it is missing, check which image is deployed and whether the tie-out scheduler bean started.
 3. Read the latest rows of `ledger_tieout_runs` for a recorded break.
+
+## ServiceScrapeTargetAbsent
+
+1. If the alert names a namespace and container, check that the pod carries the
+   `app.kubernetes.io/name` label, exposes a port named `management`, and that its namespace is in
+   the `openbank-services` PodMonitor.
+2. If it names neither, the whole scrape job is gone: check the PodMonitor and the Prometheus targets page.
+3. Until the target is back, watch the service through pod status and logs.
