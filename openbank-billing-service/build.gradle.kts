@@ -4,6 +4,9 @@
 
 plugins {
     id("openbank.quarkus-service")
+    // Inline version (not the shared catalog) so enabling mutation testing stays path-scoped to
+    // this service and does not trigger a fleet-wide rebuild. 1.19.0 supports Gradle 9.
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 dependencies {
@@ -110,4 +113,54 @@ tasks.test {
     // idempotency IT adds a fourth test-profile restart (#12187): QuarkusTestExtension OOMs
     // in RawBytecodeHelper during bootstrap of a later IT, both on CI and locally.
     maxHeapSize = "2g"
+}
+
+// Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
+// pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.
+//
+// billing's domain layer is data models; its money-path decisions live in FeeAssessmentService.
+// Mutate both the model invariants (AnnualFeeSummary totals and state transitions) and the real
+// fail-closed fee-waiver/skip decisions (ADR-0143 phase 2), not merely the data holders.
+pitest {
+    junit5PluginVersion = "1.2.3"
+    targetClasses = setOf(
+        "com.openbank.billing.domain.*",
+        "com.openbank.billing.application.usecase.FeeAssessmentService*",
+    )
+    // The unit tests exercising the domain live in the ROOT billing package (this module has
+    // no domain/ or application/usecase/ test dirs). PIT's `*` glob DOES cross package
+    // boundaries — measured 2026-12-10: "com.openbank.billing.*" also selected the contract/,
+    // e2e/, integration/ and it/ suites and 15 of their tests failed under the PIT minion
+    // (Quarkus bootstrap inside the minion cannot resolve the included-build plugins).
+    // So the root-package unit suites are listed explicitly. This list fails loudly
+    // (PIT errors on a pattern matching nothing) when a suite is renamed — that is
+    // deliberate: a silent coverage shrink is worse than a red lane.
+    // BillingResourceAuthzTest is @QuarkusTest + Testcontainers and stays excluded.
+    targetTests = setOf(
+        "com.openbank.billing.AnnualFeeSummaryOutboxPayloadsTest",
+        "com.openbank.billing.AnnualFeeSummaryServiceTest",
+        "com.openbank.billing.AnnualFeeSummaryTest",
+        "com.openbank.billing.AssessedFeeOutboxPayloadsTest",
+        "com.openbank.billing.BillingCloseParticipationTest",
+        "com.openbank.billing.BillingCycleSchedulerTest",
+        "com.openbank.billing.BillingCycleServiceTest",
+        "com.openbank.billing.BillingJournalFactoryTest",
+        "com.openbank.billing.BillingOutboxBacklogGaugeTest",
+        "com.openbank.billing.BillingOutboxDeadLetterGaugeTest",
+        "com.openbank.billing.BillingOutboxDispatcherTest",
+        "com.openbank.billing.BillingResourceValidationTest",
+        "com.openbank.billing.FeeAssessmentServiceTest",
+        "com.openbank.billing.FeeJournalsUnchangedTest",
+        "com.openbank.billing.FeeReversalServiceTest",
+        "com.openbank.billing.LedgerOutboxEventPublisherTest",
+        "com.openbank.billing.LedgerPostingAdapterTest",
+        "com.openbank.billing.RestBillingAdaptersTest",
+    )
+    // Advisory (ADR-0063): pitest.yml reports the score; the Gradle task itself must not
+    // fail the run, so the threshold is 0. Raise to block later.
+    mutationThreshold = 0
+    outputFormats = setOf("XML", "HTML")
+    timestampedReports = false
+    threads = 4
+    excludedClasses = setOf("com.openbank.billing.domain.*Kt")
 }

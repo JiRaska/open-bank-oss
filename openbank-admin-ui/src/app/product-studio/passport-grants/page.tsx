@@ -13,7 +13,7 @@ import { PassportGrantHelp } from '@/components/passport-grants/PassportGrantHel
 import { PassportGrantList } from '@/components/passport-grants/PassportGrantList'
 import { PassportSimulator } from '@/components/passport-grants/PassportSimulator'
 import { PassportReadinessMatrix } from '@/components/passport-grants/PassportReadinessMatrix'
-import { hasPermission } from '@/lib/auth/roles'
+import { passportGrantCapabilities } from '@/lib/passport-grants'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 type View = 'grants' | 'simulate' | 'readiness'
@@ -41,10 +41,7 @@ export default function PassportGrantsPage() {
       />
       <div role="tabpanel" id={`passport-panel-${view}`} aria-labelledby={`passport-tab-${view}`} style={{ marginTop: 12 }}>
         {view === 'grants' && (
-          <PassportGrantList
-            canPropose={hasPermission(roles, 'catalog:author')}
-            canRevoke={hasPermission(roles, 'catalog:publish')}
-          />
+          <PassportGrantList {...passportGrantCapabilities(roles)} />
         )}
         {view === 'simulate' && <PassportSimulator />}
         {view === 'readiness' && <PassportReadinessMatrix />}
