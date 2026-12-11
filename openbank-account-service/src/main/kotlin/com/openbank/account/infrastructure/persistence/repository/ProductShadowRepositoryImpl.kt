@@ -98,28 +98,32 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
                         if (row.status == STATUS_CLAIMED) row.attempts += 1
                         row.status = STATUS_CLAIMED
                         row.claimedAt = now
-                        QueuedShadowInput(row.id, row.accountId, row.attempts)
+                        row.claimToken = UUID.randomUUID()
+                        QueuedShadowInput(row.id, row.accountId, row.attempts, row.claimToken!!)
                     }
                 }
         }.awaitSuspending()
     }
 
-    override suspend fun touch(id: UUID) = update(id) { row ->
-        if (row.status == STATUS_CLAIMED) row.claimedAt = clock.instant()
+    override suspend fun touch(item: QueuedShadowInput): Boolean = fenced(item) { row ->
+        row.claimedAt = clock.instant()
     }
 
-    override suspend fun complete(id: UUID, completion: ShadowCompletion) = update(id) { row ->
-        row.status = STATUS_DONE
-        row.outcome = completion.outcome
-        row.ruleId = completion.ruleId?.let(::boundedRuleId)
-        row.completedAt = clock.instant()
-    }
+    override suspend fun complete(item: QueuedShadowInput, completion: ShadowCompletion): Boolean =
+        fenced(item) { row ->
+            row.status = STATUS_DONE
+            row.outcome = completion.outcome
+            row.ruleId = completion.ruleId?.let(::boundedRuleId)
+            row.completedAt = clock.instant()
+            row.claimToken = null
+        }
 
-    override suspend fun retryLater(id: UUID, outcome: String) = update(id) { row ->
+    override suspend fun retryLater(item: QueuedShadowInput, outcome: String): Boolean = fenced(item) { row ->
         row.status = STATUS_PENDING
         row.attempts += 1
         row.outcome = outcome
         row.claimedAt = null
+        row.claimToken = null
         row.nextAttemptAt = clock.instant().plus(backoff.multipliedBy(row.attempts.toLong()))
     }
 
@@ -142,11 +146,18 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         return ruleId.take(RULE_ID_MAX)
     }
 
-    private suspend fun update(id: UUID, change: (ProductShadowInputEntity) -> Unit) {
+    /**
+     * Applies [change] only while the row is still CLAIMED by [item]'s claim token, under a row lock, so a
+     * claimer whose lease was taken over can write nothing. Returns whether the row was written.
+     */
+    private suspend fun fenced(item: QueuedShadowInput, change: (ProductShadowInputEntity) -> Unit): Boolean =
         sf.withTransaction { s ->
-            s.find(ProductShadowInputEntity::class.java, id).map { row -> row?.let(change) }
+            s.find(ProductShadowInputEntity::class.java, item.id, LockMode.PESSIMISTIC_WRITE).map { row ->
+                val held = row != null && row.status == STATUS_CLAIMED && row.claimToken == item.claimToken
+                if (held) change(row!!)
+                held
+            }
         }.awaitSuspending()
-    }
 
     companion object {
         /** The claim lease; renewed per item ([touch]), so it bounds one item's processing time. */

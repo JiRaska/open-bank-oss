@@ -56,23 +56,38 @@ class ProductShadowServiceTest {
             return fresh.size
         }
         override suspend fun claim(limit: Int) = pending.take(limit).also { pending.removeAll(it) }
-        override suspend fun complete(id: UUID, completion: ShadowCompletion) {
+        override suspend fun complete(item: QueuedShadowInput, completion: ShadowCompletion): Boolean {
             completeHook(completion)
-            completed[id] = completion
+            if (item.id in lost) return false
+            completed[item.id] = completion
+            return true
         }
-        override suspend fun retryLater(id: UUID, outcome: String) {
+        override suspend fun retryLater(item: QueuedShadowInput, outcome: String): Boolean {
             retryHook()
-            retried[id] = outcome
+            if (item.id in lost) return false
+            retried[item.id] = outcome
+            return true
         }
-        override suspend fun load(accountId: UUID) = loadHook(accountId) ?: rows[accountId]
+        override suspend fun load(accountId: UUID): ShadowLegacyOpening? {
+            loads += accountId
+            return loadHook(accountId) ?: rows[accountId]
+        }
         override suspend fun purgeDone(retentionDays: Long) = 0
-        override suspend fun touch(id: UUID) {
-            touched += id
+        override suspend fun touch(item: QueuedShadowInput): Boolean {
+            touched += item.id
             touchHook()
+            return item.id !in lostBeforeTouch
         }
 
         val touched = ArrayList<UUID>()
+        val loads = ArrayList<UUID>()
         var touchHook: () -> Unit = {}
+
+        /** Rows another claimer took over before this claim renewed its lease. */
+        val lostBeforeTouch = HashSet<UUID>()
+
+        /** Rows another claimer took over while this claim was processing them. */
+        val lost = HashSet<UUID>()
 
         var loadHook: (UUID) -> ShadowLegacyOpening? = { null }
         var completeHook: (ShadowCompletion) -> Unit = {}
@@ -81,7 +96,11 @@ class ProductShadowServiceTest {
 
     private class Copies : RevisionIrCopyPort {
         val rows = mutableMapOf<String, StoredRevisionIr>()
-        override suspend fun find(revisionId: String) = rows[revisionId]
+        var finds = 0
+        override suspend fun find(revisionId: String): StoredRevisionIr? {
+            finds++
+            return rows[revisionId]
+        }
         override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
     }
 
@@ -187,13 +206,67 @@ class ProductShadowServiceTest {
         assertThat(count(ProductShadowService.COMPLETED, "outcome", "CLAIM_EXHAUSTED")).isEqualTo(1.0)
     }
 
+    private fun noComparisonMetrics() {
+        assertThat(registry.find(ProductShadowRecorder.COMPARED).counter()).isNull()
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).counter()).isNull()
+        assertThat(registry.find(ProductShadowService.COMPLETED).counter()).isNull()
+    }
+
     @Test
-    fun `every claimed item renews its lease before it is processed, and a failed renewal is retried`() {
+    fun `a failed lease renewal is retried, logged and counted, and the item is never processed`() {
         val world = World(ShadowFixtures.opening(), ShadowFixtures.opening())
         world.touchHook = { error("connection reset") }
-        drain(service(world, { error("must not be processed without a renewed lease") }))
+        val copies = Copies()
+        var fetches = 0
+        drain(
+            service(world, {
+                fetches++
+                ShadowFixtures.signed(it)
+            }, copies = copies),
+        )
+
         assertThat(world.touched).hasSize(2)
+        assertThat(world.loads).isEmpty()
+        assertThat(copies.finds).isZero()
+        assertThat(fetches).isZero()
         assertThat(world.retried.values).containsOnly(ProductShadowService.TRANSIENT_FAILURE)
+        assertThat(count(ProductShadowService.TOUCH_FAILED, "consumer", "account")).isEqualTo(2.0)
+        noComparisonMetrics()
+    }
+
+    @Test
+    fun `an item whose lease another claimer took over is skipped - nothing processed, written or emitted`() {
+        val world = World(ShadowFixtures.opening())
+        runBlocking { world.intake(35, 10) }
+        world.lostBeforeTouch += world.pending.single().id
+        val copies = Copies()
+        var fetches = 0
+        runBlocking {
+            service(world, {
+                fetches++
+                ShadowFixtures.signed(it)
+            }, copies = copies).runOnce(10)
+        }
+
+        assertThat(world.loads).isEmpty()
+        assertThat(copies.finds).isZero()
+        assertThat(fetches).isZero()
+        assertThat(world.completed).isEmpty()
+        assertThat(world.retried).isEmpty()
+        assertThat(count(ProductShadowService.LOST_LEASE, "consumer", "account")).isEqualTo(1.0)
+        noComparisonMetrics()
+    }
+
+    @Test
+    fun `a completion the claim token no longer permits emits no metrics and counts a lost lease`() {
+        val world = World(ShadowFixtures.opening())
+        runBlocking { world.intake(35, 10) }
+        world.lost += world.pending.single().id
+        runBlocking { service(world).runOnce(10) }
+
+        assertThat(world.completed).isEmpty()
+        assertThat(count(ProductShadowService.LOST_LEASE, "consumer", "account")).isEqualTo(1.0)
+        noComparisonMetrics()
     }
 
     @Test

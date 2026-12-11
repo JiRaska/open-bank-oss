@@ -9,8 +9,11 @@ import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.RevisionIdentity
 import java.util.UUID
 
-/** A queued opening, claimed by one comparator run. [attempts] counts earlier retries. */
-data class QueuedShadowInput(val id: UUID, val accountId: UUID, val attempts: Int)
+/**
+ * A queued opening, claimed by one comparator run. [attempts] counts earlier retries. [claimToken] fences
+ * every later write: once another claimer has reclaimed the row, this claim's writes affect nothing.
+ */
+data class QueuedShadowInput(val id: UUID, val accountId: UUID, val attempts: Int, val claimToken: UUID = UUID(0, 0))
 
 /** What a completed comparison leaves on its queue row: the outcome and the rule it concerns, if any. */
 data class ShadowCompletion(val outcome: String, val ruleId: String? = null)
@@ -30,13 +33,17 @@ interface ProductShadowQueuePort {
      */
     suspend fun claim(limit: Int): List<QueuedShadowInput>
 
-    /** Renews the lease of a claimed row just before it is processed, so the lease bounds ONE item, not a batch. */
-    suspend fun touch(id: UUID)
+    /**
+     * Renews the lease of a claimed row just before it is processed, so the lease bounds ONE item, not a
+     * batch. False when the row is no longer held by [item]'s claim (reclaimed, or already done).
+     */
+    suspend fun touch(item: QueuedShadowInput): Boolean
 
-    suspend fun complete(id: UUID, completion: ShadowCompletion)
+    /** False, and nothing written, when the row is no longer held by [item]'s claim. */
+    suspend fun complete(item: QueuedShadowInput, completion: ShadowCompletion): Boolean
 
-    /** Transient failure: offered again after a back-off. */
-    suspend fun retryLater(id: UUID, outcome: String)
+    /** Transient failure: offered again after a back-off. False, and nothing written, when the claim was lost. */
+    suspend fun retryLater(item: QueuedShadowInput, outcome: String): Boolean
 
     /** Deletes completed rows older than [retentionDays]; returns how many. */
     suspend fun purgeDone(retentionDays: Long): Int

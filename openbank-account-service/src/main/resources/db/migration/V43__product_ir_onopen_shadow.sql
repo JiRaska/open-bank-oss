@@ -19,6 +19,8 @@ CREATE TABLE account_product_shadow_input (
     attempts         INTEGER     NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     next_attempt_at  TIMESTAMPTZ NOT NULL,
     claimed_at       TIMESTAMPTZ,
+    -- Fencing token of the current claim: a claimer whose lease was taken over can no longer write the row.
+    claim_token      UUID,
     outcome          VARCHAR(64),
     -- The onOpen rule the outcome concerns (the diverging one, if any), so a divergence is readable.
     rule_id          VARCHAR(128),

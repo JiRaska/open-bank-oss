@@ -121,10 +121,28 @@ class ProductShadowQueueClaimIT {
     }
 
     @Test
+    fun `a claim whose row was reclaimed by another claimer can no longer write it`() {
+        val id = seed(1).single()
+        val original = onEventLoop { queue.claim(10) }.single()
+        // The lease expires and another claimer takes the row over with a fresh token.
+        sql("UPDATE account_product_shadow_input SET claimed_at = '2000-01-01T00:00:00Z' WHERE id = '$id'")
+        val takeover = onEventLoop { queue.claim(10) }.single()
+        assertThat(takeover.claimToken).isNotEqualTo(original.claimToken)
+
+        assertThat(onEventLoop { queue.touch(original) }).isFalse()
+        assertThat(onEventLoop { queue.complete(original, ShadowCompletion("AGREED")) }).isFalse()
+        assertThat(onEventLoop { queue.retryLater(original, "TRANSIENT_FAILURE") }).isFalse()
+        // The new holder's writes still land, exactly once.
+        assertThat(onEventLoop { queue.complete(takeover, ShadowCompletion("AGREED")) }).isTrue()
+        assertThat(onEventLoop { queue.complete(takeover, ShadowCompletion("AGREED")) }).isFalse()
+    }
+
+    @Test
     fun `a rule id longer than the column is stored truncated, never a poison write`() {
         val id = seed(1).single()
-        onEventLoop { queue.claim(10) }
-        onEventLoop { queue.complete(id, ShadowCompletion("DIVERGED", "r".repeat(300))) }
+        val item = onEventLoop { queue.claim(10) }.single()
+        assertThat(item.id).isEqualTo(id)
+        assertThat(onEventLoop { queue.complete(item, ShadowCompletion("DIVERGED", "r".repeat(300))) }).isTrue()
         assertThat(onEventLoop { queue.claim(10) }).isEmpty()
         assertThat(onEventLoop { queue.purgeDone(0) }).isEqualTo(1)
     }

@@ -87,15 +87,35 @@ class ProductShadowService(
                 // Reclaimed after its lease expired too often: it keeps killing its claimer. Terminal.
                 Outcome.Done(ShadowCompletion(CLAIM_EXHAUSTED))
             } else {
-                // Renew the lease first: a slow earlier item must not let another pod reclaim this one.
-                val renewed = runCatching { sources.queue.touch(item.id) }
-                    .onFailure { e -> if (e is CancellationException || e is Error) throw e }
-                if (renewed.isSuccess) processGuarded(item) else Outcome.Retry(TRANSIENT_FAILURE)
+                when (renew(item)) {
+                    // Another claimer holds the row now: process nothing, write nothing, emit nothing.
+                    false -> continue
+                    true -> processGuarded(item)
+                    null -> Outcome.Retry(TRANSIENT_FAILURE)
+                }
             }
             settle(item, outcome)
         }
         return batch.size
     }
+
+    /**
+     * Renews the lease before an item is processed, fenced by the claim token: true = still ours, false =
+     * the lease was taken over (counted [LOST_LEASE]), null = the renewal itself failed (logged, counted).
+     */
+    private suspend fun renew(item: QueuedShadowInput): Boolean? = runCatching { sources.queue.touch(item) }
+        .fold(
+            onSuccess = { held ->
+                if (!held) meters.countShadow(LOST_LEASE)
+                held
+            },
+            onFailure = { e ->
+                if (e is CancellationException || e is Error) throw e
+                log.warnf("product shadow: lease renewal of %s failed (%s)", item.id, e.javaClass.simpleName)
+                meters.countShadow(TOUCH_FAILED)
+                null
+            },
+        )
 
     private sealed interface Outcome {
         val emit: List<() -> Unit>
@@ -104,7 +124,10 @@ class ProductShadowService(
         data class Retry(val label: String, override val emit: List<() -> Unit> = emptyList()) : Outcome
     }
 
-    /** Writes the row, then (only then) emits the item's metrics. A failed write is logged and counted, not thrown. */
+    /**
+     * Writes the row, then (only then) emits the item's metrics. A write the claim token no longer permits
+     * emits nothing and is counted [LOST_LEASE]; a failed write is logged and counted, not thrown.
+     */
     private suspend fun settle(item: QueuedShadowInput, outcome: Outcome) {
         runCatching {
             when (outcome) {
@@ -112,25 +135,28 @@ class ProductShadowService(
                 is Outcome.Retry -> if (item.attempts + 1 >= MAX_ATTEMPTS) {
                     complete(item, ShadowCompletion("${outcome.label}$EXHAUSTED_SUFFIX"))
                 } else {
-                    sources.queue.retryLater(item.id, outcome.label)
+                    sources.queue.retryLater(item, outcome.label)
                 }
             }
-        }.onSuccess {
-            outcome.emit.forEach { it() }
+        }.onSuccess { written ->
+            if (written) outcome.emit.forEach { it() } else meters.countShadow(LOST_LEASE)
         }.onFailure { e ->
             if (e is CancellationException || e is Error) throw e
             // The row stays CLAIMED; the lease reclaims it with attempts + 1, so it cannot return forever.
             log.warnf("product shadow: queue row %s not written (%s)", item.id, e.javaClass.simpleName)
-            meters?.let { Counter.builder(PERSIST_FAILED).tag(TAG_CONSUMER, CONSUMER).register(it).increment() }
+            meters.countShadow(PERSIST_FAILED)
         }
     }
 
-    private suspend fun complete(item: QueuedShadowInput, completion: ShadowCompletion) {
-        sources.queue.complete(item.id, completion)
-        meters?.let {
-            Counter.builder(COMPLETED).tag(TAG_CONSUMER, CONSUMER).tag("outcome", completion.outcome)
-                .register(it).increment()
+    private suspend fun complete(item: QueuedShadowInput, completion: ShadowCompletion): Boolean {
+        val written = sources.queue.complete(item, completion)
+        if (written) {
+            meters?.let {
+                Counter.builder(COMPLETED).tag(TAG_CONSUMER, CONSUMER).tag("outcome", completion.outcome)
+                    .register(it).increment()
+            }
         }
+        return written
     }
 
     /**
@@ -187,7 +213,8 @@ class ProductShadowService(
         }
         // Verified: only now may the immutable local copy be written (or must it equal what is there).
         if (sources.copies.store(stored) != stored) return notComparable(ShadowNotComparable.VERIFICATION_FAILED)
-        return record(revision.productCode, results)
+        val (completion, emit) = record(recorder, revision.productCode, results)
+        return Outcome.Done(completion, emit)
     }
 
     private suspend fun localCopy(revisionId: String): StoredRevisionIr? = sources.copies.find(revisionId) ?: try {
@@ -195,22 +222,6 @@ class ProductShadowService(
     } catch (e: CatalogRevisionUnavailableException) {
         log.warnf("product shadow: revision %s unavailable (%s); retried later", revisionId, e.message)
         null
-    }
-
-    private fun record(productCode: String, results: List<OpeningShadowResult>): Outcome {
-        val compared = results.filterIsInstance<OpeningShadowResult.Compared>()
-        val unmapped = results.count { it is OpeningShadowResult.Unmapped }
-        val emit = compared.map { c -> { recorder.compared(productCode, c.ruleId, c.diverged) } } +
-            List(unmapped) { { recorder.notComparable(ShadowNotComparable.RULE_UNMAPPED) } }
-        val diverged = compared.firstOrNull { it.diverged }
-        val completion = when {
-            diverged != null -> ShadowCompletion("DIVERGED", diverged.ruleId)
-            unmapped > 0 -> ShadowCompletion("RULE_UNMAPPED")
-            // Nothing was compared: that must never read as agreement (ADR-0252 phase 0).
-            compared.isEmpty() -> ShadowCompletion(NOTHING_COMPARED)
-            else -> ShadowCompletion("AGREED", compared.first().ruleId)
-        }
-        return Outcome.Done(completion, emit)
     }
 
     private fun notComparable(
@@ -237,6 +248,12 @@ class ProductShadowService(
 
         /** A queue row that could not be written; the lease reclaims it. */
         const val PERSIST_FAILED = "openbank_product_shadow_persist_failed_total"
+
+        /** An item whose claim another claimer took over: nothing processed or written by this claim. */
+        const val LOST_LEASE = "openbank_product_shadow_lost_lease_total"
+
+        /** A lease renewal that failed outright (the item is retried). */
+        const val TOUCH_FAILED = "openbank_product_shadow_touch_failed_total"
         const val CONSUMER = "account"
         private const val TAG_CONSUMER = "consumer"
     }
@@ -277,4 +294,29 @@ private suspend fun loadVerified(
     } finally {
         inFlight.remove(pin, copy)
     }
+}
+
+/** The item's terminal completion and the per-rule metrics to emit once it is written. */
+private fun ProductShadowService.Companion.record(
+    recorder: ProductShadowRecorder,
+    productCode: String,
+    results: List<OpeningShadowResult>,
+): Pair<ShadowCompletion, List<() -> Unit>> {
+    val compared = results.filterIsInstance<OpeningShadowResult.Compared>()
+    val unmapped = results.count { it is OpeningShadowResult.Unmapped }
+    val emit = compared.map { c -> { recorder.compared(productCode, c.ruleId, c.diverged) } } +
+        List(unmapped) { { recorder.notComparable(ShadowNotComparable.RULE_UNMAPPED) } }
+    val diverged = compared.firstOrNull { it.diverged }
+    val completion = when {
+        diverged != null -> ShadowCompletion("DIVERGED", diverged.ruleId)
+        unmapped > 0 -> ShadowCompletion("RULE_UNMAPPED")
+        // Nothing was compared: that must never read as agreement (ADR-0252 phase 0).
+        compared.isEmpty() -> ShadowCompletion(NOTHING_COMPARED)
+        else -> ShadowCompletion("AGREED", compared.first().ruleId)
+    }
+    return completion to emit
+}
+
+private fun MeterRegistry?.countShadow(name: String) {
+    this?.let { Counter.builder(name).tag("consumer", ProductShadowService.CONSUMER).register(it).increment() }
 }

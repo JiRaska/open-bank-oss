@@ -36,6 +36,10 @@ class ProductShadowInputEntity : PanacheEntityBase {
     @Column(name = "claimed_at")
     var claimedAt: Instant? = null
 
+    /** The current claim's fencing token; null when not claimed. */
+    @Column(name = "claim_token", columnDefinition = "uuid")
+    var claimToken: UUID? = null
+
     @Column(name = "outcome")
     var outcome: String? = null
 
