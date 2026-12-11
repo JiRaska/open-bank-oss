@@ -49,6 +49,14 @@ class PostgresLegalCaseStoreTest {
     fun close() = postgres.stop()
 
     @Test
+    fun `created durable case and instrument identifiers use UUIDv7`() {
+        val created = create()
+
+        assertEquals(7, created.caseId.version())
+        assertEquals(7, created.instruments.single().instrumentId.version())
+    }
+
+    @Test
     fun `concurrent assignments produce exactly one success one conflict and one revision`() {
         val created = create()
         val pool = Executors.newFixedThreadPool(2)

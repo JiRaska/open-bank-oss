@@ -5,6 +5,7 @@ package com.openbank.legalprocess.case
 
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import org.postgresql.util.PGobject
 import java.sql.Connection
@@ -40,8 +41,8 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource) : Lega
             "Invalid case reference"
         }
         val snapshot = command.instrument.validated()
-        val caseId = UUID.randomUUID()
-        val instrumentId = UUID.randomUUID()
+        val caseId = Ids.newId()
+        val instrumentId = Ids.newId()
         return transaction { db ->
             db.update(INSERT_CASE, caseId, command.reference, command.restricted)
             db.update(
