@@ -10439,7 +10439,11 @@ def run_self_test_shard_plan() -> int:
 # In PR-minutes that is N members x ~50 against 1 holder x ~90, so the holder goes first only for a
 # carrier of ONE member; any larger green carrier merges first and the holder is update-branched with
 # its deferral record, exactly as on the green-carrier-first path that already existed.
-STRICT_FIRST_MAX_MEMBERS = 1
+# Lowered to 0 (#18640, 2026-12-11): with saturated runners a one-member carrier also costs 1-2 h, and the
+# yield had no per-CARRIER bound (each newly reserved green holder could void the same carrier again),
+# while carrier-first keeps ADR-0343's per-HOLDER bound (pre-empted at most once, DEFER_CONTEXT). A
+# verified green carrier therefore always merges before a green holder that did not defer to it.
+STRICT_FIRST_MAX_MEMBERS = 0
 
 
 
@@ -15281,12 +15285,15 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             _sc = _scenario(118)
             if _sc:
 
-                # (3-nd) GREEN HOLDER FIRST, only for a holder that did NOT defer (#14191/#14338, #14183/#14327):
-                # the same two green heads, but the holder's head carries no DEFER_CONTEXT (the carrier was not
-                # built under its reservation). The holder is up to date, so it merges first; the carrier
-                # merging first would push it behind main and restart its full CI. The carrier merges nothing
-                # this tick (it is rebuilt over the new main later). Must-FAIL case: on code where the green
-                # carrier goes first unconditionally, gh.merged == [1].
+                # (3-nd) GREEN CARRIER FIRST, also for a ONE-member carrier whose holder did NOT defer
+                # (#18640, 2026-12-11): the same two green heads, the holder's head carries no DEFER_CONTEXT.
+                # The old rule let the up-to-date holder merge first; its merge moved main and the green
+                # carrier (~2 h of CI on saturated runners) was rejected next tick as "main moved since
+                # publish" and rebuilt as #18649. That yield had no per-carrier bound: every strict PR
+                # reserved in turn could void the same one-member carrier again. Now the verified carrier
+                # merges, and the holder is pre-empted ONCE (DEFER_CONTEXT recorded, ADR-0343's bound) and
+                # update-branched next tick. Must-FAIL case: with STRICT_FIRST_MAX_MEMBERS = 1,
+                # gh.merged == [35] and the carrier merges nothing.
                 gh.updates.clear()
                 running_reservation_and_green_candidate()
                 tick()
@@ -15294,14 +15301,12 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.statuses[pw_head] = [r for r in gh.statuses.get(pw_head, []) if r[0] != DEFER_CONTEXT]
                 gh.head_checks.clear()                     # pW goes green; the carrier is green as well
                 s = settle_now()
-                check("green holder first (no deferral): green strict holder + green carrier -> the holder merges, the carrier does not",
-                      gh.merged == [35] and 1 not in gh.merged and gh.updates == [],
+                check("green carrier first (1 member, no deferral): green holder + green carrier -> the carrier merges, the holder does not",
+                      gh.merged == [1] and 35 not in gh.merged and not s["rejected"],
                       f"{s} merged={gh.merged} updates={gh.updates}")
-                check("green holder first (no deferral): the holder was merged on its own, un-updated head",
-                      gh.prs[35]["head"]["sha"] == pw_head, "head moved")
-                check("green holder first (no deferral): the carrier is left open and NOT in flight; the yield is recorded on the holder head",
-                      not s["in_flight"] and any(c["state"] == "open" for c in gh.carriers.values()) and yielded(pw_head) == "success",
-                      f"{s} yielded={yielded(pw_head)!r}")
+                check("green carrier first (1 member, no deferral): no one-tick yield; the pre-emption is the holder's one deferral",
+                      yielded(pw_head) != "success" and deferral(pw_head) == "success",
+                      f"yielded={yielded(pw_head)!r} defer={deferral(pw_head)!r}")
                 gh.updates.clear()
                 reset()
             _sc = _scenario(119)
@@ -15331,10 +15336,10 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             _sc = _scenario(120)
             if _sc:
 
-                # (3a) BOUNDED WAIT, and the old green-carrier-first case restored: the holder is green but
-                # its merge is REFUSED on tick 1 (a stale `merge-train` success is left on it). The carrier
-                # waited ONE tick; on tick 2 the holder is still green and unmerged, so the carrier merges
-                # first and the stale success on the holder is withdrawn (no stall behind a stuck holder).
+                # (3a) A STALE `merge-train` success on a green holder that did not defer (a refused merge
+                # earlier): the green carrier merges in the SAME tick (no one-tick yield any more, #18640),
+                # and the stale success is withdrawn so native auto-merge cannot act on the holder while
+                # main moves under it.
                 gh.updates.clear()
                 running_reservation_and_green_candidate()
                 tick()
@@ -15343,12 +15348,10 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.post_status(pw_head, "success", "strict lane: left by a refused merge")   # a stale success
                 gh.head_checks.clear()
                 gh.refuse_merge = {35}
-                s1 = settle_now()
-                check("bounded wait: tick 1 - green holder's merge refused, the carrier waited (nothing merged)",
-                      gh.merged == [] and yielded(pw_head) == "success" and not s1["in_flight"], f"{s1} merged={gh.merged}")
                 s = settle_now()
-                check("green carrier first: holder still green and unmerged on tick 2 -> the carrier merges (wait is one tick)",
-                      gh.merged == [1] and 35 not in gh.merged and not s["rejected"], f"{s} merged={gh.merged}")
+                check("green carrier first: holder green but unmerged -> the carrier merges in the same tick",
+                      gh.merged == [1] and 35 not in gh.merged and not s["rejected"] and yielded(pw_head) != "success",
+                      f"{s} merged={gh.merged}")
                 check("green carrier first: no merge-train success stands on the strict head while the carrier merges",
                       gh.app_statuses(pw_head).get(STATUS_CONTEXT, ("", ""))[0] != "success",
                       f"{gh.app_statuses(pw_head).get(STATUS_CONTEXT)}")
