@@ -5,6 +5,7 @@ package com.openbank.legalprocess.case
 
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.legalprocess.worm.EvidenceDigestMismatch
 import com.openbank.legalprocess.worm.EvidenceObjectStore
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
@@ -294,9 +295,12 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
     }
 
     private fun validateEvidence(snapshot: LegalInstrumentSnapshot) {
-        requireNotNull(evidence.get(snapshot.evidenceReference, snapshot.evidenceDigest)) {
-            "Evidence object is absent"
+        val bytes = try {
+            evidence.get(snapshot.evidenceReference, snapshot.evidenceDigest)
+        } catch (mismatch: EvidenceDigestMismatch) {
+            throw IllegalArgumentException("Evidence digest does not match the stored object", mismatch)
         }
+        requireNotNull(bytes) { "Evidence object is absent" }
     }
 
     private fun validateActor(actor: LegalCaseActor) {
