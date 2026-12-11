@@ -28,6 +28,12 @@ dependencies {
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.testcontainers.postgresql)
+    // Consumer pact for the ONLY web egress: web.fetch over openbank-fetch-broker's MCP endpoint
+    // (BrokerWebFetchPactConsumerTest). The provider replay lives in openbank-fetch-broker.
+    testImplementation(libs.pact.consumer)
+    // mockk stubs WatcherConfig/AgentTokenSource for the production BrokerWebFetchAdapter.fetch
+    // driven by this contract test.
+    testImplementation(libs.mockk)
 }
 
 // Package the obligations register and this agent's registered prompts onto the classpath. Both

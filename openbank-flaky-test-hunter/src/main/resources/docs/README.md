@@ -90,6 +90,10 @@ A finding with no mechanical fix reuses an open GitHub issue carrying its stable
 
 The writer uses the same token as the PR path and fails closed without `FLAKY_TEST_HUNTER_GITHUB_TOKEN`. It treats finding and diagnosis text as untrusted input.
 
+## Trace-contract testing
+
+`TraceContractIT` exercises trace propagation through real Quarkus HTTP and Testcontainers infrastructure. Tests use a 2 GiB forked JVM heap because the Quarkus and container test runtime exceeds the default heap.
+
 ## Build identity
 
 The generated `00-build` page in this same documentation index reports the release version, full source commit, and API contract version packaged in the running image. The index is available at `/q/openbank/docs`.

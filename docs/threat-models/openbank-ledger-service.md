@@ -1137,6 +1137,36 @@ Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker an
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
 
+## 2026-12-11 — Balance machine identity for the restriction permit actions (ADR-0397 D2, #16324)
+
+**What changed.** `ledger_rest_ext.rego` gains `service-balance-restriction-permit`, admitting
+`ledger.restriction.inspect`, `ledger.restriction.permit` and `ledger.restriction.revoke` for one
+principal: `service-account-openbank-balance` (Keycloak client `openbank-balance`, ROLE_API only),
+bound through `machine_named`, so the token's client id must match. Before this rule no principal
+was admitted and the Balance-funded permit path answered 403 with OPA enforced.
+
+**Spoofing / elevation.** The grant is identity-pinned in the service rego, never a
+`role_action_matrix` entry, so no staff role and not the shared `openbank-services` client reach
+it; the rego tests assert denial for the shared client, other service accounts, staff
+(OPERATOR/ADMIN), the edge client, a roleless user and an anonymous caller, and for a token whose
+client id does not match the pinned name. `ledger.restriction.apply` stays ungranted (the
+restriction owner's identity lands separately), and Balance's identity holds no journal action.
+
+**Blast radius.** A leaked `openbank-balance` secret lets the holder read an account's enrolment
+flag and revision, request a permit for a posting that still has to pass the revision, pocket and
+amount checks and be posted by a journal writer, and revoke unconsumed permits (a denial of a
+pending debit, recorded as a tombstone). It grants no posting, reversal or restriction change.
+Rotation is the Keycloak secret plus its KV entry; no other client depends on it.
+
+**Four-eyes (ADR-0155).** `ledger.restriction.revoke` matches the money-path four-eyes verb list.
+`rules.yaml: four_eyes.exemptions` exempts exactly `service-account-openbank-balance` for this one
+action, because Balance revokes only inside its own maker/checker release
+(`LegalDisbursementReleaseService.approve`): a `ROLE_LEGAL_SUPERVISOR` requests and a DIFFERENT
+`ROLE_LEGAL_APPROVER` approves, and only then is the ledger asked to revoke. A second human gate
+at the ledger would park every approved release. The client is dedicated (no human-reachable flow),
+the exemption is action-specific, and every other caller of revoke stays four-eyes-flagged (rego
+tests both directions).
+
 ## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
 
 The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA

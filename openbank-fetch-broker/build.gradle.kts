@@ -24,6 +24,10 @@ dependencies {
     // @OidcSecurity(claims=...) — drives the sub/aud checks without a real IdP.
     testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.pdfbox)
+    // Provider replay for the regulatory-obligations-watcher consumer pact (pacts/ names
+    // openbank-fetch-broker as provider); mockk drives the WebFetchService stub in the replay.
+    testImplementation(libs.pact.provider)
+    testImplementation(libs.mockk)
 }
 
 // ADR-0387 D1: package the agent charters so the broker re-checks each caller's
