@@ -13,6 +13,9 @@ import com.openbank.billing.application.usecase.IrFeeDecider
 import com.openbank.billing.application.usecase.IrFeeOutcome
 import com.openbank.billing.application.usecase.VerifiedRevisionResolver
 import com.openbank.billing.domain.ShadowLegacyFee
+import com.openbank.billing.infrastructure.shadow.IrVerificationMode
+import com.openbank.billing.infrastructure.shadow.ProductIrDecisionMode
+import com.openbank.billing.infrastructure.shadow.ProductIrModeGuard
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrParser
@@ -21,6 +24,7 @@ import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 
@@ -92,5 +96,29 @@ class IrFeeDeciderTest {
         val unknownFee = ShadowLegacyFee("OTHER", BigDecimal("2.00"), waived = false)
         val mixed = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged(), unknownFee))
         assertThat(decider({ signed(it) }).decide(mixed)).isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_RULE_UNMAPPED"))
+    }
+
+    @Test
+    fun `a manual post with no cadence cannot say which schedule fired and refuses`(): Unit = runBlocking {
+        val manual = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
+            .copy(scheduledCadence = null, scheduledTrigger = null)
+        assertThat(decider({ signed(it) }).decide(manual)).isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_INPUT_UNKNOWN"))
+    }
+
+    @Test
+    fun `a fault while resolving the revision is a named refusal, not an escape`(): Unit = runBlocking {
+        val input = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
+        assertThat(decider({ throw IllegalStateException("db blip") }).decide(input))
+            .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_RESOLUTION_FAILED"))
+    }
+
+    @Test
+    fun `ir with verification disabled, or an unknown decision mode, fails the boot`() {
+        assertThatThrownBy { ProductIrModeGuard(IrVerificationMode.DISABLED, ProductIrDecisionMode.IR) }
+            .hasMessageContaining("decision-mode=ir needs")
+        assertThatThrownBy { ProductIrModeGuard(IrVerificationMode.DISABLED, "legacy") }
+            .hasMessageContaining("must be one of")
+        ProductIrModeGuard(IrVerificationMode.DISABLED, ProductIrDecisionMode.SHADOW)
+        ProductIrModeGuard(IrVerificationMode.OPENBAO, ProductIrDecisionMode.IR)
     }
 }

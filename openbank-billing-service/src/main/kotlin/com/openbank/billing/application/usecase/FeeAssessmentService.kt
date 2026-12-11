@@ -127,13 +127,24 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
         return decideWithIr(assessment, shadow).copy(shadowInput = shadow)
     }
 
-    /** `decision-mode: ir` (ADR-0352 §9): the IR's charges, or a counted skip; legacy only in shadow mode. */
+    /**
+     * `decision-mode: ir` (ADR-0352 §9): the IR's charges; legacy only in shadow mode. A refusal THROWS
+     * rather than returning a skip: a skip is persisted and replayed for the same (cycle, account,
+     * currency), so a transient refusal (OpenBao down, a manual post with no cadence) would withhold the
+     * fee for the whole cycle. Thrown, nothing is persisted, the cycle counts the account as failed and a
+     * re-run decides it again.
+     */
     private suspend fun decideWithIr(assessment: BillingAssessment, shadow: ProductShadowInput): BillingAssessment =
         when (val ir = irDecision.decide(shadow)) {
             null -> assessment
-            is IrFeeOutcome.Refused -> skipped(assessment.cycleId, assessment.accountId, assessment.currency, ir.reason)
+            is IrFeeOutcome.Refused -> refuse(ir.reason)
             is IrFeeOutcome.Decided -> irDecided(assessment, ir)
         }
+
+    private fun refuse(reason: String): Nothing {
+        meters.counter("openbank.billing.assessment.ir_refused", "reason", reason).increment()
+        throw ProductIrFeeRefusedException(reason)
+    }
 
     /**
      * The legacy assessment with every charge replaced by the IR's. The fee identity, name, revision and
@@ -144,6 +155,12 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
         return assessment.copy(
             assessedFees = assessment.assessedFees.map { fee ->
                 val charged = ir.charges.getValue(fee.feeId)
+                // A zero on a fee the catalog says cannot be waived is a disagreement, not a decision.
+                if (charged.signum() == 0 &&
+                    fee.reason == WaiveReason.NOT_WAIVABLE
+                ) {
+                    refuse("PRODUCT_IR_NONWAIVABLE_ZERO")
+                }
                 val waived = charged.signum() == 0 && fee.reason != WaiveReason.NOT_WAIVABLE
                 fee.copy(
                     chargedAmount = charged,

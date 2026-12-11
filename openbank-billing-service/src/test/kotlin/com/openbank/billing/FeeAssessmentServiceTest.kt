@@ -10,6 +10,7 @@ import com.openbank.billing.application.port.out.AccountingClassSource
 import com.openbank.billing.application.usecase.FeeAssessmentService
 import com.openbank.billing.application.usecase.IrFeeOutcome
 import com.openbank.billing.application.usecase.ProductIrFeeDecision
+import com.openbank.billing.application.usecase.ProductIrFeeRefusedException
 import com.openbank.billing.domain.BillableFee
 import com.openbank.libs.product.FeeContext
 import com.openbank.libs.product.WaiveReason
@@ -427,18 +428,39 @@ class FeeAssessmentServiceTest {
         }
 
     @Test
-    fun `under the IR switch a refusal is a counted skip, never the legacy charge`(): Unit = runBlocking {
+    fun `under the IR switch a refusal throws, unpersisted and counted, never the legacy charge`(): Unit = runBlocking {
         val billing = AccountBilling("p", FeeContext(currency = "CZK"), OPENED)
-        val a = FeeAssessmentService(
+        val svc = FeeAssessmentService(
             accounts(billing),
             FakeRevisions(listOf(fee("f1", "5"))),
             pins,
             meters,
             irDecision = { IrFeeOutcome.Refused("PRODUCT_IR_VERIFIER_UNAVAILABLE") },
-        ).assess("c", "acc", "CZK")
-        assertThat(a.skipped).isTrue()
-        assertThat(a.skipReason).isEqualTo("PRODUCT_IR_VERIFIER_UNAVAILABLE")
-        assertThat(a.journalCommands()).isEmpty()
-        assertThat(skipCount("PRODUCT_IR_VERIFIER_UNAVAILABLE")).isEqualTo(1.0)
+        )
+        val thrown = runCatching { svc.assess("c", "acc", "CZK") }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(ProductIrFeeRefusedException::class.java)
+        assertThat((thrown as ProductIrFeeRefusedException).reason).isEqualTo("PRODUCT_IR_VERIFIER_UNAVAILABLE")
+        assertThat(
+            meters.find(
+                "openbank.billing.assessment.ir_refused",
+            ).tag("reason", "PRODUCT_IR_VERIFIER_UNAVAILABLE").counter()?.count(),
+        )
+            .isEqualTo(1.0)
+        assertThat(skipCount("PRODUCT_IR_VERIFIER_UNAVAILABLE")).isZero()
     }
+
+    @Test
+    fun `an IR zero on a fee the catalog says is not waivable refuses rather than billing a silent zero`(): Unit =
+        runBlocking {
+            val billing = AccountBilling("p", FeeContext(currency = "CZK"), OPENED)
+            val svc = FeeAssessmentService(
+                accounts(billing),
+                FakeRevisions(listOf(fee("f1", "5"))),
+                pins,
+                meters,
+                irDecision = { IrFeeOutcome.Decided("P", mapOf("f1" to BigDecimal.ZERO)) },
+            )
+            val thrown = runCatching { svc.assess("c", "acc", "CZK") }.exceptionOrNull()
+            assertThat((thrown as ProductIrFeeRefusedException).reason).isEqualTo("PRODUCT_IR_NONWAIVABLE_ZERO")
+        }
 }

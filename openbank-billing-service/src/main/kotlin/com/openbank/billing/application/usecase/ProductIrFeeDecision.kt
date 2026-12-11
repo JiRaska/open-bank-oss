@@ -40,8 +40,8 @@ fun interface ProductIrFeeDecision {
  *
  * Fail-closed, never a fallback: a revision that is unavailable, unsigned, carries no IR, or a fee the
  * IR cannot decide (an unmapped fee on either side, an unknown input, an evaluation error) refuses the
- * whole assessment with a reason. Billing then skips it, counted by that reason, exactly as it skips an
- * assessment whose catalog is unreachable — so a fee is either charged as the signed revision says or
+ * whole assessment with a reason. Billing then fails that assessment without persisting it (counted by
+ * reason, retried by the next run) — so a fee is either charged as the signed revision says or
  * not charged at all, and it is never decided by the code the switch retired.
  *
  * An IR-only fee (one the IR charges that the catalog terms do not list) refuses too: charging it would
@@ -52,7 +52,16 @@ class IrFeeDecider(private val resolver: VerifiedRevisionResolver, private val c
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun decide(input: ProductShadowInput): IrFeeOutcome {
-        val revision = when (val resolved = resolver.resolve(input)) {
+        // Any fault while resolving (local copy store, catalog, loader) is a named refusal, never an escape.
+        val resolution = try {
+            resolver.resolve(input)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Logger.getLogger(IrFeeDecider::class.java).warn("product IR resolution failed; assessment refused", e)
+            return IrFeeOutcome.Refused("PRODUCT_IR_RESOLUTION_FAILED")
+        }
+        val revision = when (val resolved = resolution) {
             is VerifiedRevisionResolver.Resolution.Refused -> return refused(resolved.reason)
             is VerifiedRevisionResolver.Resolution.Loaded -> resolved.revision
         }
@@ -78,3 +87,7 @@ class IrFeeDecider(private val resolver: VerifiedRevisionResolver, private val c
 
     private fun refused(reason: ShadowNotComparable) = IrFeeOutcome.Refused("PRODUCT_IR_${reason.name}")
 }
+
+/** `decision-mode: ir` refused an assessment ([reason] = `PRODUCT_IR_<cause>`); thrown so nothing is persisted. */
+class ProductIrFeeRefusedException(val reason: String) :
+    IllegalStateException("product IR refused the assessment: $reason")
