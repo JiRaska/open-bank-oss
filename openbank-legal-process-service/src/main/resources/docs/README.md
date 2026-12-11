@@ -17,6 +17,40 @@ flowchart LR
   api -->|"mailbox-scoped read, audited"| store
 ```
 
+## Legal cases and instruments
+
+The `/api/v1/legal-cases` API records legal cases and complete, unverified instrument snapshots for
+human review. It supports these operations:
+
+| Operation | Endpoint |
+|---|---|
+| Create a case with its first instrument revision | `POST /api/v1/legal-cases` |
+| List visible cases, using an `offset` query parameter | `GET /api/v1/legal-cases` |
+| Read one case | `GET /api/v1/legal-cases/{caseId}` |
+| Assign a case | `POST /api/v1/legal-cases/{caseId}/assignment` |
+| Add an instrument revision | `POST /api/v1/legal-cases/{caseId}/instruments/{instrumentId}/revisions` |
+| Read the case, instrument and audit timeline | `GET /api/v1/legal-cases/{caseId}/timeline` |
+
+All operations require one of `ROLE_LEGAL_OFFICER`, `ROLE_LEGAL_COUNSEL` or `ROLE_LEGAL_SUPERVISOR`.
+Only a human legal officer or supervisor may create, assign or revise. Restricted cases additionally
+require `legal:restricted`; without it they are absent from lists and detail or timeline reads return
+404. Durable case and instrument identifiers use UUIDv7.
+
+Assignment and instrument revision requests carry `expectedRevision`. A stale or changed concurrent
+write returns 409. Repeating the immediately following revision with the same digest is an idempotent
+replay and does not append another revision. Case and instrument rows are locked while their next
+revision is written, and readers take the corresponding lock so a detail or timeline observes one
+committed state.
+
+Flyway V8 creates the case, instrument, append-only revision and audit tables. Every create, list,
+detail, assignment, instrument revision and timeline operation writes its audit row in the same
+transaction as the business operation. Revision and audit history rejects update, delete and truncate.
+
+**Boundary:** this API has no money effects: it does not freeze an account, post a transaction or
+assert a legal application time. Every instrument revision remains `REVIEW_REQUIRED`; this API never
+marks an instrument `VERIFIED`. Evidence references, digests and jurisdiction-pack revisions bind the
+snapshot for later human review; they do not themselves verify the evidence.
+
 ## Replies to authorities
 
 ```mermaid
