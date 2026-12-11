@@ -57,6 +57,17 @@ quarkus:
       client-id: openbank-balance-mcp-reader
       credentials:
         secret: ${BALANCE_MCP_READER_SECRET:}
+    # ADR-0397 D2 (#16324): the ledger restriction fence (ledger.restriction.inspect / .permit /
+    # .revoke) is granted by identity to service-account-openbank-balance only. ONLY
+    # LedgerRestrictionPermitClient selects this named client (@OidcClientFilter("ledger-restriction"));
+    # every other ledger call stays on the default (shared) client below.
+    ledger-restriction:
+      auth-server-url: ${QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-balance
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+      grant:
+        type: client
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services
     credentials:

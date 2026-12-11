@@ -675,3 +675,21 @@ creditor identities are stored.
 Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For balance-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied balance references.
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
+## 2026-12-11 — Dedicated machine identity for Ledger restriction calls (ADR-0397 D2, #16324)
+
+**What changed.** `LedgerRestrictionPermitClient` (restriction inspection, permit issuance and
+revocation) now authenticates as Balance's own Keycloak client `openbank-balance`
+(`service-account-openbank-balance`, ROLE_API only) through the named oidc-client
+`ledger-restriction`, with its secret from the `keycloak/balance-service` KV entry. Every other
+outbound call keeps the shared `openbank-services` client. Ledger admits the three actions for this
+principal only; `balance.legal.*` inbound grants are unchanged.
+
+**Spoofing / elevation.** The new client carries no legal role and no staff role, and the Ledger
+grant is bound to its client id. `LedgerRestrictionOidcClientIdentityWiringTest` fails if the
+client falls back to the default (shared) filter or the named client loses its own secret.
+
+**Blast radius / availability.** A leaked secret reaches only the three Ledger restriction actions
+(see the Ledger threat model). The deployment env ref is `optional: false`: an unseeded KV entry
+stops new pods at CreateContainerConfigError rather than running with an empty credential, so the
+KV entry and the live realm client must exist before this manifest syncs.
