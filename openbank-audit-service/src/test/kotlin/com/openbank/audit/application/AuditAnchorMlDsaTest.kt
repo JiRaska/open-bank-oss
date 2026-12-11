@@ -157,8 +157,8 @@ class AuditAnchorMlDsaTest {
     }
 
     @Test
-    fun `a backdated classical-only anchor under a dual-required key is still BROKEN - no timestamp downgrade`():
-        Unit = runBlocking {
+    fun `a backdated classical-only anchor under a dual-required key is still BROKEN - no timestamp downgrade`(): Unit =
+        runBlocking {
             val old = now.minusSeconds(365L * 24 * 3600)
             coEvery { auditRepo.chainHead() } returns ChainHead(entryId, head, 7)
             coEvery { auditRepo.verifyChain() } returns ChainVerification(true, 7, 7, 0)
@@ -240,8 +240,8 @@ class AuditAnchorMlDsaTest {
     }
 
     @Test
-    fun `when signing is optional a failed ML-DSA half stores an UNSIGNED anchor, never a classical-only one`():
-        Unit = runBlocking {
+    fun `when signing is optional a failed ML-DSA half stores an UNSIGNED anchor, never a classical-only one`(): Unit =
+        runBlocking {
             val bad = object : MlDsaAnchorSigner {
                 override val keyId = mlDsa.keyId
                 override fun sign(input: ByteArray): AnchorSignature = error("kms down")
@@ -251,15 +251,4 @@ class AuditAnchorMlDsaTest {
             assertThat(a.signature).isNull()
             assertThat(a.mlDsaSignature).isNull()
         }
-
-    @Test
-    fun `the public half of an attested ML-DSA key is served with its algorithm`(): Unit = runBlocking {
-        coEvery { anchorRepo.hasKeyId(mlDsa.keyId) } returns true
-        coEvery { anchorRepo.hasMlDsaKeyId(mlDsa.keyId) } returns true
-
-        val key = service(verifierAfterCutover).verificationKey(mlDsa.keyId)
-
-        assertThat(key?.algorithm).isEqualTo("ML_DSA_SHAKE_256")
-        assertThat(key?.publicKeyPem).startsWith("-----BEGIN PUBLIC KEY-----\n")
-    }
 }

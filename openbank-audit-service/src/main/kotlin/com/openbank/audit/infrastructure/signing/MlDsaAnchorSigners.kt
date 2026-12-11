@@ -28,7 +28,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Development and test ML-DSA-87 anchor signer (JDK 24+, JEP 497): a software key generated at boot
  * and never persisted. Selected only outside the NORMAL launch mode; it trusts only its own key.
  */
-class LocalMlDsaAnchorSigner(private val keyPair: KeyPair = generate()) : MlDsaAnchorSigner, MlDsaAnchorTrust {
+class LocalMlDsaAnchorSigner(private val keyPair: KeyPair = generate()) :
+    MlDsaAnchorSigner,
+    MlDsaAnchorTrust {
     override val keyId: String = "local-mldsa-" + MessageDigest.getInstance("SHA-256")
         .digest(keyPair.public.encoded).take(KID_BYTES).joinToString("") { "%02x".format(it) }
 

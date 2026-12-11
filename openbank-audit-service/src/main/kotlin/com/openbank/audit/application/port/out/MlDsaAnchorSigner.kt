@@ -41,11 +41,7 @@ interface MlDsaAnchorTrust {
  * anchor that ALSO carries a valid ML-DSA half, so stripping the half is detected by the key, never
  * by a timestamp inside the signed body. Classical keys not listed keep verifying classical-only.
  */
-data class AnchorPq(
-    val signer: MlDsaAnchorSigner?,
-    val trust: MlDsaAnchorTrust,
-    val dualRequiredKeyIds: Set<String>,
-) {
+data class AnchorPq(val signer: MlDsaAnchorSigner?, val trust: MlDsaAnchorTrust, val dualRequiredKeyIds: Set<String>) {
     companion object {
         val CLASSICAL = AnchorPq(null, MlDsaAnchorTrust.NONE, emptySet())
     }

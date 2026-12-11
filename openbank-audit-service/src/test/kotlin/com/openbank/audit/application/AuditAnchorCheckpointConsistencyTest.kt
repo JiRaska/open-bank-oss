@@ -22,7 +22,17 @@ class AuditAnchorCheckpointConsistencyTest {
     private val audit = mockk<AuditRepository>()
     private val anchors = mockk<AuditAnchorRepository>()
     private val signer = LocalHmacAnchorSigner("verification-test-only")
-    private val service = AuditAnchorService(audit, anchors, signer, Clock.systemUTC(), true, false, mockk(), com.openbank.audit.application.port.out.AnchorPq.CLASSICAL)
+    private val service =
+        AuditAnchorService(
+            audit,
+            anchors,
+            signer,
+            Clock.systemUTC(),
+            true,
+            false,
+            mockk(),
+            com.openbank.audit.application.port.out.AnchorPq.CLASSICAL,
+        )
 
     @Test
     fun `valid signature over an intact checkpoint verifies`(): Unit = runBlocking {

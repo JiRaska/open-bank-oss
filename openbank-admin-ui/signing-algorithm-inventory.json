@@ -398,7 +398,7 @@
       "id": "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Fapplication%2FAuditAnchorService.kt",
       "kind": "code-signer",
       "subject": "openbank-audit-service: AuditAnchorService.kt",
-      "algorithm": "ECDSA+ML-DSA",
+      "algorithm": "ECDSA",
       "implicit": false,
       "family": "EC",
       "exception": null,

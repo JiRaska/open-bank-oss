@@ -495,7 +495,7 @@ components:
           description: KMS key identifier recorded on anchor rows.
         algorithm:
           type: string
-          enum: [ECDSA_SHA_256, ML_DSA_SHAKE_256]
+          enum: [ECDSA_SHA_256]
         publicKeyPem:
           type: string
           description: PEM-encoded SubjectPublicKeyInfo public key.

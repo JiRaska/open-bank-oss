@@ -79,12 +79,7 @@ class AuditAnchorRepository : PanacheRepository<AuditAnchorEntity> {
 
     /** Limits public-key lookup to immutable key identifiers actually recorded on this audit log. */
     suspend fun hasKeyId(keyId: String): Boolean = Panache.withSession {
-        count("keyId = ?1 OR mlDsaKeyId = ?1", keyId)
-    }.awaitSuspending() > 0
-
-    /** True when [keyId] is recorded as the ML-DSA-87 half of some anchor (ADR-0403 D5). */
-    suspend fun hasMlDsaKeyId(keyId: String): Boolean = Panache.withSession {
-        count("mlDsaKeyId", keyId)
+        count("keyId", keyId)
     }.awaitSuspending() > 0
 
     private fun AuditAnchorEntity.toDomain() = AuditAnchor(

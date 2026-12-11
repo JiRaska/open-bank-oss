@@ -174,11 +174,6 @@ class AuditAnchorService(
     /** KMS is the independent key registry; only identifiers attested on anchors are exposed. */
     suspend fun verificationKey(keyId: String): AnchorVerificationKey? {
         if (!anchorRepo.hasKeyId(keyId)) return null
-        if (anchorRepo.hasMlDsaKeyId(keyId)) {
-            return pq.trust.publicKeyDer(keyId)?.let {
-                AnchorVerificationKey(keyId = keyId, algorithm = "ML_DSA_SHAKE_256", publicKeyPem = pem(it))
-            }
-        }
         return signer.verificationKeyPem(keyId)?.let {
             AnchorVerificationKey(keyId = keyId, algorithm = "ECDSA_SHA_256", publicKeyPem = it)
         }
@@ -196,13 +191,8 @@ class AuditAnchorService(
         val capturedChainNotIntact = anchor.chainStatus != STATUS_INTACT
         val input = digest.toByteArray(Charsets.UTF_8)
         val classicalOk = anchor.signature?.let { signer.verify(input, it, anchor.keyId) }
-        val mlDsa = mlDsaVerdict(anchor, input)
-        // Dual: either half invalid is invalid; a half this runtime cannot judge is not a pass.
-        val signatureOk = when {
-            classicalOk == false || mlDsa == MlDsaVerdict.INVALID || mlDsa == MlDsaVerdict.MISSING -> false
-            classicalOk == null || mlDsa == MlDsaVerdict.UNVERIFIABLE -> null
-            else -> true
-        }
+        val mlDsa = mlDsaVerdict(anchor, input, pq)
+        val signatureOk = combined(classicalOk, mlDsa)
         val headMatches = anchor.lastEntryId?.let { auditRepo.recordHashOf(it) } == anchor.lastRecordHash
         val checkpointInvalid = digestMismatch || capturedChainNotIntact
         if (signatureOk == false || !headMatches || checkpointInvalid) {
@@ -225,35 +215,7 @@ class AuditAnchorService(
         }
     }
 
-    /**
-     * The ML-DSA-87 half of one anchor (ADR-0403 D5). Absent is acceptable only under a classical key
-     * NOT marked dual-required: the cutover is decided by the key, never by `signedAt`, which sits in
-     * the signed digest and so would be backdatable by whoever breaks the classical scheme.
-     */
-    private fun mlDsaVerdict(anchor: AuditAnchor, input: ByteArray): MlDsaVerdict {
-        val sig = anchor.mlDsaSignature
-        val kid = anchor.mlDsaKeyId
-        if (sig == null && kid == null) {
-            val required = anchor.signature != null && anchor.keyId in pq.dualRequiredKeyIds
-            return if (required) MlDsaVerdict.MISSING else MlDsaVerdict.ABSENT
-        }
-        // Half a pair, an ML-DSA half with no classical one, or one key used for both: malformed.
-        if (sig == null || kid == null || anchor.signature == null || kid == anchor.keyId) return MlDsaVerdict.INVALID
-        val spki = runCatching { pq.trust.publicKeyDer(kid) }.getOrElse { return MlDsaVerdict.UNVERIFIABLE }
-            // A key id the runtime does not trust is a claim made by the row itself: reject it.
-            ?: return MlDsaVerdict.INVALID
-        return if (MlDsa87.verifies(spki, input, sig)) MlDsaVerdict.VALID else MlDsaVerdict.INVALID
-    }
-
-    private enum class MlDsaVerdict { ABSENT, MISSING, VALID, INVALID, UNVERIFIABLE }
-
-    private fun pem(der: ByteArray): String {
-        val encoded = java.util.Base64.getMimeEncoder(PEM_LINE_LENGTH, "\n".toByteArray()).encodeToString(der)
-        return "-----BEGIN PUBLIC KEY-----\n$encoded\n-----END PUBLIC KEY-----\n"
-    }
-
     private companion object {
-        const val PEM_LINE_LENGTH = 64
         const val WORKFLOW_NAME = "audit-anchor-capture"
         val EXPECTED_INTERVAL: Duration = Duration.ofHours(1)
         const val STATUS_INTACT = "INTACT"
@@ -263,6 +225,38 @@ class AuditAnchorService(
         const val MAX_ANCHOR_PAGE = 200
     }
 }
+
+/**
+ * The ML-DSA-87 half of one anchor (ADR-0403 D5). Absent is acceptable only under a classical key
+ * NOT marked dual-required: the cutover is decided by the key, never by `signedAt`, which sits in
+ * the signed digest and so would be backdatable by whoever breaks the classical scheme.
+ */
+private fun mlDsaVerdict(anchor: AuditAnchor, input: ByteArray, pq: AnchorPq): MlDsaVerdict {
+    val sig = anchor.mlDsaSignature
+    val kid = anchor.mlDsaKeyId
+    if (sig == null && kid == null) {
+        val required = anchor.signature != null && anchor.keyId in pq.dualRequiredKeyIds
+        return if (required) MlDsaVerdict.MISSING else MlDsaVerdict.ABSENT
+    }
+    // Half a pair, an ML-DSA half with no classical one, or one key used for both: malformed.
+    if (sig == null || kid == null || malformedPair(anchor, kid)) return MlDsaVerdict.INVALID
+    val spki = runCatching { pq.trust.publicKeyDer(kid) }.getOrElse { return MlDsaVerdict.UNVERIFIABLE }
+        // A key id the runtime does not trust is a claim made by the row itself: reject it.
+        ?: return MlDsaVerdict.INVALID
+    return if (MlDsa87.verifies(spki, input, sig)) MlDsaVerdict.VALID else MlDsaVerdict.INVALID
+}
+
+private fun malformedPair(anchor: AuditAnchor, mlDsaKeyId: String) =
+    anchor.signature == null || mlDsaKeyId == anchor.keyId
+
+/** Dual: either half invalid is invalid; a half this runtime cannot judge is not a pass. */
+private fun combined(classicalOk: Boolean?, mlDsa: MlDsaVerdict): Boolean? = when {
+    classicalOk == false || mlDsa == MlDsaVerdict.INVALID || mlDsa == MlDsaVerdict.MISSING -> false
+    classicalOk == null || mlDsa == MlDsaVerdict.UNVERIFIABLE -> null
+    else -> true
+}
+
+private enum class MlDsaVerdict { ABSENT, MISSING, VALID, INVALID, UNVERIFIABLE }
 
 private sealed interface AnchorCheckResult {
     data object VERIFIED : AnchorCheckResult

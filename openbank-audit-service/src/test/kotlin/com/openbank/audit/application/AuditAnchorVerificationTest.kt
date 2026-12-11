@@ -229,7 +229,6 @@ class AuditAnchorVerificationTest {
     @Test
     fun `an attested key with no public half - a symmetric signer - yields no key`(): Unit = runBlocking {
         coEvery { anchorRepo.hasKeyId("local-hmac-sha256") } returns true
-        coEvery { anchorRepo.hasMlDsaKeyId("local-hmac-sha256") } returns false
         every { signer.verificationKeyPem("local-hmac-sha256") } returns null
 
         assertThat(service().verificationKey("local-hmac-sha256")).isNull()
@@ -238,7 +237,6 @@ class AuditAnchorVerificationTest {
     @Test
     fun `an attested asymmetric key is served with its algorithm`(): Unit = runBlocking {
         coEvery { anchorRepo.hasKeyId("kms-1") } returns true
-        coEvery { anchorRepo.hasMlDsaKeyId("kms-1") } returns false
         every { signer.verificationKeyPem("kms-1") } returns "-----BEGIN PUBLIC KEY-----"
 
         val key = service().verificationKey("kms-1")
