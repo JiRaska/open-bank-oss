@@ -458,8 +458,7 @@ locals {
 
 # ---------------------------------------------------------------------------
 # Dedicated EC2NodeClass for runner nodes — 50 GiB root EBS instead of 20 GiB.
-# Non-runner nodes stay on the default EC2NodeClass (20 GiB) because they run
-# stateless workloads that don't accumulate Docker layers.
+# Non-runner nodes use the default EC2NodeClass (40 GiB since 2026-12-11; see main.tf).
 # Runner nodes pull 400-800 MB service images per dind build; with the
 # docker-lib emptyDir capped at 14 GiB, one pod needs up to 22 GiB (8 GiB OS +
 # 14 GiB docker-lib). Paired with the runner pod's 16Gi ephemeral-storage

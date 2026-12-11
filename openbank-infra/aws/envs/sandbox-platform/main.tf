@@ -194,12 +194,30 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
       # conservative observations, never physical pauses between automatic waves.
       # Default drift additionally retains its 07:00-09:00 UTC window; stateful has
       # no equivalent window.
+      # Root disk: the AMI default (20 GiB) is too small for a 110-pod node. Measured
+      # 2026-12-11: a default-pool r6g.xlarge sat at 90% nodefs with 14.5 GB of images,
+      # tripped DiskPressure and rejected ~60 pods in one rollout; four more nodes were
+      # at 61-81%. 40 GiB doubles the headroom.
+      blockDeviceMappings = [{
+        deviceName = "/dev/xvda"
+        ebs = {
+          volumeSize          = "40Gi"
+          volumeType          = "gp3"
+          encrypted           = true
+          deleteOnTermination = true
+        }
+      }]
       kubelet = {
-        maxPods                   = 110
-        evictionHard              = { "memory.available" = "300Mi" }
-        evictionSoft              = { "memory.available" = "500Mi" }
-        evictionSoftGracePeriod   = { "memory.available" = "60s" }
-        evictionMaxPodGracePeriod = 60
+        maxPods = 110
+        # Image GC must run BEFORE the kubelet's disk eviction thresholds. The defaults
+        # (GC at 85% used) coincide with imagefs.available<15%, so the node evicts pods
+        # while the GC that would have freed the space is only just starting.
+        imageGCHighThresholdPercent = 75
+        imageGCLowThresholdPercent  = 65
+        evictionHard                = { "memory.available" = "300Mi" }
+        evictionSoft                = { "memory.available" = "500Mi" }
+        evictionSoftGracePeriod     = { "memory.available" = "60s" }
+        evictionMaxPodGracePeriod   = 60
       }
       role = local.karpenter_node_role_name
       subnetSelectorTerms = [
