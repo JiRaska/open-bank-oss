@@ -226,9 +226,10 @@ Boot refuses `dual` in these cases:
 - under `openbao`, the public key is missing or is not ML-DSA-87.
 
 Under `openbao`, boot also signs a domain-separated probe and verifies it, which proves the
-Transit key type. A verifier treats a classical-only signature under a marker key as broken. It
-also treats as broken any classical-only revision that comes after a product's first dual
-revision.
+Transit key type. The library verifier (`DualIrSignatureVerifier`) treats a classical-only
+signature under a marker key as broken. It also treats as broken any classical-only revision that
+comes after a product's first dual revision. The catalog emits the dual signature; no consumer
+enforces it yet, because billing, interest and simulation verify the classical half only (#18533).
 
 ### Linting a product IR (ADR-0352 phase 5b)
 

@@ -1690,6 +1690,7 @@ public final class com/openbank/libs/productrevision/DualIrVerdict : java/lang/E
 	public static final field BROKEN_ML_DSA_MISSING_CUTOVER Lcom/openbank/libs/productrevision/DualIrVerdict;
 	public static final field BROKEN_ML_DSA_MISSING_KEY_MARKER Lcom/openbank/libs/productrevision/DualIrVerdict;
 	public static final field BROKEN_ML_DSA_UNTRUSTED Lcom/openbank/libs/productrevision/DualIrVerdict;
+	public static final field BROKEN_UNSIGNED Lcom/openbank/libs/productrevision/DualIrVerdict;
 	public static final field VALID_CLASSICAL Lcom/openbank/libs/productrevision/DualIrVerdict;
 	public static final field VALID_DUAL Lcom/openbank/libs/productrevision/DualIrVerdict;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

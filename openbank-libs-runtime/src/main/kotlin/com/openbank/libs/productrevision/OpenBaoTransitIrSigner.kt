@@ -358,7 +358,11 @@ fun interface IrMlDsaCutover {
 
 /**
  * An in-memory [IrMlDsaCutover] that ratchets down as dual revisions are observed (never up), for a
- * consumer that sees revisions one by one. A persistent consumer should derive it from its store.
+ * consumer that sees revisions one by one. It is EMPTY on every boot, so a restart forgets the
+ * cutover until a dual revision is seen again: it is defence in depth only. The mandatory control
+ * for a consumer is the key marker (`dualRequiredKeyIds`), which comes from configuration and
+ * survives a restart. A consumer with a store should derive the cutover from it instead (the lowest
+ * revision number per product that carries an ML-DSA half).
  */
 class ObservedIrMlDsaCutover : IrMlDsaCutover {
     private val first = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -391,6 +395,9 @@ enum class DualIrVerdict(val valid: Boolean) {
 
     /** No ML-DSA half although an EARLIER revision of the same product is dual (data-derived cutover). */
     BROKEN_ML_DSA_MISSING_CUTOVER(false),
+
+    /** No signature at all. Never valid, before or after the cutover. */
+    BROKEN_UNSIGNED(false),
 }
 
 /**
@@ -404,6 +411,10 @@ enum class DualIrVerdict(val valid: Boolean) {
  * - An ABSENT ML-DSA half is BROKEN when the classical key id is in [dualRequiredKeyIds] (the key
  *   marker: a FRESH classical key provisioned for the dual format), or when [cutover] reports an
  *   earlier dual revision of the same product (stripping the half is detectable from the data).
+ * - A revision with no signature at all is [DualIrVerdict.BROKEN_UNSIGNED], whatever the cutover.
+ *
+ * No consumer calls this yet: billing, interest and simulation still verify the classical half
+ * only, so consumer enforcement of the ML-DSA half is pending (#18533).
  */
 class DualIrSignatureVerifier(
     private val classical: IrSignatureVerifierPort,
@@ -418,7 +429,8 @@ class DualIrSignatureVerifier(
     private val dualRequired: Set<String> = dualRequiredKeyIds.toSet()
 
     /** Throws [IrSigningException] only when the CLASSICAL verifier cannot answer (unavailable). */
-    fun verify(identity: RevisionIdentity, signature: IrSignature, mlDsa: MlDsaIrSignature?): DualIrVerdict {
+    fun verify(identity: RevisionIdentity, signature: IrSignature?, mlDsa: MlDsaIrSignature?): DualIrVerdict {
+        if (signature == null) return DualIrVerdict.BROKEN_UNSIGNED
         if (!classical.verify(identity, signature)) return DualIrVerdict.BROKEN_CLASSICAL
         if (mlDsa != null) {
             val key = trusted[mlDsa.keyId] ?: return DualIrVerdict.BROKEN_ML_DSA_UNTRUSTED

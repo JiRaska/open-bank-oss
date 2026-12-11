@@ -189,7 +189,9 @@ class IrSignerProducer(
                 ),
             )
         }
-        // hmac (dev/test only, refused in production by IrSigningModeGuard): an in-memory key pair.
+        // hmac (dev/test only, refused in production by IrSigningModeGuard): an in-memory key pair,
+        // generated afresh on every boot. Halves signed before a restart do not verify under the new
+        // key, so hmac+dual is never a durable signing setup.
         IrSigningMode.parse(mode) == IrSigningMode.HMAC -> IrMlDsaSigning(LocalMlDsaIrSigner(mlDsaKeyId))
         else -> IrMlDsaSigning.CLASSICAL
     }

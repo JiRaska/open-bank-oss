@@ -203,6 +203,29 @@ class IrMlDsaSigningTest {
     }
 
     @Test
+    fun `unsigned - a revision with no signature is BROKEN before and after the cutover`() {
+        val cutover = ObservedIrMlDsaCutover()
+        val v = verifier(cutover = cutover)
+        assertThat(v.verify(ID, null, null)).isEqualTo(DualIrVerdict.BROKEN_UNSIGNED)
+        cutover.observeDual(ID)
+        val later = ID.copy(revisionNumber = 2, revisionId = UUID.randomUUID())
+        assertThat(v.verify(later, null, null)).isEqualTo(DualIrVerdict.BROKEN_UNSIGNED)
+        // A lone ML-DSA half does not stand in for the missing classical signature.
+        assertThat(v.verify(later, null, local.signMlDsa(later))).isEqualTo(DualIrVerdict.BROKEN_UNSIGNED)
+    }
+
+    @Test
+    fun `key marker - a classical-only revision below the cutover under a dual-required key is BROKEN`() {
+        val cutover = IrMlDsaCutover { 5L }
+        val early = ID.copy(revisionNumber = 1)
+        assertThat(verifier(cutover = cutover).verify(early, freshHmac.sign(early), null))
+            .isEqualTo(DualIrVerdict.BROKEN_ML_DSA_MISSING_KEY_MARKER)
+        // The same revision under the legacy key is below the cutover and stays valid.
+        assertThat(verifier(cutover = cutover).verify(early, hmac.sign(early), null))
+            .isEqualTo(DualIrVerdict.VALID_CLASSICAL)
+    }
+
+    @Test
     fun `a wrong classical half is BROKEN whatever the ML-DSA half says`() {
         val bad = hmac.sign(ID).copy(signature = Base64.getEncoder().encodeToString(ByteArray(32)))
         assertThat(verifier().verify(ID, bad, local.signMlDsa(ID))).isEqualTo(DualIrVerdict.BROKEN_CLASSICAL)
