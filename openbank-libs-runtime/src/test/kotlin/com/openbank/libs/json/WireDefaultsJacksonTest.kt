@@ -1,6 +1,9 @@
 package com.openbank.libs.json
 
 import io.quarkus.jackson.JsonMapperBuilderCustomizer
+import io.quarkus.jackson.runtime.ConfigurationCustomizer
+import io.quarkus.jackson.runtime.JacksonBuildTimeConfig
+import io.quarkus.jackson.runtime.JacksonSupport
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import tools.jackson.core.json.JsonWriteFeature
@@ -11,8 +14,12 @@ import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.databind.cfg.EnumFeature
 import tools.jackson.databind.cfg.JsonNodeFeature
 import tools.jackson.databind.json.JsonMapper
+import java.lang.reflect.Proxy
 import java.math.BigDecimal
 import java.time.Duration
+import java.time.Month
+import java.time.ZoneId
+import java.util.Optional
 import java.util.Properties
 
 /**
@@ -105,26 +112,97 @@ class WireDefaultsJacksonTest {
         }
     }
 
+    /** Quarkus' real ConfigurationCustomizer, fed every `quarkus.jackson.*` boolean as [value]. */
+    private fun quarkusConfig(value: Boolean): ConfigurationCustomizer {
+        val cfg = Proxy.newProxyInstance(
+            JacksonBuildTimeConfig::class.java.classLoader,
+            arrayOf(JacksonBuildTimeConfig::class.java),
+        ) { _, m, _ ->
+            when (m.returnType) {
+                Boolean::class.javaPrimitiveType -> value
+                ZoneId::class.java -> ZoneId.of("UTC")
+                Optional::class.java -> Optional.empty<Any>()
+                else -> error("unexpected ${m.name}")
+            }
+        } as JacksonBuildTimeConfig
+        val support = JacksonSupport { Optional.empty() }
+        return ConfigurationCustomizer(cfg, support)
+    }
+
+    /** Applies both customizers the way Quarkus' JsonMapperProducer does: descending priority. */
+    private fun quarkusPipeline(value: Boolean): JsonMapper {
+        val customizers = listOf<JsonMapperBuilderCustomizer>(
+            WireDefaultsObjectMapperCustomizer(),
+            quarkusConfig(value),
+        )
+            .sorted()
+        val builder = JsonMapper.builder()
+        customizers.forEach { it.customize(builder) }
+        return builder.build()
+    }
+
     @Test
-    fun `the CDI customizer leaves both Quarkus settings untouched`() {
-        val quarkusValues = listOf(false to true, true to false)
-        for ((failOnEmptyBeans, durationsAsTimestamps) in quarkusValues) {
-            val builder = JsonMapper.builder()
-                .configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, failOnEmptyBeans)
-                .configure(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS, durationsAsTimestamps)
-                .configure(EnumFeature.WRITE_ENUMS_USING_TO_STRING, true)
+    fun `the CDI customizer runs right after Quarkus config and before service customizers`() {
+        assertThat(WireDefaultsObjectMapperCustomizer().priority())
+            .isEqualTo(JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY - 1)
+        assertThat(quarkusConfig(true).priority()).isEqualTo(JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY)
+        assertThat(WireDefaultsObjectMapperCustomizer().priority())
+            .isGreaterThan(JsonMapperBuilderCustomizer.DEFAULT_PRIORITY)
+    }
 
-            WireDefaultsObjectMapperCustomizer().customize(builder)
-
-            val mapper = builder.build()
-            assertThat(mapper.isEnabled(SerializationFeature.FAIL_ON_EMPTY_BEANS)).isEqualTo(failOnEmptyBeans)
-            assertThat(mapper.deserializationConfig().isEnabled(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS))
-                .isEqualTo(durationsAsTimestamps)
-            assertThat(mapper.deserializationConfig().isEnabled(DateTimeFeature.ONE_BASED_MONTHS)).isFalse()
-            assertThat(mapper.deserializationConfig().isEnabled(EnumFeature.WRITE_ENUMS_USING_TO_STRING)).isFalse()
-            assertThat(WireDefaultsObjectMapperCustomizer().priority())
-                .isEqualTo(JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY)
+    @Test
+    fun `a service's quarkus jackson keys win over the CDI customizer, either value`() {
+        for (value in listOf(true, false)) {
+            val m = quarkusPipeline(value)
+            QUARKUS_OWNED_DESERIALIZATION.forEach { assertThat(m.isEnabled(it)).describedAs(it.name).isEqualTo(value) }
+            QUARKUS_OWNED_SERIALIZATION.forEach { assertThat(m.isEnabled(it)).describedAs(it.name).isEqualTo(value) }
+            QUARKUS_OWNED_MAPPER.forEach { assertThat(m.isEnabled(it)).describedAs(it.name).isEqualTo(value) }
+            QUARKUS_OWNED_DATE_TIME.forEach {
+                assertThat(m.deserializationConfig().isEnabled(it)).describedAs(it.name).isEqualTo(value)
+            }
+            // Features with no Quarkus key still carry the pin.
+            assertThat(m.deserializationConfig().isEnabled(DateTimeFeature.ONE_BASED_MONTHS)).isFalse()
+            assertThat(m.deserializationConfig().isEnabled(EnumFeature.WRITE_ENUMS_USING_TO_STRING)).isFalse()
+            assertThat(m.isEnabled(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)).isFalse()
+            assertThat(m.isEnabled(SerializationFeature.FAIL_ON_ORDER_MAP_BY_INCOMPARABLE_KEY)).isTrue()
+            assertThat(String(m.writeValueAsBytes("😀"), Charsets.UTF_8)).isEqualTo("\"\\uD83D\\uDE00\"")
         }
+    }
+
+    @Test
+    fun `every feature the CDI customizer skips is pinned by a quarkus key instead`() {
+        val props = Properties()
+        javaClass.getResourceAsStream("/META-INF/microprofile-config.properties").use { props.load(it) }
+        val keyed = mapOf(
+            DeserializationFeature.FAIL_ON_TRAILING_TOKENS.name to "fail-on-trailing-tokens",
+            DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES.name to "fail-on-null-for-primitives",
+            SerializationFeature.FAIL_ON_EMPTY_BEANS.name to "fail-on-empty-beans",
+            DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS.name to "write-durations-as-timestamps",
+            MapperFeature.DEFAULT_VIEW_INCLUSION.name to "default-view-inclusion",
+            MapperFeature.USE_GETTERS_AS_SETTERS.name to "use-getters-as-setters",
+            MapperFeature.ALLOW_FINAL_FIELDS_AS_MUTATORS.name to "allow-final-fields-as-mutators",
+        )
+        val skipped = (
+            QUARKUS_OWNED_DESERIALIZATION + QUARKUS_OWNED_SERIALIZATION + QUARKUS_OWNED_DATE_TIME +
+                QUARKUS_OWNED_MAPPER
+            )
+            .map { (it as Enum<*>).name }
+        assertThat(keyed.keys).containsExactlyInAnyOrderElementsOf(skipped)
+        val all =
+            WireDefaults.deserialization + WireDefaults.serialization + WireDefaults.dateTime + WireDefaults.mapper
+        all.filterKeys { (it as Enum<*>).name in keyed }.forEach { (f, v) ->
+            val name = (f as Enum<*>).name
+            assertThat(
+                props.getProperty("quarkus.jackson.${keyed.getValue(name)}"),
+            ).describedAs(name).isEqualTo(v.toString())
+        }
+    }
+
+    @Test
+    fun `wire bytes - an integer month is zero-based, as on Jackson 2`() {
+        assertThat(pinned.readValue("1", Month::class.java)).isEqualTo(Month.FEBRUARY)
+        // Negative control: Jackson 3's default reads it one-based.
+        assertThat(jackson3Defaults.readValue("1", Month::class.java)).isEqualTo(Month.JANUARY)
     }
 
     @Test
@@ -182,5 +260,6 @@ class WireDefaultsJacksonTest {
         assertThat(props.getProperty("quarkus.jackson.fail-on-null-for-primitives")).isEqualTo("false")
         assertThat(props.getProperty("quarkus.jackson.default-view-inclusion")).isEqualTo("true")
         assertThat(props.getProperty("quarkus.jackson.use-getters-as-setters")).isEqualTo("true")
+        assertThat(props.getProperty("quarkus.jackson.allow-final-fields-as-mutators")).isEqualTo("true")
     }
 }

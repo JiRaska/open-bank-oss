@@ -43,9 +43,9 @@ import tools.jackson.databind.json.JsonMapper
  * `@JsonView` would drop un-annotated properties. Response property order and enum names would
  * change too. Changing one of these values is a deliberate, versioned API decision.
  *
- * `fail-on-empty-beans` and `write-durations-as-timestamps` also have Quarkus keys; they are set in
- * this module's `microprofile-config.properties`. Quarkus applies the effective service
- * configuration for these two features. Standalone callers get both pins from [apply].
+ * Seven of these features also have `quarkus.jackson.*` keys; they are pinned through those keys in
+ * this module's `microprofile-config.properties`, so the effective service configuration wins.
+ * Standalone callers get every pin from [apply].
  */
 object WireDefaults {
     val deserialization: Map<DeserializationFeature, Boolean> =
@@ -97,32 +97,52 @@ object WireDefaults {
         )
 
     /** Jackson 3 mappers are immutable: pins are applied to the builder before the mapper exists. */
-    fun apply(builder: JsonMapper.Builder) = applyFeatures(builder, serialization, dateTime)
+    fun apply(builder: JsonMapper.Builder) {
+        deserialization.forEach { (feature, on) -> builder.configure(feature, on) }
+        serialization.forEach { (feature, on) -> builder.configure(feature, on) }
+        dateTime.forEach { (feature, on) -> builder.configure(feature, on) }
+        enums.forEach { (feature, on) -> builder.configure(feature, on) }
+        nodes.forEach { (feature, on) -> builder.configure(feature, on) }
+        generator.forEach { (feature, on) -> builder.configure(feature, on) }
+        mapper.forEach { (feature, on) -> builder.configure(feature, on) }
+    }
 }
 
-private fun applyFeatures(
-    builder: JsonMapper.Builder,
-    serializationFeatures: Map<SerializationFeature, Boolean>,
-    dateTimeFeatures: Map<DateTimeFeature, Boolean>,
-) {
-    WireDefaults.deserialization.forEach { (feature, on) -> builder.configure(feature, on) }
-    serializationFeatures.forEach { (feature, on) -> builder.configure(feature, on) }
-    dateTimeFeatures.forEach { (feature, on) -> builder.configure(feature, on) }
-    WireDefaults.enums.forEach { (feature, on) -> builder.configure(feature, on) }
-    WireDefaults.nodes.forEach { (feature, on) -> builder.configure(feature, on) }
-    WireDefaults.generator.forEach { (feature, on) -> builder.configure(feature, on) }
-    WireDefaults.mapper.forEach { (feature, on) -> builder.configure(feature, on) }
-}
+/**
+ * Features that Quarkus' own `ConfigurationCustomizer` (priority [JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY])
+ * drives from a `quarkus.jackson.*` key. This module pins each of them through that key in
+ * `META-INF/microprofile-config.properties` (ordinal 100), so a service's own value overrides it.
+ * The CDI customizer runs AFTER Quarkus' (priority `MAXIMUM_PRIORITY - 1`, customizers are applied
+ * in descending priority) and must therefore leave these untouched, or it would silently undo the
+ * service's configuration.
+ */
+internal val QUARKUS_OWNED_DESERIALIZATION = setOf(
+    DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+    DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
+)
+internal val QUARKUS_OWNED_SERIALIZATION = setOf(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+internal val QUARKUS_OWNED_DATE_TIME = setOf(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
+internal val QUARKUS_OWNED_MAPPER = setOf(
+    MapperFeature.DEFAULT_VIEW_INCLUSION,
+    MapperFeature.USE_GETTERS_AS_SETTERS,
+    MapperFeature.ALLOW_FINAL_FIELDS_AS_MUTATORS,
+)
 
 /** Applies the shared defaults to every service's `JsonMapper` builder. */
 @Singleton
 class WireDefaultsObjectMapperCustomizer : JsonMapperBuilderCustomizer {
-    // Apply shared defaults before ordinary service customizers. Quarkus owns its configured features.
-    override fun priority(): Int = JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY
+    // Directly after Quarkus' ConfigurationCustomizer (MAXIMUM_PRIORITY), before ordinary service
+    // customizers (DEFAULT_PRIORITY), so both a service's quarkus.jackson.* keys and its own
+    // customizers win over these defaults.
+    override fun priority(): Int = JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY - 1
 
-    override fun customize(builder: JsonMapper.Builder) = applyFeatures(
-        builder,
-        WireDefaults.serialization - setOf(SerializationFeature.FAIL_ON_EMPTY_BEANS),
-        WireDefaults.dateTime - setOf(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS),
-    )
+    override fun customize(builder: JsonMapper.Builder) {
+        (WireDefaults.deserialization - QUARKUS_OWNED_DESERIALIZATION).forEach { (f, on) -> builder.configure(f, on) }
+        (WireDefaults.serialization - QUARKUS_OWNED_SERIALIZATION).forEach { (f, on) -> builder.configure(f, on) }
+        (WireDefaults.dateTime - QUARKUS_OWNED_DATE_TIME).forEach { (f, on) -> builder.configure(f, on) }
+        WireDefaults.enums.forEach { (f, on) -> builder.configure(f, on) }
+        WireDefaults.nodes.forEach { (f, on) -> builder.configure(f, on) }
+        WireDefaults.generator.forEach { (f, on) -> builder.configure(f, on) }
+        (WireDefaults.mapper - QUARKUS_OWNED_MAPPER).forEach { (f, on) -> builder.configure(f, on) }
+    }
 }
