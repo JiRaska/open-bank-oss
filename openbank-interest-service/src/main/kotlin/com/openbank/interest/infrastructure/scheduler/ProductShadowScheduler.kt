@@ -4,6 +4,8 @@
 
 package com.openbank.interest.infrastructure.scheduler
 
+import com.openbank.interest.application.port.out.InterestIrDecisionPort
+import com.openbank.interest.application.usecase.InterestIrDecisionService
 import com.openbank.interest.application.usecase.ProductShadowService
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
@@ -28,6 +30,7 @@ import java.time.Duration
 @ApplicationScoped
 class ProductShadowScheduler(
     private val service: ProductShadowService,
+    private val irDecision: InterestIrDecisionPort,
     private val domainMetrics: DomainMetrics,
     // No Kotlin defaults (a defaulted @ConfigProperty constructor parameter makes Arc use the synthetic
     // constructor and never apply the config); application.yaml supplies every value.
@@ -63,6 +66,9 @@ class ProductShadowScheduler(
     /** One run: enqueue, then drain up to [maxBatches] batches. Split from [tick] so tests drive it directly. */
     suspend fun runOnce(): Int {
         if (!enabled) return 0
+        // `decision-mode: ir`: verify every pinned revision off the posting path, so the accrual and
+        // capitalisation transactions only ever read an already verified IR (ADR-0352 §4, §9).
+        (irDecision as? InterestIrDecisionService)?.preload()
         service.intake(lookbackDays, batchSize * maxBatches)
         var total = 0
         repeat(maxBatches) {

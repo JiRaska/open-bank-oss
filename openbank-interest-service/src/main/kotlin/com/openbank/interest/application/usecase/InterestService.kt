@@ -16,11 +16,14 @@ import com.openbank.interest.application.port.out.CapitalizationPosting
 import com.openbank.interest.application.port.out.InterestAccrualRepository
 import com.openbank.interest.application.port.out.InterestAccrualTransaction
 import com.openbank.interest.application.port.out.InterestCapitalizationRepository
+import com.openbank.interest.application.port.out.InterestIrDecisionPort
 import com.openbank.interest.application.port.out.InterestRateConfigRepository
 import com.openbank.interest.application.port.out.LedgerPostingPort
 import com.openbank.interest.application.port.out.LedgerPostingRejectedException
 import com.openbank.interest.application.port.out.RateRevisionPinRepository
 import com.openbank.interest.application.port.out.TaxProfilePort
+import com.openbank.interest.application.port.out.accrualOr
+import com.openbank.interest.application.port.out.grossOr
 import com.openbank.interest.domain.event.InterestRateChanged
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.interest.domain.model.AccrualStatus
@@ -48,7 +51,6 @@ import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.sql.SQLException
 import java.time.Clock
 import java.time.LocalDate
@@ -119,6 +121,14 @@ class InterestService(
     @Inject
     internal var revisionPins: RateRevisionPinRepository? = null
 
+    /**
+     * Which path decides the amounts (ADR-0352 §9). Field injection for the same reasons as
+     * [capitalizationMetrics]. Null (a hand-constructed instance) and [InterestIrDecisionPort.LEGACY]
+     * (`decision-mode: shadow`, the default) both mean the legacy arithmetic decides.
+     */
+    @Inject
+    internal var irDecision: InterestIrDecisionPort? = null
+
     /** Required unit-of-work boundary; handmade tests must supply their explicit test double. */
     @Inject
     internal lateinit var accrualTransactions: InterestAccrualTransaction
@@ -165,19 +175,23 @@ class InterestService(
             )
         } else {
             val dailyRate = config.dayCount.dailyRate(config.annualRate, request.accrualDate)
-            val accruedAmount = request.balance.multiply(dailyRate).setScale(6, RoundingMode.HALF_UP)
-            val accrual = InterestAccrual(
-                accountId = request.accountId,
-                productId = request.productId,
-                configId = config.id,
-                accrualDate = request.accrualDate,
-                balance = request.balance,
-                dailyRate = dailyRate,
-                accruedAmount = accruedAmount,
-                currency = request.currency,
-                createdAt = OffsetDateTime.now(clock),
-            )
-            accrualRepo.save(accrual)
+            // Under `decision-mode: ir` the pinned revision's IR decides the amount (ADR-0352 §9, §10); null means
+            // the IR does not govern this accrual (shadow mode, an operator override, an unpinned account).
+            // `dailyRate` stays the config's informational rate either way.
+            irDecision.accrualOr(request, config.id, dailyRate).flatMap { accruedAmount ->
+                val accrual = InterestAccrual(
+                    accountId = request.accountId,
+                    productId = request.productId,
+                    configId = config.id,
+                    accrualDate = request.accrualDate,
+                    balance = request.balance,
+                    dailyRate = dailyRate,
+                    accruedAmount = accruedAmount,
+                    currency = request.currency,
+                    createdAt = OffsetDateTime.now(clock),
+                )
+                accrualRepo.save(accrual)
+            }
         }
     }
 
@@ -520,63 +534,68 @@ class InterestService(
         if (currencies.size > 1) return Uni.createFrom().failure(mixedCurrencyFailure(accountId, productId, currencies))
         val ccy = CurrencyCode.of(currencies.single())
         val total = accruals.fold(BigDecimal.ZERO) { acc, a -> acc + a.accruedAmount }
-        val gross = RoundingPolicy.LEDGER_POSTING.round(total, ccy)
-        // Before the claim, so a refusal leaves every accrual ACCRUING and nothing to unwind.
-        if (gross.signum() < 0) {
-            return Uni.createFrom().failure(negativeGrossFailure(accountId, productId, toDate, gross, ccy.code))
-        }
-        val periodFrom = accruals.minOf { it.accrualDate }
-        val now = OffsetDateTime.now(clock)
-        // ADR-0033: withhold at the credit (capitalization), crediting net; record the liability.
-        // #1355: freeze the tax profile at claim time and replay it on retry (see [claimProfile]),
-        // so the withholding row a retry commits matches the journal the ledger idempotently replays.
-        return claimProfile(accountId, accruals, alreadyClaimed).flatMap { profile ->
-            val tax = WithholdingTaxPolicy.compute(gross, ccy.code, profile, toDate)
-            val net = RoundingPolicy.LEDGER_POSTING.round(tax.netAmount, ccy)
-            val cap = InterestCapitalization(
-                accountId = accountId,
-                productId = productId,
-                periodFrom = periodFrom,
-                periodTo = toDate,
-                totalAccrued = total,
-                capitalizedAmount = net,
-                grossAmount = gross,
-                taxAmount = tax.taxAmount,
-                netAmount = net,
-                currency = ccy.code,
-                createdAt = now,
-            )
-            val withholding = WithholdingTax(
-                capitalizationId = cap.id,
-                accountId = accountId,
-                periodFrom = periodFrom,
-                periodTo = toDate,
-                taxableBase = tax.taxableBase,
-                rate = tax.rate,
-                taxAmount = tax.taxAmount,
-                currency = ccy.code,
-                treatment = tax.treatment,
-                exemptCode = tax.exemptCode,
-                createdAt = now,
-            )
-            claim(accruals, toDate, alreadyClaimed, profile)
-                // Ledger SECOND, own rows THIRD (ADR-0033 §D) — see [postCreditLeg].
-                .flatMap { postCreditLeg(cap, ccy) }
-                .flatMap { journalId ->
-                    val postedCap = cap.copy(ledgerEntryId = journalId)
-                    // ONE transaction for the whole credit: capitalization + withholding + outbox
-                    // event + the status-guarded CAPITALIZING -> CAPITALIZED flip. Previously these
-                    // were four separate transactions, so a crash between them could commit the
-                    // capitalization while leaving the accruals claimable — a retry then re-credited
-                    // the customer AND re-booked the tax.
-                    capitalizationRepo.saveWithOutbox(
-                        postedCap,
-                        withholding,
-                        withholdingRecordedEvent(postedCap, withholding),
-                        accruals.map { it.id },
-                        now,
-                    )
-                }
+        // Under `decision-mode: ir` the pinned revision's IR decides the gross (ADR-0352 §9, §10); deterministic over
+        // the claimed set, so a retry re-derives the same gross and the same ledger key.
+        return irDecision.grossOr(accountId, productId, ccy, toDate, total).flatMap { gross ->
+            // Before the claim, so a refusal leaves every accrual ACCRUING and nothing to unwind.
+            if (gross.signum() < 0) {
+                return@flatMap Uni.createFrom().failure(
+                    negativeGrossFailure(accountId, productId, toDate, gross, ccy.code),
+                )
+            }
+            val periodFrom = accruals.minOf { it.accrualDate }
+            val now = OffsetDateTime.now(clock)
+            // ADR-0033: withhold at the credit (capitalization), crediting net; record the liability.
+            // #1355: freeze the tax profile at claim time and replay it on retry (see [claimProfile]),
+            // so the withholding row a retry commits matches the journal the ledger idempotently replays.
+            claimProfile(accountId, accruals, alreadyClaimed).flatMap { profile ->
+                val tax = WithholdingTaxPolicy.compute(gross, ccy.code, profile, toDate)
+                val net = RoundingPolicy.LEDGER_POSTING.round(tax.netAmount, ccy)
+                val cap = InterestCapitalization(
+                    accountId = accountId,
+                    productId = productId,
+                    periodFrom = periodFrom,
+                    periodTo = toDate,
+                    totalAccrued = total,
+                    capitalizedAmount = net,
+                    grossAmount = gross,
+                    taxAmount = tax.taxAmount,
+                    netAmount = net,
+                    currency = ccy.code,
+                    createdAt = now,
+                )
+                val withholding = WithholdingTax(
+                    capitalizationId = cap.id,
+                    accountId = accountId,
+                    periodFrom = periodFrom,
+                    periodTo = toDate,
+                    taxableBase = tax.taxableBase,
+                    rate = tax.rate,
+                    taxAmount = tax.taxAmount,
+                    currency = ccy.code,
+                    treatment = tax.treatment,
+                    exemptCode = tax.exemptCode,
+                    createdAt = now,
+                )
+                claim(accruals, toDate, alreadyClaimed, profile)
+                    // Ledger SECOND, own rows THIRD (ADR-0033 §D) — see [postCreditLeg].
+                    .flatMap { postCreditLeg(cap, ccy) }
+                    .flatMap { journalId ->
+                        val postedCap = cap.copy(ledgerEntryId = journalId)
+                        // ONE transaction for the whole credit: capitalization + withholding + outbox
+                        // event + the status-guarded CAPITALIZING -> CAPITALIZED flip. Previously these
+                        // were four separate transactions, so a crash between them could commit the
+                        // capitalization while leaving the accruals claimable — a retry then re-credited
+                        // the customer AND re-booked the tax.
+                        capitalizationRepo.saveWithOutbox(
+                            postedCap,
+                            withholding,
+                            withholdingRecordedEvent(postedCap, withholding),
+                            accruals.map { it.id },
+                            now,
+                        )
+                    }
+            }
         }
     }
 

@@ -4,6 +4,8 @@
 
 package com.openbank.interest.infrastructure.persistence.repository
 
+import com.openbank.interest.application.port.out.PinnedRevisionRef
+import com.openbank.interest.application.port.out.PinnedRevisionRefPort
 import com.openbank.interest.application.port.out.ProductShadowQueuePort
 import com.openbank.interest.application.port.out.QueuedShadowInput
 import com.openbank.interest.application.port.out.RevisionIrCopyPort
@@ -22,6 +24,7 @@ import com.openbank.interest.infrastructure.persistence.entity.ProductRevisionIr
 import com.openbank.interest.infrastructure.persistence.entity.ProductShadowInputEntity
 import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.RevisionIdentity
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.PersistenceException
@@ -243,4 +246,40 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
         }.getOrNull(),
         contentHash = contentHash,
     )
+}
+
+/**
+ * ADR-0341 pins with their snapshot, for the IR decision path. [find] runs inside the accrual or
+ * capitalisation transaction: `withSession` joins the session already bound to the reactive stream.
+ */
+@ApplicationScoped
+class PinnedRevisionRefRepositoryImpl(private val sf: Mutiny.SessionFactory) : PinnedRevisionRefPort {
+
+    override fun find(accountId: UUID, productId: String, currency: String): Uni<PinnedRevisionRef?> =
+        sf.withSession { s ->
+            s.createQuery(
+                "FROM AccountRateRevisionPinEntity WHERE accountId = :a AND productId = :p AND currency = :c",
+                AccountRateRevisionPinEntity::class.java,
+            ).setParameter("a", accountId).setParameter("p", productId).setParameter("c", currency)
+                .setMaxResults(1)
+                .singleResultOrNull
+                .flatMap { pin ->
+                    if (pin == null) {
+                        Uni.createFrom().nullItem()
+                    } else {
+                        s.find(CatalogInterestRateSnapshotEntity::class.java, pin.revisionId).map { snap ->
+                            snap?.let { PinnedRevisionRef(it.revisionId, it.contentHash, it.configId) }
+                        }
+                    }
+                }
+        }
+
+    override suspend fun pinnedRevisions(limit: Int): List<PinnedRevisionRef> = sf.withSession { s ->
+        s.createQuery(
+            "SELECT DISTINCT snap FROM CatalogInterestRateSnapshotEntity snap " +
+                "WHERE snap.revisionId IN (SELECT pin.revisionId FROM AccountRateRevisionPinEntity pin) " +
+                "ORDER BY snap.revisionId",
+            CatalogInterestRateSnapshotEntity::class.java,
+        ).setMaxResults(limit).resultList
+    }.awaitSuspending().map { PinnedRevisionRef(it.revisionId, it.contentHash, it.configId) }
 }
