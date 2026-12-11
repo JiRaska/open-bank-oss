@@ -735,7 +735,7 @@ paths:
         <= 1000 steps per account. Each step is exactly {at, hook: prePosting, posting: {kind,
         direction, amount}} with a strictly positive amount and a customer-movement kind (DEPOSIT,
         WITHDRAWAL, CARD_PAYMENT, TRANSFER_OUT, TRANSFER_IN); unknown request members are refused.
-        At most two backtests run at once; beyond that the answer is 429 with Retry-After.
+        At most two backtests run at once per replica; beyond that the answer is 429 with Retry-After.
       operationId: backtestOfferingRevisionV2
       parameters:
         - { name: offeringId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -755,7 +755,7 @@ paths:
         '404': { $ref: '#/components/responses/CatalogNotFound' }
         '409': { $ref: '#/components/responses/CatalogConflict' }
         '429':
-          description: Backtest capacity exhausted; retry after the Retry-After seconds.
+          description: Backtest capacity of this replica exhausted (two concurrent per replica); retry after the Retry-After seconds.
           headers:
             Retry-After: { schema: { type: integer } }
         '401': { $ref: '#/components/responses/Unauthorized' }

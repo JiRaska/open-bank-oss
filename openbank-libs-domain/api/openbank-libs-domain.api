@@ -4932,6 +4932,7 @@ public final class com/openbank/libs/product/replay/ProductBehaviourDiff {
 	public static final field SCHEMA_ID Ljava/lang/String;
 	public fun <init> (Lcom/openbank/libs/product/ir/ProductInterpreter;)V
 	public final fun diff (Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;Lcom/openbank/libs/product/replay/DiffOptions;)Lcom/openbank/libs/product/replay/BehaviourDiff;
+	public final fun diff (Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;Lcom/openbank/libs/product/replay/DiffOptions;Lcom/openbank/libs/product/replay/ReplayListener;)Lcom/openbank/libs/product/replay/BehaviourDiff;
 	public static synthetic fun diff$default (Lcom/openbank/libs/product/replay/ProductBehaviourDiff;Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;Lcom/openbank/libs/product/replay/DiffOptions;ILjava/lang/Object;)Lcom/openbank/libs/product/replay/BehaviourDiff;
 }
 
@@ -5083,6 +5084,42 @@ public final class com/openbank/libs/product/toolkit/ProductToolkit$Compiled {
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 	public final fun tree ()Ljava/util/Map;
+}
+
+public final class com/openbank/libs/product/toolkit/RecordedPortfolio {
+	public static final field INSTANCE Lcom/openbank/libs/product/toolkit/RecordedPortfolio;
+	public final fun getCUSTOMER_KINDS ()Ljava/util/Set;
+	public final fun parse (Ljava/lang/String;Ljava/time/LocalDate;Ljava/time/LocalDate;Lcom/openbank/libs/product/toolkit/RecordedPortfolio$Limits;)Lcom/openbank/libs/product/toolkit/RecordedPortfolio$Parsed;
+}
+
+public final class com/openbank/libs/product/toolkit/RecordedPortfolio$Limits {
+	public fun <init> (IJJI)V
+	public final fun component1 ()I
+	public final fun component2 ()J
+	public final fun component3 ()J
+	public final fun component4 ()I
+	public final fun copy (IJJI)Lcom/openbank/libs/product/toolkit/RecordedPortfolio$Limits;
+	public static synthetic fun copy$default (Lcom/openbank/libs/product/toolkit/RecordedPortfolio$Limits;IJJIILjava/lang/Object;)Lcom/openbank/libs/product/toolkit/RecordedPortfolio$Limits;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaxAccountDays ()J
+	public final fun getMaxAccounts ()I
+	public final fun getMaxPostingsPerAccount ()I
+	public final fun getMaxRangeDays ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/product/toolkit/RecordedPortfolio$Parsed {
+	public fun <init> (Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;)V
+	public final fun component1 ()Lcom/openbank/libs/product/replay/ReplayPortfolio;
+	public final fun component2 ()Lcom/openbank/libs/product/replay/ReplayRange;
+	public final fun copy (Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;)Lcom/openbank/libs/product/toolkit/RecordedPortfolio$Parsed;
+	public static synthetic fun copy$default (Lcom/openbank/libs/product/toolkit/RecordedPortfolio$Parsed;Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;ILjava/lang/Object;)Lcom/openbank/libs/product/toolkit/RecordedPortfolio$Parsed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPortfolio ()Lcom/openbank/libs/product/replay/ReplayPortfolio;
+	public final fun getRange ()Lcom/openbank/libs/product/replay/ReplayRange;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/openbank/libs/reasoning/ReasoningGraph {

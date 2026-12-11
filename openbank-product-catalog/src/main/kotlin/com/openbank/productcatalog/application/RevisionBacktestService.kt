@@ -53,8 +53,26 @@ class RevisionBacktestService(private val catalog: GenericCatalogService, privat
 
     private val diff = ProductBehaviourDiff(ProductInterpreter(FinanceProductArithmetic))
 
-    /** At most [MAX_CONCURRENT] replays at once; a request beyond that is refused, never queued. */
+    /** At most [MAX_CONCURRENT] replays at once per replica; a request beyond that is refused, never queued. */
     private val permits = Semaphore(MAX_CONCURRENT)
+
+    /** The replay itself. A seam for tests that must hold a permit; production never replaces it. */
+    fun interface Engine {
+        fun run(
+            irA: ProductRevisionIr,
+            irB: ProductRevisionIr,
+            input: RecordedPortfolio.Parsed,
+            options: DiffOptions,
+            listener: ReplayListener,
+        ): String
+    }
+
+    internal var engine: Engine = Engine { a, b, input, options, listener ->
+        diff.diff(a, b, input.portfolio, input.range, options, listener).canonicalJson
+    }
+
+    /** Free permits right now; for tests asserting that a failed run gave its permit back. */
+    internal val availablePermits: Int get() = permits.availablePermits
 
     /** Throws [BacktestBusyException] when every permit is in use. */
     suspend fun backtest(command: BacktestCommand): String {
@@ -74,7 +92,7 @@ class RevisionBacktestService(private val catalog: GenericCatalogService, privat
                 val checkpoint = object : ReplayListener {
                     override fun onDayEnd(on: LocalDate) = job.ensureActive()
                 }
-                diff.diff(irA, irB, parsed.portfolio, parsed.range, options, checkpoint).canonicalJson
+                engine.run(irA, irB, parsed, options, checkpoint)
             }
         } finally {
             permits.release()

@@ -184,7 +184,7 @@ publikovanou revizí s nejvyšším číslem, jejíž interval účinnosti zahrn
 ověřený člověk z řad zaměstnanců a strojovou identitu odmítne s 403 sama služba. Nic neukládá, nepodepisuje ani
 nepublikuje. Rozpočet: portfolio do 262 144 znaků, 1 až 1 000 účtů, rozsah do 3 660 dní, účty × dny
 do 200 000, do 1 000 kroků na účet; překročení je 400. Revize bez IR je 409, revize jiné nabídky nebo
-nabídka bez publikované revize 404. Současně běží nejvýše dva zpětné testy, třetí dostane 429 s `Retry-After`. Uložená revize, jejíž IR
+nabídka bez publikované revize 404. Současně běží nejvýše dva zpětné testy na repliku (limit je v procesu, ne v celém clusteru), třetí na téže replice dostane 429 s `Retry-After`. Uložená revize, jejíž IR
 už nejde načíst, je 409. Diff s `valid` = `false` je chyba interpretu a musí se zobrazit
 jako chyba.
 

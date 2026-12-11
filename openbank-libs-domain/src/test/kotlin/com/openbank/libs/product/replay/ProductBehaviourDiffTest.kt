@@ -24,6 +24,9 @@ import com.openbank.libs.product.ir.ProductEvent
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.product.ir.ProductState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -70,6 +73,29 @@ class ProductBehaviourDiffTest {
         ),
         seed = 7L,
     )
+
+    @Test
+    fun `cancelling the job at the first day end stops the replay with no result`() {
+        val days = ArrayList<LocalDate>()
+        val job = Job()
+        // The catalog's cancellation checkpoint: ensureActive() at every day end.
+        val checkpoint = object : ReplayListener {
+            override fun onDayEnd(on: LocalDate) {
+                days += on
+                if (days.size == 1) job.cancel()
+                job.ensureActive()
+            }
+        }
+        val raised = withRate(IrFixtures.savingsJson, "0.0275")
+        var result: BehaviourDiff? = null
+        assertThatThrownBy {
+            result = diff.diff(IrFixtures.savings(), raised, portfolio, year, DiffOptions(), checkpoint)
+        }.isInstanceOf(CancellationException::class.java)
+        assertThat(result).isNull()
+        // Stopped on the first of 366 days of run A; run B never started.
+        assertThat(days).containsExactly(from)
+        assertThat(year.days).isEqualTo(366)
+    }
 
     @Test
     fun `identical revisions produce an empty diff`() {

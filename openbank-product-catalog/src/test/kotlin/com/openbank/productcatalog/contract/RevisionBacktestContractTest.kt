@@ -30,6 +30,9 @@ import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /**
@@ -56,6 +59,9 @@ class RevisionBacktestContractTest {
 
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var backtests: RevisionBacktestService
 
     private val irJson: String = checkNotNull(javaClass.getResourceAsStream("/product-ir/savings-fixed.json"))
         .readBytes().toString(Charsets.UTF_8)
@@ -250,6 +256,52 @@ class RevisionBacktestContractTest {
             statusCode(403)
         }
     }
+
+    @Test
+    fun `a third concurrent backtest is answered 429 with Retry-After while two hold the permits`() {
+        val (offeringId, _) = publishedOffering()
+        val draftId = createRevision(offeringId, raisedJson)
+        val entered = CountDownLatch(RevisionBacktestService.MAX_CONCURRENT)
+        val release = CountDownLatch(1)
+        val original = backtests.engine
+        backtests.engine = RevisionBacktestService.Engine { _, _, _, _, _ ->
+            entered.countDown()
+            check(release.await(60, TimeUnit.SECONDS)) { "test latch never released" }
+            """{"held":true}"""
+        }
+        val pool = Executors.newFixedThreadPool(RevisionBacktestService.MAX_CONCURRENT)
+        try {
+            val held = List(RevisionBacktestService.MAX_CONCURRENT) {
+                pool.submit<Int> { backtestStatus(offeringId, draftId) }
+            }
+            assertThat(entered.await(60, TimeUnit.SECONDS)).isTrue()
+            Given {
+                contentType("application/json")
+                body(backtestBody())
+            } When {
+                post("/api/v2/offerings/$offeringId/revisions/$draftId/backtest")
+            } Then {
+                statusCode(429)
+                header("Retry-After", equalTo("5"))
+                body("error", equalTo("TOO_MANY_REQUESTS"))
+            }
+            release.countDown()
+            assertThat(held.map { it.get(60, TimeUnit.SECONDS) }).containsOnly(200)
+        } finally {
+            release.countDown()
+            backtests.engine = original
+            pool.shutdownNow()
+        }
+        assertThat(backtests.availablePermits).isEqualTo(RevisionBacktestService.MAX_CONCURRENT)
+    }
+
+    /** Status of one backtest call from a worker thread, with the class's human-staff identity. */
+    private fun backtestStatus(offeringId: UUID, draftId: UUID): Int = Given {
+        contentType("application/json")
+        body(backtestBody())
+    } When {
+        post("/api/v2/offerings/$offeringId/revisions/$draftId/backtest")
+    } Extract { statusCode() }
 
     @Test
     fun `another offering's revision is not found and an offering with nothing published has no baseline`() {

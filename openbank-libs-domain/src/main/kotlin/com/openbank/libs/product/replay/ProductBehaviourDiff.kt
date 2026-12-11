@@ -60,7 +60,20 @@ class ProductBehaviourDiff(interpreter: ProductInterpreter) {
         portfolio: ReplayPortfolio,
         clockRange: ReplayRange,
         options: DiffOptions = DiffOptions(),
-        listener: ReplayListener = ReplayListener.NONE,
+    ): BehaviourDiff = diff(revA, revB, portfolio, clockRange, options, ReplayListener.NONE)
+
+    /**
+     * As [diff], observed by [listener] (both runs, A then B). A separate overload rather than a
+     * defaulted parameter, so the original JVM signature and its `diff$default` bridge stay intact
+     * for consumers compiled against the earlier ABI.
+     */
+    fun diff(
+        revA: ProductRevisionIr,
+        revB: ProductRevisionIr,
+        portfolio: ReplayPortfolio,
+        clockRange: ReplayRange,
+        options: DiffOptions,
+        listener: ReplayListener,
     ): BehaviourDiff {
         // Both runs keep the same history, so a difference is the revisions', never the pruning's.
         val history = ProductReplay.historyWindow(revA, revB)
