@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import YAML from 'yaml'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
-import { PassportGrantDetail, PassportGrantList } from '@/components/passport-grants/PassportGrantList'
+import { PassportGrantDetail, PassportGrantList, ProposeGrantDrawer } from '@/components/passport-grants/PassportGrantList'
 import { OPERATIONS, PassportSimulator } from '@/components/passport-grants/PassportSimulator'
 import { PassportReadinessMatrix } from '@/components/passport-grants/PassportReadinessMatrix'
 import { PassportGrantHelp, passportHelpHref } from '@/components/passport-grants/PassportGrantHelp'
 import {
-  PASSPORT_REFUSAL_REASONS, buildReadinessMatrix, cellKey, filterProblems, type PassportAdmissionSimulation,
+  PASSPORT_READINESS_MAX_GRANTS, PASSPORT_REFUSAL_REASONS, buildReadinessMatrix, passportGrantCapabilities, cellKey, filterProblems, type PassportAdmissionSimulation,
   type PassportGrant,
 } from '@/lib/passport-grants'
 
@@ -68,8 +68,34 @@ describe('passport grant vocabulary', () => {
   })
 
   it('offers no approve call: approval waits for step-up (#17931)', () => {
-    const source = readFileSync(resolve(__dirname, '../lib/passport-grants.ts'), 'utf8')
-    expect(source).not.toMatch(/approvePassportGrant/)
+    const files = [
+      '../lib/passport-grants.ts',
+      '../app/product-studio/passport-grants/page.tsx',
+      ...readdirSync(resolve(__dirname, '../components/passport-grants')).map(name => `../components/passport-grants/${name}`),
+    ]
+    expect(files.length).toBeGreaterThan(4)
+    for (const file of files) {
+      const source = readFileSync(resolve(__dirname, file), 'utf8')
+      expect(source, file).not.toMatch(/approvePassportGrant/)
+      expect(source, file).not.toMatch(/\/approve\b/)
+    }
+  })
+
+  it('the approve-call scan detects an approve path literal (known positive)', () => {
+    expect("fetch(`/api/v2/passport-grants/${id}/approve`)").toMatch(/\/approve\b/)
+  })
+
+  it('maps roles to propose and revoke capabilities', () => {
+    expect(passportGrantCapabilities([])).toEqual({ canPropose: false, canRevoke: false })
+    expect(passportGrantCapabilities(['CATALOG_SCOPE_READ'])).toEqual({ canPropose: false, canRevoke: false })
+    expect(passportGrantCapabilities(['CATALOG_SCOPE_AUTHOR'])).toEqual({ canPropose: true, canRevoke: false })
+    expect(passportGrantCapabilities(['CATALOG_SCOPE_PUBLISH'])).toEqual({ canPropose: false, canRevoke: true })
+    expect(passportGrantCapabilities(['ROLE_ADMIN'])).toEqual({ canPropose: true, canRevoke: true })
+  })
+
+  it('the page derives list capabilities from the shared role mapping', () => {
+    const source = readFileSync(resolve(__dirname, '../app/product-studio/passport-grants/page.tsx'), 'utf8')
+    expect(source).toMatch(/<PassportGrantList \{\.\.\.passportGrantCapabilities\(roles\)\} \/>/)
   })
 
   it('validates filters before calling the backend', () => {
@@ -253,6 +279,35 @@ describe('grant detail', () => {
     expect(changed).not.toHaveBeenCalled()
   })
 
+  it('shows the backend validation reason for a 400 revoke refusal', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(json(grant()))
+      .mockResolvedValueOnce(json({ message: 'reason must be at least 10 characters' }, 400)))
+    mount(<PassportGrantDetail grantId={grant().grantId} canRevoke onClose={() => {}} onChanged={() => {}} />)
+    fireEvent.change(await screen.findByLabelText('Revocation reason'), { target: { value: 'Exit' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke grant' }))
+    expect((await screen.findByRole('status')).textContent)
+      .toBe('The revocation was rejected as invalid: reason must be at least 10 characters')
+  })
+
+  it('ignores an older grant response that lands after switching grants', async () => {
+    const FIRST = '018f4a3c-1b2d-7e00-9a11-0000000000d1'
+    const SECOND = '018f4a3c-1b2d-7e00-9a11-0000000000d2'
+    let resolveFirst!: (response: Response) => void
+    const fetcher = vi.fn()
+      .mockReturnValueOnce(new Promise<Response>(r => { resolveFirst = r }))
+      .mockResolvedValueOnce(json(grant({ grantId: SECOND, evidenceRef: 'EV-SECOND' })))
+    vi.stubGlobal('fetch', fetcher)
+    const props = { canRevoke: false, onClose: () => {}, onChanged: () => {} }
+    const view = mount(<PassportGrantDetail grantId={FIRST} {...props} />)
+    view.rerender(<LanguageProvider initialLanguage="en"><PassportGrantDetail grantId={SECOND} {...props} /></LanguageProvider>)
+    expect(await screen.findByText('EV-SECOND')).toBeVisible()
+    resolveFirst(json(grant({ grantId: FIRST, evidenceRef: 'EV-FIRST' })))
+    await new Promise(r => setTimeout(r, 20))
+    expect(screen.queryByText('EV-FIRST')).toBeNull()
+    expect(screen.getByText('EV-SECOND')).toBeVisible()
+  })
+
   it('revokes with a reason through the existing endpoint', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(json(grant()))
@@ -267,6 +322,63 @@ describe('grant detail', () => {
     const [url, init] = fetcher.mock.calls[1]
     expect(String(url)).toContain(`/api/v2/passport-grants/${grant().grantId}/revoke`)
     expect(JSON.parse(init.body)).toEqual({ reason: 'Market exit' })
+  })
+})
+
+describe('propose drawer', () => {
+  const fillProposal = (pad = '') => {
+    const values: Record<string, string> = {
+      'Bank (UUID)': grant().bankId, 'Establishment (UUID)': grant().establishmentId, 'Host country': 'SK',
+      'Offering (UUID)': OFFERING, Channel: 'DIGITAL', 'Customer segment': 'RETAIL',
+      'Pack-set digest (64 hex)': 'a'.repeat(64), 'Evidence reference': 'EV-9',
+    }
+    for (const [label, value] of Object.entries(values)) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: `${pad}${value}${pad}` } })
+    }
+    fireEvent.change(screen.getByLabelText('Effective from'), { target: { value: '2027-01-01T00:00' } })
+    fireEvent.change(screen.getByLabelText('Effective until'), { target: { value: '2028-01-01T00:00' } })
+  }
+
+  it('keeps submit disabled until every value is valid', () => {
+    mount(<ProposeGrantDrawer onClose={() => {}} onProposed={() => {}} />)
+    const submit = screen.getByRole('button', { name: 'Submit proposal' })
+    expect(submit).toBeDisabled()
+    fillProposal()
+    expect(submit).toBeEnabled()
+    fireEvent.change(screen.getByLabelText('Host country'), { target: { value: 'sk1' } })
+    expect(submit).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Host country'), { target: { value: 'SK' } })
+    fireEvent.change(screen.getByLabelText('Effective until'), { target: { value: '2026-01-01T00:00' } })
+    expect(submit).toBeDisabled()
+  })
+
+  it('sends trimmed values and reports the new grant id', async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({ grantId: grant().grantId }, 201))
+    vi.stubGlobal('fetch', fetcher)
+    const proposed = vi.fn()
+    mount(<ProposeGrantDrawer onClose={() => {}} onProposed={proposed} />)
+    fillProposal('  ')
+    fireEvent.click(screen.getByRole('button', { name: 'Submit proposal' }))
+    await waitFor(() => expect(proposed).toHaveBeenCalledWith(grant().grantId))
+    const body = JSON.parse(fetcher.mock.calls[0][1].body)
+    expect(body).toMatchObject({
+      bankId: grant().bankId, establishmentId: grant().establishmentId, hostCountry: 'SK', offeringId: OFFERING,
+      channel: 'DIGITAL', customerSegment: 'RETAIL', packSetDigest: 'a'.repeat(64), evidenceRef: 'EV-9', mode: 'FOS',
+    })
+  })
+
+  it.each([
+    [401, 'Proposing needs the catalogue author role.'],
+    [403, 'Proposing needs the catalogue author role.'],
+    [400, 'The proposal was rejected as invalid: effectiveUntil must be after effectiveFrom'],
+  ])('explains a %i propose refusal', async (status, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ message: 'effectiveUntil must be after effectiveFrom' }, status)))
+    const proposed = vi.fn()
+    mount(<ProposeGrantDrawer onClose={() => {}} onProposed={proposed} />)
+    fillProposal()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit proposal' }))
+    expect((await screen.findByRole('status')).textContent).toBe(message)
+    expect(proposed).not.toHaveBeenCalled()
   })
 })
 
@@ -314,6 +426,27 @@ describe('admission simulator', () => {
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).not.toHaveProperty('partyId')
   })
 
+  it('sends trimmed values', async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({
+      wouldAdmit: false, decision: 'REFUSE', matchingGrantIds: [], reasonCode: 'NO_MATCHING_GRANT',
+      reasonMessage: null, evaluationTime: '2026-12-02T10:00:00Z', candidates: [],
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    mount(<PassportSimulator />)
+    fireEvent.change(screen.getByLabelText('Bank (UUID)'), { target: { value: ` ${grant().bankId} ` } })
+    fireEvent.change(screen.getByLabelText('Establishment (UUID)'), { target: { value: ` ${grant().establishmentId} ` } })
+    fireEvent.change(screen.getByLabelText('Host country'), { target: { value: ' SK ' } })
+    fireEvent.change(screen.getByLabelText('Revision (UUID)'), { target: { value: ` ${OFFERING_B} ` } })
+    fireEvent.change(screen.getByLabelText('Channel'), { target: { value: ' DIGITAL ' } })
+    fireEvent.change(screen.getByLabelText('Customer segment'), { target: { value: ' RETAIL ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate' }))
+    await screen.findByTestId('simulation-result')
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
+      bankId: grant().bankId, establishmentId: grant().establishmentId, hostCountry: 'SK', revisionId: OFFERING_B,
+      channel: 'DIGITAL', customerSegment: 'RETAIL',
+    })
+  })
+
   it('renders the conditional admit decision', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({
       wouldAdmit: true, decision: 'ADMIT_IF_SUBJECT_EVIDENCE', matchingGrantIds: [grant().grantId], reasonCode: null,
@@ -355,6 +488,17 @@ describe('readiness matrix (slice A)', () => {
     expect(fetcher.mock.calls.every(([url]) => String(url).includes('/api/v2/passport-grants?'))).toBe(true)
     expect(document.querySelector(`[data-cell="${cellKey(OFFERING, 'SK', 'FOS')}"]`)?.textContent).toMatch('ACTIVE')
     expect(document.querySelector(`[data-cell="${cellKey(OFFERING, 'AT', 'FOS')}"]`)?.textContent).toMatch('RETIRED')
+  })
+})
+
+describe('readiness matrix truncation', () => {
+  it('names the cap and says the matrix may be incomplete', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(json({ items: [grant()], nextCursor: 'more' }))))
+    mount(<PassportReadinessMatrix now={NOW} />)
+    await screen.findByText('SK · FOS')
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain(`Only the first ${PASSPORT_READINESS_MAX_GRANTS} grants are shown`)
+    expect(status.textContent).toContain('The matrix may be incomplete.')
   })
 })
 
