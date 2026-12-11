@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.39.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.38.0...admin-ui-v4.39.0) (2026-12-11)
+
+
+### Features
+
+* **aml,fraud:** verify optional ML-DSA-87 half of the shadow epoch signature ([#18560](https://github.com/JiRaska/open-bank-oss/issues/18560)) ([383ea2f](https://github.com/JiRaska/open-bank-oss/commit/383ea2f95c94fd7293049a0e4a16ee36095fffd8))
+
 ## [4.38.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.37.1...admin-ui-v4.38.0) (2026-12-10)
 
 

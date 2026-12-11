@@ -47,7 +47,6 @@ BASELINE_UNCOVERED: set[str] = {
     "openbank-security-scanner",
     "openbank-sepa-payment",
     "openbank-standing-order-service",
-    "openbank-transaction-service",
     "openbank-treasury-service",
 }
 

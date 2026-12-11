@@ -137,3 +137,12 @@ Monitoring po zaúčtování zaznamenává zaúčtované pohyby a počítá je p
 ## Měny v monitoringu (#16748)
 
 Zaúčtované pohyby, pásma částek a čítací příznaky přijímají jen platný kód ISO 4217 velkými písmeny (`CurrencyCode.isCanonical`). Definice v neexistující nebo stažené měně je odmítnuta při sestavení; událost ledgeru s takovou měnou jde odmítnutou cestou do DLQ.
+
+## Důkazy epoch SHADOW count-packů
+
+Uložená obálka může nést také volitelnou podpisovou polovinu ML-DSA-87 nad stejným
+podepisovaným vstupem jako podpis Ed25519 (ADR-0403 D3 krok 1). Je uložena v `envelope_json`,
+takže schéma se nemění. Obálka bez této poloviny si zachovává původní otisk beze změny.
+Je-li polovina přítomna, čtenář ji ověří důvěryhodným klíčem ML-DSA-87 a selhává uzavřeně:
+duální obálka bez důvěryhodného klíče nebo s neplatnou polovinou je odmítnuta, ne připnuta.
+Zatím žádný vydavatel druhou polovinu nepodepisuje.
