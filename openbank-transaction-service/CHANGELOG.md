@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.0](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.4.2...transaction-service-v2.5.0) (2026-12-10)
+
+
+### Features
+
+* **transaction:** adopt claim-fenced outbox v2 ([#15663](https://github.com/JiRaska/open-bank-oss/issues/15663)) ([12df13d](https://github.com/JiRaska/open-bank-oss/commit/12df13d164542ae4672d97315f110d514cbf2c72))
+
 ## [2.4.2](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.4.1...transaction-service-v2.4.2) (2026-12-10)
 
 

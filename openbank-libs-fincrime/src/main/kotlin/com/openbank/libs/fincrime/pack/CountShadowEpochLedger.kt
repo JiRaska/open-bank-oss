@@ -12,6 +12,31 @@ import java.util.Base64
 
 /** A serializable, content-addressed publisher envelope. */
 data class SignedCountShadowEpoch(val epoch: CountShadowEpoch, val signature: String) {
+    /** Optional ML-DSA-87 half over the same signing input (ADR-0403 D2); absent on legacy envelopes. */
+    var mlDsaSignature: String? = null
+        private set
+
+    constructor(epoch: CountShadowEpoch, signature: String, mlDsaSignature: String?) : this(epoch, signature) {
+        if (mlDsaSignature != null) {
+            require(mlDsaSignature.length == ML_DSA_BASE64_LENGTH && PQ_SIGNATURE.matches(mlDsaSignature)) {
+                "invalid encoded shadow publisher ML-DSA signature"
+            }
+            require(Base64.getEncoder().encodeToString(Base64.getDecoder().decode(mlDsaSignature)) == mlDsaSignature) {
+                "shadow publisher ML-DSA signature must use canonical base64"
+            }
+        }
+        this.mlDsaSignature = mlDsaSignature
+    }
+
+    operator fun component3(): String? = mlDsaSignature
+
+    /** Keeps the original two-argument data-class copy ABI while allowing a dual-envelope copy. */
+    fun copy(
+        epoch: CountShadowEpoch = this.epoch,
+        signature: String = this.signature,
+        mlDsaSignature: String? = this.mlDsaSignature,
+    ): SignedCountShadowEpoch = SignedCountShadowEpoch(epoch, signature, mlDsaSignature)
+
     init {
         require(signature.length == ED25519_BASE64_LENGTH && SIGNATURE.matches(signature)) {
             "invalid encoded shadow publisher signature"
@@ -21,21 +46,39 @@ data class SignedCountShadowEpoch(val epoch: CountShadowEpoch, val signature: St
         }
     }
 
+    override fun equals(other: Any?): Boolean = other is SignedCountShadowEpoch &&
+        epoch == other.epoch &&
+        signature == other.signature &&
+        mlDsaSignature == other.mlDsaSignature
+
+    override fun hashCode(): Int = 31 * (31 * epoch.hashCode() + signature.hashCode()) + mlDsaSignature.hashCode()
+
+    override fun toString(): String =
+        "SignedCountShadowEpoch(epoch=$epoch, signature=$signature, mlDsaSignature=$mlDsaSignature)"
+
     fun signatureBytes(): ByteArray = Base64.getDecoder().decode(signature)
 
+    fun mlDsaSignatureBytes(): ByteArray? = mlDsaSignature?.let { Base64.getDecoder().decode(it) }
+
+    // A legacy envelope keeps its exact v1 digest; the ML-DSA half joins the digest only when present.
     val digest: String get() = AuditChain.sha256Hex(
         CanonicalJson.write(
-            mapOf(
-                "kind" to "openbank.fincrime.signed-count-shadow-epoch.v1",
-                "epoch" to Base64.getEncoder().encodeToString(epoch.signingInput()),
-                "signature" to signature,
-            ),
+            buildMap {
+                put("kind", "openbank.fincrime.signed-count-shadow-epoch.v1")
+                put("epoch", Base64.getEncoder().encodeToString(epoch.signingInput()))
+                put("signature", signature)
+                if (mlDsaSignature != null) put("mlDsaSignature", mlDsaSignature)
+            },
         ),
     )
 
     private companion object {
         const val ED25519_BASE64_LENGTH = 88
         val SIGNATURE = Regex("[A-Za-z0-9+/]{86}==")
+
+        // ML-DSA-87 signatures are 4627 bytes: 1542 full base64 groups plus a final byte padded with '=='.
+        const val ML_DSA_BASE64_LENGTH = 6172
+        val PQ_SIGNATURE = Regex("[A-Za-z0-9+/]{6169}[AQgw]==")
     }
 }
 
@@ -72,9 +115,28 @@ interface CountShadowEpochStore {
     suspend fun append(record: RecordedCountShadowEpoch): CountShadowAppendOutcome
 }
 
-/** Source artifacts and current independent approvals are resolved outside the publisher. */
+/**
+ * Source artifacts and current independent approvals are resolved outside the publisher.
+ *
+ * ML-DSA rollout (ADR-0403 D3), in this order:
+ * 1. Release and deploy this verifier to EVERY replica before any publisher dual-signs. An empty
+ *    [mlDsaKeys] fails CLOSED on dual envelopes, so deployment alone is not sufficient.
+ * 2. Provision the matching ML-DSA-87 trust on every replica and verify a dual test envelope there.
+ *    Only then may a publisher emit dual rows.
+ * 3. Start dual publication under a FRESH signer keyId (or an equivalently explicit versioned cutover),
+ *    never under a keyId that has classical-only history. Set [requiresMlDsa] true ONLY for that fresh
+ *    keyId/version. Historical classical-only keyIds stay readable throughout their retention period.
+ * 4. Every pin re-verifies. Keep retired classical and ML-DSA keys in their trust maps for as long as
+ *    the corresponding historical rows must remain readable; removing either key makes those rows fail.
+ */
 interface CountShadowTrust {
     fun keys(): Map<String, PublicKey>
+
+    /** Trusted ML-DSA-87 publisher keys by signer key id (ADR-0403). Empty until a deployment supplies them. */
+    fun mlDsaKeys(): Map<String, PublicKey> = emptyMap()
+
+    /** When true for [keyId], an envelope without an ML-DSA half is rejected (D3 step 3). */
+    fun requiresMlDsa(keyId: String): Boolean = false
 
     suspend fun compiledPack(domain: PackDomain, reference: PackRef): CompiledCountPack?
 
@@ -137,10 +199,17 @@ class CountShadowEpochLedger(private val store: CountShadowEpochStore, private v
         val replay = requireNotNull(trust.approvedReplay(epoch, domain)) {
             "the exact shadow proposal approval is unavailable"
         }
-        return PinnedCountShadowEpoch.verify(epoch, signed.signatureBytes(), pack, replay, trust.keys(), at) {
-                approved,
-                approvedDomain,
-            ->
+        return PinnedCountShadowEpoch.verify(
+            epoch = epoch,
+            signature = signed.signatureBytes(),
+            pack = pack,
+            replay = replay,
+            trustedKeys = trust.keys(),
+            at = at,
+            mlDsaSignature = signed.mlDsaSignatureBytes(),
+            trustedMlDsaKeys = trust.mlDsaKeys(),
+            mlDsaRequired = trust.requiresMlDsa(epoch.signerKeyId),
+        ) { approved, approvedDomain ->
             approved == epoch && approvedDomain == domain
         }
     }
