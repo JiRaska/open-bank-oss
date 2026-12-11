@@ -41,6 +41,10 @@ verification needs no broker credentials. The replay checks HTTP and JSON compat
 test identities and configured test authorization settings. It does not establish production
 OIDC, ownership, or OPA enforcement.
 
+## Test evidence
+
+The advisory `pitest` lane mutates the domain model and runs the domain-model and application-use-case unit suites. `ClearingTraceContractIT` separately verifies trace propagation through real Quarkus HTTP and Testcontainers infrastructure. The 2 GiB forked-test heap prevents repeated Quarkus boots from exhausting the default heap.
+
 ## Build-time wiring
 
 - **Four-eyes approval store.** `openbank.approval.store: redis` in `application.yaml` makes libs-runtime's `RedisApprovalStoreProducer` supply the Redis-backed `ApprovalStore`. It is read at build time; removing it removes the bean, and the service then fails `quarkusBuild` instead of silently running without four-eyes. The deployed Redis host comes from `QUARKUS_REDIS_HOSTS` on the workload, never the `localhost` default.
