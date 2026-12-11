@@ -5,6 +5,7 @@
 #             openbank.notification.requests (notification-requests-out)
 #             openbank.dlq.account.party-events-in       (SmallRye DLQ for party-events-in)
 #             openbank.dlq.account.delegation-events-in  (SmallRye DLQ for delegation-events-in)
+#             openbank.dlq.account.restriction-snapshots-in (SmallRye DLQ for restriction snapshots)
 #             dead-letter-topic-party-events-in / dead-letter-topic-delegation-events-in
 #               — the pre-#5752 implicit names, RETAINED (see the ACLs below)
 #   Consumes: openbank.party.events (group: openbank-account-service, ADR-0267 §1 party lifecycle)
@@ -33,6 +34,18 @@ spec:
       - resource:
           type: topic
           name: openbank.notification.requests
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.restriction.snapshots
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.dlq.account.restriction-snapshots-in
           patternType: literal
         operations: [Write, Describe]
         host: "*"

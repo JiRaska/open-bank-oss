@@ -78,6 +78,12 @@ class AccountTest {
     }
 
     @Test
+    fun `restriction standing has no freeze origin`() {
+        assertThat(StandingReason.valueOf("ACCOUNT_RESTRICTED")).isEqualTo(StandingReason.ACCOUNT_RESTRICTED)
+        assertThat(FreezeOrigin.entries.map(Enum<*>::name)).doesNotContain("LEGAL")
+    }
+
+    @Test
     fun `a freeze records who placed it and an unfreeze clears it`() {
         val byOperator = account().freeze()
         val byParty = account().freeze(FreezeOrigin.PARTY_STANDING)
