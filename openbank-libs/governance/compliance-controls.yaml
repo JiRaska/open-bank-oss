@@ -779,6 +779,17 @@ controls:
     evidence_refs:
       - { kind: adr, ref: "0395" }
       - { kind: gate, ref: "legal-process-contracts" }
+  # ADR-0396 insolvency: the bank's own creditor-side work (claim filing, set-off limits).
+  - id: insolvency-creditor-claims
+    title: "Insolvency: creditor-side claim filing and set-off limits"
+    category: "Legal process"
+    frameworks: [CNB]
+    references: ["IZ §136, §140, §173"]
+    evidence: "Design contract only: insolvency pack requirements validated by the legal-process-contracts gate; no runtime enforcement exists."
+    status: planned
+    evidence_refs:
+      - { kind: adr, ref: "0396" }
+      - { kind: gate, ref: "legal-process-contracts" }
   - id: protected-funds
     title: "Protected funds: one-off unseizable amount and protected account"
     category: "Legal process"

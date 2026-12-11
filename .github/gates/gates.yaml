@@ -7964,11 +7964,11 @@ gates:
     run: |
       python3 .github/scripts/check-delegation-exposure-sealed.py
   - id: legal-process-contracts
-    name: "legal-process design contracts preserve CZ/SK/DE requirements without claiming activation (ADR-0395)"
+    name: "legal-process and insolvency design contracts preserve CZ/SK/DE requirements without claiming activation (ADR-0395, ADR-0396)"
     group: registry
     mode: enforced
     budget_seconds: 30
-    min_subjects: 78
+    min_subjects: 114
     rationale: "Country pack presence must not masquerade as working legal enforcement. Checks strict source/requirement contracts and rejects readiness claims while execution and legal-approval verification are unimplemented. It does not prove operational compliance."
     review_after: "2027-02-15"
     selftest: python3 .github/scripts/check-legal-process-contracts.py --self-test
@@ -7980,6 +7980,10 @@ gates:
       - "openbank-libs/governance/legal-process/SK.json"
       - "openbank-libs/governance/legal-process/DE.json"
       - "openbank-libs/governance/legal-process/manifest.json"
+      - "openbank-libs/governance/insolvency/CZ.json"
+      - "openbank-libs/governance/insolvency/SK.json"
+      - "openbank-libs/governance/insolvency/DE.json"
+      - "openbank-libs/governance/insolvency/manifest.json"
       - "openbank-libs/governance/schemas/jurisdiction-pack-v1.schema.json"
       - "openbank-libs/governance/regulatory-obligations.yaml"
       - "openbank-libs/governance/compliance-controls.yaml"
