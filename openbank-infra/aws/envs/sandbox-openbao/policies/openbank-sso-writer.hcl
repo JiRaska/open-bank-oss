@@ -48,3 +48,8 @@ path "openbank/data/mcp-synthetic/runner" {
 path "openbank/data/developer-memory" {
   capabilities = ["create", "update", "read", "patch"]
 }
+
+# LiteLLM provider keys: patch a single field, never rewrite the whole entry.
+path "openbank/data/litellm" {
+  capabilities = ["read", "patch"]
+}
