@@ -344,6 +344,7 @@ spec:
       annotations:
         openbank.tech/policy-checksum: 67dead0ef414a21a
         openbank.tech/worker-image-digest: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
+        openbank.tech/worker-recovery-token: '2026-12-10T16:45:23Z'
     spec:
       securityContext:
         runAsNonRoot: true
