@@ -103,8 +103,9 @@ object ProductAuthoringTools {
                         "materialityThreshold? (decimal string, default 1.00), seed? (integer), " +
                         "accounts:[{id, initialState:{currency, balance, openedOn, ...}, " +
                         "postings:[{on (ISO date), kind, direction (CREDIT|DEBIT), amount}]}]}. " +
-                        "Unknown members are rejected. Limits: range <= 3660 days, <= 10000 accounts, " +
-                        "accounts x days <= 1000000, <= 1000 postings per account and 100000 in total; " +
+                        "Unknown members are rejected; postings must fall inside range. Limits: " +
+                        "document <= 262144 chars, range <= 3660 days, " +
+                        "accounts x days <= 200000, <= 1000 postings per account; " +
                         "decimals scale 0..12, <= 18 integer digits, amounts non-negative.",
                 ),
             ),
@@ -115,9 +116,10 @@ object ProductAuthoringTools {
     /**
      * `obp diff --behavioural` over MCP (ADR-0352 §11.1, §12): [BehaviouralDiffInput] + the canonical
      * `ProductBehaviourDiff`, its JSON returned unchanged. A malformed portfolio answers with the
-     * `{ok:false, inputError}` line obp prints (exit 65); a diff that is not `valid` is an error, never a result.
+     * `{ok:false, inputError}` line obp prints (exit 65); a diff that is not `valid` is an error, never a
+     * result. [engine] is the test seam that forces an invalid diff.
      */
-    fun diff(args: JsonNode): Outcome {
+    fun diff(args: JsonNode, engine: BehaviouralDiffInput.Engine? = null): Outcome {
         val revA = try {
             ProductIrParser.parse(required(args, "irA"))
         } catch (e: ProductIrValidationException) {
@@ -128,12 +130,12 @@ object ProductAuthoringTools {
         } catch (e: ProductIrValidationException) {
             return failed(ProductToolkit.problems(e))
         }
-        val diff = try {
-            BehaviouralDiffInput.diff(revA, revB, required(args, "portfolio"), FinanceProductArithmetic)
+        val rendered = try {
+            BehaviouralDiffInput.run(revA, revB, required(args, "portfolio"), FinanceProductArithmetic, engine)
         } catch (e: ProductInputException) {
             return failed(mapOf("ok" to false, "inputError" to e.message))
         }
-        return if (diff.valid) Outcome(diff.canonicalJson, true) else failed(BehaviouralDiffInput.invalidReport(diff))
+        return Outcome(rendered.text, rendered.ok)
     }
 
     fun explain(args: JsonNode): Outcome = outcome {

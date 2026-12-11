@@ -178,6 +178,12 @@ class ObpCliTest {
         )
         assertThat(badCode).isEqualTo(Obp.EXIT_INPUT)
         assertThat(badErr).contains("\"inputError\":\"portfolio: unknown member(s)")
+        // Over the MCP document bound: refused before the file is read whole.
+        val huge = dir.resolve("huge.json").also { Files.writeString(it, " ".repeat(262_145)) }
+        val (hugeCode, _, hugeErr) =
+            run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", huge.toString())
+        assertThat(hugeCode).isEqualTo(Obp.EXIT_INPUT)
+        assertThat(hugeErr).contains("over the 262144 limit")
 
         assertThat(run("diff", a.toString(), b.toString()).first).isEqualTo(Obp.EXIT_USAGE)
         assertThat(run("diff", a.toString(), "--behavioural", "--portfolio", portfolio).first).isEqualTo(Obp.EXIT_USAGE)

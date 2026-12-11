@@ -176,7 +176,7 @@ Rows list only buckets whose two sides differ, so identical revisions give empty
 Both authoring surfaces take the same JSON document and parse it with
 `BehaviouralDiffInput.parse` (`com.openbank.libs.product.toolkit`) into exactly the arguments of
 `ProductBehaviourDiff.diff`. They then print the diff's `canonicalJson` unchanged, so the CLI's
-stdout and the MCP text are the same bytes (gate `product-ir-authoring-parity`):
+stdout is the MCP text followed by exactly one newline (gate `product-ir-authoring-parity`):
 
 ```json
 {
@@ -196,8 +196,8 @@ stdout and the MCP text are the same bytes (gate `product-ir-authoring-parity`):
 | `range.from`, `range.to`, `range.zone` | `ReplayRange` | required; ISO dates, both inclusive; a zone id |
 | `materialityThreshold` | `DiffOptions` | optional decimal string, default `1.00`, not negative |
 | `seed` | `ReplayPortfolio.seed` | optional integer (or integer string) |
-| `accounts[].id`, `initialState`, `postings` | `ReplayAccount` | required; ids unique; `initialState` is the golden scenario's state grammar |
-| `postings[].on`, `kind`, `direction`, `amount` | `ReplayPosting` | required; ISO date, `EventKind`, `CREDIT`/`DEBIT`, decimal; in date order |
+| `accounts[].id`, `initialState`, `postings` | `ReplayAccount` | required; ids unique; `initialState` is the golden scenario's state grammar, closed (unknown members rejected, nested ones too), with `currency` and `balance` required |
+| `postings[].on`, `kind`, `direction`, `amount` | `ReplayPosting` | required; ISO date inside `range` (the replay would silently skip one outside it), `EventKind`, `CREDIT`/`DEBIT`, decimal; in date order |
 
 The parser is strict and total: an unknown member, a missing or mistyped field, or a value a
 `ReplayModel` invariant rejects is a `ProductInputException` naming the field's path
@@ -213,9 +213,9 @@ the field and the limit:
 | Limit | Value |
 |---|---|
 | `MAX_RANGE_DAYS` | 3 660 days in `range` |
-| `MAX_ACCOUNTS` | 10 000 accounts |
-| `MAX_ACCOUNT_DAYS` | 1 000 000 for accounts × range days (replay cost is linear in this product) |
-| `MAX_POSTINGS_PER_ACCOUNT`, `MAX_POSTINGS` | 1 000 per account, 100 000 in total |
+| `MAX_ACCOUNT_DAYS` | 200 000 for accounts × range days. Replay cost is about linear in this product. Measured on 2026-12-11 on a developer laptop, a savings-revision diff took about 1.1 to 1.4 s at 200 000 account-days and 6.5 s at 1 000 000 |
+| `MAX_POSTINGS_PER_ACCOUNT` | 1 000 per account. The document bound below caps the account count and the posting total |
+| `MAX_DOCUMENT_CHARS` | 262 144 characters, the MCP argument bound. obp checks the file size before reading it |
 | decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
 
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible

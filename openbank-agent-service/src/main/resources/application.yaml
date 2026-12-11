@@ -393,7 +393,7 @@ agent:
           - query.payments.readonly
           - query.disputes.readonly
           - query.observability.readonly
-      # Runtime projection of the product-author charter (ADR-0352 §12): exactly its five product
+      # Runtime projection of the product-author charter (ADR-0352 §12): exactly its six product
       # tools. There is no publish/sign/approve tool registered at all, so none can be granted here.
       - agent-id: product-author
         model: llama-3.3-70b-versatile

@@ -5,7 +5,9 @@
 package com.openbank.libs.product.toolkit
 
 import com.openbank.libs.product.ir.IrFixtures
+import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.replay.DiffOptions
+import com.openbank.libs.product.replay.ProductBehaviourDiff
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -50,7 +52,23 @@ class BehaviouralDiffInputTest {
             good.replace("\"2.50\"", "\"-1\"") to "portfolio.materialityThreshold",
             good.replace("\"seed\": 7", "\"seed\": 7.5") to "portfolio.seed",
             good.replace("\"id\": \"a\"", "\"id\": \"\"") to "portfolio.accounts[0].id",
-            good.replace("\"currency\": \"EUR\", ", "") to "portfolio.accounts[0].initialState",
+            good.replace("\"currency\": \"EUR\", ", "") to "portfolio.accounts[0].initialState.currency",
+            good.replace(
+                "\"currency\": \"EUR\"",
+                "\"currency\": \"\"",
+            ) to "portfolio.accounts[0].initialState.currency",
+            good.replace("\"balance\": \"500.00\"", "\"balanc\": \"500.00\"") to
+                "portfolio.accounts[0].initialState: unknown member(s) [balanc]",
+            good.replace("\"balance\": \"500.00\", ", "") to "portfolio.accounts[0].initialState.balance is required",
+            good.replace(
+                "\"openedOn\": \"2026-01-01\"}",
+                "\"openedOn\": \"2026-01-01\", \"events\": [{\"knd\": 1}]}",
+            ) to
+                "portfolio.accounts[0].initialState.events[0]: unknown member(s) [knd]",
+            good.replace("\"on\": \"2026-01-15\"", "\"on\": \"2026-04-01\"") to
+                "portfolio.accounts[0].postings[0].on: 2026-04-01 is outside the range 2026-01-01..2026-03-31",
+            good.replace("\"on\": \"2026-01-15\"", "\"on\": \"2025-12-31\"") to "is outside the range",
+            good.replace("\"100.00\"", "1e99999999999") to "portfolio is not valid JSON",
             good.replace("\"DEPOSIT\"", "\"GIFT\"") to "portfolio.accounts[0].postings[0].kind",
             good.replace("\"CREDIT\"", "\"UP\"") to "portfolio.accounts[0].postings[0].direction",
             good.replace("\"100.00\"", "\"lots\"") to "portfolio.accounts[0].postings[0].amount",
@@ -97,14 +115,14 @@ class BehaviouralDiffInputTest {
         fun doc(accounts: Int, to: String = "2026-12-31") =
             "{\"range\": {\"from\": \"2026-01-01\", \"to\": \"$to\", \"zone\": \"UTC\"}, \"accounts\": [" +
                 (0 until accounts).joinToString(",") { account.format(it) } + "]}"
-        // 3 000 accounts x 365 days = 1 095 000 account-days.
-        assertThatThrownBy { BehaviouralDiffInput.parse(doc(3_000)) }
+        // 600 accounts x 365 days = 219 000 account-days; 500 x 365 = 182 500 is inside the budget.
+        assertThatThrownBy { BehaviouralDiffInput.parse(doc(600)) }
             .isInstanceOf(ProductInputException::class.java).hasMessageContaining("MAX_ACCOUNT_DAYS")
-        assertThat(BehaviouralDiffInput.parse(doc(2_000)).portfolio.accounts).hasSize(2_000)
+        assertThat(BehaviouralDiffInput.parse(doc(500)).portfolio.accounts).hasSize(500)
+        assertThatThrownBy { BehaviouralDiffInput.parse(" ".repeat(BehaviouralDiffInput.MAX_DOCUMENT_CHARS + 1)) }
+            .isInstanceOf(ProductInputException::class.java).hasMessageContaining("MAX_DOCUMENT_CHARS")
         assertThatThrownBy { BehaviouralDiffInput.parse(doc(1, to = "2036-12-31")) }
             .isInstanceOf(ProductInputException::class.java).hasMessageContaining("MAX_RANGE_DAYS")
-        assertThatThrownBy { BehaviouralDiffInput.parse(doc(10_001, to = "2026-01-01")) }
-            .isInstanceOf(ProductInputException::class.java).hasMessageContaining("MAX_ACCOUNTS")
         val posting = "{\"on\": \"2026-01-02\", \"kind\": \"DEPOSIT\", \"direction\": \"CREDIT\", \"amount\": \"1\"}"
         val many = good.replace(
             "\"postings\": [{\"on\": \"2026-01-15\", \"kind\": \"DEPOSIT\", \"direction\": \"CREDIT\", \"amount\": \"100.00\"}]",
@@ -118,9 +136,25 @@ class BehaviouralDiffInputTest {
     @Test
     fun `the diff is the canonical ProductBehaviourDiff and identical revisions are identical`() {
         val rev = IrFixtures.savings()
-        val diff = BehaviouralDiffInput.diff(rev, rev, good, IrFixtures.StubArithmetic)
-        assertThat(diff.valid).isTrue()
-        assertThat(diff.identical).isTrue()
-        assertThat(diff.canonicalJson).startsWith("{").contains("\"schema\":\"openbank.product-behaviour-diff.v1\"")
+        val rendered = BehaviouralDiffInput.run(rev, rev, good, IrFixtures.StubArithmetic)
+        val canonical = ProductBehaviourDiff(ProductInterpreter(IrFixtures.StubArithmetic)).let { d ->
+            val p = BehaviouralDiffInput.parse(good)
+            d.diff(rev, rev, p.portfolio, p.range, p.options).canonicalJson
+        }
+        assertThat(rendered.ok).isTrue()
+        assertThat(rendered.text).isEqualTo(canonical).contains("\"identical\":true", "\"valid\":true")
+    }
+
+    @Test
+    fun `a diff that is not valid renders as an error, never as a result`() {
+        val rev = IrFixtures.savings()
+        val unconserved = BehaviouralDiffInput.Engine { a, b, i ->
+            ProductBehaviourDiff(ProductInterpreter(IrFixtures.StubArithmetic))
+                .diff(a, b, i.portfolio, i.range, i.options).tree + ("valid" to false)
+        }
+        val rendered = BehaviouralDiffInput.run(rev, rev, good, IrFixtures.StubArithmetic, unconserved)
+        assertThat(rendered.ok).isFalse()
+        assertThat(rendered.text).startsWith("{\"conservation\":").contains("\"ok\":false", "not valid")
+            .doesNotContain("\"schema\"")
     }
 }

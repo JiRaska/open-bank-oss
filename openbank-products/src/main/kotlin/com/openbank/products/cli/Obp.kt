@@ -85,11 +85,27 @@ object Obp {
         exitProcess(run(args.toList(), System.out, System.err))
     }
 
-    /** Runs one invocation; the testable entry point. */
+    /**
+     * Runs one invocation; the testable entry point. [diffEngine] replaces the canonical behavioural
+     * diff for `diff --behavioural` only — the seam a test uses to force an invalid diff.
+     */
     @Suppress("ReturnCount")
-    fun run(args: List<String>, out: Appendable, err: Appendable): Int {
+    fun run(
+        args: List<String>,
+        out: Appendable,
+        err: Appendable,
+        diffEngine: BehaviouralDiffInput.Engine? = null,
+    ): Int {
         if (args.isEmpty()) return usage(err)
-        return runCatching { dispatch(args[0], args.drop(1), out, err) }.getOrElse { failure(it, err) }
+        return runCatching {
+            if (args[0] ==
+                "diff"
+            ) {
+                diff(args.drop(1), out, err, diffEngine)
+            } else {
+                dispatch(args[0], args.drop(1), out, err)
+            }
+        }.getOrElse { failure(it, err) }
     }
 
     /**
@@ -122,7 +138,6 @@ object Obp {
         "lint" -> lint(rest, out)
         "compile" -> compile(rest, out, err)
         "test" -> test(out)
-        "diff" -> diff(rest, out, err)
         "explain" -> explain(rest, out, err)
         "simulate" -> simulate(rest, out)
         "sign" -> sign(rest, out, err)
@@ -261,7 +276,7 @@ object Obp {
 
     // --- diff --behavioural --------------------------------------------------------------------
 
-    private fun diff(args: List<String>, out: Appendable, err: Appendable): Int {
+    private fun diff(args: List<String>, out: Appendable, err: Appendable, engine: BehaviouralDiffInput.Engine?): Int {
         val files = args.filterIndexed { i, a -> !a.startsWith("--") && args.getOrNull(i - 1) != "--portfolio" }
         val portfolio = option(args, "--portfolio")
         val problem = when {
@@ -273,19 +288,22 @@ object Obp {
         if (problem != null) usageError(problem)
         val a = loadRevision(files[0])
         val b = loadRevision(files[1])
-        val diff = BehaviouralDiffInput.diff(
-            a,
-            b,
-            readInput(Path.of(portfolio!!), "portfolio"),
-            FinanceProductArithmetic,
-        )
-        // An unconserved replay is an interpreter defect: report it as a failure, never as a diff.
-        if (!diff.valid) {
-            emit(err, BehaviouralDiffInput.invalidReport(diff))
+        val path = Path.of(portfolio!!)
+        // The MCP argument bound, checked before reading so an oversized file is never loaded whole.
+        val size = runCatching { Files.size(path) }.getOrDefault(0L)
+        if (size > BehaviouralDiffInput.MAX_DOCUMENT_CHARS) {
+            throw CliInputException(
+                "portfolio '$path' is $size bytes, over the ${BehaviouralDiffInput.MAX_DOCUMENT_CHARS} limit",
+            )
+        }
+        val rendered = BehaviouralDiffInput.run(a, b, readInput(path, "portfolio"), FinanceProductArithmetic, engine)
+        // An unconserved replay is an interpreter defect: a failure on stderr, never a diff on stdout.
+        if (!rendered.ok) {
+            err.appendLine(rendered.text)
             return EXIT_FAILURE
         }
-        out.appendLine(diff.canonicalJson)
-        if (!diff.identical) err.appendLine("obp diff: ${diff.tree["changedAccounts"]} account(s) behave differently")
+        out.appendLine(rendered.text)
+        if (!rendered.text.contains("\"identical\":true")) err.appendLine("obp diff: the revisions behave differently")
         return EXIT_OK
     }
 

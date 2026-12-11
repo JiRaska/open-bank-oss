@@ -9,6 +9,10 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
+import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.product.ir.ProductInterpreter
+import com.openbank.libs.product.replay.ProductBehaviourDiff
+import com.openbank.libs.product.toolkit.BehaviouralDiffInput
 import com.openbank.libs.product.toolkit.ProductToolkit
 import com.openbank.products.catalog.ReferenceProducts
 import com.openbank.products.cli.Obp
@@ -87,9 +91,50 @@ class ProductIrAuthoringParityTest {
         same("diff identical", cliDiff(file, file), self)
         assertThat(self.second).contains("\"identical\":true", "\"valid\":true")
         same("diff invalid", cliDiff(bad, file), mcpDiff(broken, fixture))
+        // Exact stream bytes: obp prints the MCP text plus exactly one newline, and nothing else on stdout.
+        val rawOut = StringBuilder()
+        Obp.run(
+            listOf("diff", file.toString(), otherFile.toString(), "--behavioural", "--portfolio", diffInput.toString()),
+            rawOut,
+            StringBuilder(),
+        )
+        assertThat(rawOut.toString()).isEqualTo(other.second + "\n")
+        invalidDiffParity(fixture, otherIr, file, otherFile, input)
         val notADiffDocument = mcpDiff(fixture, otherIr, Files.readString(portfolio))
         same("diff invalid portfolio", cliDiff(file, otherFile, portfolio), notADiffDocument)
         assertThat(notADiffDocument.second).contains("\"inputError\":")
+    }
+
+    /**
+     * A diff that is not `valid` (an unconserved replay) is an error on both surfaces, never a result.
+     * No real input can produce one, so the canonical tree is fault-injected through the engine seam.
+     */
+    private fun invalidDiffParity(fixture: String, otherIr: String, file: Path, otherFile: Path, input: String) {
+        val unconserved = BehaviouralDiffInput.Engine { a, b, i ->
+            ProductBehaviourDiff(ProductInterpreter(FinanceProductArithmetic))
+                .diff(a, b, i.portfolio, i.range, i.options).tree + ("valid" to false)
+        }
+        val out = StringBuilder()
+        val err = StringBuilder()
+        val code = Obp.run(
+            listOf("diff", file.toString(), otherFile.toString(), "--behavioural", "--portfolio", diffInput.toString()),
+            out,
+            err,
+            unconserved,
+        )
+        val mcp = ProductAuthoringTools.diff(
+            mapper.createObjectNode().apply {
+                put("irA", fixture)
+                put("irB", otherIr)
+                put("portfolio", input)
+            },
+            unconserved,
+        )
+        assertThat(code).isEqualTo(Obp.EXIT_FAILURE)
+        assertThat(out.toString()).isEmpty()
+        assertThat(mcp.ok).isFalse()
+        assertThat(err.toString()).isEqualTo(mcp.text + "\n")
+        assertThat(mcp.text).startsWith("{\"conservation\":").contains("\"ok\":false", "not valid")
     }
 
     private fun same(label: String, cli: Pair<Int, String>, mcp: Pair<Boolean, String>) {
