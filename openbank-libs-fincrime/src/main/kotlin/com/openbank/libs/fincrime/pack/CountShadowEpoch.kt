@@ -17,9 +17,11 @@ import com.openbank.libs.audit.decision.DecisionRetentionClass
 import com.openbank.libs.audit.decision.InputDigest
 import com.openbank.libs.audit.decision.SubjectRef
 import com.openbank.libs.governance.Proposal
+import java.security.AsymmetricKey
 import java.security.GeneralSecurityException
 import java.security.PublicKey
 import java.security.Signature
+import java.security.spec.NamedParameterSpec
 import java.time.Instant
 import java.util.UUID
 
@@ -127,6 +129,8 @@ data class CountShadowEvaluation(
 class PinnedCountShadowEpoch private constructor(
     private val epoch: CountShadowEpoch,
     private val pack: CompiledCountPack,
+    /** True when an ML-DSA-87 half was present and verified for this pin (ADR-0403). */
+    val mlDsaVerified: Boolean = false,
 ) {
     fun evaluate(at: Instant, observations: List<CountObservation>): CountShadowEvaluation {
         require(at >= epoch.effectiveAt) { "decision precedes the pinned shadow epoch" }
@@ -189,6 +193,7 @@ class PinnedCountShadowEpoch private constructor(
          * The caller supplies replay recomputed from the approved corpus. Persistence must compare
          * and set the epoch separately; verification creates only an immutable request pin.
          */
+        /** Binary-compatible entry point for callers compiled before ML-DSA verification was added. */
         fun verify(
             epoch: CountShadowEpoch,
             signature: ByteArray,
@@ -196,6 +201,30 @@ class PinnedCountShadowEpoch private constructor(
             replay: CountShadowReplayEvidence,
             trustedKeys: Map<String, PublicKey>,
             at: Instant,
+            approvalIsCurrent: (CountShadowEpoch, PackDomain) -> Boolean,
+        ): PinnedCountShadowEpoch = verify(
+            epoch = epoch,
+            signature = signature,
+            pack = pack,
+            replay = replay,
+            trustedKeys = trustedKeys,
+            at = at,
+            mlDsaSignature = null,
+            trustedMlDsaKeys = emptyMap(),
+            mlDsaRequired = false,
+            approvalIsCurrent = approvalIsCurrent,
+        )
+
+        fun verify(
+            epoch: CountShadowEpoch,
+            signature: ByteArray,
+            pack: CompiledCountPack,
+            replay: CountShadowReplayEvidence,
+            trustedKeys: Map<String, PublicKey>,
+            at: Instant,
+            mlDsaSignature: ByteArray? = null,
+            trustedMlDsaKeys: Map<String, PublicKey> = emptyMap(),
+            mlDsaRequired: Boolean = false,
             approvalIsCurrent: (CountShadowEpoch, PackDomain) -> Boolean,
         ): PinnedCountShadowEpoch {
             require(epoch.number > 0 && epoch.effectiveAt <= at) { "invalid shadow epoch" }
@@ -207,10 +236,28 @@ class PinnedCountShadowEpoch private constructor(
             }
             val key = requireNotNull(trustedKeys[epoch.signerKeyId]) { "unknown shadow signer key" }
             require(verifySignature(key, epoch.signingInput(), signature)) { "invalid shadow epoch signature" }
+            requireMlDsa87Keys(trustedMlDsaKeys)
+            require(mlDsaSignature != null || !mlDsaRequired) { "shadow epoch requires its ML-DSA signature" }
+            if (mlDsaSignature != null) {
+                // ADR-0403 D2/D3 step 1: an ML-DSA half is checked over the SAME canonical bytes whenever
+                // present. A present half that cannot be checked (no trusted key) fails closed, not open.
+                val pqKey = requireNotNull(trustedMlDsaKeys[epoch.signerKeyId]) { "unknown shadow ML-DSA signer key" }
+                require(verifyMlDsa(pqKey, epoch.signingInput(), mlDsaSignature)) {
+                    "invalid shadow epoch ML-DSA signature"
+                }
+            } else if (trustedMlDsaKeys.containsKey(epoch.signerKeyId)) {
+                // Detectable stripping: this signer has an ML-DSA key but the envelope carries no half.
+                logger.log(
+                    System.Logger.Level.WARNING,
+                    "shadow epoch {0} from signer {1} has no ML-DSA signature although one is trusted",
+                    epoch.number,
+                    epoch.signerKeyId,
+                )
+            }
             Proposal(epoch.proposalId.toString(), epoch.replay, epoch.proposedBy.toString(), epoch.proposedAt)
                 .approve(epoch.approvedBy.toString(), epoch.approvedAt)
             require(approvalIsCurrent(epoch, pack.domain)) { "exact shadow approval is unavailable or unauthorized" }
-            return PinnedCountShadowEpoch(epoch, pack)
+            return PinnedCountShadowEpoch(epoch, pack, mlDsaSignature != null)
         }
 
         private fun verifySignature(key: PublicKey, input: ByteArray, signature: ByteArray): Boolean {
@@ -226,7 +273,38 @@ class PinnedCountShadowEpoch private constructor(
             }
         }
 
+        private fun verifyMlDsa(key: PublicKey, input: ByteArray, signature: ByteArray): Boolean {
+            if (signature.size != ML_DSA_87_SIGNATURE_BYTES) return false
+            return try {
+                Signature.getInstance(ML_DSA_87).run {
+                    initVerify(key)
+                    update(input)
+                    verify(signature)
+                }
+            } catch (_: GeneralSecurityException) {
+                false
+            }
+        }
+
+        /**
+         * Fails a mis-provisioned key map (ML-DSA-44/65, or any other algorithm) with a precise message.
+         * Key loaders should call it when the map is built so the mistake surfaces at load, not at first use.
+         */
+        fun requireMlDsa87Keys(keys: Map<String, PublicKey>): Map<String, PublicKey> {
+            for ((id, key) in keys) {
+                require(parameterSet(key) == ML_DSA_87) { "shadow ML-DSA key '$id' must be $ML_DSA_87" }
+            }
+            return keys
+        }
+
+        // The JDK reports algorithm "ML-DSA" for every set; the parameter set lives in the key's params.
+        private fun parameterSet(key: PublicKey): String? =
+            ((key as? AsymmetricKey)?.params as? NamedParameterSpec)?.name
+
+        private val logger = System.getLogger(PinnedCountShadowEpoch::class.java.name)
         private const val ED25519_SIGNATURE_BYTES = 64
+        private const val ML_DSA_87 = "ML-DSA-87"
+        private const val ML_DSA_87_SIGNATURE_BYTES = 4627
     }
 }
 
