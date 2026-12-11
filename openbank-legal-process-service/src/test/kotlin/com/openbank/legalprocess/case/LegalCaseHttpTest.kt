@@ -21,9 +21,9 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.net.http.HttpClient
@@ -383,7 +383,10 @@ class LegalCaseHttpTest {
         kind: String = "ENFORCEMENT",
         restricted: Boolean = false,
         evidenceReference: String = "evidence/first.zfo",
-    ) = """{"reference":"$reference","restricted":$restricted,"instrument":${instrumentBody(kind, evidenceReference)}}"""
+    ) = """{"reference":"$reference","restricted":$restricted,"instrument":${instrumentBody(
+        kind,
+        evidenceReference,
+    )}}"""
 
     private fun instrumentBody(kind: String = "ENFORCEMENT", evidenceReference: String = "evidence/first.zfo") =
         """

@@ -255,7 +255,8 @@ class PostgresLegalCaseStoreTest {
         val commit = CountDownLatch(1)
         val returned = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(2)
-        val writerStore = PostgresLegalCaseStore(pausingAfterUpdate("UPDATE legal_instrument SET", updated, commit), evidence)
+        val writerStore =
+            PostgresLegalCaseStore(pausingAfterUpdate("UPDATE legal_instrument SET", updated, commit), evidence)
         val writer = pool.submit<LegalInstrumentRevisionView> {
             writerStore.reviseInstrument(
                 created.caseId,

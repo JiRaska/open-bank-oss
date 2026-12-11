@@ -70,7 +70,7 @@ class LegalOidcOpaSmokeIT {
     }
 
     @Test
-    fun `enforced policy allows every human case action and rejects machine writes`() {
+    fun `enforced policy allows every human case action and rejects every machine case action`() {
         val human = humanToken("legal-officer-human")
         val machine = token("openbank-other")
         val id = UUID.randomUUID()
@@ -91,6 +91,8 @@ class LegalOidcOpaSmokeIT {
             .body("""{"expectedRevision":1,"instrument":${instrumentBody()}}""")
             .post("$CASES_PATH/$caseId/instruments/$instrumentId/revisions").then().statusCode(200)
 
+        given().auth().oauth2(machine).get(CASES_PATH).then().statusCode(403)
+        given().auth().oauth2(machine).get("$CASES_PATH/$caseId").then().statusCode(403)
         given().auth().oauth2(machine).contentType("application/json")
             .body(createBody("OPA-MACHINE")).post(CASES_PATH).then().statusCode(403)
         given().auth().oauth2(machine).contentType("application/json")

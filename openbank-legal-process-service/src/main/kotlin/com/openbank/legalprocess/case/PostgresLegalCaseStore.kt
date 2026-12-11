@@ -35,10 +35,8 @@ private val MAP_TYPE = object : TypeReference<Map<String, String>>() {}
 
 @ApplicationScoped
 @Suppress("TooManyFunctions", "MagicNumber")
-internal class PostgresLegalCaseStore(
-    private val dataSource: DataSource,
-    private val evidence: EvidenceObjectStore,
-) : LegalCaseStore {
+internal class PostgresLegalCaseStore(private val dataSource: DataSource, private val evidence: EvidenceObjectStore) :
+    LegalCaseStore {
     override fun create(actor: LegalCaseActor, command: CreateLegalCase): LegalCaseView {
         validateActor(actor)
         require(command.reference.isNotBlank() && command.reference.length <= MAX_REFERENCE) {

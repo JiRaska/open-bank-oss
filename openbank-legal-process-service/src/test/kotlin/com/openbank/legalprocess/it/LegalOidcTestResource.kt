@@ -47,26 +47,8 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
                 serviceClient("openbank-no-audience", secret, false),
             ),
             "users" to listOf(
-                mapOf(
-                    "username" to "legal-intake-human",
-                    "enabled" to true,
-                    "firstName" to "Synthetic",
-                    "lastName" to "Intake",
-                    "email" to "legal-intake-human@example.invalid",
-                    "emailVerified" to true,
-                    "realmRoles" to listOf("ROLE_LEGAL_INTAKE"),
-                    "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
-                ),
-                mapOf(
-                    "username" to "legal-officer-human",
-                    "enabled" to true,
-                    "firstName" to "Synthetic",
-                    "lastName" to "Officer",
-                    "email" to "legal-officer-human@example.invalid",
-                    "emailVerified" to true,
-                    "realmRoles" to listOf("ROLE_LEGAL_OFFICER"),
-                    "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
-                ),
+                humanUser("legal-intake-human", "Intake", "ROLE_LEGAL_INTAKE", password),
+                humanUser("legal-officer-human", "Officer", "ROLE_LEGAL_OFFICER", password),
                 serviceUser("openbank-account"),
                 serviceUser("openbank-other"),
                 serviceUser("openbank-no-audience"),
@@ -127,6 +109,17 @@ class LegalOidcTestResource : QuarkusTestResourceLifecycleManager {
         "serviceAccountsEnabled" to true,
         "defaultClientScopes" to listOf("profile", "roles"),
         "protocolMappers" to if (audience) listOf(audienceMapper()) else emptyList(),
+    )
+
+    private fun humanUser(username: String, lastName: String, role: String, password: String) = mapOf(
+        "username" to username,
+        "enabled" to true,
+        "firstName" to "Synthetic",
+        "lastName" to lastName,
+        "email" to "$username@example.invalid",
+        "emailVerified" to true,
+        "realmRoles" to listOf(role),
+        "credentials" to listOf(mapOf("type" to "password", "value" to password, "temporary" to false)),
     )
 
     private fun serviceUser(id: String) = mapOf(

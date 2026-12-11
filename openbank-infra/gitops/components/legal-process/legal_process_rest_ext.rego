@@ -28,6 +28,8 @@ legal_case_read_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGA
 legal_case_write_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"}
 
 allowed_reasons contains "legal-case-read" if {
+	input.principal.type == "HUMAN"
+	not principal_is_machine
 	input.action in legal_case_read_actions
 	some role in legal_case_read_roles
 	role in input.principal.roles
