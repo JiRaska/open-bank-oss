@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/JiRaska/open-bank-oss/compare/aml-service-v0.21.4...aml-service-v0.22.0) (2026-12-11)
+
+
+### Features
+
+* **aml,fraud:** verify optional ML-DSA-87 half of the shadow epoch signature ([#18560](https://github.com/JiRaska/open-bank-oss/issues/18560)) ([383ea2f](https://github.com/JiRaska/open-bank-oss/commit/383ea2f95c94fd7293049a0e4a16ee36095fffd8))
+
 ## [0.21.4](https://github.com/JiRaska/open-bank-oss/compare/aml-service-v0.21.3...aml-service-v0.21.4) (2026-12-08)
 
 
