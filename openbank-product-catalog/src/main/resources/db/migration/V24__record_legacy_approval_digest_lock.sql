@@ -7,6 +7,11 @@
 -- catalog_revision_role_approvals is immutable evidence (trigger from V14), so the lock version is kept
 -- in an append-only side table instead of a new column that would need an UPDATE.
 --
+-- Rollout condition: drain every pre-#18049 pod before this migration applies (deploy this release with strategy
+-- Recreate or maxSurge 0), or allow no draft writes while old and new pods overlap. An old pod's draft write moves
+-- the lock without recording the approvals it binds, which orphans them exactly as before #18049; an old pod's
+-- approval is recorded by the next new-pod draft write, and one that splits a draft's approvals across digests is
+-- refused for approval and publication until the content is changed and the draft re-approved.
 -- Rollback note: DROP TABLE catalog_revision_role_approval_legacy_locks and its trigger function. No other row
 -- is touched, so the previous application version runs unchanged against the schema either way. After the drop,
 -- legacy approvals on drafts stop verifying at the next draft write (the pre-#18049 behaviour); published

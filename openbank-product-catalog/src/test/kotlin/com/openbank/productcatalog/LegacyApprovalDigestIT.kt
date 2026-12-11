@@ -24,6 +24,7 @@ import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
@@ -73,6 +74,7 @@ class LegacyApprovalDigestIT {
         edited = draft("WIDGET_LEGACY_EDITED")
         current = draft("WIDGET_CURRENT")
         unrecorded = draft("WIDGET_LEGACY_UNRECORDED")
+        split = draft("WIDGET_LEGACY_SPLIT")
     }
 
     @Test
@@ -82,6 +84,7 @@ class LegacyApprovalDigestIT {
         seedLegacyApproval(edited)
         // Given by a pre-#18049 pod during the rolling deployment, after V24 ran: no lock record.
         unrecordedDigest = seedLegacyApproval(unrecorded, recorded = false)
+        seedLegacyApproval(split)
         assertThat(keptDigest).isNotEqualTo(digest(kept, legacy = false))
     }
 
@@ -94,6 +97,10 @@ class LegacyApprovalDigestIT {
         put(unrecorded, WIDGET_NAME, "\"0\"")
         assertThat(digest(unrecorded, legacy = true)).isNotEqualTo(unrecordedDigest)
         assertThat(recordedLocks(unrecorded)).containsExactly(0L)
+        // A pre-#18049 pod approves the split draft after that write: a second, unrecorded legacy approval at
+        // lock 1, under a different digest than the recorded one at lock 0, which still verifies too.
+        put(split, WIDGET_NAME, "\"0\"")
+        seedLegacyApproval(split, recorded = false)
         // The pre-fix lookup recomputed the legacy form at the CURRENT lock version, and lost the approval.
         assertThat(digest(kept, legacy = true)).isNotEqualTo(keptDigest)
     }
@@ -121,6 +128,9 @@ class LegacyApprovalDigestIT {
         // The draft write recorded the unrecorded approval's lock before moving it, so it survived too.
         assertThat(approvals(unrecorded).single().get("digest").asText()).isEqualTo(unrecordedDigest)
         approve(unrecorded, 409, "\"1\"")
+        // Split: both approvals stay visible, and approving is refused rather than picking one binding.
+        assertThat(approvals(split).map { it.get("digest").asText() }.distinct()).hasSize(2)
+        approve(split, 409, "\"1\"", "split across digest bindings")
         approve(kept, 409, "\"1\"") // the legacy approval still occupies its role
         approve(current, 201, "\"0\"")
         assertThat(approvals(current).single().get("digest").asText()).isEqualTo(digest(current, legacy = false))
@@ -131,6 +141,7 @@ class LegacyApprovalDigestIT {
     @TestSecurity(user = "widget-checker", roles = ["ROLE_OPERATOR"])
     fun `the edited draft cannot publish, the other two publish with a frozen digest`() {
         publish(edited, 409, "\"1\"")
+        assertThat(publish(split, 409, "\"1\"").toString()).contains("split across digest bindings")
         keptFrozen = publish(kept, 200, "\"1\"").let { frozen(it) }
         unrecordedFrozen = publish(unrecorded, 200, "\"1\"").let { frozen(it) }
         currentFrozen = publish(current, 200, "\"0\"").let { frozen(it) }
@@ -274,12 +285,15 @@ class LegacyApprovalDigestIT {
         } When { put(target.base) } Then { statusCode(200) }
     }
 
-    private fun approve(target: Target, status: Int, ifMatch: String) {
+    private fun approve(target: Target, status: Int, ifMatch: String, bodyContains: String? = null) {
         Given {
             contentType("application/json")
             header("If-Match", ifMatch)
             body("""{"reason":"independent safety review"}""")
-        } When { post("${target.base}/approvals/SAFETY_OFFICER") } Then { statusCode(status) }
+        } When { post("${target.base}/approvals/SAFETY_OFFICER") } Then {
+            statusCode(status)
+            if (bodyContains != null) body(containsString(bodyContains))
+        }
     }
 
     private fun publish(target: Target, status: Int, ifMatch: String = "\"1\""): JsonNode = mapper.readTree(
@@ -310,6 +324,7 @@ class LegacyApprovalDigestIT {
         private lateinit var edited: Target
         private lateinit var current: Target
         private lateinit var unrecorded: Target
+        private lateinit var split: Target
         private lateinit var unrecordedDigest: String
         private lateinit var unrecordedFrozen: String
         private lateinit var keptDigest: String

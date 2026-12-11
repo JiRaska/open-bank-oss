@@ -313,11 +313,12 @@ class PostgresGenericCatalogRepository(
                 }
                 .flatMap { draft ->
                     approvalBindings.forDraft(session, draft.toDomain()).flatMap { binding ->
-                        currentApprovals(session, revisionId, binding.digest).map { binding to it }
+                        approvalBindings.approvals(session, revisionId, listOf(binding.digest)).map { binding to it }
                     }
                 }
                 .flatMap { (binding, existing) ->
                     run {
+                        binding.requireNotSplit()
                         if (existing.any { it.role == role }) {
                             throw CatalogConflictException("this role already approved the current revision")
                         }
@@ -346,22 +347,15 @@ class PostgresGenericCatalogRepository(
 
     override suspend fun revisionApprovals(revisionId: UUID): List<RevisionApproval> = sessions.withSession { session ->
         session.find(CatalogRevisionEntity::class.java, revisionId).flatMap { revision ->
-            val digest: Uni<String?> = when {
-                revision == null -> Uni.createFrom().nullItem()
-                revision.state == RevisionState.DRAFT.name ->
-                    approvalBindings.forDraft(session, revision.toDomain()).map<String?> { it.digest }
-                else -> Uni.createFrom().item(revision.approvalDigest)
-            }
-            digest.flatMap { value ->
-                if (value == null) Uni.createFrom().item(emptyList()) else currentApprovals(session, revisionId, value)
+            when {
+                revision == null -> Uni.createFrom().item(emptyList())
+                // A split draft lists every approval it holds, so none is invisible while approving is refused.
+                revision.state == RevisionState.DRAFT.name -> approvalBindings.forDraft(session, revision.toDomain())
+                    .flatMap { approvalBindings.approvals(session, revisionId, it.allDigests) }
+                else -> approvalBindings.approvals(session, revisionId, listOfNotNull(revision.approvalDigest))
             }
         }
     }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
-
-    private fun currentApprovals(session: Mutiny.Session, revisionId: UUID, digest: String) = session.createQuery(
-        "FROM RevisionRoleApprovalEntity WHERE revisionId = :id AND digest = :digest ORDER BY approvedAt, role",
-        RevisionRoleApprovalEntity::class.java,
-    ).setParameter("id", revisionId).setParameter("digest", digest).resultList
 
     /**
      * Publication gate for a schema whose pack declared an approval policy: every declared role has
@@ -376,7 +370,8 @@ class PostgresGenericCatalogRepository(
         val revision = draft.toDomain()
         policy.requireApprovable(revision)
         return approvalBindings.forDraft(session, revision).flatMap { binding ->
-            currentApprovals(session, draft.id, binding.digest).map { rows ->
+            binding.requireNotSplit()
+            approvalBindings.approvals(session, draft.id, listOf(binding.digest)).map { rows ->
                 val byRole = policy.roles.map { spec -> rows.singleOrNull { it.role == spec.code } }
                 val complete = byRole.all { it != null }
                 val principals = byRole.filterNotNull().map { it.issuer to it.subject }
