@@ -10,14 +10,13 @@ import java.util.UUID
 data class MarketKey(
     val bankId: UUID,
     val establishmentId: UUID,
-    val hostCountry: String,
+    val hostCountry: MarketCountry,
     val mode: PassportMode,
     val offeringId: UUID,
     val channel: String,
     val customerSegment: String,
 ) {
     init {
-        require(hostCountry.matches(Regex("[A-Z]{2}"))) { "hostCountry must be an ISO 3166-1 alpha-2 code" }
         require(channel.isNotBlank() && customerSegment.isNotBlank()) { "channel and customerSegment are required" }
     }
 }

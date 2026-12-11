@@ -6,6 +6,8 @@ package com.openbank.productcatalog.contract
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.productcatalog.CountryPackFixtureScope
+import com.openbank.productcatalog.canonicalCountryPack
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import jakarta.enterprise.context.ApplicationScoped
 import java.sql.Connection
@@ -344,7 +346,7 @@ class CatalogPactProviderFixtures(
             statement.setObject(2, PASSPORT_BANK_ID)
             statement.setObject(3, PASSPORT_ESTABLISHMENT_ID)
             statement.setObject(4, PASSPORT_OFFERING_ID)
-            statement.setString(5, "c".repeat(64))
+            statement.setString(5, PASSPORT_PACK.digest)
             statement.setObject(6, UUID.fromString("0191c0de-0000-7000-8000-00000000c007"))
             statement.setObject(7, UUID.fromString("0191c0de-0000-7000-8000-00000000c008"))
             statement.setObject(8, LOAN_FIXTURE_TIME)
@@ -385,16 +387,17 @@ class CatalogPactProviderFixtures(
         connection.prepareStatement(
             "INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id, " +
                 "channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at) " +
-                "VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+                "VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
         ).use { statement ->
             statement.setObject(1, PASSPORT_GRANT_ID)
             statement.setObject(2, PASSPORT_BANK_ID)
             statement.setObject(3, PASSPORT_ESTABLISHMENT_ID)
             statement.setObject(4, PASSPORT_OFFERING_ID)
-            statement.setString(5, "c".repeat(64))
-            statement.setObject(6, UUID.fromString("0191c0de-0000-7000-8000-00000000c007"))
-            statement.setObject(7, UUID.fromString("0191c0de-0000-7000-8000-00000000c008"))
-            statement.setObject(8, LOAN_FIXTURE_TIME)
+            statement.setString(5, PASSPORT_PACK.digest)
+            statement.setString(6, PASSPORT_PACK.snapshot)
+            statement.setObject(7, UUID.fromString("0191c0de-0000-7000-8000-00000000c007"))
+            statement.setObject(8, UUID.fromString("0191c0de-0000-7000-8000-00000000c008"))
+            statement.setObject(9, LOAN_FIXTURE_TIME)
             statement.executeUpdate()
         }
     }
@@ -510,6 +513,9 @@ class CatalogPactProviderFixtures(
         val PASSPORT_REVISION_ID: UUID = UUID.fromString("0191c0de-0000-7000-8000-00000000c004")
         val PASSPORT_BANK_ID: UUID = UUID.fromString("0191c0de-0000-7000-8000-00000000c005")
         val PASSPORT_ESTABLISHMENT_ID: UUID = UUID.fromString("0191c0de-0000-7000-8000-00000000c006")
+        val PASSPORT_PACK = canonicalCountryPack(
+            CountryPackFixtureScope(PASSPORT_BANK_ID, PASSPORT_ESTABLISHMENT_ID, offering = PASSPORT_OFFERING_ID),
+        )
         val LOAN_FIXTURE_TIME: OffsetDateTime = OffsetDateTime.parse("2026-01-01T00:00:00Z")
         const val REVISION_CONTENT =
             """{"name":{"en":"Term life"},"attributes":{"coverage":{"amount":"100000","currency":"EUR"},"termYears":20,"premiumModel":"CALCULATED"},"prices":[],"eligibility":[],"relationships":[],"documentCodes":[]}"""

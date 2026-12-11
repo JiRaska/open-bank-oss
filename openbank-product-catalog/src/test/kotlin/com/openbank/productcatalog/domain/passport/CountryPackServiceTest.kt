@@ -4,10 +4,9 @@
 
 package com.openbank.productcatalog.domain.passport
 
-import com.openbank.libs.market.CountryPackManifest
-import com.openbank.libs.market.MarketKey
-import com.openbank.libs.market.PackReference
-import com.openbank.libs.market.PassportMode
+import com.openbank.libs.market.MarketCountry
+import com.openbank.productcatalog.CountryPackFixtureScope
+import com.openbank.productcatalog.canonicalCountryPack
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -15,19 +14,9 @@ import org.junit.jupiter.api.Test
 import java.util.UUID
 
 class CountryPackServiceTest {
-    private val manifest = CountryPackManifest(
-        MarketKey(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            "CZ",
-            PassportMode.FOS,
-            UUID.randomUUID(),
-            "ONLINE",
-            "RETAIL",
-        ),
-        listOf(PackReference("cz-core", "1", "a".repeat(64))),
-        mapOf("rule" to "value"),
-    )
+    private val manifest = canonicalCountryPack(
+        CountryPackFixtureScope(UUID.randomUUID(), UUID.randomUUID(), offering = UUID.randomUUID()),
+    ).manifest
 
     @Test
     fun `maker cannot approve and arbitrary digest cannot activate`() {
@@ -36,7 +25,7 @@ class CountryPackServiceTest {
         assertThrows(IllegalArgumentException::class.java) { service.approve(proposed.id, "maker") }
         val approved = service.approve(proposed.id, "checker")
         assertTrue(service.isApprovedExactScope(manifest.market, approved.digest))
-        assertFalse(service.isApprovedExactScope(manifest.market.copy(hostCountry = "DE"), approved.digest))
+        assertFalse(service.isApprovedExactScope(manifest.market.copy(hostCountry = MarketCountry("DE")), approved.digest))
         assertFalse(service.isApprovedExactScope(manifest.market, "f".repeat(64)))
     }
 

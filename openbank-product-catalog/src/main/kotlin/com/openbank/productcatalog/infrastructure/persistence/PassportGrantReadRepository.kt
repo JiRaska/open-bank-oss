@@ -70,6 +70,7 @@ class PassportGrantReadRepository(private val pool: Pool) {
             CandidateFacts(
                 grant = row.toGrant(),
                 offeringMarketCountries = row.getArrayOfStrings("market_countries")?.toSet().orEmpty(),
+                countryPackApproved = row.getBoolean("country_pack_approved"),
             )
         }
 
@@ -113,6 +114,8 @@ class PassportGrantReadRepository(private val pool: Pool) {
         """.trimIndent()
         val CANDIDATES = """
             SELECT g.*,
+                approved_country_pack_scope(g.bank_id, g.establishment_id, g.host_country::TEXT, g.mode,
+                    g.offering_id, g.channel, g.customer_segment, g.pack_set_digest) AS country_pack_approved,
                 ARRAY(SELECT jsonb_array_elements_text(
                     CASE WHEN jsonb_typeof(o.market -> 'countries') = 'array' THEN o.market -> 'countries'
                          ELSE '[]'::JSONB END)) AS market_countries

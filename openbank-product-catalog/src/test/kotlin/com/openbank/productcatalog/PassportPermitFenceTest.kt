@@ -517,9 +517,24 @@ class PassportPermitFenceTest {
         marketCountry: String? = null,
     ): PermitRequest {
         require(mode in setOf("FOS", "BRANCH"))
-        val request = PermitRequest(operation, country = if (mode == "BRANCH") "AT" else "SK", mode = mode)
+        val offering = UUID.randomUUID()
+        val scope = CountryPackFixtureScope(
+            bank = UUID.randomUUID(),
+            establishment = UUID.randomUUID(),
+            country = if (mode == "BRANCH") "AT" else "SK",
+            mode = mode,
+            offering = offering,
+        )
+        val pack = canonicalCountryPack(scope)
+        val request = PermitRequest(
+            operation = operation,
+            country = scope.country,
+            mode = mode,
+            bank = scope.bank,
+            establishment = scope.establishment,
+            packSetDigest = pack.digest,
+        )
         dataSource.connection.use { db ->
-            val offering = UUID.randomUUID()
             val specification = UUID.randomUUID()
             db.seedSpecification(specification, operation in setOf("SIGN", "DISBURSE"))
             db.execute(
@@ -562,7 +577,7 @@ class PassportPermitFenceTest {
                 request.packSetDigest,
                 request.maker,
             )
-            db.seedApprovedCountryPack(request, offering)
+            insertApprovedCountryPack(db, request.grant, pack, request.maker)
             if (approved) {
                 assertEquals(
                     true,
@@ -573,16 +588,6 @@ class PassportPermitFenceTest {
         }
         return request
     }
-
-    private fun Connection.seedApprovedCountryPack(request: PermitRequest, offering: UUID) = execute(
-        """
-        INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
-            channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, CURRENT_TIMESTAMP)
-        """.trimIndent(),
-        request.grant, request.bank, request.establishment, request.country, request.mode, offering,
-        request.packSetDigest, request.maker, UUID.randomUUID(),
-    )
 
     private fun Connection.seedSpecification(specification: UUID, loan: Boolean) = execute(
         """

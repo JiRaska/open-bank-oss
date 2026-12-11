@@ -12,12 +12,37 @@ object CanonicalPackHash {
     fun canonicalBytes(manifest: CountryPackManifest): ByteArray = Jcs.canonicalBytes(
         linkedMapOf(
             "content" to manifest.content,
+            "envelope" to linkedMapOf(
+                "compatibility" to linkedMapOf(
+                    "maxSchemaVersion" to manifest.envelope.compatibility.maxSchemaVersion,
+                    "minSchemaVersion" to manifest.envelope.compatibility.minSchemaVersion,
+                ),
+                "contentHash" to manifest.envelope.contentHash,
+                "effectiveFrom" to manifest.envelope.effectiveFrom.toString(),
+                "effectiveUntil" to manifest.envelope.effectiveUntil?.toString(),
+                "evidence" to manifest.envelope.evidence.map {
+                    linkedMapOf("evidenceRef" to it.evidenceRef, "requirement" to it.requirement)
+                },
+                "owners" to manifest.envelope.owners.map {
+                    linkedMapOf("ownerId" to it.ownerId, "role" to it.role)
+                },
+                "requiredControls" to manifest.envelope.requiredControls,
+                "schemaVersion" to manifest.envelope.schemaVersion,
+                "sources" to manifest.envelope.sources.map {
+                    linkedMapOf(
+                        "applicableFrom" to it.applicableFrom.toString(),
+                        "applicableUntil" to it.applicableUntil?.toString(),
+                        "reference" to it.reference,
+                        "reviewedOn" to it.reviewedOn.toString(),
+                    )
+                },
+            ),
             "market" to linkedMapOf(
                 "bankId" to manifest.market.bankId.toString(),
                 "channel" to manifest.market.channel,
                 "customerSegment" to manifest.market.customerSegment,
                 "establishmentId" to manifest.market.establishmentId.toString(),
-                "hostCountry" to manifest.market.hostCountry,
+                "hostCountry" to manifest.market.hostCountry.code,
                 "mode" to manifest.market.mode.name,
                 "offeringId" to manifest.market.offeringId.toString(),
             ),

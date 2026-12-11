@@ -5,6 +5,9 @@
 package com.openbank.productcatalog.contract
 
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.productcatalog.CountryPackFixtureScope
+import com.openbank.productcatalog.canonicalCountryPack
+import com.openbank.productcatalog.insertApprovedCountryPack
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -57,6 +60,9 @@ class PassportGrantReadSimulateContractTest {
             "revision not yet effective" to Fixture(revisionFromHours = 2),
             "revision ended" to Fixture(revisionFromHours = -48, revisionToHours = -1),
             "branch account" to Fixture(mode = "BRANCH"),
+            "country pack missing" to Fixture(countryPack = "MISSING"),
+            "country pack pending" to Fixture(countryPack = "PENDING"),
+            "country pack tampered" to Fixture(countryPack = "TAMPERED"),
         )
         val loanFixtures = listOf(
             "fos loan" to Fixture(operation = "SIGN"),
@@ -88,6 +94,9 @@ class PassportGrantReadSimulateContractTest {
             Fixture(marketCountry = "AT") to "HOST_COUNTRY_NOT_IN_OFFERING_MARKET",
             Fixture(revisionState = "DRAFT") to "REVISION_NOT_PUBLISHED",
             Fixture(askCountry = "AT") to "NO_MATCHING_GRANT",
+            Fixture(countryPack = "MISSING") to "COUNTRY_PACK_NOT_APPROVED",
+            Fixture(countryPack = "PENDING") to "COUNTRY_PACK_NOT_APPROVED",
+            Fixture(countryPack = "TAMPERED") to "COUNTRY_PACK_NOT_APPROVED",
         )
         expectations.forEach { (fixture, code) ->
             val json = simulate(seed(fixture).simulationBody()).then().statusCode(200).extract().jsonPath()
@@ -333,6 +342,7 @@ class PassportGrantReadSimulateContractTest {
         val revisionToHours: Long? = null,
         val askCountry: String = "SK",
         val askChannel: String = "WEB",
+        val countryPack: String = "APPROVED",
         val packSetDigest: String = UUID.randomUUID().toString().replace("-", "").repeat(2),
     )
 
@@ -367,6 +377,10 @@ class PassportGrantReadSimulateContractTest {
         val bank = UUID.randomUUID()
         val establishment = UUID.randomUUID()
         val party = UUID.randomUUID()
+        val pack = canonicalCountryPack(
+            CountryPackFixtureScope(bank, establishment, mode = fixture.mode, offering = offeringId),
+        )
+        val scopedFixture = fixture.copy(packSetDigest = pack.digest)
         db.execute(
             """
             INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
@@ -380,20 +394,21 @@ class PassportGrantReadSimulateContractTest {
                 CASE WHEN ? THEN CURRENT_TIMESTAMP - interval '1 second' END, CAST(? AS UUID),
                 CASE WHEN ? THEN 'synthetic revoke' END)
             """.trimIndent(),
-            grant, bank, establishment, fixture.mode, offeringId, fixture.packSetDigest, UUID.randomUUID(),
+            grant, bank, establishment, fixture.mode, offeringId, pack.digest, UUID.randomUUID(),
             if (fixture.approved) UUID.randomUUID() else null, fixture.approved, fixture.approved,
             fixture.grantFromHours.toInt(), fixture.grantUntilHours.toInt(),
             fixture.revoked, if (fixture.revoked) UUID.randomUUID() else null, fixture.revoked,
         )
-        db.execute(
-            """
-            INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
-                channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at)
-            VALUES (?, ?, ?, 'SK', ?, ?, 'WEB', 'RETAIL', ?, '{}', ?, ?, CURRENT_TIMESTAMP)
-            """.trimIndent(),
-            grant, bank, establishment, fixture.mode, offeringId, fixture.packSetDigest,
-            UUID.randomUUID(), UUID.randomUUID(),
-        )
+        if (fixture.countryPack != "MISSING") {
+            insertApprovedCountryPack(
+                db,
+                grant,
+                pack,
+                UUID.randomUUID(),
+                approved = fixture.countryPack == "APPROVED",
+                snapshot = if (fixture.countryPack == "TAMPERED") "{}" else pack.snapshot,
+            )
+        }
         fixture.evidenceHours?.let { hours ->
             db.execute(
                 """
@@ -405,7 +420,7 @@ class PassportGrantReadSimulateContractTest {
                 hours.toInt(),
             )
         }
-        Seeded(fixture, grant, offeringId, revision, party, bank, establishment)
+        Seeded(scopedFixture, grant, offeringId, revision, party, bank, establishment)
     }
 
     private fun Connection.seedOffering(fixture: Fixture): UUID = UUID.randomUUID().also { id ->

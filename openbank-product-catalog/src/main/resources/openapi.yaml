@@ -901,6 +901,11 @@ paths:
       summary: Approve an exact canonical snapshot by an independent checker
       parameters:
         - { name: manifestId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CountryPackApprovalRequest' }
       responses:
         '204': { description: Snapshot approved }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1237,6 +1242,7 @@ components:
   schemas:
     CountryPackPackReference:
       type: object
+      additionalProperties: false
       required: [packId, version, digest]
       properties:
         packId: { type: string, minLength: 1 }
@@ -1244,7 +1250,8 @@ components:
         digest: { type: string, pattern: '^[a-f0-9]{64}$' }
     CountryPackManifestRequest:
       type: object
-      required: [bankId, establishmentId, hostCountry, mode, offeringId, channel, customerSegment, packs, content]
+      additionalProperties: false
+      required: [bankId, establishmentId, hostCountry, mode, offeringId, channel, customerSegment, packs, content, envelope]
       properties:
         bankId: { type: string, format: uuid }
         establishmentId: { type: string, format: uuid }
@@ -1260,6 +1267,57 @@ components:
           type: object
           additionalProperties: true
           description: RFC 8785 governed JSON values; decimal quantities are strings.
+        envelope: { $ref: '#/components/schemas/CountryPackEnvelopeRequest' }
+    CountryPackEnvelopeRequest:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, effectiveFrom, effectiveUntil, contentHash, sources, owners, requiredControls, compatibility, evidence]
+      properties:
+        schemaVersion: { type: string, minLength: 1 }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveUntil: { type: string, format: date-time, nullable: true }
+        contentHash: { type: string, pattern: '^[a-f0-9]{64}$' }
+        sources: { type: array, minItems: 1, items: { $ref: '#/components/schemas/CountryPackSourceRequest' } }
+        owners: { type: array, minItems: 1, items: { $ref: '#/components/schemas/CountryPackOwnerRequest' } }
+        requiredControls: { type: array, minItems: 1, items: { type: string, minLength: 1 } }
+        compatibility: { $ref: '#/components/schemas/CountryPackCompatibilityRequest' }
+        evidence: { type: array, minItems: 1, items: { $ref: '#/components/schemas/CountryPackEvidenceRequest' } }
+    CountryPackSourceRequest:
+      type: object
+      additionalProperties: false
+      required: [reference, reviewedOn, applicableFrom, applicableUntil]
+      properties:
+        reference: { type: string, minLength: 1 }
+        reviewedOn: { type: string, format: date }
+        applicableFrom: { type: string, format: date }
+        applicableUntil: { type: string, format: date, nullable: true }
+    CountryPackOwnerRequest:
+      type: object
+      additionalProperties: false
+      required: [ownerId, role]
+      properties:
+        ownerId: { type: string, minLength: 1 }
+        role: { type: string, minLength: 1 }
+    CountryPackCompatibilityRequest:
+      type: object
+      additionalProperties: false
+      required: [minSchemaVersion, maxSchemaVersion]
+      properties:
+        minSchemaVersion: { type: string, minLength: 1 }
+        maxSchemaVersion: { type: string, minLength: 1 }
+    CountryPackEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required: [requirement, evidenceRef]
+      properties:
+        requirement: { type: string, minLength: 1 }
+        evidenceRef: { type: string, minLength: 1 }
+    CountryPackApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [digest]
+      properties:
+        digest: { type: string, pattern: '^[a-f0-9]{64}$' }
     CountryPackManifestCreated:
       type: object
       required: [manifestId, digest]

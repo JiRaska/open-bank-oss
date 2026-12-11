@@ -5,7 +5,12 @@
 package com.openbank.libs.market
 
 /** Content addressed by one exact market scope and an order-independent set of pack references. */
-data class CountryPackManifest(val market: MarketKey, val packs: List<PackReference>, val content: Map<String, Any?>) {
+data class CountryPackManifest(
+    val market: MarketKey,
+    val packs: List<PackReference>,
+    val content: Map<String, Any?>,
+    val envelope: CountryPackEnvelope,
+) {
     init {
         require(packs.map { it.packId to it.version }.distinct().size == packs.size) { "duplicate pack reference" }
     }

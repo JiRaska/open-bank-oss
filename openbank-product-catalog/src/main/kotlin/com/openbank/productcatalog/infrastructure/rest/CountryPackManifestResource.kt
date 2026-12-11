@@ -6,7 +6,13 @@ package com.openbank.productcatalog.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.market.CountryPackCompatibility
+import com.openbank.libs.market.CountryPackEnvelope
+import com.openbank.libs.market.CountryPackEvidence
 import com.openbank.libs.market.CountryPackManifest
+import com.openbank.libs.market.CountryPackOwner
+import com.openbank.libs.market.CountryPackSource
+import com.openbank.libs.market.MarketCountry
 import com.openbank.libs.market.MarketKey
 import com.openbank.libs.market.PackReference
 import com.openbank.libs.market.PassportMode
@@ -29,6 +35,8 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
+import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 @Path("/api/v2/country-pack-manifests")
@@ -48,7 +56,9 @@ class CountryPackManifestResource(
         val maker = requireStaff(CatalogRoles.AUTHOR)
         val manifest = request.manifest()
         val id = Ids.newId()
-        repository.insert(id, manifest, maker)
+        if (!repository.insert(id, manifest, maker)) {
+            throw CatalogConflictException("country-pack manifest digest is already proposed")
+        }
         return Response.status(Response.Status.CREATED)
             .entity(CountryPackManifestCreated(id, manifest.digest()))
             .build()
@@ -58,9 +68,12 @@ class CountryPackManifestResource(
     @Path("/{manifestId}/approve")
     @RolesAllowed(CatalogRoles.PUBLISH)
     @Authorize(action = "catalog.publish", resource = "#manifestId")
-    suspend fun approve(@PathParam("manifestId") manifestId: UUID): Response {
+    suspend fun approve(
+        @PathParam("manifestId") manifestId: UUID,
+        request: CountryPackApprovalRequest,
+    ): Response {
         val checker = requireStaff(CatalogRoles.PUBLISH)
-        val approved = repository.approve(manifestId, checker)
+        val approved = repository.approve(manifestId, request.digest, checker)
         if (!approved) throw CatalogConflictException("country-pack manifest cannot be approved")
         return Response.noContent().build()
     }
@@ -99,12 +112,13 @@ data class CountryPackManifestRequest(
     val customerSegment: String,
     val packs: List<PackReference>,
     val content: Map<String, Any?>,
+    val envelope: CountryPackEnvelopeRequest,
 ) {
     fun manifest() = CountryPackManifest(
         MarketKey(
             bankId,
             establishmentId,
-            hostCountry,
+            MarketCountry(hostCountry),
             PassportMode.valueOf(mode),
             offeringId,
             channel,
@@ -112,7 +126,49 @@ data class CountryPackManifestRequest(
         ),
         packs,
         content,
+        envelope.domain(),
     )
+}
+
+data class CountryPackEnvelopeRequest(
+    val schemaVersion: String,
+    val effectiveFrom: Instant,
+    val effectiveUntil: Instant?,
+    val contentHash: String,
+    val sources: List<CountryPackSourceRequest>,
+    val owners: List<CountryPackOwnerRequest>,
+    val requiredControls: List<String>,
+    val compatibility: CountryPackCompatibilityRequest,
+    val evidence: List<CountryPackEvidenceRequest>,
+) {
+    fun domain() = CountryPackEnvelope(
+        schemaVersion,
+        effectiveFrom,
+        effectiveUntil,
+        contentHash,
+        sources.map { CountryPackSource(it.reference, it.reviewedOn, it.applicableFrom, it.applicableUntil) },
+        owners.map { CountryPackOwner(it.ownerId, it.role) },
+        requiredControls,
+        CountryPackCompatibility(compatibility.minSchemaVersion, compatibility.maxSchemaVersion),
+        evidence.map { CountryPackEvidence(it.requirement, it.evidenceRef) },
+    )
+}
+
+data class CountryPackSourceRequest(
+    val reference: String,
+    val reviewedOn: LocalDate,
+    val applicableFrom: LocalDate,
+    val applicableUntil: LocalDate?,
+)
+
+data class CountryPackOwnerRequest(val ownerId: String, val role: String)
+data class CountryPackCompatibilityRequest(val minSchemaVersion: String, val maxSchemaVersion: String)
+data class CountryPackEvidenceRequest(val requirement: String, val evidenceRef: String)
+
+data class CountryPackApprovalRequest(val digest: String) {
+    init {
+        require(digest.matches(Regex("^[a-f0-9]{64}$"))) { "digest must be a lowercase SHA-256 digest" }
+    }
 }
 
 data class CountryPackManifestCreated(val manifestId: UUID, val digest: String)
