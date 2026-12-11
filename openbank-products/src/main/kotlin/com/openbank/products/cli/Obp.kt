@@ -15,6 +15,7 @@ import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.ir.ProductRevisionIr
+import com.openbank.libs.product.toolkit.BehaviouralDiffInput
 import com.openbank.libs.product.toolkit.ProductInputException
 import com.openbank.libs.product.toolkit.ProductToolkit
 import com.openbank.libs.productrevision.HmacIrSigner
@@ -272,13 +273,19 @@ object Obp {
         if (problem != null) usageError(problem)
         val a = loadRevision(files[0])
         val b = loadRevision(files[1])
-        val report = BehaviouralDiff.run(a, b, readInput(Path.of(portfolio!!), "portfolio"))
-        emit(out, report)
-        if (report["changedRules"] !=
-            0
-        ) {
-            err.appendLine("obp diff: ${report["changedRules"]} rule(s) post differently; see per-rule deltas")
+        val diff = BehaviouralDiffInput.diff(
+            a,
+            b,
+            readInput(Path.of(portfolio!!), "portfolio"),
+            FinanceProductArithmetic,
+        )
+        // An unconserved replay is an interpreter defect: report it as a failure, never as a diff.
+        if (!diff.valid) {
+            emit(err, BehaviouralDiffInput.invalidReport(diff))
+            return EXIT_FAILURE
         }
+        out.appendLine(diff.canonicalJson)
+        if (!diff.identical) err.appendLine("obp diff: ${diff.tree["changedAccounts"]} account(s) behave differently")
         return EXIT_OK
     }
 

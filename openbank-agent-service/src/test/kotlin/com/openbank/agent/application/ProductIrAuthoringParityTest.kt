@@ -22,7 +22,7 @@ import java.nio.file.Path
 
 /**
  * Gate `product-ir-authoring-parity`, surface half (ADR-0352 §11-§12). For one fixture per reference
- * product, every shared operation — lint, compile, simulate, explain, and their failure outcomes —
+ * product, every shared operation — lint, compile, simulate, diff, explain, and their failure outcomes —
  * gives the SAME raw bytes through (a) the `obp` CLI (its stdout on success, its stderr line on
  * failure) and (b) the MCP handler's text, and the CLI exits non-zero exactly when MCP says
  * `isError`. (c) the Studio form path does not exist on main yet and is declared pending in the gate
@@ -40,6 +40,7 @@ class ProductIrAuthoringParityTest {
         it.charters = CharterRegistry().also { c -> c.config = mockk { every { charters() } returns emptyList() } }
     }
     private val portfolio = Path.of("..", "openbank-products", "portfolios", "savings-sample.json").toAbsolutePath()
+    private val diffInput = Path.of("..", "openbank-products", "portfolios", "savings-diff.json").toAbsolutePath()
 
     /** Every object's keys in REVERSE canonical order: Jackson preserves the order it is given. */
     private fun reversed(node: Any?): Any? = when (node) {
@@ -62,6 +63,33 @@ class ProductIrAuthoringParityTest {
     private fun mcp(tool: String, fill: ObjectNode.() -> Unit): Pair<Boolean, String> {
         val result = registry.call(tool, mapper.createObjectNode().apply(fill), "product-author")
         return result.isError to result.content.single().text
+    }
+
+    /**
+     * `obp diff --behavioural` vs MCP `product_diff`, both the canonical `ProductBehaviourDiff`: against
+     * another product, against itself, with an invalid IR, and with a portfolio that is not a diff document.
+     */
+    private fun diffParity(otherIr: String, fixture: String, broken: String, file: Path, bad: Path, dir: Path) {
+        val otherFile = dir.resolve("other.json").also { Files.writeString(it, otherIr) }
+        val input = Files.readString(diffInput)
+        fun cliDiff(a: Path, b: Path, document: Path = diffInput) =
+            cli("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", document.toString())
+        fun mcpDiff(a: String, b: String, document: String = input) = mcp("product_diff") {
+            put("irA", a)
+            put("irB", b)
+            put("portfolio", document)
+        }
+        // Against the NEXT reference product, so the rule sets differ and the report is non-trivial.
+        val other = mcpDiff(fixture, otherIr)
+        same("diff", cliDiff(file, otherFile), other)
+        assertThat(other.second).contains("\"schema\":\"openbank.product-behaviour-diff.v1\"", "\"identical\":false")
+        val self = mcpDiff(fixture, fixture)
+        same("diff identical", cliDiff(file, file), self)
+        assertThat(self.second).contains("\"identical\":true", "\"valid\":true")
+        same("diff invalid", cliDiff(bad, file), mcpDiff(broken, fixture))
+        val notADiffDocument = mcpDiff(fixture, otherIr, Files.readString(portfolio))
+        same("diff invalid portfolio", cliDiff(file, otherFile, portfolio), notADiffDocument)
+        assertThat(notADiffDocument.second).contains("\"inputError\":")
     }
 
     private fun same(label: String, cli: Pair<Int, String>, mcp: Pair<Boolean, String>) {
@@ -108,6 +136,11 @@ class ProductIrAuthoringParityTest {
                         put("portfolio", Files.readString(portfolio))
                     },
                 )
+                val next = ReferenceProducts.all[
+                    (ReferenceProducts.all.indexOf(product) + 1) %
+                        ReferenceProducts.all.size,
+                ]
+                diffParity(next.canonicalJson(), fixture, broken, file, bad, dir)
                 same(
                     "explain",
                     cli("explain", file.toString(), "--rule", ruleId),

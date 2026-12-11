@@ -171,6 +171,41 @@ closed objects, closed enums, local `$ref` only):
 
 Rows list only buckets whose two sides differ, so identical revisions give empty lists.
 
+### The diff input document (`obp diff --behavioural`, MCP `product_diff`)
+
+Both authoring surfaces take the same JSON document and parse it with
+`BehaviouralDiffInput.parse` (`com.openbank.libs.product.toolkit`) into exactly the arguments of
+`ProductBehaviourDiff.diff`. They then print the diff's `canonicalJson` unchanged, so the CLI's
+stdout and the MCP text are the same bytes (gate `product-ir-authoring-parity`):
+
+```json
+{
+  "range": {"from": "2026-01-01", "to": "2026-03-31", "zone": "UTC"},
+  "materialityThreshold": "1.00",
+  "seed": "42",
+  "accounts": [
+    {"id": "acc-1",
+     "initialState": {"currency": "EUR", "balance": "500.00", "openedOn": "2026-01-01"},
+     "postings": [{"on": "2026-01-15", "kind": "DEPOSIT", "direction": "CREDIT", "amount": "100.00"}]}
+  ]
+}
+```
+
+| Member | Maps to | |
+|---|---|---|
+| `range.from`, `range.to`, `range.zone` | `ReplayRange` | required; ISO dates, both inclusive; a zone id |
+| `materialityThreshold` | `DiffOptions` | optional decimal string, default `1.00`, not negative |
+| `seed` | `ReplayPortfolio.seed` | optional integer (or integer string) |
+| `accounts[].id`, `initialState`, `postings` | `ReplayAccount` | required; ids unique; `initialState` is the golden scenario's state grammar |
+| `postings[].on`, `kind`, `direction`, `amount` | `ReplayPosting` | required; ISO date, `EventKind`, `CREDIT`/`DEBIT`, decimal; in date order |
+
+The parser is strict and total: an unknown member, a missing or mistyped field, or a value a
+`ReplayModel` invariant rejects is a `ProductInputException` naming the field's path
+(`portfolio.accounts[1].postings[0].on: …`). obp prints it as `{"ok":false,"inputError":…}` and
+exits 65; MCP returns the same line with `isError`. A diff whose `valid` is false is never shown
+as a result: both surfaces report `{"ok":false,"error":…,"conservation":…}` (obp exits 1).
+`openbank-products/portfolios/savings-diff.json` is the reference document.
+
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible
 portfolio for it. The balances are skewed like a retail book. It adds accounts a cent either side
 of each tier or threshold, month-end credits, card spending, withdrawals, savers that never

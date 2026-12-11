@@ -6,16 +6,19 @@
 package com.openbank.agent.application
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.openbank.agent.domain.ToolDefinition
 import com.openbank.libs.audit.CanonicalJson
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
+import com.openbank.libs.product.toolkit.BehaviouralDiffInput
+import com.openbank.libs.product.toolkit.ProductInputException
 import com.openbank.libs.product.toolkit.ProductToolkit
 import java.time.Instant
 
 /**
  * The MCP product-authoring tools (ADR-0352 §12): `product_lint`, `product_compile`,
- * `product_simulate`, `product_explain` (read tier) and `product_propose` (write_proposal tier).
+ * `product_simulate`, `product_diff`, `product_explain` (read tier) and `product_propose` (write_proposal tier).
  *
  * Each handler is a thin argument adapter over [ProductToolkit] — the exact functions the `obp` CLI
  * calls — and returns the toolkit's canonical JSON text unchanged, so the CLI and MCP surfaces
@@ -32,22 +35,23 @@ object ProductAuthoringTools {
     const val LINT = "product_lint"
     const val COMPILE = "product_compile"
     const val SIMULATE = "product_simulate"
+    const val DIFF = "product_diff"
     const val EXPLAIN = "product_explain"
     const val PROPOSE = "product_propose"
 
     /** Read-only tools: they compute over the arguments and nothing else. */
-    val READ_TOOLS = listOf(LINT, COMPILE, SIMULATE, EXPLAIN)
+    val READ_TOOLS = listOf(LINT, COMPILE, SIMULATE, DIFF, EXPLAIN)
 
     /** Wire name -> charter capability (agents.yaml `tool_tiers`). */
     val CAPABILITIES = mapOf(
         LINT to "product.lint",
         COMPILE to "product.compile",
         SIMULATE to "product.simulate",
+        DIFF to "product.diff",
         EXPLAIN to "product.explain",
         PROPOSE to "product.propose",
     )
 
-    /** No registered MCP tool may carry one of these verbs — by construction, not by policy. */
     /**
      * No registered MCP tool may carry one of these verbs — by construction, not by policy. Matched as
      * a whole name segment (`_`, `.`, `-` separated), so `assign_owner` or `design_review` are not hits.
@@ -80,6 +84,54 @@ object ProductAuthoringTools {
             optionalInstant(args, "from"),
             optionalInstant(args, "to"),
         )
+    }
+
+    /** The MCP definition of [DIFF]; declared here so the registry stays one line per product tool. */
+    val DIFF_TOOL = ToolDefinition(
+        name = DIFF,
+        description = "Behavioural diff of two Product IR revisions (the canonical ProductBehaviourDiff, " +
+            "byte-identical to `obp diff --behavioural`): replays one portfolio under both through the pure " +
+            "interpreter and reports posted amounts per ruleId and accounting class, instruction counts, " +
+            "changed accounts and money conservation. Read-only.",
+        inputSchema = mapOf(
+            "type" to "object",
+            "properties" to mapOf(
+                "irA" to stringProperty("The current IR v1 document as JSON text"),
+                "irB" to stringProperty("The proposed IR v1 document as JSON text"),
+                "portfolio" to stringProperty(
+                    "Diff input as JSON text: {range:{from,to (ISO dates, inclusive), zone}, " +
+                        "materialityThreshold? (decimal string, default 1.00), seed? (integer), " +
+                        "accounts:[{id, initialState:{currency, balance, openedOn, ...}, " +
+                        "postings:[{on (ISO date), kind, direction (CREDIT|DEBIT), amount}]}]}. " +
+                        "Unknown members are rejected.",
+                ),
+            ),
+            "required" to listOf("irA", "irB", "portfolio"),
+        ),
+    )
+
+    /**
+     * `obp diff --behavioural` over MCP (ADR-0352 §11.1, §12): [BehaviouralDiffInput] + the canonical
+     * `ProductBehaviourDiff`, its JSON returned unchanged. A malformed portfolio answers with the
+     * `{ok:false, inputError}` line obp prints (exit 65); a diff that is not `valid` is an error, never a result.
+     */
+    fun diff(args: JsonNode): Outcome {
+        val revA = try {
+            ProductIrParser.parse(required(args, "irA"))
+        } catch (e: ProductIrValidationException) {
+            return failed(ProductToolkit.problems(e))
+        }
+        val revB = try {
+            ProductIrParser.parse(required(args, "irB"))
+        } catch (e: ProductIrValidationException) {
+            return failed(ProductToolkit.problems(e))
+        }
+        val diff = try {
+            BehaviouralDiffInput.diff(revA, revB, required(args, "portfolio"), FinanceProductArithmetic)
+        } catch (e: ProductInputException) {
+            return failed(mapOf("ok" to false, "inputError" to e.message))
+        }
+        return if (diff.valid) Outcome(diff.canonicalJson, true) else failed(BehaviouralDiffInput.invalidReport(diff))
     }
 
     fun explain(args: JsonNode): Outcome = outcome {
@@ -133,9 +185,15 @@ object ProductAuthoringTools {
             ?: throw IllegalArgumentException("Required field '$field' is missing or blank")
         return bounded(text, field, max)
     }
-
-    private fun optionalInstant(args: JsonNode, field: String): Instant? =
-        args[field]?.asText()?.takeIf { it.isNotBlank() }?.let {
-            runCatching { Instant.parse(it) }.getOrElse { throw IllegalArgumentException("'$field' must be ISO-8601") }
-        }
 }
+
+private fun optionalInstant(args: JsonNode, field: String): Instant? =
+    args[field]?.asText()?.takeIf { it.isNotBlank() }?.let {
+        runCatching { Instant.parse(it) }.getOrElse { throw IllegalArgumentException("'$field' must be ISO-8601") }
+    }
+
+private fun stringProperty(description: String): Map<String, Any> =
+    mapOf("type" to "string", "description" to description)
+
+private fun failed(tree: Map<String, Any?>): ProductAuthoringTools.Outcome =
+    ProductAuthoringTools.Outcome(CanonicalJson.write(tree), false)

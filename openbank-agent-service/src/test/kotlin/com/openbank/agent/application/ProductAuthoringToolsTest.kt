@@ -82,6 +82,7 @@ class ProductAuthoringToolsTest {
             "product_lint",
             "product_compile",
             "product_simulate",
+            "product_diff",
             "product_explain",
             "product_propose",
         )

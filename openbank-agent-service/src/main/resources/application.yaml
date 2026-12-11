@@ -403,6 +403,7 @@ agent:
           - product.lint
           - product.compile
           - product.simulate
+          - product.diff
           - product.explain
           - product.propose
   # Model-based content safety (Llama Guard via the LiteLLM gateway, ADR-0031 guardrails /
