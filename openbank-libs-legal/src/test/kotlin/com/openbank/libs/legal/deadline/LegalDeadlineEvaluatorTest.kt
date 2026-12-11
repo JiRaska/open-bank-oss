@@ -16,7 +16,7 @@ class LegalDeadlineEvaluatorTest {
     private val source = DeadlineSource("req", "o.s.r. s.304c(1)", "CZ", "2026.11.0")
 
     // Mirrors openbank-libs/governance/legal-process/CZ.json (requirement deadlines).
-    private val protectedAccount = PackDeadline(
+    internal val protectedAccount = PackDeadline(
         rule = "working-days-after",
         amount = 5,
         anchor = "protected-account-request",
@@ -24,26 +24,35 @@ class LegalDeadlineEvaluatorTest {
         zone = "Europe/Prague",
         verification = "verified",
     )
-    private val payoutAfterLegalForce = PackDeadline(
+    internal val payoutAfterLegalForce = PackDeadline(
         rule = "calendar-days-after",
         amount = 1,
         anchor = "legal-force-notice-delivery",
         zone = "Europe/Prague",
         verification = "verified",
     )
-    private val laterCredits = PackDeadline(
+    internal val laterCredits = PackDeadline(
         rule = "months-after",
         amount = 6,
         anchor = "order-delivery",
         zone = "Europe/Prague",
         verification = "verified",
     )
-    private val isdsFiction = PackDeadline(
+    internal val isdsFiction = PackDeadline(
         rule = "calendar-days-after",
         amount = 10,
         anchor = "data-box-message-dispatch",
         zone = "Europe/Prague",
         verification = "unverified",
+    )
+
+    internal val czClaimFiling = laterCredits.copy(amount = 2, anchor = "decision-on-bankruptcy-published")
+    internal val skClaimFiling = PackDeadline(
+        rule = "calendar-days-after",
+        amount = 45,
+        anchor = "bankruptcy-declaration-published",
+        zone = "Europe/Bratislava",
+        verification = "verified",
     )
 
     // Synthetic §304e-style 7 calendar-day period (not a pack requirement today).
@@ -150,22 +159,14 @@ class LegalDeadlineEvaluatorTest {
         assertThat(dueDate(laterCredits, "2026-03-15")).isEqualTo("2026-09-15")
         assertThat(dueDate(laterCredits, "2026-08-31")).isEqualTo("2027-02-28")
         assertThat(dueDate(laterCredits, "2027-08-31")).isEqualTo("2028-02-29")
-        val claimFiling = laterCredits.copy(amount = 2, anchor = "decision-on-bankruptcy-published")
-        assertThat(dueDate(claimFiling, "2026-12-31")).isEqualTo("2027-02-28")
+        assertThat(dueDate(czClaimFiling, "2026-12-31")).isEqualTo("2027-02-28")
         assertThat(dueDate(laterCredits, "2026-06-30", PeriodEndShift.NextWorkingDay("CZ-STATUTORY")))
             .isEqualTo("2026-12-30")
     }
 
     @Test
     fun `SK insolvency 45 calendar days needs no calendar`() {
-        val sk = PackDeadline(
-            rule = "calendar-days-after",
-            amount = 45,
-            anchor = "bankruptcy-declaration-published",
-            zone = "Europe/Bratislava",
-            verification = "verified",
-        )
-        assertThat(dueDate(sk, "2026-01-15")).isEqualTo("2026-03-01")
+        assertThat(dueDate(skClaimFiling, "2026-01-15")).isEqualTo("2026-03-01")
     }
 
     @Test
