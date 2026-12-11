@@ -76,7 +76,7 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource) : Lega
     override fun detail(caseId: UUID, actor: LegalCaseActor): LegalCaseView {
         validateActor(actor)
         return transaction { db ->
-            val state = findCase(db, caseId, actor)
+            val state = findCase(db, caseId, actor, lock = true)
             val result = view(db, state)
             audit(db, caseId, actor, LegalCaseAuditAction.READ_DETAIL, state.revision)
             result
@@ -138,7 +138,7 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource) : Lega
     override fun timeline(caseId: UUID, actor: LegalCaseActor): LegalCaseTimeline {
         validateActor(actor)
         return transaction { db ->
-            val state = findCase(db, caseId, actor)
+            val state = findCase(db, caseId, actor, lock = true)
             val case = view(db, state)
             val caseRevisions = db.query(CASE_REVISIONS, caseId) {
                 buildList {

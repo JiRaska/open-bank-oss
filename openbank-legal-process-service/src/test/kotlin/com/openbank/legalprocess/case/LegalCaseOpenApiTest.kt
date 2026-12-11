@@ -3,6 +3,8 @@
 
 package com.openbank.legalprocess.case
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -10,6 +12,8 @@ import org.junit.jupiter.api.Test
 
 class LegalCaseOpenApiTest {
     private val contract = requireNotNull(javaClass.getResource("/openapi.yaml")).readText()
+    private val snapshotSchema = ObjectMapper(YAMLFactory()).readTree(contract)
+        .path("components").path("schemas").path("LegalInstrumentSnapshotRequest")
 
     @Test
     fun `all case routes operation ids and response statuses are published`() {
@@ -46,10 +50,21 @@ class LegalCaseOpenApiTest {
         assertTrue(contract.contains("required: [reference, restricted, instrument]"))
         assertTrue(contract.contains("required: [expectedRevision, assignee]"))
         assertTrue(contract.contains("required: [expectedRevision, instrument]"))
-        assertTrue(
-            contract.contains(
-                "required: [kind, jurisdiction, subjectPartyId, issuedAt, servedAt, publishedAt, triggerAt, knownAt, authorityReference, evidenceReference, evidenceDigest, packRevision, reviewData]",
+        assertEquals(
+            listOf(
+                "kind",
+                "jurisdiction",
+                "subjectPartyId",
+                "issuedAt",
+                "triggerAt",
+                "knownAt",
+                "authorityReference",
+                "evidenceReference",
+                "evidenceDigest",
+                "packRevision",
+                "reviewData",
             ),
+            snapshotSchema.required("required").map { it.asText() },
         )
         assertTrue(contract.contains("enum: [ENFORCEMENT, INFO_REQUEST, INSOLVENCY]"))
         assertTrue(contract.contains("const: REVIEW_REQUIRED"))

@@ -562,7 +562,7 @@ components:
     LegalInstrumentSnapshotRequest:
       type: object
       additionalProperties: false
-      required: [kind, jurisdiction, subjectPartyId, issuedAt, servedAt, publishedAt, triggerAt, knownAt, authorityReference, evidenceReference, evidenceDigest, packRevision, reviewData]
+      required: [kind, jurisdiction, subjectPartyId, issuedAt, triggerAt, knownAt, authorityReference, evidenceReference, evidenceDigest, packRevision, reviewData]
       properties:
         kind: {$ref: '#/components/schemas/LegalInstrumentKind'}
         jurisdiction: {type: string, pattern: '^[A-Z]{2}$'}

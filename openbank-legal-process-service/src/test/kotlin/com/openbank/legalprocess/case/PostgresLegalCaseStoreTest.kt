@@ -5,6 +5,7 @@ package com.openbank.legalprocess.case
 
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -12,11 +13,17 @@ import org.junit.jupiter.api.assertThrows
 import org.postgresql.ds.PGSimpleDataSource
 import org.postgresql.util.PSQLException
 import org.testcontainers.postgresql.PostgreSQLContainer
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.sql.Connection
+import java.sql.PreparedStatement
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.sql.DataSource
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PostgresLegalCaseStoreTest {
@@ -170,6 +177,84 @@ class PostgresLegalCaseStoreTest {
     }
 
     @Test
+    fun `detail waits for concurrent assignment and returns its committed revision`() {
+        val created = create()
+        val updated = CountDownLatch(1)
+        val commit = CountDownLatch(1)
+        val returned = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        val writerStore = PostgresLegalCaseStore(pausingAfterUpdate("UPDATE legal_case SET", updated, commit))
+        val writer = pool.submit<LegalCaseView> {
+            writerStore.assign(created.caseId, actor("writer"), 1, "legal-team")
+        }
+        try {
+            assertTrue(updated.await(10, TimeUnit.SECONDS), "Assignment did not reach its uncommitted update")
+            val reader = pool.submit<LegalCaseView> {
+                try {
+                    store.detail(created.caseId, actor("reader"))
+                } finally {
+                    returned.countDown()
+                }
+            }
+            assertFalse(
+                returned.await(500, TimeUnit.MILLISECONDS),
+                "Detail returned while the assignment held the case lock",
+            )
+            commit.countDown()
+            val detail = reader.get(10, TimeUnit.SECONDS)
+            assertEquals(2, detail.revision)
+            assertEquals("legal-team", detail.assignee)
+            assertEquals(2, writer.get(10, TimeUnit.SECONDS).revision)
+        } finally {
+            commit.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `timeline waits for concurrent instrument revision and returns one committed snapshot`() {
+        val created = create()
+        val instrumentId = created.instruments.single().instrumentId
+        val updated = CountDownLatch(1)
+        val commit = CountDownLatch(1)
+        val returned = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        val writerStore = PostgresLegalCaseStore(pausingAfterUpdate("UPDATE legal_instrument SET", updated, commit))
+        val writer = pool.submit<LegalInstrumentRevisionView> {
+            writerStore.reviseInstrument(
+                created.caseId,
+                instrumentId,
+                actor("writer"),
+                1,
+                snapshot(evidenceReference = "evidence/notice-2.zfo"),
+            )
+        }
+        try {
+            assertTrue(updated.await(10, TimeUnit.SECONDS), "Revision did not reach its uncommitted update")
+            val reader = pool.submit<LegalCaseTimeline> {
+                try {
+                    store.timeline(created.caseId, actor("reader"))
+                } finally {
+                    returned.countDown()
+                }
+            }
+            assertFalse(
+                returned.await(500, TimeUnit.MILLISECONDS),
+                "Timeline returned while the revision held the case lock",
+            )
+            commit.countDown()
+            val timeline = reader.get(10, TimeUnit.SECONDS)
+            assertEquals(2, timeline.case.instruments.single().revision)
+            assertEquals(2, timeline.instrumentRevisions.size)
+            assertEquals(setOf(1, 2), timeline.instrumentRevisions.map { it.revision }.toSet())
+            assertEquals(2, writer.get(10, TimeUnit.SECONDS).revision)
+        } finally {
+            commit.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
     fun `timeline binds every review to case revision subject evidence and pack`() {
         val created = create()
         val timeline = store.timeline(created.caseId, actor())
@@ -212,6 +297,45 @@ class PostgresLegalCaseStoreTest {
 
     private fun actor(subject: String = "uncleared", clearance: Boolean = false) =
         LegalCaseActor(subject = subject, restrictedClearance = clearance)
+
+    private fun pausingAfterUpdate(prefix: String, updated: CountDownLatch, commit: CountDownLatch): DataSource =
+        Proxy.newProxyInstance(javaClass.classLoader, arrayOf(DataSource::class.java)) { _, method, arguments ->
+            val result = invoke(dataSource, method, arguments)
+            if (method.name == "getConnection") {
+                val connection = result as Connection
+                Proxy.newProxyInstance(
+                    javaClass.classLoader,
+                    arrayOf(Connection::class.java),
+                ) { _, connectionMethod, args ->
+                    val connectionResult = invoke(connection, connectionMethod, args)
+                    if (connectionMethod.name == "prepareStatement") {
+                        val statement = connectionResult as PreparedStatement
+                        val sql = args[0] as String
+                        Proxy.newProxyInstance(
+                            javaClass.classLoader,
+                            arrayOf(PreparedStatement::class.java),
+                        ) { _, statementMethod, statementArgs ->
+                            val statementResult = invoke(statement, statementMethod, statementArgs)
+                            if (statementMethod.name == "executeUpdate" && sql.startsWith(prefix)) {
+                                updated.countDown()
+                                check(commit.await(10, TimeUnit.SECONDS)) { "Writer was not released" }
+                            }
+                            statementResult
+                        }
+                    } else {
+                        connectionResult
+                    }
+                }
+            } else {
+                result
+            }
+        } as DataSource
+
+    private fun invoke(target: Any, method: Method, arguments: Array<out Any?>?): Any? = try {
+        method.invoke(target, *(arguments.orEmpty()))
+    } catch (failure: InvocationTargetException) {
+        throw failure.targetException
+    }
 
     private fun count(sql: String, vararg parameters: Any): Long = dataSource.connection.use { db ->
         db.prepareStatement(sql).use { statement ->

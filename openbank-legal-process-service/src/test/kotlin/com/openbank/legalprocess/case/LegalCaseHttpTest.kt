@@ -4,6 +4,7 @@
 package com.openbank.legalprocess.case
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.LegalInboxDatabase
 import com.openbank.legalprocess.review.LEGAL_OFFICER
@@ -155,6 +156,36 @@ class LegalCaseHttpTest {
             .replace("\"servedAt\":null", "\"servedAt\":\"2026-12-02T09:00:00Z\"")
             .replace("\"publishedAt\":\"2026-12-02T09:00:00Z\"", "\"publishedAt\":null")
         assertEquals(400, post("", servedInstead.replace("INSOLVENCY-1", "INSOLVENCY-2")).statusCode())
+    }
+
+    @Test
+    @TestSecurity(user = "case-omitted-instants", roles = [LEGAL_OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "client_id", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "human-subject"),
+            Claim(key = "preferred_username", value = "case-omitted-instants"),
+        ],
+    )
+    fun `omitted nullable instants deserialize and kind validation still rejects missing required instant`() {
+        val enforcement = json.readTree(createBody(reference = "OMITTED-ENFORCEMENT"))
+        (enforcement.required("instrument") as ObjectNode).remove("publishedAt")
+        assertEquals(201, post("", enforcement.toString()).statusCode(), enforcement.toString())
+
+        val insolvency = json.readTree(createBody(reference = "OMITTED-INSOLVENCY", kind = "INSOLVENCY"))
+        (insolvency.required("instrument") as ObjectNode).remove("servedAt")
+        assertEquals(201, post("", insolvency.toString()).statusCode(), insolvency.toString())
+
+        val invalidEnforcement = json.readTree(createBody(reference = "OMITTED-INVALID-ENFORCEMENT"))
+        (invalidEnforcement.required("instrument") as ObjectNode).remove("servedAt")
+        assertEquals(400, post("", invalidEnforcement.toString()).statusCode(), invalidEnforcement.toString())
+
+        val invalidInsolvency = json.readTree(
+            createBody(reference = "OMITTED-INVALID-INSOLVENCY", kind = "INSOLVENCY"),
+        )
+        (invalidInsolvency.required("instrument") as ObjectNode).remove("publishedAt")
+        assertEquals(400, post("", invalidInsolvency.toString()).statusCode(), invalidInsolvency.toString())
     }
 
     @Test
