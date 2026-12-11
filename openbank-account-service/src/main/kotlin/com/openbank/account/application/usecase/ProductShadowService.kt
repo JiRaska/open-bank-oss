@@ -87,7 +87,10 @@ class ProductShadowService(
                 // Reclaimed after its lease expired too often: it keeps killing its claimer. Terminal.
                 Outcome.Done(ShadowCompletion(CLAIM_EXHAUSTED))
             } else {
-                processGuarded(item)
+                // Renew the lease first: a slow earlier item must not let another pod reclaim this one.
+                val renewed = runCatching { sources.queue.touch(item.id) }
+                    .onFailure { e -> if (e is CancellationException || e is Error) throw e }
+                if (renewed.isSuccess) processGuarded(item) else Outcome.Retry(TRANSIENT_FAILURE)
             }
             settle(item, outcome)
         }

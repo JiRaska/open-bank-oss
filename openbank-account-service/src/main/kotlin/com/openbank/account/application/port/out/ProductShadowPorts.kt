@@ -30,6 +30,9 @@ interface ProductShadowQueuePort {
      */
     suspend fun claim(limit: Int): List<QueuedShadowInput>
 
+    /** Renews the lease of a claimed row just before it is processed, so the lease bounds ONE item, not a batch. */
+    suspend fun touch(id: UUID)
+
     suspend fun complete(id: UUID, completion: ShadowCompletion)
 
     /** Transient failure: offered again after a back-off. */

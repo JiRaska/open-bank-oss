@@ -22,11 +22,13 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.PersistenceException
 import org.hibernate.LockMode
 import org.hibernate.reactive.mutiny.Mutiny
+import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The opening shadow queue over `account_product_shadow_input` (V43). [intake] enqueues committed,
@@ -40,6 +42,8 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
 
     private val lease: Duration = Duration.ofMinutes(LEASE_MINUTES)
     private val backoff: Duration = Duration.ofMinutes(BACKOFF_MINUTES)
+    private val truncationLogged = AtomicBoolean(false)
+    private val log = Logger.getLogger(ProductShadowQueueRepositoryImpl::class.java)
 
     /**
      * One pod per tick: the transaction-scoped advisory lock makes a concurrent intake on another pod a
@@ -100,10 +104,14 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         }.awaitSuspending()
     }
 
+    override suspend fun touch(id: UUID) = update(id) { row ->
+        if (row.status == STATUS_CLAIMED) row.claimedAt = clock.instant()
+    }
+
     override suspend fun complete(id: UUID, completion: ShadowCompletion) = update(id) { row ->
         row.status = STATUS_DONE
         row.outcome = completion.outcome
-        row.ruleId = completion.ruleId?.take(RULE_ID_MAX)
+        row.ruleId = completion.ruleId?.let(::boundedRuleId)
         row.completedAt = clock.instant()
     }
 
@@ -122,6 +130,18 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
             .executeUpdate()
     }.awaitSuspending()
 
+    private fun boundedRuleId(ruleId: String): String {
+        if (ruleId.length <= RULE_ID_MAX) return ruleId
+        if (truncationLogged.compareAndSet(false, true)) {
+            log.warnf(
+                "product shadow: rule id longer than %d characters stored truncated (first: %s…)",
+                RULE_ID_MAX,
+                ruleId.take(RULE_ID_MAX),
+            )
+        }
+        return ruleId.take(RULE_ID_MAX)
+    }
+
     private suspend fun update(id: UUID, change: (ProductShadowInputEntity) -> Unit) {
         sf.withTransaction { s ->
             s.find(ProductShadowInputEntity::class.java, id).map { row -> row?.let(change) }
@@ -129,7 +149,8 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
     }
 
     companion object {
-        private const val LEASE_MINUTES = 15L
+        /** The claim lease; renewed per item ([touch]), so it bounds one item's processing time. */
+        const val LEASE_MINUTES = 15L
         private const val BACKOFF_MINUTES = 10L
         private const val RULE_ID_MAX = 128
 

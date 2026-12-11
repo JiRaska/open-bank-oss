@@ -10,6 +10,7 @@ import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -49,6 +50,25 @@ class ProductShadowScheduler(
     private var liveness: WorkflowLivenessRecorder? = null
     private val log = Logger.getLogger(ProductShadowScheduler::class.java)
 
+    /**
+     * A DONE row purged before the intake window closes would be re-enqueued and compared (and counted)
+     * again, so retention is clamped up to the lookback plus a margin. Logged, never a boot failure.
+     */
+    private val effectiveRetentionDays: Long = (lookbackDays + RETENTION_MARGIN_DAYS).let { floor ->
+        if (retentionDays >= floor) {
+            retentionDays
+        } else {
+            log.warnf(
+                "product shadow: retention-days=%d is shorter than lookback-days=%d + %d; using %d",
+                retentionDays,
+                lookbackDays,
+                RETENTION_MARGIN_DAYS,
+                floor,
+            )
+            floor
+        }
+    }
+
     init {
         if (enabled) {
             liveness =
@@ -68,7 +88,11 @@ class ProductShadowScheduler(
     /** One run: purge, enqueue, then drain up to [maxBatches] batches. Split from [tick] so tests drive it directly. */
     suspend fun runOnce(): Int {
         if (!enabled) return 0
-        service.purge(retentionDays)
+        // Housekeeping must never stop the comparison or its liveness.
+        runCatching { service.purge(effectiveRetentionDays) }.onFailure { e ->
+            if (e is CancellationException || e is Error) throw e
+            log.warnf("product shadow: purge failed (%s); continuing", e.javaClass.simpleName)
+        }
         service.intake(lookbackDays, batchSize * maxBatches)
         var total = 0
         repeat(maxBatches) {
@@ -86,5 +110,6 @@ class ProductShadowScheduler(
 
     companion object {
         const val WORKFLOW_NAME = "account-product-shadow"
+        const val RETENTION_MARGIN_DAYS = 7L
     }
 }

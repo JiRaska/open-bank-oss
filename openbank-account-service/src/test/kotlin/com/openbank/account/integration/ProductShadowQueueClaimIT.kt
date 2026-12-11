@@ -18,19 +18,21 @@ import io.smallrye.mutiny.coroutines.uni
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.config.ConfigProvider
 import org.hibernate.reactive.mutiny.Mutiny
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
+import java.sql.Connection
+import java.sql.DriverManager
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
- * The onOpen shadow queue against a real Postgres (V43): two concurrent claimers never take the same row
- * (`SKIP LOCKED`), a stale claim is reclaimed with one more attempt, and a long rule id is stored, not a
+ * The onOpen shadow queue against a real Postgres (V43): a row locked by another claimer is skipped, never waited for
+ * (`SKIP LOCKED`, asserted with a lock held open), a stale claim is reclaimed with one more attempt, and a long rule id is stored, not a
  * poison write. The scheduler is disabled so it cannot drain the rows this test seeds.
  */
 @QuarkusTest
@@ -46,6 +48,10 @@ class ProductShadowQueueClaimIT {
             mapOf("openbank.account.product-shadow.enabled" to "false")
     }
 
+    private companion object {
+        const val LOCK_WAIT_BOUND_MS = 5_000L
+    }
+
     @Inject
     lateinit var queue: ProductShadowQueueRepositoryImpl
 
@@ -57,6 +63,15 @@ class ProductShadowQueueClaimIT {
 
     private fun sql(statement: String) = onEventLoop {
         sf.withTransaction { s -> s.createNativeQuery<Int>(statement).executeUpdate() }.awaitSuspending()
+    }
+
+    private fun connection(): Connection {
+        val config = ConfigProvider.getConfig()
+        return DriverManager.getConnection(
+            config.getValue("quarkus.datasource.jdbc.url", String::class.java),
+            config.getValue("quarkus.datasource.username", String::class.java),
+            config.getValue("quarkus.datasource.password", String::class.java),
+        )
     }
 
     private fun seed(count: Int, status: String = "PENDING", claimedAt: String = "NULL"): List<UUID> {
@@ -74,17 +89,27 @@ class ProductShadowQueueClaimIT {
     }
 
     @Test
-    fun `two concurrent claims never return the same row`() {
-        val seeded = seed(40).toSet()
-        val (first, second) = runBlocking {
-            val a = async(Dispatchers.IO) { onEventLoop { queue.claim(25) } }
-            val b = async(Dispatchers.IO) { onEventLoop { queue.claim(25) } }
-            awaitAll(a, b)
+    @Timeout(value = 30, unit = TimeUnit.SECONDS) // a claim that waits on the lock would otherwise hang
+    fun `a row locked by another claimer is skipped at once, not waited for`() {
+        val seeded = seed(5)
+        val held = seeded.first()
+        connection().use { c ->
+            c.autoCommit = false
+            // Another claimer's open transaction holds this row's lock for the whole of the second claim.
+            c.prepareStatement("SELECT id FROM account_product_shadow_input WHERE id = ?::uuid FOR UPDATE").use {
+                it.setString(1, held.toString())
+                it.executeQuery().use { rs -> assertThat(rs.next()).isTrue() }
+            }
+            val started = System.nanoTime()
+            val claimed = onEventLoop { queue.claim(10) }.map { it.id }
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+
+            assertThat(claimed).containsExactlyInAnyOrderElementsOf(seeded - held)
+            assertThat(
+                elapsedMs,
+            ).describedAs("SKIP LOCKED must not wait on the held row").isLessThan(LOCK_WAIT_BOUND_MS)
+            c.rollback()
         }
-        val firstIds = first.map { it.id }.toSet()
-        val secondIds = second.map { it.id }.toSet()
-        assertThat(firstIds intersect secondIds).isEmpty()
-        assertThat(firstIds + secondIds).isSubsetOf(seeded).hasSize(40)
     }
 
     @Test

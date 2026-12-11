@@ -53,6 +53,22 @@ class ProductShadowSchedulerTest {
     }
 
     @Test
+    fun `a retention shorter than the lookback is clamped up, never purging rows intake would re-enqueue`() {
+        val scheduler = ProductShadowScheduler(service, metrics, true, 10, 2, 35, FIVE_MIN, 10)
+        runBlocking { scheduler.runOnce() }
+        coVerify { service.purge(35 + ProductShadowScheduler.RETENTION_MARGIN_DAYS) }
+    }
+
+    @Test
+    fun `a failing purge still runs intake, drain and liveness`() {
+        coEvery { service.purge(any()) } throws IllegalStateException("lock timeout")
+        val scheduler = ProductShadowScheduler(service, metrics, true, 10, 2, 35, FIVE_MIN, 90)
+        runBlocking { scheduler.runOnce() }
+        coVerify { service.intake(35, 20) }
+        assertThat(successRecorded()).isEqualTo(1.0)
+    }
+
+    @Test
     fun `a failing run records no success`() {
         coEvery { service.runOnce(any()) } throws IllegalStateException("db down")
         val scheduler = ProductShadowScheduler(service, metrics, true, 10, 2, 35, FIVE_MIN, 90)

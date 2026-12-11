@@ -66,6 +66,13 @@ class ProductShadowServiceTest {
         }
         override suspend fun load(accountId: UUID) = loadHook(accountId) ?: rows[accountId]
         override suspend fun purgeDone(retentionDays: Long) = 0
+        override suspend fun touch(id: UUID) {
+            touched += id
+            touchHook()
+        }
+
+        val touched = ArrayList<UUID>()
+        var touchHook: () -> Unit = {}
 
         var loadHook: (UUID) -> ShadowLegacyOpening? = { null }
         var completeHook: (ShadowCompletion) -> Unit = {}
@@ -178,6 +185,15 @@ class ProductShadowServiceTest {
         runBlocking { service(world, { error("must not be processed") }).runOnce(10) }
         assertThat(world.completed.values.single().outcome).isEqualTo(ProductShadowService.CLAIM_EXHAUSTED)
         assertThat(count(ProductShadowService.COMPLETED, "outcome", "CLAIM_EXHAUSTED")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `every claimed item renews its lease before it is processed, and a failed renewal is retried`() {
+        val world = World(ShadowFixtures.opening(), ShadowFixtures.opening())
+        world.touchHook = { error("connection reset") }
+        drain(service(world, { error("must not be processed without a renewed lease") }))
+        assertThat(world.touched).hasSize(2)
+        assertThat(world.retried.values).containsOnly(ProductShadowService.TRANSIENT_FAILURE)
     }
 
     @Test
