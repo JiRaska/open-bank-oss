@@ -28,8 +28,8 @@ import tools.jackson.databind.node.ObjectNode
  *    absent mean the same thing to every DTO here). Array elements keep their order and nulls.
  *
  * The DTO is first converted with the caller's own mapper, so its naming strategy, modules and
- * `@JsonProperty`/`@JsonIgnore` annotations still apply. The source mapper performs the DTO
- * serialisation; a separate canonical mapper then normalises the resulting JSON tree.
+ * `@JsonProperty`/`@JsonIgnore` annotations still apply. Raw JSON text is parsed by a separate
+ * canonical mapper (BigDecimal for floats), which also writes the normalised tree.
  */
 object RequestFingerprints {
     private val canonicalMapper = JsonMapper.builder()
@@ -40,9 +40,11 @@ object RequestFingerprints {
     /** Canonical JSON of [dto], or of the raw JSON text when [dto] is a [String]. `null` → `""`. */
     fun canonical(objectMapper: ObjectMapper, dto: Any?): String {
         if (dto == null) return ""
-        val tree: JsonNode = canonicalMapper.readTree(
-            if (dto is String) dto else objectMapper.writeValueAsString(dto),
-        )
+        // A DTO is converted in memory with the caller's mapper (its naming, modules and
+        // annotations apply) and never round-tripped through text: a Float must stay a float
+        // node whose decimal value widens through double, exactly as under Jackson 2, or every
+        // fingerprint carrying one changes across the upgrade (pinned by RequestFingerprintsGoldenTest).
+        val tree: JsonNode = if (dto is String) canonicalMapper.readTree(dto) else objectMapper.valueToTree(dto)
         return canonicalMapper.writeValueAsString(normalise(tree))
     }
 
