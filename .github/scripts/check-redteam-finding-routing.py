@@ -224,6 +224,51 @@ def check_router_workflow_inputs(text: str) -> list[str]:
     ]
 
 
+# proposal_id is the one dispatch value that reaches a public surface (issue, advisory, summary),
+# so it must be constrained to an opaque token before any such use — otherwise a dispatcher could
+# inject free text into a public issue or the run page.
+ID_PATTERN_RE = re.compile(r"\^\[A-Za-z0-9_-\]\{1,64\}\$")
+
+
+def check_router_workflow_validates_id(text: str) -> list[str]:
+    """The router must validate proposal_id against the strict opaque-token pattern, with a
+    fail-closed exit, BEFORE any step that puts it on a public surface (issue / advisory)."""
+    try:
+        doc = yaml.safe_load(text) or {}
+    except yaml.YAMLError as e:
+        return [f"router workflow is not valid YAML: {e}"]
+    steps: list = []
+    for job in (doc.get("jobs") or {}).values():
+        if isinstance(job, dict) and isinstance(job.get("steps"), list):
+            steps = job["steps"]
+            break
+    if not steps:
+        return ["router workflow has no job steps that could validate proposal_id"]
+
+    def run_text(step: object) -> str:
+        return step.get("run", "") if isinstance(step, dict) else ""
+
+    validate_idx = public_idx = None
+    for i, step in enumerate(steps):
+        run = run_text(step)
+        if validate_idx is None and "PROPOSAL_ID" in run and ID_PATTERN_RE.search(run) and "exit 1" in run:
+            validate_idx = i
+        if public_idx is None and ("gh issue create" in run or "security-advisories" in run):
+            public_idx = i
+
+    if validate_idx is None:
+        return [
+            "router workflow has no step validating proposal_id against ^[A-Za-z0-9_-]{1,64}$ with a "
+            "fail-closed exit — a dispatcher could inject free text into a public issue / the run page"
+        ]
+    if public_idx is not None and validate_idx > public_idx:
+        return [
+            "router validates proposal_id only AFTER it reaches a public surface; move the validation "
+            "step before the issue / advisory steps"
+        ]
+    return []
+
+
 def run(root: Path) -> int:
     rules = _load_yaml(root / RULES)
     contract = rules.get("redteam_finding_routing")
@@ -243,6 +288,7 @@ def run(root: Path) -> int:
                 wf_text = wf_path.read_text()
                 violations += check_router_workflow_freetext(wf_text)
                 violations += check_router_workflow_inputs(wf_text)
+                violations += check_router_workflow_validates_id(wf_text)
 
     if violations:
         for msg in violations:
@@ -354,7 +400,39 @@ def self_test() -> int:
         print("SELFTEST FAIL: good router workflow flagged", file=sys.stderr)
         return 1
 
-    print("check-redteam-finding-routing --self-test: OK (good passes; 9 negative cases caught)")
+    # Negative 10: a router that opens a public issue without first validating proposal_id — MUST
+    # be caught (unvalidated proposal_id would reach the public issue).
+    no_validate = (
+        "jobs:\n  route:\n    steps:\n"
+        "      - run: gh issue create --title \"x ${PROPOSAL_ID}\"\n"
+    )
+    if not check_router_workflow_validates_id(no_validate):
+        print("SELFTEST FAIL: missing proposal_id validation not caught", file=sys.stderr)
+        return 1
+
+    # Negative 11: validation present but AFTER the public issue step — MUST be caught.
+    late_validate = (
+        "jobs:\n  route:\n    steps:\n"
+        "      - run: gh issue create --title \"x ${PROPOSAL_ID}\"\n"
+        "      - run: |\n"
+        "          [[ \"$PROPOSAL_ID\" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || exit 1\n"
+    )
+    if not check_router_workflow_validates_id(late_validate):
+        print("SELFTEST FAIL: proposal_id validated after public use not caught", file=sys.stderr)
+        return 1
+
+    # Positive: validation first, then the public issue step — passes.
+    good_validate = (
+        "jobs:\n  route:\n    steps:\n"
+        "      - run: |\n"
+        "          [[ \"$PROPOSAL_ID\" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || exit 1\n"
+        "      - run: gh issue create --title \"x ${PROPOSAL_ID}\"\n"
+    )
+    if check_router_workflow_validates_id(good_validate):
+        print("SELFTEST FAIL: good proposal_id validation flagged", file=sys.stderr)
+        return 1
+
+    print("check-redteam-finding-routing --self-test: OK (good passes; 11 negative cases caught)")
     return 0
 
 

@@ -55,9 +55,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Serialise per finding (opaque proposal id), so a re-dispatch of the same finding cannot
-  # double-route; distinct findings still run in parallel.
-  group: redteam-finding-route-${{ github.event.client_payload.proposal_id || inputs.proposal_id }}
+  # A FIXED group with NO dispatch input. The concurrency expression is evaluated at parse time,
+  # before any step can validate the proposal id, so an untrusted value must never appear here.
+  # The router is low-volume; serialising all of its runs also avoids racing advisory creation.
+  group: redteam-finding-route
   cancel-in-progress: false
 
 jobs:
@@ -70,6 +71,19 @@ jobs:
       contents: read
       issues: write
     steps:
+      - name: Validate the opaque proposal id (fail-closed, before any use)
+        env:
+          PROPOSAL_ID: ${{ github.event.client_payload.proposal_id || inputs.proposal_id }}
+        run: |
+          set -euo pipefail
+          # proposal_id is the ONLY dispatch value that reaches a public surface (issue title/body,
+          # advisory text, job summary). Constrain it to an opaque token so a dispatcher cannot
+          # inject free text into a public issue or the run page. Fail closed on anything else.
+          if [[ ! "$PROPOSAL_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
+            echo "::error::proposal_id is not a valid opaque token (^[A-Za-z0-9_-]{1,64}\$); refusing to route (fail-closed)"
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Classify (fail-closed) against the rules.yaml contract
