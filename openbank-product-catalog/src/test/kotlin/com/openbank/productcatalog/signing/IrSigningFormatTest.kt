@@ -74,8 +74,8 @@ class IrSigningFormatTest {
         val identity = RevisionIdentity("SAV-FIXED", UUID.randomUUID(), 1, 1, "a".repeat(64))
         val half = signer!!.signMlDsa(identity)
         assertThat(half.keyId).isEqualTo("product-ir-publish-ml-dsa")
-        assertThat(IrMlDsa87.verifies((signer as LocalMlDsaIrSigner).publicKey, identity.signingInput(), half.signature))
-            .isTrue()
+        val publicKey = (signer as LocalMlDsaIrSigner).publicKey
+        assertThat(IrMlDsa87.verifies(publicKey, identity.signingInput(), half.signature)).isTrue()
     }
 
     private fun producer(format: String) = IrSignerProducer(

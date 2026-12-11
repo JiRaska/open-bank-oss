@@ -11,10 +11,10 @@ import com.openbank.libs.productrevision.IrSigningException
 import com.openbank.libs.productrevision.LocalMlDsaIrSigner
 import com.openbank.libs.productrevision.OpenBaoTransitIrSigner
 import com.openbank.libs.productrevision.OpenBaoTransitMlDsaIrSigner
-import com.openbank.productcatalog.application.IrMlDsaSigning
 import com.openbank.libs.security.CachingOpenBaoTokenSource
 import com.openbank.libs.security.OpenBaoKubernetesLogin
 import com.openbank.libs.security.OpenBaoTransport
+import com.openbank.productcatalog.application.IrMlDsaSigning
 import io.quarkus.runtime.LaunchMode
 import io.quarkus.runtime.Startup
 import jakarta.enterprise.context.ApplicationScoped
