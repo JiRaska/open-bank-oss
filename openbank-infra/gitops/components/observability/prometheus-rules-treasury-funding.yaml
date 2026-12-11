@@ -26,9 +26,24 @@ spec:
             severity: critical
             team: treasury
           annotations:
+            absence: "covered-by:TreasuryFundingBalanceGaugeAbsent"
             summary: "A treasury contra account is negative"
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-treasury-service/src/main/resources/docs/05-operations.en.md#treasuryfundingexceeded
             description: >-
               The reported balance of the {{ $labels.currency }} nostro / settlement account
               (GL {{ $labels.gl }}) stayed below zero for 15 minutes. Confirm the monitor's
               reading against the ledger before investigating or booking a correction.
+
+        - alert: TreasuryFundingBalanceGaugeAbsent
+          expr: |
+            absent(openbank_treasury_funding_contra_balance)
+            and on() (max(openbank_workflow_success_recorded{workflow="treasury-funding-monitor"}) == 1)
+          for: 15m
+          labels:
+            severity: warning
+            team: treasury
+          annotations:
+            summary: "The treasury funding monitor succeeded but publishes no contra balance"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#treasuryfundingbalancegaugeabsent"
+            description: >-
+              The treasury-funding-monitor recorded a success, yet no contra-account balance series exists, so TreasuryFundingExceeded cannot fire. A ledger accounting-class map with no nostro account produces exactly this.

@@ -231,3 +231,15 @@ and approval alerts have no data.
 1. `/q/metrics` on the management port (8090) of a pension-fund pod: look for
    `openbank_workflow_last_success_age_seconds{workflow="pension-fund-state-gauges"}`.
 2. If present there but not in Prometheus, check the PodMonitor for the `pension-fund` namespace.
+
+## PensionStateContributionDeadlineGaugeAbsent
+
+The daily check succeeded but the breach gauge is not published, so
+`PensionStateContributionDeadlineBreached` is blind. Check the pension-service metrics endpoint and
+logs, and verify the filing, payment and return deadlines from the operations API.
+
+## PensionFundNavAgeGaugeAbsent
+
+Active funds and published NAVs exist but no NAV age is published, so
+`PensionFundNavNotPublishedByCutoff` is blind. Check that each active fund has a published NAV, then
+the pension-fund-service metrics endpoint and the `pension-fund-state-gauges` job logs.

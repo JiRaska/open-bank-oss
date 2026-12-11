@@ -59,12 +59,28 @@ spec:
             severity: critical
             team: pension
           annotations:
+            absence: "covered-by:PensionFundNavAgeGaugeAbsent"
             summary: "Pension fund {{ $labels.fund }} has not published its NAV by the cutoff"
             description: >-
               The latest published NAV of fund {{ $labels.fund }} is for a valuation day that ended
               {{ $value | humanizeDuration }} ago, past the 12:00 UTC cutoff. Orders queued for the
               fund stay PENDING until a NAV is published, and participants see a stale valuation.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionfundnavnotpublishedbycutoff"
+
+        - alert: PensionFundNavAgeGaugeAbsent
+          expr: |
+            absent(openbank_pension_fund_nav_last_published_age_seconds)
+            and on() (max(openbank_pension_fund_aggregates{aggregate="fund", status="ACTIVE"}) > 0)
+            and on() (max(openbank_pension_fund_aggregates{aggregate="nav", status="PUBLISHED"}) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: pension
+          annotations:
+            summary: "Active pension funds and published NAVs exist but no NAV age is published"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionfundnavagegaugeabsent"
+            description: >-
+              pension-fund-service counts at least one ACTIVE fund and one PUBLISHED NAV, yet publishes no NAV age series, so PensionFundNavNotPublishedByCutoff cannot fire for any fund.
 
         # A published correction re-states a NAV participants were already priced at.
         - alert: PensionFundNavCorrectionIssued

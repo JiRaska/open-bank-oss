@@ -36,6 +36,7 @@ spec:
           labels:
             severity: critical
           annotations:
+            absence: "covered-by:BalanceReconciliationDriftAbsent"
             summary: "Sustained ledger⇄sub-ledger drift on {{ $labels.currency }} ({{ $labels.control }})"
             description: >-
               openbank_balance_reconciliation_drift for {{ $labels.currency }} has been non-zero
@@ -43,6 +44,19 @@ spec:
               clearing) — this is sustained drift, not a transient backfill-in-progress snapshot
               (issue #860). Investigate the control-account ⇄ sub-ledger tie-out; do not dismiss
               as a snapshot artifact.
+
+        - alert: BalanceReconciliationDriftAbsent
+          expr: |
+            absent(openbank_balance_reconciliation_drift{control="balance_deposit_control"})
+            and on() (max(openbank_workflow_success_recorded{workflow="balance-reconciliation"}) == 1)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The balance reconciliation succeeded but publishes no drift gauge"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/money-path-gauge-absent.md#balancereconciliationdriftabsent"
+            description: >-
+              The balance-reconciliation job recorded a success, yet no openbank_balance_reconciliation_drift series for the deposit control exists. BalanceReconciliationSustainedDrift cannot fire: either the run compared no currency or the gauge was not published.
 
     # #17949: an open protected allowance derived from the nearest VERIFIED pack value remains
     # provisional until a person verifies the period in force; settlement raises, never lowers it.
