@@ -15,6 +15,35 @@ sidecar.
 
 ## Change log
 
+### 2026-12-11 — dual-signed audit anchors, ECDSA + ML-DSA-87 (ADR-0403 D5, #18533)
+
+Audit chain anchors can carry an ML-DSA-87 signature next to the existing `ECDSA_SHA_256` one,
+behind `openbank.audit.anchor.format` (default `classical`, so nothing changes until an operator
+flips it). Both halves sign the identical bytes (the UTF-8 anchor digest); the digest is NOT
+redefined, so every existing anchor verifies byte-for-byte as before. V18 adds two nullable
+columns, paired by a CHECK constraint; the V6 no-update/no-delete rules already freeze them.
+- *Spoofing (wrong or swapped key):* the ML-DSA half is verified locally under its trusted public
+  key before the anchor is stored; a signature that does not verify, or a key outside the pinned
+  trusted set, aborts the capture (or, when signing is optional, stores an UNSIGNED anchor, never
+  a classical-only one). Boot refuses an ML-DSA key that is not an enabled `ML_DSA_87` sign/verify
+  key listing `ML_DSA_SHAKE_256`, or that resolves (by KMS ARN) to the classical key.
+- *Tampering by stripping or downgrade:* the cutover is decided by the KEY, never by `signedAt`
+  (which sits in the signed digest and is backdatable by whoever breaks ECDSA). A classical key
+  listed in `dual-required-key-ids` must carry a valid ML-DSA half on every anchor; absence is
+  BROKEN (`mlDsaMissing`). Dual anchors must be signed under a FRESH classical key (boot compares
+  it to `legacy-kms-key-id` by resolved ARN), and boot refuses `format=classical` with a key that
+  is marked dual-required, so flipping back cannot create classical-only anchors under it.
+  Classical-only anchors under unmarked keys keep verifying (pre-cutover history; ADR-0403 D5
+  accepts that they stay classical-only). The verifier trusts only ML-DSA key ids from
+  configuration, never the one claimed by the row.
+- *Elevation through IAM:* the workload may sign with the ML-DSA key only under
+  `kms:SigningAlgorithm = ML_DSA_SHAKE_256` and `kms:MessageType = RAW`, so `EXTERNAL_MU` is
+  refused by policy as well as by code; it gets no `kms:Verify` on that key. `kms:DescribeKey` is
+  added for the boot checks; the classical default resolves no key and needs no new permission.
+- *Repudiation / availability:* a failing ML-DSA half under `signing-required=true` fails the
+  capture and the ADR-0237 liveness alarm fires as for any capture failure. Rollback is flipping
+  back to `classical` with a classical key that is NOT marked dual-required.
+
 ### 2026-10-03 — east-west mTLS listener (8443) for the evidence-bundle caller (#11900)
 
 audit-service gains a private-CA mTLS listener on 8443 (`audit-service-internal-tls`, `openbank-ca`;

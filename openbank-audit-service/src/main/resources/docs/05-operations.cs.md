@@ -26,6 +26,7 @@ Build je fast-jar (nikdy uber-jar — viz GitOps pravidla v root CLAUDE.md). Gen
 | OIDC | `…/realms/openbank`, client `openbank-services` | `quarkus.oidc` |
 | OTel | OTLP `http://localhost:4317` | `quarkus.otel` |
 | Rate limit | zapnuto, max 200 concurrent | `openbank.rate-limit` |
+| Auditní kotvy (ADR-0031 D5, ADR-0403 D5) | `signer` hmac (dev) / kms; `format` `classical` (výchozí) nebo `dual` (ECDSA + ML-DSA-87). `dual` vyžaduje nový klasický klíč v `kms-key-id` uvedený v `dual-required-key-ids`, starý klíč v `legacy-kms-key-id` a `ml-dsa-kms-key-id`; `ml-dsa-trusted-key-ids` drží vyřazené ML-DSA klíče ověřitelné | `openbank.audit.anchor.*` (env `AUDIT_ANCHOR_*`) |
 
 Listener 8443 slouží čtení důkazního balíku z lending-service (#11900), které nese token konkrétní osoby; HTTP/8113 zůstává pro stávající volající a sondy (`quarkus.http.insecure-requests: enabled`).
 

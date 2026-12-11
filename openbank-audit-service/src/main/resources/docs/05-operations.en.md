@@ -26,6 +26,7 @@ Build is fast-jar (never uber-jar — see root CLAUDE.md GitOps rules). Generic 
 | OIDC | `…/realms/openbank`, client `openbank-services` | `quarkus.oidc` |
 | OTel | OTLP `http://localhost:4317` | `quarkus.otel` |
 | Rate limit | enabled, max 200 concurrent | `openbank.rate-limit` |
+| Audit anchors (ADR-0031 D5, ADR-0403 D5) | `signer` hmac (dev) / kms; `format` `classical` (default) or `dual` (ECDSA + ML-DSA-87). `dual` needs a fresh classical key in `kms-key-id` listed in `dual-required-key-ids`, the old key in `legacy-kms-key-id`, and `ml-dsa-kms-key-id`; `ml-dsa-trusted-key-ids` keeps retired ML-DSA keys verifiable | `openbank.audit.anchor.*` (`AUDIT_ANCHOR_*` env) |
 
 The 8443 listener exists for lending-service's evidence-bundle read (#11900), which carries a person's bearer token; HTTP/8113 stays for existing callers and the probes (`quarkus.http.insecure-requests: enabled`).
 

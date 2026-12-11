@@ -42,6 +42,12 @@ class AuditAnchorEntity : PanacheEntity() {
 
     @Column(name = "signed_at", nullable = false)
     lateinit var signedAt: Instant
+
+    @Column(name = "ml_dsa_signature")
+    var mlDsaSignature: String? = null
+
+    @Column(name = "ml_dsa_key_id")
+    var mlDsaKeyId: String? = null
 }
 
 @ApplicationScoped
@@ -57,6 +63,8 @@ class AuditAnchorRepository : PanacheRepository<AuditAnchorEntity> {
             it.signature = anchor.signature
             it.keyId = anchor.keyId
             it.signedAt = anchor.signedAt
+            it.mlDsaSignature = anchor.mlDsaSignature
+            it.mlDsaKeyId = anchor.mlDsaKeyId
         }
         Panache.withTransaction { persist(e) }.awaitSuspending()
     }
@@ -71,7 +79,12 @@ class AuditAnchorRepository : PanacheRepository<AuditAnchorEntity> {
 
     /** Limits public-key lookup to immutable key identifiers actually recorded on this audit log. */
     suspend fun hasKeyId(keyId: String): Boolean = Panache.withSession {
-        count("keyId", keyId)
+        count("keyId = ?1 OR mlDsaKeyId = ?1", keyId)
+    }.awaitSuspending() > 0
+
+    /** True when [keyId] is recorded as the ML-DSA-87 half of some anchor (ADR-0403 D5). */
+    suspend fun hasMlDsaKeyId(keyId: String): Boolean = Panache.withSession {
+        count("mlDsaKeyId", keyId)
     }.awaitSuspending() > 0
 
     private fun AuditAnchorEntity.toDomain() = AuditAnchor(
@@ -83,5 +96,7 @@ class AuditAnchorRepository : PanacheRepository<AuditAnchorEntity> {
         signature = signature,
         keyId = keyId,
         signedAt = signedAt,
+        mlDsaSignature = mlDsaSignature,
+        mlDsaKeyId = mlDsaKeyId,
     )
 }

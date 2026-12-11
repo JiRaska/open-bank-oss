@@ -341,6 +341,15 @@ openbank:
       signing-required: ${AUDIT_ANCHOR_SIGNING_REQUIRED:false}
       kms-key-id: ${AUDIT_ANCHOR_KMS_KEY_ID:}
       signing-key: ${AUDIT_ANCHOR_SIGNING_KEY:CHANGE_ME_LOCAL_DEV_ONLY}
+      # ADR-0403 D5: `classical` (default) signs the ECDSA half only; `dual` adds an ML-DSA-87
+      # signature over the same digest. Flipping to dual needs a FRESH classical key in kms-key-id
+      # (distinct from legacy-kms-key-id) that is listed in dual-required-key-ids, plus the
+      # ML-DSA-87 key. Keep dual-required-key-ids set forever after: it is the cutover marker.
+      format: ${AUDIT_ANCHOR_FORMAT:classical}
+      ml-dsa-kms-key-id: ${AUDIT_ANCHOR_ML_DSA_KMS_KEY_ID:}
+      legacy-kms-key-id: ${AUDIT_ANCHOR_LEGACY_KMS_KEY_ID:}
+      dual-required-key-ids: ${AUDIT_ANCHOR_DUAL_REQUIRED_KEY_IDS:}
+      ml-dsa-trusted-key-ids: ${AUDIT_ANCHOR_ML_DSA_TRUSTED_KEY_IDS:}
     chain-verify:
       # ADR-0133: recompute the whole hash chain on a cadence and publish the verdict as metrics.
       # Defaults ON, unlike the retention scheduler above — that one DELETES, so its dangerous
