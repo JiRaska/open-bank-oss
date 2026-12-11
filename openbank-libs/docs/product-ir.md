@@ -230,6 +230,40 @@ and the posting is not applied twice. `prePosting` is evaluated before the posti
 happens, and whatever it posts lands after an accepted posting. So it starts at the
 projected balance, `state.balance` plus the signed posting, which is the same value
 the `PROJECTED_BALANCE` predicate reads.
+A forfeited-interest-fraction penalty forfeits a share of the running accrued
+interest, so an accrual earlier in the same hook is included. `ACCRUE_INTEREST` is
+legal on every hook, `prePosting` included; the parser restricts only `REJECT` and
+`EARLY_WITHDRAWAL_PENALTY` to `prePosting`. Under v2 an accrual uses the snapshot
+balance plus what the evaluation itself has already posted to the deposit. It never
+includes the pending customer posting of a `prePosting`, which may still be
+rejected. So on `prePosting` it accrues on the balance before the posting, as v1
+does, while a fee floor and the overdraw check use the projected balance.
+
+**Consumers adopting v2.** No service evaluates `prePosting` or `postPosting` today.
+The billing and interest shadow comparators and `ProductReplayScenario` evaluate
+`scheduled` only. `ProductReplay`, the golden runner and the toolkit's portfolio
+replay apply the customer posting between the two hooks. A consumer that starts
+evaluating a v2 revision on these hooks must pass the balance contract stated on
+`ProductState`: before the posting on `prePosting`, after it on `postPosting`. It
+must also have a test showing a v2 fee floor on `postPosting` reads the
+post-posting balance.
+
+**Where v2 without v2 keys can differ from v1.** The running state means a v1
+revision re-tagged as v2 differs where one evaluation acts twice on the same
+balance:
+- a capitalisation, fee or penalty followed by an accrual, a fee or an overdraw
+  check on the same hook;
+- an accrual followed by a capitalisation or forfeiture on the same hook.
+
+This difference is intentional: v1's snapshot reads are the defect this version
+fixes. The (1, 2) row of the determinism gate's equivalence table therefore has kind
+`listed-differences`, not `identical`. Every v1 golden re-tagged as v2 is still
+byte-identical, because none of them does this. The difference is listed as
+`running-state`, and `GoldenDeterminismTest` demonstrates it with a v1 revision
+that capitalises then accrues on one hook: it accrues 1.00 under v1 and 1.01 under
+v2. A row of kind `identical` may list no differences, and a `listed-differences`
+row must list at least one, each with its own test.
+
 v1 reads the pre-evaluation snapshot, as it always has, and its goldens are
 byte-identical. A v2 evaluation also refuses, with `ProductEvaluationException`, an
 account whose currency differs from the revision's, because a floor is an amount in
@@ -244,11 +278,11 @@ scale, DOWN", and adding one would widen the v1 schema's closed `roundingPolicy`
 enum.
 
 Cross-version equivalence (`product-ir-determinism`): for the pair (1, 2) the
-table says *identical*. `GoldenDeterminismTest` re-tags every v1 golden as v2.
+table's kind is `listed-differences` (see below). `GoldenDeterminismTest` re-tags every v1 golden as v2.
 With no v2 key present, each must emit the same canonical instructions once
-`irVersion` and `revisionHash` are mapped back. Intentional differences come
-only from v2 keys and have their own goldens:
+`irVersion` and `revisionHash` are mapped back. The v2 keys have their own goldens:
 `v2-fee-floor-dormant-account` and `v2-capitalisation-down-and-final-residue`.
+The running-state difference below is listed and has its own test.
 
 This PR does not cover the monotonicity question for v2 (comment on #14210) or the
 `ProductReplayScenario` switch from the `v1-capitalisation-residue` bound to an

@@ -63,7 +63,8 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
          * evaluation has already emitted, so a second fee, or a capitalisation after an accrual in the same
          * hook, sees what the first one did. Only v2 reads them; v1 reads the snapshot, as it always has.
          */
-        private var runBalance: BigDecimal = initialRunBalance()
+        private val startBalance: BigDecimal = initialRunBalance()
+        private var runBalance: BigDecimal = startBalance
         private var runAccrued: BigDecimal = state.accruedInterest
 
         init {
@@ -93,8 +94,14 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             return state.balance + signed
         }
 
-        /** Balance an accrual is computed on: the v1 snapshot, or under v2 the running balance (so it compounds). */
-        private val accrualBalance: BigDecimal get() = if (v2) runBalance else state.balance
+        /**
+         * Balance an accrual is computed on. v1: the snapshot. v2: the snapshot plus whatever THIS evaluation
+         * has already posted to the deposit (so CAPITALISE then ACCRUE compounds), but never the pending
+         * customer posting of a `prePosting`: interest accrues on money the account holds, not on a posting
+         * that may still be rejected.
+         */
+        private val accrualBalance: BigDecimal
+            get() = if (v2) state.balance + (runBalance - startBalance) else state.balance
 
         fun finish(): List<Instruction> = out.toList()
 
@@ -357,7 +364,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                 }
                 PenaltyKind.FORFEITED_INTEREST_FRACTION -> {
                     val amount = arithmetic.forfeitedInterest(
-                        state.accruedInterest,
+                        if (v2) runAccrued else state.accruedInterest,
                         penalty.fraction!!,
                         currency,
                         postingRounding,

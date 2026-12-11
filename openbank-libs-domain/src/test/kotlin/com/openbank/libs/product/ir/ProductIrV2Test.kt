@@ -472,6 +472,32 @@ class ProductIrV2Test {
         assertThat(applied.balance.signum()).isZero()
     }
 
+    @Test
+    fun `a forfeiture after an accrual in one prePosting forfeits the running accrued`() {
+        val json = termV2Json
+            .replace(
+                "\"kind\": \"RATE\", \"rate\": \"0.0100\"",
+                "\"kind\": \"FORFEITED_INTEREST_FRACTION\", \"fraction\": \"0.5\"",
+            )
+            .replace(
+                "{ \"ruleId\": \"posting.early-withdrawal\",",
+                "{ \"ruleId\": \"posting.accrue\", \"action\": { \"type\": \"ACCRUE_INTEREST\" } },\n" +
+                    "      { \"ruleId\": \"posting.early-withdrawal\",",
+            )
+        val rev = ProductIrParser.parse(json)
+        assertThat(rev.termDeposit!!.earlyWithdrawal!!.kind).isEqualTo(PenaltyKind.FORFEITED_INTEREST_FRACTION)
+        // Stub tiered accrual on 7300.00 (first tier 2 %): 7300 x 0.02 / 365 = 0.400000;
+        // running accrued 9.60 + 0.40 = 10.00, half of which is forfeited.
+        val state = IrFixtures.state(balance = "7300.00", accrued = "9.60", openedOn = IrFixtures.day.minusMonths(1))
+        val withdrawal = ProductEvent(Hook.PRE_POSTING, posting = debit("100.00"))
+        val out = interpreter.evaluate(rev, state, withdrawal, clock)
+        assertThat(posts(out).map { it.narrative to plain(it.lines.first().amount) }).containsExactly(
+            // Accrues on the balance the account holds (7300), not on the projected 7200.
+            "interest accrual" to "0.4",
+            "forfeited accrued interest" to "5",
+        )
+    }
+
     private companion object {
         const val INTEREST_DOWN_WRITE_OFF =
             "{ \"ruleId\": \"interest.base\", \"rateType\": \"FIXED\", \"rate\": \"0.01\", " +

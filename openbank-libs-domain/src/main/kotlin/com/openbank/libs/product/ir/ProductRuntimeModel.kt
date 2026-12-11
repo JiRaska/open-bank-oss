@@ -26,6 +26,13 @@ data class BalanceSample(val on: LocalDate, val balance: BigDecimal)
 /**
  * Everything the interpreter may know about the account (ADR-0352 §3: state in, instructions out).
  * It is a snapshot the consumer assembles; the interpreter never reads anything else.
+ *
+ * **Balance contract for the posting hooks.** On `PRE_POSTING`, [balance] is the balance BEFORE the
+ * customer posting in the event (the hook decides whether it may happen; `PROJECTED_BALANCE` adds it).
+ * On `POST_POSTING`, [balance] is the balance AFTER that posting has been applied. `ProductReplay`, the
+ * golden runner and the toolkit's portfolio replay all apply the posting between the two hooks. IR v2's
+ * running balance relies on this: a consumer that passed a pre-posting balance to `POST_POSTING` would
+ * let a v2 fee floor ignore the posting.
  */
 data class ProductState(
     val currency: String,
