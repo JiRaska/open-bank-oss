@@ -63,9 +63,23 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
          * evaluation has already emitted, so a second fee, or a capitalisation after an accrual in the same
          * hook, sees what the first one did. Only v2 reads them; v1 reads the snapshot, as it always has.
          */
-        private val startBalance: BigDecimal = initialRunBalance()
-        private var runBalance: BigDecimal = startBalance
-        private var runAccrued: BigDecimal = state.accruedInterest
+        private val v2: Boolean = revision.irVersion >= IrVersion.V2
+
+        // Held in one object created only for v2, so a v1 evaluation carries a single null reference
+        // and allocates nothing for state it never reads (ProductInterpreterBench allocation baseline).
+        private val running: Running? = if (v2) Running(initialRunBalance(), state.accruedInterest) else null
+        private val v2State: Running get() = checkNotNull(running) { "running state is IR v2 only" }
+        private val startBalance: BigDecimal get() = v2State.start
+        private var runBalance: BigDecimal
+            get() = v2State.balance
+            set(value) {
+                v2State.balance = value
+            }
+        private var runAccrued: BigDecimal
+            get() = v2State.accrued
+            set(value) {
+                v2State.accrued = value
+            }
 
         init {
             // A v2 fee floor is a bare amount in the revision's currency; evaluating it against an account in
@@ -103,6 +117,10 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
         private val accrualBalance: BigDecimal
             get() = if (v2) state.balance + (runBalance - startBalance) else state.balance
 
+        private inner class Running(val start: BigDecimal, var accrued: BigDecimal) {
+            var balance: BigDecimal = start
+        }
+
         fun finish(): List<Instruction> = out.toList()
 
         private fun emit(i: Instruction) {
@@ -115,7 +133,8 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                 )
             }
             out += i
-            if (i is Instruction.Post) {
+            // v1 never reads the running state, so it does not pay for keeping it (allocation baseline).
+            if (v2 && i is Instruction.Post) {
                 for (l in i.lines) {
                     val signed = if (l.direction == PostingDirection.CREDIT) l.amount else l.amount.negate()
                     when (l.accountingClass) {
@@ -207,8 +226,6 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             line(AccountingClass.ACCRUED_INTEREST_PAYABLE, PostingDirection.CREDIT, amount),
         )
 
-        private val v2: Boolean get() = revision.irVersion >= IrVersion.V2
-
         /**
          * Posts the accrued interest into the deposit; returns the posted amount (0 when nothing to post).
          * Under IR v2, `capitalisationRounding: DOWN` truncates instead of rounding, and on a [final]
@@ -278,7 +295,8 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                     line(fee.accountingClass, PostingDirection.CREDIT, charged),
                 )
             }
-            val uncollected = fee.amount - charged
+            // v1 (or no floor) charges the whole fee: nothing uncollected, and no subtraction allocated for it.
+            val uncollected = if (floor == null) BigDecimal.ZERO else fee.amount - charged
             if (uncollected.signum() > 0) {
                 // IR v2 bounded fee: the part the floor kept back is reported, never dropped silently.
                 emit(
