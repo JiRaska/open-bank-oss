@@ -110,6 +110,7 @@ class PassportOfferingAxesMigrationTest {
             val offering = db.seedOffering()
             val programme = UUID.randomUUID()
             val grant = db.insertGrant(offering, "SK", "CZ", "FOS", "EMBEDDED_PARTNER", programme)
+            db.seedApprovedCountryPack(grant)
             val permit = UUID.randomUUID()
             db.prepareStatement(
                 """
@@ -236,6 +237,17 @@ class PassportOfferingAxesMigrationTest {
         }
         return id
     }
+
+    private fun Connection.seedApprovedCountryPack(grant: UUID) = update(
+        """
+        INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
+            channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at)
+        SELECT id, bank_id, establishment_id, host_country, mode, offering_id, channel, customer_segment,
+            pack_set_digest, '{}', proposed_by, ?, CURRENT_TIMESTAMP FROM passport_grants WHERE id = ?
+        """.trimIndent(),
+        UUID.randomUUID(),
+        grant,
+    )
 
     private fun Connection.update(sql: String, vararg values: Any) = prepareStatement(sql).use { statement ->
         values.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
