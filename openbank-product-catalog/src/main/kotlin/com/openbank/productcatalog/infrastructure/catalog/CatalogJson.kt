@@ -32,7 +32,7 @@ class CatalogJson(private val mapper: ObjectMapper) {
         node.isBoolean -> CatalogValue.BooleanValue(node.booleanValue())
         node.isTextual -> CatalogValue.TextValue(node.textValue())
         node.isNumber -> CatalogValue.DecimalValue(node.decimalValue())
-        node.isArray -> CatalogValue.ArrayValue(node.map(::toValue))
+        node.isArray -> CatalogValue.ArrayValue(node.asSequence().map(::toValue).toList())
         node.isObject -> CatalogValue.ObjectValue(node.properties().associate { it.key to toValue(it.value) })
         else -> error("unsupported JSON node type ${node.nodeType}")
     }
@@ -69,15 +69,15 @@ class CatalogJson(private val mapper: ObjectMapper) {
             put("schemaVersion", revision.schemaRef.version)
             put("effectiveFrom", revision.effectiveFrom?.toString())
             put("effectiveTo", revision.effectiveTo?.toString())
-            set<JsonNode>("content", toContentNode(revision.content))
+            set("content", toContentNode(revision.content))
         },
     )
 
     fun toContentNode(content: RevisionContent): ObjectNode = mapper.createObjectNode().apply {
-        set<JsonNode>("name", mapper.valueToTree(content.name.values))
-        content.description?.let { set<JsonNode>("description", mapper.valueToTree(it.values)) }
-        set<JsonNode>("attributes", toNode(content.attributes))
-        set<JsonNode>(
+        set("name", mapper.valueToTree(content.name.values))
+        content.description?.let { set("description", mapper.valueToTree(it.values)) }
+        set("attributes", toNode(content.attributes))
+        set(
             "prices",
             mapper.valueToTree(
                 content.prices.map { price ->
@@ -97,18 +97,18 @@ class CatalogJson(private val mapper: ObjectMapper) {
                 },
             ),
         )
-        set<JsonNode>("eligibility", mapper.valueToTree(content.eligibility.map(::eligibilityToMap)))
-        set<JsonNode>("relationships", mapper.valueToTree(content.relationships))
-        set<JsonNode>("documentCodes", mapper.valueToTree(content.documentCodes))
+        set("eligibility", mapper.valueToTree(content.eligibility.map(::eligibilityToMap)))
+        set("relationships", mapper.valueToTree(content.relationships))
+        set("documentCodes", mapper.valueToTree(content.documentCodes))
         // Part of the content node, so contentHash and approvalDigest cover the behaviour too (ADR-0352 §7).
-        content.behaviour?.let { set<JsonNode>("behaviour", toNode(it)) }
+        content.behaviour?.let { set("behaviour", toNode(it)) }
     }
 
     fun toContent(node: JsonNode): RevisionContent = RevisionContent(
         name = LocalizedText(mapper.convertValue(node.get("name"), MAP_TYPE)),
         description = node.get("description")?.let { LocalizedText(mapper.convertValue(it, MAP_TYPE)) },
         attributes = toObject(node.get("attributes")),
-        prices = node.get("prices")?.map {
+        prices = node.get("prices")?.asSequence()?.map {
             PriceComponent(
                 code = it.get("code").asText(),
                 kind = PriceKind.valueOf(it.get("kind").asText()),
@@ -125,22 +125,22 @@ class CatalogJson(private val mapper: ObjectMapper) {
                 },
                 role = it.get("role")?.takeUnless(JsonNode::isNull)?.let { value -> PriceRole.valueOf(value.asText()) },
             )
-        }.orEmpty(),
-        eligibility = node.get("eligibility")?.map {
+        }?.toList().orEmpty(),
+        eligibility = node.get("eligibility")?.asSequence()?.map {
             EligibilityRule(
                 field = it.get("field").asText(),
                 operator = EligibilityOperator.valueOf(it.get("operator").asText()),
                 expected = toValue(it.get("expected")),
                 explanation = LocalizedText(mapper.convertValue(it.get("explanation"), MAP_TYPE)),
             )
-        }.orEmpty(),
-        relationships = node.get("relationships")?.map {
+        }?.toList().orEmpty(),
+        relationships = node.get("relationships")?.asSequence()?.map {
             OfferingRelationship(
                 kind = RelationshipKind.valueOf(it.get("kind").asText()),
                 targetOfferingId = java.util.UUID.fromString(it.get("targetOfferingId").asText()),
             )
-        }.orEmpty(),
-        documentCodes = node.get("documentCodes")?.map(JsonNode::asText).orEmpty(),
+        }?.toList().orEmpty(),
+        documentCodes = node.get("documentCodes")?.asSequence()?.map(JsonNode::asText)?.toList().orEmpty(),
         behaviour = node.get("behaviour")?.takeUnless(JsonNode::isNull)?.let(::toObject),
     )
 

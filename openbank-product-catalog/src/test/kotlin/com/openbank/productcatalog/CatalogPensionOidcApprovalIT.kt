@@ -98,7 +98,7 @@ class CatalogPensionOidcApprovalIT {
         val offeringId = given().contentType("application/json")
             .body("""{"specificationId":"$specificationId","code":"$code","market":{"countries":["CZ"]}}""")
             .post("/api/v2/offerings").then().statusCode(201).extract().path<String>("id")
-        val attributes = fixture["attributes"].deepCopy<ObjectNode>().apply {
+        val attributes = (fixture["attributes"].deepCopy() as ObjectNode).apply {
             putArray("instrumentClasses").add("BOND_FUNDS").add("EQUITY_FUNDS")
             put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
         }

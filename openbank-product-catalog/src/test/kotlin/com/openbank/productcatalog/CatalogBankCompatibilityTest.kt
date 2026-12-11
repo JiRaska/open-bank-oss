@@ -554,9 +554,9 @@ class CatalogBankCompatibilityTest {
         val revision = mapper.readTree(response)
         val content = revision.path("content")
         return mapper.createObjectNode().apply {
-            set<ObjectNode>("schemaRef", revision.path("schemaRef").deepCopy())
-            set<ObjectNode>("name", content.path("name").deepCopy())
-            set<ObjectNode>("attributes", content.path("attributes").deepCopy())
+            set("schemaRef", revision.path("schemaRef").deepCopy())
+            set("name", content.path("name").deepCopy())
+            set("attributes", content.path("attributes").deepCopy())
             replace("prices", content.path("prices").deepCopy())
             replace("eligibility", content.path("eligibility").deepCopy())
             replace("relationships", content.path("relationships").deepCopy())

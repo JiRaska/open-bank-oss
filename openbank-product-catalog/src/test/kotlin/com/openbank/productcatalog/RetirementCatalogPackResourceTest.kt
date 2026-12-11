@@ -183,7 +183,7 @@ class RetirementCatalogPackResourceTest {
         val offering = fixtureOfferings().first { it["attributes"]["productLine"].asText() == "DIP" }
         val specificationId = createSpecification("CZ_DIP_CLASSES_V2", version = 2)
         val offeringId = createOffering(specificationId, "CZ_DIP_CLASSES_V2")
-        val attributes = (offering["attributes"].deepCopy<JsonNode>() as ObjectNode).apply {
+        val attributes = (offering["attributes"].deepCopy() as ObjectNode).apply {
             putArray("instrumentClasses").add("BOND_FUNDS").add("EQUITY_FUNDS")
             put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
         }
@@ -278,7 +278,7 @@ class RetirementCatalogPackResourceTest {
         val code = "CZ_DIP_SQL_IMMUTABLE_${UUID.randomUUID().toString().replace("-", "").uppercase()}"
         val specificationId = createSpecification(code, version = 2)
         val offeringId = createOffering(specificationId, code)
-        val attributes = (offering["attributes"].deepCopy<JsonNode>() as ObjectNode).apply {
+        val attributes = (offering["attributes"].deepCopy() as ObjectNode).apply {
             putArray("instrumentClasses").add("BOND_FUNDS").add("EQUITY_FUNDS")
             put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
         }
@@ -345,7 +345,7 @@ class RetirementCatalogPackResourceTest {
         val uniqueCode = "CZ_DIP_JWT_${UUID.randomUUID().toString().replace("-", "").uppercase()}"
         val specificationId = createSpecification(uniqueCode, version = 2)
         val offeringId = createOffering(specificationId, uniqueCode)
-        val attributes = (offering["attributes"].deepCopy<JsonNode>() as ObjectNode).apply {
+        val attributes = (offering["attributes"].deepCopy() as ObjectNode).apply {
             putArray("instrumentClasses").add("BOND_FUNDS").add("EQUITY_FUNDS")
             put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
         }
@@ -466,7 +466,7 @@ class RetirementCatalogPackResourceTest {
             .use(mapper::readTree)["offerings"].toList()
 
     private fun JsonNode.with(change: ObjectNode.() -> Unit): String =
-        (deepCopy<JsonNode>() as ObjectNode).apply(change).toString()
+        (deepCopy() as ObjectNode).apply(change).toString()
 
     private fun validate(attributes: String, expectedValid: Boolean, version: Int = 1) {
         Given {
@@ -588,7 +588,7 @@ class RetirementCatalogPackResourceTest {
                         put("schemaVersion", result.getInt("schema_version"))
                         put("effectiveFrom", result.getTimestamp("effective_from")?.toInstant()?.toString())
                         put("effectiveTo", result.getTimestamp("effective_to")?.toInstant()?.toString())
-                        set<JsonNode>("content", mapper.readTree(result.getString("content")))
+                        set("content", mapper.readTree(result.getString("content")))
                     }
                 }
             }

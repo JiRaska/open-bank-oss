@@ -12,14 +12,15 @@ import org.hibernate.type.descriptor.WrapperOptions
 import org.hibernate.type.descriptor.java.JavaType
 import org.hibernate.type.format.FormatMapper
 import org.hibernate.type.format.jackson.JacksonJsonFormatMapper
-import tools.jackson.databind.ObjectMapper
 
 /** Reactive Hibernate receives JSONB as Vert.x objects; keep that adapter explicit and lossless. */
 @Singleton
 @JsonFormat
 @PersistenceUnitExtension
-class CatalogDatabaseJsonFormatMapper(mapper: ObjectMapper) : FormatMapper {
-    private val delegate = JacksonJsonFormatMapper(mapper)
+class CatalogDatabaseJsonFormatMapper : FormatMapper {
+    private val delegate = JacksonJsonFormatMapper(
+        com.fasterxml.jackson.databind.json.JsonMapper.builder().findAndAddModules().build(),
+    )
 
     override fun <T> fromString(charSequence: CharSequence, javaType: JavaType<T>, wrapperOptions: WrapperOptions): T =
         if (javaType.javaTypeClass == JsonObject::class.java) {

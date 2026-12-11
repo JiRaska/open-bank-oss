@@ -160,10 +160,10 @@ class CatalogReferenceOfferingSeeder(
     }
 
     private fun pensionOffering(line: String, row: JsonNode): OfferingPlan {
-        val attributes = (row["attributes"].deepCopy<JsonNode>() as ObjectNode).apply {
+        val attributes = (row["attributes"].deepCopy() as ObjectNode).apply {
             putArray("instrumentClasses").add(if (line == "DPS") "PENSION_FUNDS" else "BOND_FUNDS")
             put("accountingClass", "PENSION_SAVINGS_$line")
-            set<ObjectNode>(
+            set(
                 "regulatoryClass",
                 mapper.createObjectNode()
                     .put("finrepInstrument", "OFF_BALANCE_DISTRIBUTED_PENSION_PRODUCT")
@@ -211,7 +211,7 @@ class CatalogReferenceOfferingSeeder(
                 putArray("currencies").also { array -> currencies.forEach(array::add) }
                 maxTenorDays?.let { put("maxTenorDays", it) }
                 put("accountingClass", accountingClass)
-                set<ObjectNode>(
+                set(
                     "regulatoryClass",
                     mapper.createObjectNode().put("finrepInstrument", finrep).put("counterpartySector", sector),
                 )

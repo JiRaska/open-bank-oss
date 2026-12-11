@@ -289,7 +289,7 @@ class CatalogPactProviderFixtures(
             put("schemaVersion", 2)
             put("effectiveFrom", "2026-10-01T00:00:00Z")
             put("effectiveTo", "2026-11-01T00:00:00Z")
-            set<JsonNode>("content", content)
+            set("content", content)
         },
     )
 

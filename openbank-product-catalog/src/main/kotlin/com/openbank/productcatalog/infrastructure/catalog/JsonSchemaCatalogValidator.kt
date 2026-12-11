@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 class JsonSchemaCatalogValidator(private val catalogJson: CatalogJson, private val profile: CatalogSchemaProfile) :
     CatalogSchemaValidator {
     private val factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
+    private val schemaMapper = com.fasterxml.jackson.databind.ObjectMapper()
     private val schemas = ConcurrentHashMap<String, com.networknt.schema.JsonSchema>()
     private val config = com.networknt.schema.SchemaValidatorsConfig.builder()
         .typeLoose(false)
@@ -47,8 +48,10 @@ class JsonSchemaCatalogValidator(private val catalogJson: CatalogJson, private v
         val instance = catalogJson.toNode(attributes)
         profile.requireValid(document, "urn:catalog-schema:${ref.id}:${ref.version}")
         profile.requireValidInstance(instance)
-        val compiled = schemas.computeIfAbsent(sha256) { factory.getSchema(document, config) }
-        val messages = compiled.validate(instance)
+        val compiled = schemas.computeIfAbsent(sha256) {
+            factory.getSchema(schemaMapper.readTree(document.toString()), config)
+        }
+        val messages = compiled.validate(schemaMapper.readTree(instance.toString()))
             .sortedWith(compareBy({ it.instanceLocation.toString() }, { it.code }, { it.message }))
             .take(MAX_VIOLATIONS)
         if (messages.isEmpty()) return SchemaValidationResult.Valid
