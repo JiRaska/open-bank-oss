@@ -289,13 +289,11 @@ object Obp {
         val a = loadRevision(files[0])
         val b = loadRevision(files[1])
         val path = Path.of(portfolio!!)
-        // The MCP argument bound, checked before reading so an oversized file is never loaded whole.
+        // A safety ceiling only (a UTF-16 char is at most 4 UTF-8 bytes), so an oversized file is never
+        // read whole; the character bound itself is BehaviouralDiffInput.parse's, identical to MCP's.
+        val ceiling = BehaviouralDiffInput.MAX_DOCUMENT_CEILING.toLong()
         val size = runCatching { Files.size(path) }.getOrDefault(0L)
-        if (size > BehaviouralDiffInput.MAX_DOCUMENT_CHARS) {
-            throw CliInputException(
-                "portfolio '$path' is $size bytes, over the ${BehaviouralDiffInput.MAX_DOCUMENT_CHARS} limit",
-            )
-        }
+        if (size > ceiling) throw CliInputException("portfolio '$path' is $size bytes, over the $ceiling-byte ceiling")
         val rendered = BehaviouralDiffInput.run(a, b, readInput(path, "portfolio"), FinanceProductArithmetic, engine)
         // An unconserved replay is an interpreter defect: a failure on stderr, never a diff on stdout.
         if (!rendered.ok) {
@@ -303,7 +301,7 @@ object Obp {
             return EXIT_FAILURE
         }
         out.appendLine(rendered.text)
-        if (!rendered.text.contains("\"identical\":true")) err.appendLine("obp diff: the revisions behave differently")
+        if (rendered.tree["identical"] != true) err.appendLine("obp diff: the revisions behave differently")
         return EXIT_OK
     }
 

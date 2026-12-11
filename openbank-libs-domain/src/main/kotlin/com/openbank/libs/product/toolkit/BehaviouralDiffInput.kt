@@ -51,9 +51,10 @@ object BehaviouralDiffInput {
 
     /**
      * The work budget of one diff (the MCP tool runs it in-process on caller input). Replay cost is
-     * about linear in account-days, so that product is the binding limit: measured 2026-12-11 on a
-     * developer laptop, a savings-revision diff took ~1.1-1.4 s at 200 000 account-days and ~6.5 s at
-     * 1 000 000. [MAX_DOCUMENT_CHARS] bounds the account and posting counts (an account is ~90
+     * about linear in account-days, so that product is the binding limit. The cap was chosen from
+     * `com.openbank.libs.perf.BehaviouralDiffBudgetTiming` (savings-fixed vs a repriced copy, one year,
+     * 199 655 account-days; ~1.6-2.7 s over two runs on a developer laptop, 2026-12-11) — rerun it to re-measure.
+     * Its fixture is one ordinary product; a revision with more schedules costs more per day, unmeasured. [MAX_DOCUMENT_CHARS] bounds the account and posting counts (an account is ~90
      * characters), so they need no limit of their own.
      */
     const val MAX_POSTINGS_PER_ACCOUNT: Int = 1_000
@@ -62,6 +63,12 @@ object BehaviouralDiffInput {
 
     /** The document itself, in characters — the MCP argument bound, applied on every surface. */
     const val MAX_DOCUMENT_CHARS: Int = 262_144
+
+    /**
+     * A transport safety ceiling, not the bound: a UTF-16 char is at most 4 UTF-8 bytes, so a document
+     * within [MAX_DOCUMENT_CHARS] never exceeds it. Surfaces refuse larger input before reading it.
+     */
+    const val MAX_DOCUMENT_CEILING: Int = 4 * MAX_DOCUMENT_CHARS
 
     /** Monetary decimal bounds: at most [MAX_SCALE] fraction digits and [MAX_INTEGER_DIGITS] integer digits. */
     const val MAX_SCALE: Int = 12
@@ -117,7 +124,7 @@ object BehaviouralDiffInput {
     }
 
     /** What a surface prints: [text] on stdout / as the MCP text when [ok], else on stderr / with `isError`. */
-    data class Rendered(val ok: Boolean, val text: String)
+    data class Rendered(val ok: Boolean, val text: String, val tree: Map<String, Any?>)
 
     /**
      * Parses [inputJson], runs the canonical [ProductBehaviourDiff] (or [engine]) and renders it for
@@ -138,13 +145,13 @@ object BehaviouralDiffInput {
                 ProductBehaviourDiff(ProductInterpreter(arithmetic)).diff(a, b, i.portfolio, i.range, i.options).tree
             }
             ).diff(revA, revB, input)
-        if (tree["valid"] == true) return Rendered(true, CanonicalJson.write(tree))
+        if (tree["valid"] == true) return Rendered(true, CanonicalJson.write(tree), tree)
         val report = mapOf(
             "ok" to false,
             "error" to "behavioural diff is not valid: a replay did not conserve money (interpreter defect)",
             "conservation" to tree["conservation"],
         )
-        return Rendered(false, CanonicalJson.write(report))
+        return Rendered(false, CanonicalJson.write(report), report)
     }
 
     private fun account(v: Any?, path: String, range: ReplayRange): ReplayAccount {
@@ -157,15 +164,18 @@ object BehaviouralDiffInput {
             "${postingTrees.size} postings exceeds MAX_POSTINGS_PER_ACCOUNT $MAX_POSTINGS_PER_ACCOUNT",
         )
         val postings = postingTrees.mapIndexed { i, p -> posting(p, "$path.postings[$i]", range) }
-        return field(path) {
-            ReplayAccount(
-                text(t["id"], "$path.id"),
-                field("$path.initialState") {
-                    PortfolioFixture.state(state)
-                }.also { monetaryState(it, "$path.initialState") },
-                postings,
-            )
+        val parsedState = field("$path.initialState") {
+            PortfolioFixture.state(state)
+        }.also { monetaryState(it, "$path.initialState") }
+        // The replay skips every day before the account opens, so an earlier posting would vanish silently.
+        postings.forEachIndexed { i, p ->
+            if (p.on.isBefore(parsedState.openedOn)) {
+                throw ProductInputException(
+                    "$path.postings[$i].on: ${p.on} precedes initialState.openedOn ${parsedState.openedOn}",
+                )
+            }
         }
+        return field(path) { ReplayAccount(text(t["id"], "$path.id"), parsedState, postings) }
     }
 
     private fun posting(v: Any?, path: String, range: ReplayRange): ReplayPosting {

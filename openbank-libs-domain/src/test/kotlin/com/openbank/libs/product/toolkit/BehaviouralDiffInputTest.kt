@@ -68,6 +68,8 @@ class BehaviouralDiffInputTest {
             good.replace("\"on\": \"2026-01-15\"", "\"on\": \"2026-04-01\"") to
                 "portfolio.accounts[0].postings[0].on: 2026-04-01 is outside the range 2026-01-01..2026-03-31",
             good.replace("\"on\": \"2026-01-15\"", "\"on\": \"2025-12-31\"") to "is outside the range",
+            good.replace("\"openedOn\": \"2026-01-01\"", "\"openedOn\": \"2026-02-01\"") to
+                "portfolio.accounts[0].postings[0].on: 2026-01-15 precedes initialState.openedOn 2026-02-01",
             good.replace("\"100.00\"", "1e99999999999") to "portfolio is not valid JSON",
             good.replace("\"DEPOSIT\"", "\"GIFT\"") to "portfolio.accounts[0].postings[0].kind",
             good.replace("\"CREDIT\"", "\"UP\"") to "portfolio.accounts[0].postings[0].direction",

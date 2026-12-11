@@ -100,6 +100,7 @@ class ProductIrAuthoringParityTest {
         )
         assertThat(rawOut.toString()).isEqualTo(other.second + "\n")
         invalidDiffParity(fixture, otherIr, file, otherFile, input)
+        multiByteBoundaryParity(fixture, otherIr, file, otherFile, dir)
         val notADiffDocument = mcpDiff(fixture, otherIr, Files.readString(portfolio))
         same("diff invalid portfolio", cliDiff(file, otherFile, portfolio), notADiffDocument)
         assertThat(notADiffDocument.second).contains("\"inputError\":")
@@ -135,6 +136,42 @@ class ProductIrAuthoringParityTest {
         assertThat(mcp.ok).isFalse()
         assertThat(err.toString()).isEqualTo(mcp.text + "\n")
         assertThat(mcp.text).startsWith("{\"conservation\":").contains("\"ok\":false", "not valid")
+    }
+
+    /**
+     * The document bound counts characters on both surfaces: a Czech-diacritics document of exactly
+     * MAX_DOCUMENT_CHARS characters (about twice as many UTF-8 bytes) reaches the parser through obp too,
+     * and one character more is refused by both with the same bytes.
+     */
+    private fun multiByteBoundaryParity(fixture: String, otherIr: String, file: Path, otherFile: Path, dir: Path) {
+        val max = BehaviouralDiffInput.MAX_DOCUMENT_CHARS
+        fun document(chars: Int): String {
+            val head = "{\"range\":{\"from\":\"2026-01-01\",\"to\":\"2026-01-31\",\"zone\":\"UTC\"}," +
+                "\"accounts\":[],\"poznámka\":\""
+            val tail = "\"}"
+            return head + "ř".repeat(chars - head.length - tail.length) + tail
+        }
+        for ((label, chars) in listOf("at the bound" to max, "one over" to max + 1)) {
+            val doc = document(chars)
+            assertThat(doc.length).isEqualTo(chars)
+            assertThat(doc.toByteArray(Charsets.UTF_8).size).isGreaterThan(max)
+            val path = dir.resolve("multibyte.json").also { Files.writeString(it, doc) }
+            val mcp = mcp("product_diff") {
+                put("irA", fixture)
+                put("irB", otherIr)
+                put("portfolio", doc)
+            }
+            same(
+                "diff multi-byte $label",
+                cli("diff", file.toString(), otherFile.toString(), "--behavioural", "--portfolio", path.toString()),
+                mcp,
+            )
+            if (chars == max) {
+                assertThat(mcp.second).contains("unknown member(s) [poznámka]")
+            } else {
+                assertThat(mcp.second).contains("exceeds MAX_DOCUMENT_CHARS")
+            }
+        }
     }
 
     private fun same(label: String, cli: Pair<Int, String>, mcp: Pair<Boolean, String>) {

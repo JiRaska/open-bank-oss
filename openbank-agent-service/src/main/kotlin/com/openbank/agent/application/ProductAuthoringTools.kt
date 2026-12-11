@@ -131,7 +131,9 @@ object ProductAuthoringTools {
             return failed(ProductToolkit.problems(e))
         }
         val rendered = try {
-            BehaviouralDiffInput.run(revA, revB, required(args, "portfolio"), FinanceProductArithmetic, engine)
+            // The character bound is the parser's (shared with obp, same message); this is only a ceiling.
+            val portfolio = required(args, "portfolio", BehaviouralDiffInput.MAX_DOCUMENT_CEILING)
+            BehaviouralDiffInput.run(revA, revB, portfolio, FinanceProductArithmetic, engine)
         } catch (e: ProductInputException) {
             return failed(mapOf("ok" to false, "inputError" to e.message))
         }

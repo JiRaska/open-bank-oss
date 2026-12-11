@@ -178,12 +178,18 @@ class ObpCliTest {
         )
         assertThat(badCode).isEqualTo(Obp.EXIT_INPUT)
         assertThat(badErr).contains("\"inputError\":\"portfolio: unknown member(s)")
-        // Over the MCP document bound: refused before the file is read whole.
-        val huge = dir.resolve("huge.json").also { Files.writeString(it, " ".repeat(262_145)) }
+        // One character over the shared bound: the parser's message, the same one MCP gives.
+        val over = dir.resolve("over.json").also { Files.writeString(it, " ".repeat(262_145)) }
+        val (overCode, _, overErr) =
+            run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", over.toString())
+        assertThat(overCode).isEqualTo(Obp.EXIT_INPUT)
+        assertThat(overErr).contains("262145 characters exceeds MAX_DOCUMENT_CHARS 262144")
+        // Past the byte safety ceiling (4 bytes per char): refused before the file is read whole.
+        val huge = dir.resolve("huge.json").also { Files.writeString(it, " ".repeat(4 * 262_144 + 1)) }
         val (hugeCode, _, hugeErr) =
             run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", huge.toString())
         assertThat(hugeCode).isEqualTo(Obp.EXIT_INPUT)
-        assertThat(hugeErr).contains("over the 262144 limit")
+        assertThat(hugeErr).contains("over the 1048576-byte ceiling")
 
         assertThat(run("diff", a.toString(), b.toString()).first).isEqualTo(Obp.EXIT_USAGE)
         assertThat(run("diff", a.toString(), "--behavioural", "--portfolio", portfolio).first).isEqualTo(Obp.EXIT_USAGE)
