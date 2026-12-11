@@ -5380,6 +5380,30 @@ gates:
     run: |
       python3 .github/scripts/check-close-participants.py
 
+  # ADR-0392 / #17826: a module that posts ledger journals declares whether they touch a customer
+  # pocket; a `true` module must call the record-only client, a `false` one is cross-checked for
+  # sub-ledger legs. Posters are derived from code, declarations live in rules.yaml
+  # pocket_posting_modules. Cannot see a wrong `false` that avoids every token it scans — the
+  # runtime alert (#17819) closes that, and gates graduation (target_enforce_date 2027-02-15).
+  - id: pocket-posting-record-only
+    name: "ledger-posting modules declare customer_pocket and record pocket postings (ADR-0392, advisory)"
+    group: kotlin
+    mode: advisory
+    budget_seconds: 30  # one rglob over 7 posting modules' src/main/**.kt; measured ~1s locally
+    verified: "2026-12-10 — 7 posting modules derived (billing clearing interest lending settlement transaction treasury); 0 findings with 3 baselined gaps (#17822 #17823 #17837); --self-test covers 17 cases, including enforce-mode rejection of owner outside transaction-service and injection without a client method call"
+    rationale: >-
+      A pocket journal with no transaction is missing from the customer's statement and breaks
+      period-close reconciliation (#17802). Which modules post is derivable; whether they touch a
+      pocket is a declaration, and an undeclared or contradicted one must not be silent.
+    review_after: "2027-02-15"
+    min_subjects: 5   # 7 posting modules on 2026-12-01
+    selftest_inputs: [".github/scripts/check-pocket-posting-record-only.py"]
+    selftest: |
+      python3 .github/scripts/check-pocket-posting-record-only.py --self-test
+    selftest_expect: pass
+    run: |
+      python3 .github/scripts/check-pocket-posting-record-only.py
+
   - id: accounting-clock-gate
     name: "accounting-clock gate — one business-date authority (ADR-0207 D1, enforced)"
     group: kotlin
@@ -7940,11 +7964,11 @@ gates:
     run: |
       python3 .github/scripts/check-delegation-exposure-sealed.py
   - id: legal-process-contracts
-    name: "legal-process design contracts preserve CZ/SK/DE requirements without claiming activation (ADR-0395)"
+    name: "legal-process and insolvency design contracts preserve CZ/SK/DE requirements without claiming activation (ADR-0395, ADR-0396)"
     group: registry
     mode: enforced
     budget_seconds: 30
-    min_subjects: 78
+    min_subjects: 114
     rationale: "Country pack presence must not masquerade as working legal enforcement. Checks strict source/requirement contracts and rejects readiness claims while execution and legal-approval verification are unimplemented. It does not prove operational compliance."
     review_after: "2027-02-15"
     selftest: python3 .github/scripts/check-legal-process-contracts.py --self-test
@@ -7956,6 +7980,10 @@ gates:
       - "openbank-libs/governance/legal-process/SK.json"
       - "openbank-libs/governance/legal-process/DE.json"
       - "openbank-libs/governance/legal-process/manifest.json"
+      - "openbank-libs/governance/insolvency/CZ.json"
+      - "openbank-libs/governance/insolvency/SK.json"
+      - "openbank-libs/governance/insolvency/DE.json"
+      - "openbank-libs/governance/insolvency/manifest.json"
       - "openbank-libs/governance/schemas/jurisdiction-pack-v1.schema.json"
       - "openbank-libs/governance/regulatory-obligations.yaml"
       - "openbank-libs/governance/compliance-controls.yaml"
