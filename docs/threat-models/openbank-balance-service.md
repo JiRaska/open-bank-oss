@@ -690,6 +690,8 @@ grant is bound to its client id. `LedgerRestrictionOidcClientIdentityWiringTest`
 client falls back to the default (shared) filter or the named client loses its own secret.
 
 **Blast radius / availability.** A leaked secret reaches only the three Ledger restriction actions
-(see the Ledger threat model). The deployment env ref is `optional: false`: an unseeded KV entry
-stops new pods at CreateContainerConfigError rather than running with an empty credential, so the
-KV entry and the live realm client must exist before this manifest syncs.
+(see the Ledger threat model). The deployment env ref is `optional: true` so a sync before the KV
+entry is seeded never crash-loops balance. Without the credential `LedgerRestrictionIdentity`
+(`@Startup`) logs a WARN at boot, exports `openbank_balance_ledger_restriction_identity_configured`
+= 0, and refuses every restriction inspect/permit/revoke call before it leaves the process (fail
+closed: no permit, hold kept); every other Balance path is unaffected.
