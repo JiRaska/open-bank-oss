@@ -5,8 +5,6 @@
 package com.openbank.account.integration
 
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
-import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -27,15 +25,22 @@ import java.util.UUID
  * test waits for a scheduler-dispatched tick to drain a queued row it seeded.
  */
 @QuarkusTest
-@QuarkusTestResource(
-    value = PostgresRedpandaRedisTestResource::class,
-    initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
-)
 @TestProfile(ProductShadowSchedulerVertxContextIT.FastShadowProfile::class)
 class ProductShadowSchedulerVertxContextIT {
 
     /** Literals only: a `QuarkusTestProfile` loads in a different classloader from the test class. */
     class FastShadowProfile : QuarkusTestProfile {
+        // Own boot with only the shared Postgres+Redpanda resource: global resources from other ITs
+        // (extra brokers, fixed-port stubs) must not start in, or reorder, this profile's boot.
+        override fun disableGlobalTestResources() = true
+
+        override fun testResources() = listOf(
+            QuarkusTestProfile.TestResourceEntry(
+                PostgresRedpandaRedisTestResource::class.java,
+                mapOf("db" to "openbank_accounts_it"),
+            ),
+        )
+
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "quarkus.scheduler.enabled" to "true",
             "openbank.account.product-shadow.enabled" to "true",

@@ -7,8 +7,6 @@ package com.openbank.account.integration
 import com.openbank.account.application.port.out.ShadowCompletion
 import com.openbank.account.infrastructure.persistence.repository.ProductShadowQueueRepositoryImpl
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
-import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -36,14 +34,21 @@ import java.util.concurrent.TimeUnit
  * poison write. The scheduler is disabled so it cannot drain the rows this test seeds.
  */
 @QuarkusTest
-@QuarkusTestResource(
-    value = PostgresRedpandaRedisTestResource::class,
-    initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
-)
 @TestProfile(ProductShadowQueueClaimIT.NoShadowProfile::class)
 class ProductShadowQueueClaimIT {
 
     class NoShadowProfile : QuarkusTestProfile {
+        // Own boot with only the shared Postgres+Redpanda resource: global resources from other ITs
+        // (extra brokers, fixed-port stubs) must not start in, or reorder, this profile's boot.
+        override fun disableGlobalTestResources() = true
+
+        override fun testResources() = listOf(
+            QuarkusTestProfile.TestResourceEntry(
+                PostgresRedpandaRedisTestResource::class.java,
+                mapOf("db" to "openbank_accounts_it"),
+            ),
+        )
+
         override fun getConfigOverrides(): Map<String, String> =
             mapOf("openbank.account.product-shadow.enabled" to "false")
     }
