@@ -131,6 +131,14 @@ module "audit_baseline" {
   # Audit-log monitoring, S3 and EBS findings stay on. Re-enable with this one flag.
   runtime_monitoring_enabled = false
 
+  # GuardDuty EKS Audit Log Monitoring: off (FinOps, ~$18/day once the 30-day trial
+  # ended 2026-11-30; the bill follows audit-event volume, ~60% of which is CNPG
+  # operator/instance chatter, not threats). What is lost: GuardDuty's Kubernetes-API
+  # findings. What stays: the full API audit trail in CloudWatch (eks module
+  # cluster_log_types) and the ADR-0361 honeytoken tripwire built on it.
+  # Re-enable with this one flag.
+  eks_audit_logs_monitoring_enabled = false
+
   # 1-day COMPLIANCE lock keeps the sandbox destroyable; config history is short-lived.
   log_retention_days            = 1
   config_history_retention_days = 90
