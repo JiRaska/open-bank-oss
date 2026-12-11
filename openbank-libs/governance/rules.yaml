@@ -5983,7 +5983,7 @@ signing_algorithm_exceptions:
       issue: "#18533"
     - id: "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fpersistence%2FCatalogEntities.kt"
       pq_status: dual
-      evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
+      evidence: "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/IrSignerProducer.kt"
       reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V24) of a dual-signed IR revision; signs nothing itself."
       owner: platform-security
       issue: "#18533"

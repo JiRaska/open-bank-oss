@@ -82,8 +82,7 @@ class OpenBaoTransitIrSigner(
 
     private fun input(identity: RevisionIdentity): String = Base64.getEncoder().encodeToString(identity.signingInput())
 
-    private fun exchange(operation: String, fields: Map<String, String>): JsonNode =
-        transit.call(operation, fields)
+    private fun exchange(operation: String, fields: Map<String, String>): JsonNode = transit.call(operation, fields)
 
     companion object {
         const val ALGORITHM = "openbao-transit"
@@ -91,7 +90,6 @@ class OpenBaoTransitIrSigner(
         private val TRANSIT_SIGNATURE = Regex("^vault:v[0-9]+:[A-Za-z0-9+/=_-]+$")
     }
 }
-
 
 /**
  * One Transit `POST v1/<mount>/<operation>/<key>` with the 403-retry-once rule shared by the
@@ -244,16 +242,14 @@ object IrMlDsa87 {
         }
     }.getOrDefault(false)
 
-    internal fun sign(key: PrivateKey, input: ByteArray): ByteArray =
-        Signature.getInstance(PARAMETER_SET).run {
-            initSign(key)
-            update(input)
-            sign()
-        }
+    internal fun sign(key: PrivateKey, input: ByteArray): ByteArray = Signature.getInstance(PARAMETER_SET).run {
+        initSign(key)
+        update(input)
+        sign()
+    }
 
     /** A fresh in-memory ML-DSA-87 key pair (dev/test signers only). */
     fun generateKeyPair(): KeyPair = KeyPairGenerator.getInstance(PARAMETER_SET).generateKeyPair()
-
 }
 
 /**
