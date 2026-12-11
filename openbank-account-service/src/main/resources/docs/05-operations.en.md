@@ -111,6 +111,29 @@ pin; nothing is persisted on a refusal). Outcomes are counted by
 - `openbank_account_product_revision_unpinned` is the backfill debt (accounts opened before V33); it
   must not grow. A rise means an opening path skipped the pin. See 04-data, backfill plan.
 
+### Product-IR onOpen shadow (ADR-0352 §9)
+
+The legacy opening path decides; the shadow only compares. `ProductShadowScheduler` (every 5 m,
+`openbank.account.product-shadow.*`) enqueues committed, pinned accounts into
+`account_product_shadow_input` (V43) and re-decides each with the `onOpen` hook of the revision the
+account was pinned to, after the publish-path signature has been verified
+(`openbank.account.product-shadow.verification.mode`: `disabled` default, `openbao`, `hmac` dev/test
+only). It never runs inside an opening, so it cannot block, delay or fail one. A refused opening writes
+no row, so only allowed openings are compared. `openbank.account.product-ir.decision-mode` accepts only
+`shadow`; any other value fails the boot.
+
+Series (`consumer="account"`): `openbank_product_shadow_inputs_total`,
+`openbank_product_shadow_compared_total{product,rule_id}`, `openbank_product_shadow_diverged_total{product,rule_id}`,
+`openbank_product_shadow_not_comparable_total{reason}`; liveness workflow `account-product-shadow`.
+
+- `diverged_total` above zero: the IR would refuse an opening the legacy path allowed. Read the queue
+  row (`outcome = 'DIVERGED'`, `rule_id`) and the revision; do not switch.
+- `not_comparable{reason="verification_disabled"}`: verification is off, so nothing is compared. This is
+  never agreement.
+- `not_comparable{reason="rule_unmapped"}`: an `onOpen` rule is gated on customer attributes the opening
+  state does not carry; it is counted, not compared.
+- Workflow stale: the scheduler stopped succeeding; check pod logs for `product shadow`.
+
 ## Tech-stack version matrix
 
 Auto-generated from `libs.versions.toml` at build, available in the `/api/v1/info` payload:

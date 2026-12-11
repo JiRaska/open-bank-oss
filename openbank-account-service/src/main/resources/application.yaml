@@ -349,6 +349,21 @@ openbank:
         initial-delay: 30s
         page-size: 100
         max-pages: 20
+    product-ir:
+      # Which path DECIDES an opening: shadow (default, the only accepted value) = AccountService decides,
+      # the IR's onOpen hook is only compared. Anything else is refused at boot (ADR-0352 §9).
+      decision-mode: "${ACCOUNT_PRODUCT_IR_DECISION_MODE:shadow}"
+    # ADR-0352 §9 onOpen shadow: off the opening path, compares committed pinned openings with the
+    # pinned revision's onOpen hook. verification.mode: disabled | openbao | hmac (hmac dev/test only).
+    product-shadow:
+      enabled: "${ACCOUNT_PRODUCT_SHADOW_ENABLED:true}"
+      every: "${ACCOUNT_PRODUCT_SHADOW_EVERY:5m}"
+      batch-size: "${ACCOUNT_PRODUCT_SHADOW_BATCH_SIZE:200}"
+      max-batches-per-run: "${ACCOUNT_PRODUCT_SHADOW_MAX_BATCHES:10}"
+      lookback-days: "${ACCOUNT_PRODUCT_SHADOW_LOOKBACK_DAYS:35}"
+      verification:
+        mode: "${ACCOUNT_PRODUCT_SHADOW_VERIFICATION_MODE:disabled}"
+        key-id: "${ACCOUNT_PRODUCT_SHADOW_VERIFICATION_KEY_ID:product-ir-publish}"
   rate-limit:
     enabled: true
     max-concurrent-requests: 200
