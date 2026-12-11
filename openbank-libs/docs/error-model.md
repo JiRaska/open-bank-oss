@@ -47,6 +47,17 @@ exceptions leave it null and Jackson omits it. This compatibility path is not a
 reason to preserve a service-local mapper, and the internal-error misuse path
 never copies the legacy value.
 
+`ValidationFailure` has the same opt-in through a separate overload,
+`ValidationFailure(clientMessage, legacyError, legacyViolations?, ...)`, for a
+legacy 400 body of the form `{"error": …, "violations": ["…", …]}`. The legacy
+strings are rendered as the `violations` member, still a string array, with no
+`details` and no invented field names; without them `violations` is omitted.
+Typed violations keep their object form. An exception that carries both typed
+and legacy violations is inconsistent and is answered by the internal-error path,
+which renders neither. The legacy strings are carried outside the `ProblemDetail`
+constructor, so `copy()` does not carry them over. The shared OpenAPI schema
+describes `violations` items as either a `ProblemViolation` or a string.
+
 ## Service-local mapper ratchet
 
 The `service-local-exceptionmapper-ratchet` gate enumerates named and anonymous
