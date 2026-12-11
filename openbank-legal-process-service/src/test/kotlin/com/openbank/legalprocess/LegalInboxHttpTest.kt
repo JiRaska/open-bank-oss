@@ -4,7 +4,6 @@
 
 package com.openbank.legalprocess
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.isds.IsdsImport
 import com.openbank.legalprocess.isds.IsdsMailboxPoll
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
@@ -29,6 +28,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -334,7 +334,7 @@ class LegalInboxHttpTest {
 
     private fun evidenceVersion(response: HttpResponse<ByteArray>): String? =
         objectMapper.readTree(response.body()).get("evidenceVersion")
-            ?.takeUnless { it.isNull }
+            ?.takeUnless { it.isNull() }
             ?.asText()
 
     private fun assertVerification(message: String, reference: String, debtor: UUID, expected: String) {
