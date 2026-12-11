@@ -1,6 +1,5 @@
 # OpenTofu / Terraform local state & caches — never commit
 .terraform/
-.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 crash.log
