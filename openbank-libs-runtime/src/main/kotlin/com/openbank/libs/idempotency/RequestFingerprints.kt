@@ -12,7 +12,6 @@ import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.node.ArrayNode
 import tools.jackson.databind.node.JsonNodeFactory
 import tools.jackson.databind.node.ObjectNode
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The ONE canonical form request bodies are fingerprinted in, so every service hashes the same
@@ -29,31 +28,27 @@ import java.util.concurrent.ConcurrentHashMap
  *    absent mean the same thing to every DTO here). Array elements keep their order and nulls.
  *
  * The DTO is first converted with the caller's own mapper, so its naming strategy, modules and
- * `@JsonProperty`/`@JsonIgnore` annotations still apply. The derived mapper copy is cached per
- * source mapper.
+ * `@JsonProperty`/`@JsonIgnore` annotations still apply. The source mapper performs the DTO
+ * serialisation; a separate canonical mapper then normalises the resulting JSON tree.
  */
 object RequestFingerprints {
-    private val canonicalMappers = ConcurrentHashMap<ObjectMapper, ObjectMapper>()
+    private val canonicalMapper = JsonMapper.builder()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        .build()
 
     /** Canonical JSON of [dto], or of the raw JSON text when [dto] is a [String]. `null` → `""`. */
     fun canonical(objectMapper: ObjectMapper, dto: Any?): String {
         if (dto == null) return ""
-        val mapper = canonicalMappers.computeIfAbsent(objectMapper, ::canonicalCopy)
-        val tree: JsonNode = if (dto is String) mapper.readTree(dto) else mapper.valueToTree(dto)
-        return mapper.writeValueAsString(normalise(tree))
+        val tree: JsonNode = canonicalMapper.readTree(
+            if (dto is String) dto else objectMapper.writeValueAsString(dto),
+        )
+        return canonicalMapper.writeValueAsString(normalise(tree))
     }
 
     /** [RequestFingerprint] of `method`, `path` and the [canonical] body. */
     fun of(objectMapper: ObjectMapper, method: String, path: String, dto: Any?): String =
         RequestFingerprint.of(method, path, canonical(objectMapper, dto))
-
-    // Jackson 3 mappers are immutable: derive the canonical mapper by rebuilding the source's config.
-    private fun canonicalCopy(source: ObjectMapper): ObjectMapper = requireNotNull(source as? JsonMapper) {
-        "request fingerprints need a JSON mapper, got ${source.javaClass.name}"
-    }.rebuild()
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-        .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
-        .build()
 
     private fun normalise(node: JsonNode): JsonNode = when {
         node.isObject -> {

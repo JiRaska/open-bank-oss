@@ -146,9 +146,9 @@ quarkus-test-security = { module = "io.quarkus:quarkus-test-security" }
 # @QuarkusTest without a real IdP round-trip (ADR-0195 step 4, openbank-mcp-service).
 quarkus-test-security-oidc = { module = "io.quarkus:quarkus-test-security-oidc" }
 rest-assured-kotlin = { module = "io.rest-assured:kotlin-extensions" }
-# In-memory reactive-messaging connector for outbox dispatch ITs (ADR-0050): swaps the Kafka
+# Testing reactive-messaging connector for outbox dispatch ITs (ADR-0050): swaps the Kafka
 # leg so the test asserts exactly what was produced (key/headers) without a live broker.
-smallrye-reactive-messaging-inmemory = { module = "io.smallrye.reactive:smallrye-reactive-messaging-in-memory" }
+smallrye-reactive-messaging-inmemory = { module = "io.smallrye.reactive:smallrye-reactive-messaging-testing" }
 testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter", version.ref = "testcontainers" }
 # Per-job isolated test infra (fleet sweep, issue #578): @QuarkusTest ITs spin their

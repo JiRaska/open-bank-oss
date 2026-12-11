@@ -83,7 +83,7 @@ class DipPublishedCatalogJourneyIT {
                 201,
             )
                 .path<String>("id")
-            val attributes = dip["attributes"].deepCopy<ObjectNode>().apply {
+            val attributes = (dip["attributes"].deepCopy() as ObjectNode).apply {
                 put("fundStrategy", strategy)
                 put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
                 putArray("instrumentClasses").add("BOND_FUNDS").add("EQUITY_FUNDS")
@@ -146,7 +146,7 @@ class DipPublishedCatalogJourneyIT {
         val before = assessDipNovice()
         assertThat(before.warnings).contains("PRODUCT_NOT_APPROPRIATE")
         val changedOffering = revisions[strategies.indexOf(before.recommended)].first
-        val bondOnly = dip["attributes"].deepCopy<ObjectNode>().apply {
+        val bondOnly = (dip["attributes"].deepCopy() as ObjectNode).apply {
             put("fundStrategy", before.recommended)
             put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
             putArray("instrumentClasses").add("BOND_FUNDS")

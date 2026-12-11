@@ -176,7 +176,7 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 
 ## Local dev messaging
 
-The `%dev` profile has no messaging override. `smallrye-in-memory` is a test-only dependency, so in dev the channels keep the `smallrye-kafka` connector and Quarkus Kafka Dev Services starts the broker. Only the `%test` profile uses the in-memory connector (#13175).
+The `%dev` profile has no messaging override. `smallrye-testing` is a test-only dependency, so in dev the channels keep the `smallrye-kafka` connector and Quarkus Kafka Dev Services starts the broker. Only the `%test` profile uses the in-memory connector (#13175).
 
 ## Pension-fund API v2 client transition
 

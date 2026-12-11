@@ -31,7 +31,7 @@ import jakarta.persistence.Entity
 import jakarta.persistence.MappedSuperclass
 import jakarta.persistence.Table
 import jakarta.persistence.Version
-import tools.jackson.core.JsonGenerator
+import tools.jackson.core.StreamWriteFeature
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.databind.cfg.DateTimeFeature
@@ -122,14 +122,13 @@ class PaymentInstructionEntity : PanacheEntity() {
 
 internal object ExitJson {
     /** Fields only: derived getters (hashes, totals) are recomputed on read, never stored. */
-    val mapper: ObjectMapper = jacksonMapperBuilder().setVisibility(
-        PropertyAccessor.ALL,
-        JsonAutoDetect.Visibility.NONE,
-    )
-        .setVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
-        .setVisibility(PropertyAccessor.CREATOR, JsonAutoDetect.Visibility.ANY)
+    val mapper: ObjectMapper = jacksonMapperBuilder().changeDefaultVisibility {
+        it.withVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.NONE)
+            .withVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
+            .withVisibility(PropertyAccessor.CREATOR, JsonAutoDetect.Visibility.ANY)
+    }
         .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN)
+        .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 }

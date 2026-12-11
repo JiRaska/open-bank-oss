@@ -105,7 +105,7 @@ class LlmObligationAssessor(
         }
         val chosen = node.path("obligation_ids").takeIf {
             it.isArray
-        }?.map { it.asText() }?.filter { it in ids }.orEmpty()
+        }?.asSequence()?.map { it.asText() }?.filter { it in ids }?.toList().orEmpty()
         val rawQuote = node.path("quote").asText("").trim().take(MAX_QUOTE)
         val quote = rawQuote.takeIf { it.isNotEmpty() && normalise(page).contains(normalise(it)) }
         if (rawQuote.isNotEmpty() && quote == null) {

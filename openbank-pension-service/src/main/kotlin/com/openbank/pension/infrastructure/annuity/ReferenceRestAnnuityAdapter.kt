@@ -197,10 +197,10 @@ class ReferenceRestAnnuityAdapter internal constructor(
         /** Wire mapper: tolerant of fields a partner adds (forward compatibility), strict on types. */
         internal val MAPPER: ObjectMapper = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
-            .setDefaultPropertyInclusion(
-                JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL),
-            )
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .changeDefaultPropertyInclusion {
+                JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL)
+            }.build()
 
         /** For tests: an adapter with explicit collaborators. */
         internal fun create(credentials: PartnerCredentials, http: HttpClient = HttpClient.newHttpClient()) =

@@ -48,6 +48,14 @@ class RequestFingerprintsTest {
     }
 
     @Test
+    fun `the Quarkus base ObjectMapper type preserves DTO serialisation`() {
+        val baseMapper = tools.jackson.databind.ObjectMapper()
+
+        assertThat(RequestFingerprints.canonical(baseMapper, Payment(BigDecimal("10.00"), "CZK")))
+            .isEqualTo("""{"amount":10,"currency":"CZK"}""")
+    }
+
+    @Test
     fun `fingerprint combines method, path and canonical body`() {
         assertThat(RequestFingerprints.of(mapper, "POST", "/p", """{"b":1,"a":2}"""))
             .isEqualTo(RequestFingerprint.of("POST", "/p", """{"a":2,"b":1}"""))

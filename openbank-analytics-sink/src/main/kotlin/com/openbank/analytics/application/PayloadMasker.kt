@@ -76,7 +76,9 @@ object PayloadMasker {
     private fun convertValue(node: JsonNode): Any? = when {
         node.isNull -> null
         node.isObject -> convertObject(node as ObjectNode)
-        node.isArray -> (node as ArrayNode).map { convertValue(it) }
+        node.isArray -> ArrayList<Any?>(node.size()).also { out ->
+            (node as ArrayNode).forEach { child -> out.add(convertValue(child)) }
+        }
         node.isBoolean -> node.asBoolean()
         node.isInt || node.isLong -> node.asLong()
         node.isFloatingPointNumber -> node.asDouble()

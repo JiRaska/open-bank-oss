@@ -154,7 +154,7 @@ Soubor `build.gradle.kts` této služby neuvádí závislosti, které sdílí ka
 
 ## Zasílání zpráv při lokálním vývoji
 
-Profil `%dev` nemá žádné přepsání konektorů. `smallrye-in-memory` je závislost jen pro testy, proto v dev zůstávají kanály na konektoru `smallrye-kafka` a broker spouští Quarkus Kafka Dev Services. Konektor v paměti používá jen profil `%test` (#13175).
+Profil `%dev` nemá žádné přepsání konektorů. `smallrye-testing` je závislost jen pro testy, proto v dev zůstávají kanály na konektoru `smallrye-kafka` a broker spouští Quarkus Kafka Dev Services. Konektor v paměti používá jen profil `%test` (#13175).
 
 ## Mutation testování
 

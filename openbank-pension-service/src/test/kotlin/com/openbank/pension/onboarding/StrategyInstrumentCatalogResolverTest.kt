@@ -113,21 +113,21 @@ class StrategyInstrumentCatalogResolverTest {
     fun `maker authored review flag without catalog publication evidence fails closed`() {
         val approved = revision(validAttributes)
         listOf("checkerId", "reason", "contentHash").forEach { field ->
-            val missing = approved.deepCopy<tools.jackson.databind.node.ObjectNode>().apply { remove(field) }
+            val missing = (approved.deepCopy() as tools.jackson.databind.node.ObjectNode).apply { remove(field) }
             assertThatThrownBy { lookup(resolver(read = { _, _ -> missing })) }
                 .hasMessageContaining("catalog field $field")
         }
-        val sameActor = approved.deepCopy<tools.jackson.databind.node.ObjectNode>().apply {
+        val sameActor = (approved.deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             put("checkerId", "maker")
         }
         assertThatThrownBy { lookup(resolver(read = { _, _ -> sameActor })) }
             .hasMessageContaining("independent approval")
-        val malformedHash = approved.deepCopy<tools.jackson.databind.node.ObjectNode>().apply {
+        val malformedHash = (approved.deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             put("contentHash", "not-a-publication-hash")
         }
         assertThatThrownBy { lookup(resolver(read = { _, _ -> malformedHash })) }
             .hasMessageContaining("publication hash")
-        val missingDigest = approved.deepCopy<tools.jackson.databind.node.ObjectNode>().apply {
+        val missingDigest = (approved.deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             remove("approvalDigest")
         }
         assertThatThrownBy { lookup(resolver(read = { _, _ -> missingDigest })) }
@@ -155,7 +155,7 @@ class StrategyInstrumentCatalogResolverTest {
 
     @Test
     fun `approval evidence must match the requested effective interval`() {
-        val wrongInterval = revision(validAttributes).deepCopy<tools.jackson.databind.node.ObjectNode>().apply {
+        val wrongInterval = (revision(validAttributes).deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             put("effectiveTo", "2026-10-09T09:00:00Z")
         }
         assertThatThrownBy { lookup(resolver(read = { _, _ -> wrongInterval })) }

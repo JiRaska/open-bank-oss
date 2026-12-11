@@ -180,9 +180,9 @@ class PensionCatalogPactConsumerTest {
             .get("/api/v2/offerings/$OFFERING_ID/revisions/$REVISION_ID/approvals")
             .then().statusCode(200).extract().asString()
         val approvals = mapper.readTree(response)
-        assertThat(approvals.map { it.path("role").asText() })
+        assertThat(approvals.asSequence().map { it.path("role").asText() }.toList())
             .containsExactly("LEGAL_COUNSEL", "PRODUCT_OWNER")
-        assertThat(approvals.map { it.path("digest").asText() }).containsOnly(DIGEST)
+        assertThat(approvals.asSequence().map { it.path("digest").asText() }.toList()).containsOnly(DIGEST)
     }
 
     private companion object {
