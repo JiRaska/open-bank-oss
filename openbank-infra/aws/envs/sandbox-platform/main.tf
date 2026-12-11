@@ -194,9 +194,34 @@ resource "kubectl_manifest" "ec2nodeclass_default" {
       # conservative observations, never physical pauses between automatic waves.
       # Default drift additionally retains its 07:00-09:00 UTC window; stateful has
       # no equivalent window.
+      # Root disk: the AMI default (20 GiB) is too small for a 110-pod node. Measured
+      # 2026-12-11: a default-pool r6g.xlarge sat at 90% nodefs with 14.5 GB of images,
+      # tripped DiskPressure and rejected ~60 pods in one rollout; four more nodes were
+      # at 61-81%. 40 GiB doubles the headroom. This class also backs the stateful and
+      # observability NodePools, which have NO Drifted window: a change here rolls
+      # their nodes at any hour, one at a time.
+      blockDeviceMappings = [{
+        deviceName = "/dev/xvda"
+        ebs = {
+          volumeSize          = "40Gi"
+          volumeType          = "gp3"
+          encrypted           = true
+          deleteOnTermination = true
+        }
+      }]
       kubelet = {
-        maxPods                   = 110
-        evictionHard              = { "memory.available" = "300Mi" }
+        maxPods = 110
+        # Image GC must run well BEFORE disk eviction. On AL2023 the root disk is both
+        # nodefs and imagefs; live kubelet (2026-12-11) ran GC at 85% -> 80% and evicted at
+        # nodefs.available<10% (90% used), a 5-point margin one rollout's pulls overran.
+        # The disk signals are pinned so a partial evictionHard map can never drop them.
+        imageGCHighThresholdPercent = 75
+        imageGCLowThresholdPercent  = 65
+        evictionHard = {
+          "memory.available"  = "300Mi"
+          "nodefs.available"  = "10%"
+          "nodefs.inodesFree" = "5%"
+        }
         evictionSoft              = { "memory.available" = "500Mi" }
         evictionSoftGracePeriod   = { "memory.available" = "60s" }
         evictionMaxPodGracePeriod = 60
