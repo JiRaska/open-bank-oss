@@ -240,6 +240,6 @@ logs, and verify the filing, payment and return deadlines from the operations AP
 
 ## PensionFundNavAgeGaugeAbsent
 
-Active funds and published NAVs exist but no NAV age is published, so
-`PensionFundNavNotPublishedByCutoff` is blind. Check that each active fund has a published NAV, then
+Net assets are published for an active fund but no NAV age is, so
+`PensionFundNavNotPublishedByCutoff` is blind. Check
 the pension-fund-service metrics endpoint and the `pension-fund-state-gauges` job logs.

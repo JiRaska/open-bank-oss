@@ -34,6 +34,9 @@ spec:
               (GL {{ $labels.gl }}) stayed below zero for 15 minutes. Confirm the monitor's
               reading against the ledger before investigating or booking a correction.
 
+        # Deliberately also fires when the ledger map holds no nostro account. A failing balance
+        # read leaves NaN, which this rule does not see: the monitor then records no success and
+        # WorkflowLivenessStale reports it.
         - alert: TreasuryFundingBalanceGaugeAbsent
           expr: |
             absent(openbank_treasury_funding_contra_balance)

@@ -45,6 +45,8 @@ spec:
               (issue #860). Investigate the control-account ⇄ sub-ledger tie-out; do not dismiss
               as a snapshot artifact.
 
+        # Deliberately also fires when a successful run compared no currency (empty book): the
+        # control then verified nothing. Silent from a pod restart until the next daily run.
         - alert: BalanceReconciliationDriftAbsent
           expr: |
             absent(openbank_balance_reconciliation_drift{control="balance_deposit_control"})

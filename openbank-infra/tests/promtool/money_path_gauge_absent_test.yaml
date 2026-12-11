@@ -101,32 +101,19 @@ tests:
   - interval: 1m
     name: "PensionFundNavAgeGaugeAbsent: fires"
     input_series:
-      - series: 'openbank_pension_fund_aggregates{aggregate="fund",status="ACTIVE",pod="p1"}'
-        values: "1+0x45"
-      - series: 'openbank_pension_fund_aggregates{aggregate="nav",status="PUBLISHED",pod="p1"}'
-        values: "3+0x45"
+      - series: 'openbank_pension_fund_net_assets{fund="X",currency="CZK",pod="p1"}'
+        values: "100+0x45"
     alert_rule_test:
       - eval_time: 40m
         alertname: PensionFundNavAgeGaugeAbsent
-        exp_alerts: [{"exp_labels": {"severity": "warning", "team": "pension"}, "exp_annotations": {"summary": "Active pension funds and published NAVs exist but no NAV age is published", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionfundnavagegaugeabsent", "description": "pension-fund-service counts at least one ACTIVE fund and one PUBLISHED NAV, yet publishes no NAV age series, so PensionFundNavNotPublishedByCutoff cannot fire for any fund."}}]
+        exp_alerts: [{"exp_labels": {"severity": "warning", "team": "pension"}, "exp_annotations": {"summary": "Pension fund net assets are published but no NAV age", "runbook_url": "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionfundnavagegaugeabsent", "description": "pension-fund-service publishes net assets for an ACTIVE fund with a PUBLISHED NAV, yet no NAV age series, so PensionFundNavNotPublishedByCutoff cannot fire for any fund."}}]
   - interval: 1m
-    name: "PensionFundNavAgeGaugeAbsent: no active fund -> silent"
-    input_series:
-      - series: 'openbank_pension_fund_aggregates{aggregate="fund",status="ACTIVE",pod="p1"}'
-        values: "0+0x45"
-      - series: 'openbank_pension_fund_aggregates{aggregate="nav",status="PUBLISHED",pod="p1"}'
-        values: "3+0x45"
-    alert_rule_test:
-      - eval_time: 40m
-        alertname: PensionFundNavAgeGaugeAbsent
-        exp_alerts: []
-  - interval: 1m
-    name: "PensionFundNavAgeGaugeAbsent: no published NAV -> silent"
+    name: "PensionFundNavAgeGaugeAbsent: active fund unpublished, closed fund holds a published NAV -> silent"
     input_series:
       - series: 'openbank_pension_fund_aggregates{aggregate="fund",status="ACTIVE",pod="p1"}'
         values: "1+0x45"
       - series: 'openbank_pension_fund_aggregates{aggregate="nav",status="PUBLISHED",pod="p1"}'
-        values: "0+0x45"
+        values: "3+0x45"
     alert_rule_test:
       - eval_time: 40m
         alertname: PensionFundNavAgeGaugeAbsent
@@ -134,10 +121,8 @@ tests:
   - interval: 1m
     name: "PensionFundNavAgeGaugeAbsent: gauge present -> silent"
     input_series:
-      - series: 'openbank_pension_fund_aggregates{aggregate="fund",status="ACTIVE",pod="p1"}'
-        values: "1+0x45"
-      - series: 'openbank_pension_fund_aggregates{aggregate="nav",status="PUBLISHED",pod="p1"}'
-        values: "3+0x45"
+      - series: 'openbank_pension_fund_net_assets{fund="X",currency="CZK",pod="p1"}'
+        values: "100+0x45"
       - series: 'openbank_pension_fund_nav_last_published_age_seconds{fund="X",pod="p1"}'
         values: "60+0x45"
     alert_rule_test:
