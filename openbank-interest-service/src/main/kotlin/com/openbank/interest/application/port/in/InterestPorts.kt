@@ -21,6 +21,13 @@ data class AccrualRunOutcome(
     val firstFailure: String?,
     /** The account LIST could not be read (account-service down on some page): no reliable account set. */
     val listingFailed: Boolean = false,
+    /**
+     * Accounts whose pinned revision the product IR refused DETERMINISTICALLY under `decision-mode: ir`
+     * (ADR-0352 §9): nothing accrued, nothing posted, never decided by legacy, counted and alerted
+     * (`openbank_interest_product_ir_refusals_total`). Not part of [complete]: a retry cannot change a
+     * deterministic refusal, so holding the day would stall day-close fleet-wide forever.
+     */
+    val irRefused: Int = 0,
 ) {
     /** True when no account was left unaccrued for a reason other than a legitimate no-op. */
     val complete: Boolean get() = failed == 0 && unavailable == 0 && !listingFailed
@@ -48,6 +55,8 @@ data class CapitalizationRunOutcome(
     val refusalReason: String?,
     val failed: Int = 0,
     val failureReason: String? = null,
+    /** Pairs whose gross the product IR refused deterministically (see [AccrualRunOutcome.irRefused]); not in [complete]. */
+    val irRefused: Int = 0,
 ) {
     /** True when every pair that was due is capitalized. */
     val complete: Boolean get() = refusedClosedDay == 0 && failed == 0

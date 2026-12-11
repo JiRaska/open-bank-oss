@@ -15,6 +15,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Drives the interest product-IR shadow (ADR-0352 phase 3) every few minutes, off the posting path:
@@ -63,12 +64,40 @@ class ProductShadowScheduler(
         runOnce()
     }
 
+    /**
+     * `decision-mode: ir`: verify and preflight every pinned revision off the posting path, so the accrual
+     * and capitalisation transactions only ever read an already verified IR (ADR-0352 §4, §9). Its own tick,
+     * apart from [tick]: a preload failure can never stop shadow intake or its liveness, and an `every`
+     * trigger fires as soon as the scheduler starts, so the first accrual after a deploy finds the revisions
+     * loaded. A no-op in `shadow` mode. Per-revision failures are isolated and counted inside [preload]; a
+     * failure to even list the pins is logged and retried next tick.
+     */
+    @Scheduled(
+        every = "{openbank.interest.product-shadow.every}",
+        identity = "interest-product-ir-preload",
+        concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+    )
+    suspend fun preloadTick() {
+        preload()
+    }
+
+    /** One preload pass; split from [preloadTick] so tests drive it directly. Returns the eligible revisions. */
+    @Suppress("TooGenericExceptionCaught") // never let a preload failure escape into the scheduler
+    suspend fun preload(): Int {
+        val ir = irDecision as? InterestIrDecisionService ?: return 0
+        return try {
+            ir.preload()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            log.errorf(e, "product IR preload failed; retried next tick")
+            0
+        }
+    }
+
     /** One run: enqueue, then drain up to [maxBatches] batches. Split from [tick] so tests drive it directly. */
     suspend fun runOnce(): Int {
         if (!enabled) return 0
-        // `decision-mode: ir`: verify every pinned revision off the posting path, so the accrual and
-        // capitalisation transactions only ever read an already verified IR (ADR-0352 §4, §9).
-        (irDecision as? InterestIrDecisionService)?.preload()
         service.intake(lookbackDays, batchSize * maxBatches)
         var total = 0
         repeat(maxBatches) {

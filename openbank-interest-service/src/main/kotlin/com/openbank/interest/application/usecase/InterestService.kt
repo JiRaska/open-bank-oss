@@ -23,7 +23,7 @@ import com.openbank.interest.application.port.out.LedgerPostingRejectedException
 import com.openbank.interest.application.port.out.RateRevisionPinRepository
 import com.openbank.interest.application.port.out.TaxProfilePort
 import com.openbank.interest.application.port.out.accrualOr
-import com.openbank.interest.application.port.out.grossOr
+import com.openbank.interest.application.port.out.claimGross
 import com.openbank.interest.domain.event.InterestRateChanged
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.interest.domain.model.AccrualStatus
@@ -39,7 +39,6 @@ import com.openbank.interest.domain.tax.TaxProfile
 import com.openbank.interest.domain.tax.WithholdingTax
 import com.openbank.interest.domain.tax.WithholdingTaxPolicy
 import com.openbank.interest.infrastructure.observability.InterestCapitalizationMetrics
-import com.openbank.libs.close.AccountingDayClosed
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.domain.money.RoundingPolicy
@@ -324,7 +323,9 @@ class InterestService(
                                 accrued = results.count { it.state == AccrualState.ACCRUED },
                                 failed = results.count { it.state == AccrualState.FAILED },
                                 unavailable = results.count { it.state == AccrualState.UNAVAILABLE },
-                                firstFailure = results.firstNotNullOfOrNull { it.reason },
+                                irRefused = results.count { it.state == AccrualState.IR_REFUSED },
+                                firstFailure = results.filter { it.state != AccrualState.IR_REFUSED }
+                                    .firstNotNullOfOrNull { it.reason },
                             )
                         }
                 }
@@ -534,9 +535,9 @@ class InterestService(
         if (currencies.size > 1) return Uni.createFrom().failure(mixedCurrencyFailure(accountId, productId, currencies))
         val ccy = CurrencyCode.of(currencies.single())
         val total = accruals.fold(BigDecimal.ZERO) { acc, a -> acc + a.accruedAmount }
-        // Under `decision-mode: ir` the pinned revision's IR decides the gross (ADR-0352 §9, §10); deterministic over
-        // the claimed set, so a retry re-derives the same gross and the same ledger key.
-        return irDecision.grossOr(accountId, productId, ccy, toDate, total).flatMap { gross ->
+        // Under `decision-mode: ir` the pinned revision's IR decides a fresh claim's gross (ADR-0352 §9, §10); a
+        // retried claim replays the gross frozen with it, so the ledger key and the amount cannot drift apart.
+        return irDecision.claimGross(accountId, productId, ccy, toDate, accruals, alreadyClaimed).flatMap { gross ->
             // Before the claim, so a refusal leaves every accrual ACCRUING and nothing to unwind.
             if (gross.signum() < 0) {
                 return@flatMap Uni.createFrom().failure(
@@ -577,7 +578,7 @@ class InterestService(
                     exemptCode = tax.exemptCode,
                     createdAt = now,
                 )
-                claim(accruals, toDate, alreadyClaimed, profile)
+                claim(accruals, toDate, alreadyClaimed, profile, gross)
                     // Ledger SECOND, own rows THIRD (ADR-0033 §D) — see [postCreditLeg].
                     .flatMap { postCreditLeg(cap, ccy) }
                     .flatMap { journalId ->
@@ -622,18 +623,19 @@ class InterestService(
     }
 
     /**
-     * Freezes the accrual set AND the resolved tax [profile] for [toDate]; a set recovered from a
-     * previous attempt is already frozen (both were committed by the interrupted attempt's claim).
+     * Freezes the accrual set, the resolved tax [profile] and the decided [gross] for [toDate]; a set
+     * recovered from a previous attempt is already frozen (committed by the interrupted attempt's claim).
      */
     private fun claim(
         accruals: List<InterestAccrual>,
         toDate: LocalDate,
         alreadyClaimed: Boolean,
         profile: TaxProfile,
+        gross: BigDecimal,
     ): Uni<Unit> = if (alreadyClaimed) {
         Uni.createFrom().item(Unit)
     } else {
-        accrualRepo.claimForCapitalization(accruals.map { it.id }, toDate, profile)
+        accrualRepo.claimForCapitalization(accruals.map { it.id }, toDate, profile, gross)
     }
 
     /**
@@ -849,13 +851,7 @@ class InterestService(
                                         toDate,
                                         e.message,
                                     )
-                                    val closedDay = closedDayRejection(e)
-                                    val other = e.message ?: e.javaClass.simpleName
-                                    PairResult(
-                                        capitalized = false,
-                                        closedDayReason = closedDay,
-                                        failureReason = other.takeIf { closedDay == null },
-                                    )
+                                    classifyCapitalizationFailure(e)
                                 }
                         }
                         .collect().asList()
@@ -871,6 +867,7 @@ class InterestService(
                     // pair exactly like one that failed in the main loop.
                     failed = failures.size + recoveryCount.failed,
                     failureReason = failures.firstOrNull() ?: recoveryCount.firstFailure,
+                    irRefused = results.count { it.irRefused },
                 )
             }
         }
@@ -885,22 +882,6 @@ class InterestService(
             )
         }
     }
-
-    /** One pair's result inside [capitalizeAllWithOutcome]. */
-    private data class PairResult(
-        val capitalized: Boolean,
-        val closedDayReason: String? = null,
-        val failureReason: String? = null,
-    )
-
-    /**
-     * The ledger's closed-day 409 (ADR-0342 D4), found anywhere in the cause chain — the guard and
-     * the claim machinery may wrap it. Null for every other failure, which stays an ordinary skip.
-     */
-    private fun closedDayRejection(failure: Throwable): String? = generateSequence(failure) { it.cause }
-        .filterIsInstance<LedgerPostingRejectedException>()
-        .firstOrNull { AccountingDayClosed.isClosedDayRejection(it.status, it.message) }
-        ?.message
 
     override fun listAllAccruals(): Uni<List<InterestAccrual>> = accrualRepo.findAll()
 

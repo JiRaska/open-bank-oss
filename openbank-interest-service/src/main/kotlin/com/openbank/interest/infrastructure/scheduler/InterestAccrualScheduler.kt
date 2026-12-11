@@ -79,6 +79,15 @@ class InterestAccrualScheduler(
                         "listing_failed" to if (outcome.listingFailed) 1 else 0,
                     ),
                 )
+                if (outcome.irRefused > 0) {
+                    // ADR-0352 §9: deterministic product-IR refusals accrue and post nothing and do not hold
+                    // the day; openbank_interest_product_ir_refusals_total carries the alert.
+                    log.errorf(
+                        "interest accrual for %s: %d account(s) REFUSED by the product IR (nothing accrued)",
+                        date,
+                        outcome.irRefused,
+                    )
+                }
                 if (!outcome.complete) {
                     log.warnf(
                         "interest accrual for %s: %d account(s) FAILED, %d balance(s) UNAVAILABLE, " +

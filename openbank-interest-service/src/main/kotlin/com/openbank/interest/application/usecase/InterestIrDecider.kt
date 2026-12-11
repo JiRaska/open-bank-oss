@@ -74,15 +74,24 @@ class InterestIrDecider(private val comparator: InterestShadowComparator) {
         val results = try {
             compare()
         } catch (e: ProductEvaluationException) {
-            throw ProductIrDecisionRefusedException("PRODUCT_IR_IR_EVALUATION_FAILED", e)
+            throw ProductIrDecisionRefusedException(EVALUATION_FAILED, deterministic = true, cause = e)
         }
         // Exactly one mapped decision and nothing unmapped; anything else is not the IR's to decide alone.
         val decided = results.singleOrNull() as? InterestShadowResult.Compared
-        return decided?.irAmount ?: throw ProductIrDecisionRefusedException("PRODUCT_IR_RULE_UNMAPPED")
+        if (decided != null) return decided.irAmount
+        val unmapped = results.filterIsInstance<InterestShadowResult.Unmapped>().map { it.what }.distinct().sorted()
+        // Deterministic: the comparator is pure, so the same revision refuses the same way on every attempt.
+        throw ProductIrDecisionRefusedException(
+            "$RULE_UNMAPPED:${unmapped.ifEmpty { listOf("ambiguous") }.joinToString("+")}",
+            deterministic = true,
+        )
     }
 
-    private companion object {
+    companion object {
+        const val RULE_UNMAPPED = "PRODUCT_IR_RULE_UNMAPPED"
+        const val EVALUATION_FAILED = "PRODUCT_IR_IR_EVALUATION_FAILED"
+
         /** The decision is made before any row exists; the comparator never reads the source id. */
-        val NO_SOURCE: UUID = UUID(0, 0)
+        private val NO_SOURCE: UUID = UUID(0, 0)
     }
 }

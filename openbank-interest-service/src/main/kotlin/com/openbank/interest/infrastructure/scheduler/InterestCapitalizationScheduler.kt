@@ -74,6 +74,15 @@ class InterestCapitalizationScheduler(
                         outcome.refusedClosedDay,
                     )
                 }
+                if (outcome.irRefused > 0) {
+                    // ADR-0352 §9: deterministic product-IR refusals post nothing and do not hold the day;
+                    // openbank_interest_product_ir_refusals_total carries the alert.
+                    log.errorf(
+                        "interest capitalization up to %s: %d pair(s) REFUSED by the product IR (not posted)",
+                        toDate,
+                        outcome.irRefused,
+                    )
+                }
                 if (outcome.failed > 0) {
                     log.warnf(
                         "interest capitalization up to %s: %d pair(s) FAILED for reasons other than a closed day " +

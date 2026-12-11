@@ -70,3 +70,30 @@ tests:
       - eval_time: 70h
         alertname: InterestAccrualCatalogRevisionUnresolved
         exp_alerts: []
+
+  - interval: 1h
+    name: "a product-IR refusal within the last 2d fires"
+    input_series:
+      - series: 'openbank_interest_product_ir_refusals_total{pod="a",reason="PRODUCT_IR_RULE_UNMAPPED:bonus"}'
+        values: "0+0x10 1+0x70"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: InterestProductIrRefused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              subject_period: 24h
+              summary: "Product IR refused interest decisions under decision-mode ir"
+              description: "interest-service's product IR refused at least one pinned accrual or capitalisation, or marked a pinned revision not eligible for decision-mode ir, in the last two days. Nothing was posted for the affected accounts. The reason label names the construct (for example PRODUCT_IR_RULE_UNMAPPED:bonus). Fix the revision or set decision-mode back to shadow, then re-run the business date; accrual is idempotent per account and day."
+
+  - interval: 1h
+    name: "a flat product-IR refusal counter does NOT fire"
+    input_series:
+      - series: 'openbank_interest_product_ir_preload_refusals_total{pod="a",reason="NO_IR"}'
+        values: "1+0x80"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: InterestProductIrRefused
+        exp_alerts: []

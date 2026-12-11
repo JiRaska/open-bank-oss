@@ -424,14 +424,24 @@ that revision's config, the accrual amount and the capitalised gross come from t
 IR (`InterestIrDecisionService` → `InterestIrDecider`, the same mapping the shadow comparator holds the
 legacy path to). No new trust boundary: the same product-catalog read, the same immutable local copy,
 the same OpenBao Transit `verify`-only role, now shared through `VerifiedRevisionResolver`. Verification
-runs only in the preload driven by the shadow scheduler, off the event loop (`Dispatchers.IO`); the
-accrual and capitalisation transactions read an already verified, identity-keyed in-memory IR, so a
-catalog or OpenBao outage can delay an accrual but cannot change an amount. **Fail-closed:** a pinned
-decision the IR cannot make fails that accrual or capitalisation (counted by reason); it is never
-decided by the legacy arithmetic. Operator overrides, unpinned accounts and withholding tax stay legacy.
-The boot guard refuses `ir` without verification or without the shadow scheduler. **Rollout:** default
+runs only in the preload (its own scheduler tick, first run at boot, each revision isolated), off the
+event loop (`Dispatchers.IO`); the accrual and capitalisation transactions read an already verified,
+identity-keyed in-memory IR, so a catalog or OpenBao outage can delay an accrual but cannot change an
+amount. **Fail-closed:** a pinned decision the IR cannot make is never decided by the legacy arithmetic
+and nothing is posted. **Availability:** the preload preflights every revision with a probe accrual and
+capitalisation; a revision the IR cannot decide structurally is recorded as not eligible
+(`openbank_interest_product_ir_preload_refusals_total{reason}`). Such deterministic refusals are counted
+apart (`irRefused`) and alerted (`InterestProductIrRefused`) but do NOT hold the accounting day: holding
+it over a refusal no retry can change would stall day-close fleet-wide. The accepted cost is that an
+affected account accrues nothing until the revision is fixed or the mode returns to `shadow` and the
+business date is re-run. Transient refusals (not preloaded, identity mismatch) still hold the day.
+**Spoofing (product identity):** interest holds no productId-to-productCode mapping, so a revision is
+accepted only when its rate config was cached for the product being decided and its product code is
+pinned under no other product (`PRODUCT_IR_IDENTITY_MISMATCH` otherwise). Operator overrides, unpinned
+accounts, any capitalisation set containing an override accrual, and withholding tax stay legacy. The
+boot guard refuses `ir` without verification or without the shadow scheduler. **Rollout:** default
 unchanged (`shadow`); `ir` per environment is a separate gitops change gated on ADR-0352 §9/§10 evidence.
-Rollback: set `decision-mode` back to `shadow`; no schema change. A claimed capitalisation retried across
-a mode change could re-derive a different gross only if legacy and IR rounding disagreed, which is the
-divergence the shadow must have shown to be zero before the switch.
-
+**Tampering (retry):** the decided gross is frozen with the capitalisation claim (`claimed_gross_amount`,
+V23, nullable, additive) and replayed on retry, so a mode change or refusal between a crashed attempt and
+its retry can neither change the amount the ledger idempotently replays nor stall the recovery. Rollback:
+set `decision-mode` back to `shadow`; V23 can stay (rollback note in the migration).
