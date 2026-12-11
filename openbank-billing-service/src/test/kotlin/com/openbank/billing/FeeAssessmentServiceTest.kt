@@ -8,6 +8,8 @@ import com.openbank.billing.application.port.out.AccountBilling
 import com.openbank.billing.application.port.out.AccountContextPort
 import com.openbank.billing.application.port.out.AccountingClassSource
 import com.openbank.billing.application.usecase.FeeAssessmentService
+import com.openbank.billing.application.usecase.IrFeeOutcome
+import com.openbank.billing.application.usecase.ProductIrFeeDecision
 import com.openbank.billing.domain.BillableFee
 import com.openbank.libs.product.FeeContext
 import com.openbank.libs.product.WaiveReason
@@ -392,5 +394,51 @@ class FeeAssessmentServiceTest {
         val manual = assessed.assess("2026-05", "acc-clock-manual", "CZK").shadowInput!!
         assertThat(manual.scheduledCadence).isNull()
         assertThat(manual.scheduledTrigger).isNull()
+    }
+
+    @Test
+    fun `under the IR switch the IR's charge replaces the waiver engine's, and the shadow keeps legacy`(): Unit =
+        runBlocking {
+            val billing = AccountBilling("p", FeeContext(currency = "CZK"), OPENED)
+            val ir = ProductIrFeeDecision {
+                IrFeeOutcome.Decided(
+                    "CA",
+                    mapOf(
+                        "f1" to BigDecimal("7.00"),
+                        "f2" to BigDecimal.ZERO,
+                    ),
+                )
+            }
+            val a = FeeAssessmentService(
+                accounts(billing),
+                FakeRevisions(listOf(fee("f1", "5"), fee("f2", "3", waivable = true))),
+                pins,
+                meters,
+                irDecision = ir,
+            ).assess("c", "acc", "CZK")
+            assertThat(a.skipped).isFalse()
+            assertThat(a.assessedFees.map { it.feeId to it.chargedAmount })
+                .containsExactly("f1" to BigDecimal("7.00"), "f2" to BigDecimal.ZERO)
+            assertThat(a.assessedFees.single { it.feeId == "f2" }.waived).isTrue()
+            assertThat(a.journalCommands().map { it.idempotencyKey }).containsExactly("fee-c-acc-f1-CZK")
+            // The asynchronous shadow keeps measuring the retired path against the IR.
+            assertThat(a.shadowInput!!.legacyFees.map { it.chargedAmount })
+                .containsExactly(BigDecimal("5"), BigDecimal("3"))
+        }
+
+    @Test
+    fun `under the IR switch a refusal is a counted skip, never the legacy charge`(): Unit = runBlocking {
+        val billing = AccountBilling("p", FeeContext(currency = "CZK"), OPENED)
+        val a = FeeAssessmentService(
+            accounts(billing),
+            FakeRevisions(listOf(fee("f1", "5"))),
+            pins,
+            meters,
+            irDecision = { IrFeeOutcome.Refused("PRODUCT_IR_VERIFIER_UNAVAILABLE") },
+        ).assess("c", "acc", "CZK")
+        assertThat(a.skipped).isTrue()
+        assertThat(a.skipReason).isEqualTo("PRODUCT_IR_VERIFIER_UNAVAILABLE")
+        assertThat(a.journalCommands()).isEmpty()
+        assertThat(skipCount("PRODUCT_IR_VERIFIER_UNAVAILABLE")).isEqualTo(1.0)
     }
 }

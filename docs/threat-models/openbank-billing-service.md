@@ -127,7 +127,11 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
   and never compared. Verification defaults to `disabled` (nothing compared, counted as such); `hmac`
   is refused at boot in a production launch; `openbao` uses a Transit role holding `verify` only, so
   billing can never sign. The local copy table `billing_product_revision_ir` is immutable by trigger.
-  The shadow posts nothing and changes no legacy decision.
+  The shadow posts nothing and changes no legacy decision. Under the phase 3 switch
+  (`decision-mode: ir`) the same verified copy DECIDES the charge, through the same loader and the
+  same fee mapping; every refusal skips the assessment (`PRODUCT_IR_<reason>`, counted) and nothing
+  ever falls back to the waiver engine, so a forged or unverifiable revision can only withhold a fee,
+  never change its amount. `ir` with verification `disabled` refuses to boot.
 - **Denial of service** — assessment is idempotent and bounded per cycle; a redrive replays to the
   same ledger journal rather than amplifying. **Availability (self-inflicted):** a transient DB blip
   can poison the reactive pg pool, and Quarkus leaves every pool self-heal lever off by default, so
@@ -397,3 +401,17 @@ traffic rather than widening it.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-11 — Product-IR decision mode (ADR-0352 §9 phase 3 switch)
+
+**Tampering / elevation.** `openbank.billing.product-ir.decision-mode` now accepts `ir` beside the
+default `shadow`. Under `ir` a fee's amount and waiver come from the signature-verified IR of the
+account's pinned revision (`IrFeeDecider`, sharing `VerifiedRevisionResolver` with the shadow), not
+from the waiver engine. No new trust boundary: the same product-catalog read, the same local immutable
+copy, the same OpenBao Transit `verify`-only role. The boot guard refuses `ir` without verification.
+**Fail-closed:** an assessment the IR cannot decide is a counted skip, never a legacy charge; the
+shadow keeps queueing the waiver engine's decision under `ir`, so divergence stays visible until the
+legacy path is deleted. **Rollout:** the default is unchanged (`shadow`); setting `ir` in an
+environment is a separate gitops change gated on a full cadence of zero divergence there (ADR-0352 §9).
+Rollback: set `decision-mode` back to `shadow`; no schema change.
+

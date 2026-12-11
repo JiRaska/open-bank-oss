@@ -47,6 +47,11 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
     private val pins: AccountRevisionPinPort,
     private val meters: MeterRegistry,
     private val clock: java.time.Clock = java.time.Clock.systemUTC(),
+    /**
+     * Which path decides the charge (ADR-0352 §9). [ProductIrFeeDecision.LegacyDecides] by default: the
+     * waiver engine below decides and the IR is only shadowed.
+     */
+    private val irDecision: ProductIrFeeDecision = ProductIrFeeDecision.LegacyDecides,
 ) {
 
     suspend fun assess(
@@ -116,7 +121,41 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
             skipReason = null,
             assessedFees = assessed,
         )
-        return assessment.copy(shadowInput = shadowInput(assessment, billing, terms, scheduledCadence))
+        val shadow = shadowInput(assessment, billing, terms, scheduledCadence)
+        // The shadow input keeps the waiver engine's decision even under the IR switch, so the
+        // asynchronous comparator goes on measuring agreement until the legacy path is deleted.
+        return decideWithIr(assessment, shadow).copy(shadowInput = shadow)
+    }
+
+    /** `decision-mode: ir` (ADR-0352 §9): the IR's charges, or a counted skip; legacy only in shadow mode. */
+    private suspend fun decideWithIr(assessment: BillingAssessment, shadow: ProductShadowInput): BillingAssessment =
+        when (val ir = irDecision.decide(shadow)) {
+            null -> assessment
+            is IrFeeOutcome.Refused -> skipped(assessment.cycleId, assessment.accountId, assessment.currency, ir.reason)
+            is IrFeeOutcome.Decided -> irDecided(assessment, ir)
+        }
+
+    /**
+     * The legacy assessment with every charge replaced by the IR's. The fee identity, name, revision and
+     * accounting class come from the catalog terms; only the amount and the waiver are the IR's.
+     */
+    private fun irDecided(assessment: BillingAssessment, ir: IrFeeOutcome.Decided): BillingAssessment {
+        meters.counter("openbank.billing.assessment.ir_decided", "product", ir.productCode).increment()
+        return assessment.copy(
+            assessedFees = assessment.assessedFees.map { fee ->
+                val charged = ir.charges.getValue(fee.feeId)
+                val waived = charged.signum() == 0 && fee.reason != WaiveReason.NOT_WAIVABLE
+                fee.copy(
+                    chargedAmount = charged,
+                    waived = waived,
+                    reason = when {
+                        waived -> WaiveReason.WAIVED_BY_CONDITION
+                        fee.reason == WaiveReason.WAIVED_BY_CONDITION -> WaiveReason.CONDITION_NOT_MET
+                        else -> fee.reason
+                    },
+                )
+            },
+        )
     }
 
     private fun shadowInput(

@@ -13,6 +13,7 @@ import com.openbank.billing.application.port.out.RevisionIrCopyPort
 import com.openbank.billing.application.port.out.StoredRevisionIr
 import com.openbank.billing.application.usecase.FeeShadowComparator
 import com.openbank.billing.application.usecase.ProductShadowService
+import com.openbank.billing.application.usecase.VerifiedRevisionResolver
 import com.openbank.billing.domain.ProductShadowInput
 import com.openbank.billing.domain.ShadowLegacyFee
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
@@ -74,11 +75,14 @@ class ProductShadowServiceTest {
         copies: Copies = Copies(),
     ) = ProductShadowService(
         queue,
-        copies,
-        object : CatalogRevisionIrPort {
-            override suspend fun fetch(revisionId: String) = fetch(revisionId)
-        },
-        verifier,
+        VerifiedRevisionResolver(
+            copies,
+            object : CatalogRevisionIrPort {
+                override suspend fun fetch(revisionId: String) = fetch(revisionId)
+            },
+            verifier,
+            registry,
+        ),
         FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
         ProductShadowRecorder(registry, "billing"),
         registry,
