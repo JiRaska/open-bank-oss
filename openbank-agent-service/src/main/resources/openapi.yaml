@@ -446,7 +446,7 @@ paths:
         has ACCEPTED on `/api/v1/proposals/{id}/decision`. Reads the HITL queue and dispatches; it
         does not touch the disposition path. Fail-closed: when routing is not configured (no token/
         repo) nothing is dispatched and 503 is returned — never a public channel. Idempotent: a
-        successful dispatch is recorded on the proposal, and a repeat call returns 409.
+        successful dispatch is recorded on the proposal, and a repeat or concurrent call returns 409.
       parameters:
         - name: proposalId
           in: path

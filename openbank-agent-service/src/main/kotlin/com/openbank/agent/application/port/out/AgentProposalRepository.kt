@@ -50,10 +50,16 @@ interface AgentProposalRepository {
     ): Boolean
 
     /**
-     * Atomically stamp `metadata.routed_at` on [id] unless it is already set. Returns `false` when
-     * the marker was already present, i.e. an earlier routing already succeeded (or a concurrent one
-     * won) — the guard and the write are ONE statement, the same shape as [compareAndSetDecision].
-     * The marker lives in the existing JSONB `metadata` column, so no schema change is involved.
+     * Atomically claim [id] for routing by stamping `metadata.routing_claimed_at` = [claimedAt].
+     * Succeeds only when the finding is not yet routed (`routed_at` absent) and carries no claim, or
+     * carries one older than [staleBefore] (a crashed caller). One statement, so of N concurrent
+     * callers exactly one wins; the rest get `false`. Lives in the JSONB `metadata` column.
      */
-    fun compareAndSetRouted(id: UUID, routedAt: Instant): Boolean
+    fun claimRouting(id: UUID, claimedAt: Instant, staleBefore: Instant): Boolean
+
+    /** Stamp `routed_at` after a successful dispatch, only while the claim still equals [claimedAt]. The claim is kept. */
+    fun markRouted(id: UUID, claimedAt: Instant, routedAt: Instant): Boolean
+
+    /** Remove the claim after a failed dispatch, only if it still equals [claimedAt] and the finding is not routed. */
+    fun releaseRoutingClaim(id: UUID, claimedAt: Instant): Boolean
 }

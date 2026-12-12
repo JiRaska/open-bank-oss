@@ -11,6 +11,7 @@ import com.openbank.agent.application.port.out.AgentProposalRepository
 import com.openbank.agent.domain.proposal.AgentProposal
 import com.openbank.agent.domain.proposal.ProposalState
 import jakarta.enterprise.context.ApplicationScoped
+import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.Timestamp
 import java.sql.Types
@@ -58,7 +59,7 @@ class JdbcAgentProposalRepository(private val dataSource: DataSource, private va
     override fun findById(id: UUID): AgentProposal? = dataSource.connection.use { c ->
         c.prepareStatement("SELECT * FROM agent_proposal WHERE id = ?").use { ps ->
             ps.setObject(1, id)
-            ps.executeQuery().use { rs -> rs.firstProposalOrNull() }
+            ps.executeQuery().use { rs -> rs.firstOrNull { it.toProposal() } }
         }
     }
 
@@ -108,21 +109,52 @@ class JdbcAgentProposalRepository(private val dataSource: DataSource, private va
     }
 
     /**
-     * `NOT jsonb_exists(metadata, 'routed_at')` (the `?` operator is a JDBC placeholder) runs in the same statement as the write, so of two concurrent
-     * callers exactly one updates a row. `||` merges the key, leaving every other metadata key intact.
+     * `jsonb_exists` rather than the `?` operator, which JDBC reads as a placeholder. The guard and
+     * the write are ONE statement, so of two concurrent callers exactly one updates a row; `||`
+     * merges the key and leaves every other metadata key intact. A claim older than [staleBefore]
+     * is treated as absent so a crashed caller cannot wedge the finding.
      */
-    override fun compareAndSetRouted(id: UUID, routedAt: Instant): Boolean = dataSource.connection.use { c ->
-        c.prepareStatement(
-            """
-            UPDATE agent_proposal
-               SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('routed_at', ?::text)
-             WHERE id = ? AND NOT jsonb_exists(COALESCE(metadata, '{}'::jsonb), 'routed_at')
-            """.trimIndent(),
-        ).use { ps ->
-            ps.setString(1, routedAt.toString())
-            ps.setObject(2, id)
-            ps.executeUpdate()
-        } > 0
+    @Suppress("MagicNumber") // positional JDBC bind indexes
+    override fun claimRouting(id: UUID, claimedAt: Instant, staleBefore: Instant): Boolean = dataSource.executeUpdate(
+        """
+        UPDATE agent_proposal
+           SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('routing_claimed_at', ?::text)
+         WHERE id = ?
+           AND NOT jsonb_exists(COALESCE(metadata, '{}'::jsonb), 'routed_at')
+           AND (NOT jsonb_exists(COALESCE(metadata, '{}'::jsonb), 'routing_claimed_at')
+                OR (metadata->>'routing_claimed_at')::timestamptz < ?)
+        """.trimIndent(),
+    ) { ps ->
+        ps.setString(1, claimedAt.toString())
+        ps.setObject(2, id)
+        ps.setTimestamp(3, Timestamp.from(staleBefore))
+    }
+
+    @Suppress("MagicNumber") // positional JDBC bind indexes
+    override fun markRouted(id: UUID, claimedAt: Instant, routedAt: Instant): Boolean = dataSource.executeUpdate(
+        """
+        UPDATE agent_proposal
+           SET metadata = metadata || jsonb_build_object('routed_at', ?::text)
+         WHERE id = ? AND metadata->>'routing_claimed_at' = ?
+           AND NOT jsonb_exists(metadata, 'routed_at')
+        """.trimIndent(),
+    ) { ps ->
+        ps.setString(1, routedAt.toString())
+        ps.setObject(2, id)
+        ps.setString(3, claimedAt.toString())
+    }
+
+    @Suppress("MagicNumber") // positional JDBC bind indexes
+    override fun releaseRoutingClaim(id: UUID, claimedAt: Instant): Boolean = dataSource.executeUpdate(
+        """
+        UPDATE agent_proposal
+           SET metadata = metadata - 'routing_claimed_at'
+         WHERE id = ? AND metadata->>'routing_claimed_at' = ?
+           AND NOT jsonb_exists(metadata, 'routed_at')
+        """.trimIndent(),
+    ) { ps ->
+        ps.setObject(1, id)
+        ps.setString(2, claimedAt.toString())
     }
 
     /** [agentId] binds to the sole '?' placeholder in [sql] (proposed_by), if the caller included one. */
@@ -134,8 +166,6 @@ class JdbcAgentProposalRepository(private val dataSource: DataSource, private va
             }
         }
     }
-
-    private fun ResultSet.firstProposalOrNull(): AgentProposal? = if (next()) toProposal() else null
 
     private fun ResultSet.toProposal() = AgentProposal(
         id = getObject("id", UUID::class.java),
@@ -160,3 +190,13 @@ class JdbcAgentProposalRepository(private val dataSource: DataSource, private va
         const val MAX_PAGE = 200
     }
 }
+
+/** Runs one single-statement UPDATE and reports whether it changed a row (the compare-and-set outcome). */
+private fun DataSource.executeUpdate(sql: String, bind: (PreparedStatement) -> Unit): Boolean = connection.use { c ->
+    c.prepareStatement(sql).use { ps ->
+        bind(ps)
+        ps.executeUpdate()
+    }
+} > 0
+
+private fun <T> ResultSet.firstOrNull(map: (ResultSet) -> T): T? = if (next()) map(this) else null
