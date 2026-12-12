@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <baseline version="1.0">
+    <file name="src/main/kotlin/com/openbank/agent/application/port/in/EmitSecurityFindingUseCase.kt">
+        <error line="6" column="9" source="standard:package-name" />
+    </file>
     <file name="src/main/kotlin/com/openbank/agent/application/port/in/KillSwitchUseCases.kt">
         <error line="6" column="9" source="standard:package-name" />
     </file>
@@ -7,6 +10,9 @@
         <error line="6" column="9" source="standard:package-name" />
     </file>
     <file name="src/main/kotlin/com/openbank/agent/application/port/in/ProposalUseCases.kt">
+        <error line="6" column="9" source="standard:package-name" />
+    </file>
+    <file name="src/main/kotlin/com/openbank/agent/application/port/in/RouteApprovedFindingUseCase.kt">
         <error line="6" column="9" source="standard:package-name" />
     </file>
 </baseline>

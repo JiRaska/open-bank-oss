@@ -373,9 +373,9 @@ locals {
     { name = "dind-externals", emptyDir = {} },
     { name = "work", emptyDir = {} },
     # Docker image layer cache: 14 GiB cap per runner pod. Kubelet evicts the pod
-    # at sizeLimit before the node root disk fills. 14 GiB ≈ 18 service images ×
-    # ~800 MB each. The ec2nodeclass_runners root EBS is 30 GiB: 8 GiB OS +
-    # 14 GiB docker-lib = 22 GiB per pod, leaving 8 GiB slack for system.
+    # at sizeLimit before the node's ephemeral storage fills. 14 GiB ≈ 18 service
+    # images × ~800 MB each. Ephemeral storage lives on the instance-store NVMe
+    # RAID0 of ec2nodeclass_runners, not on its 25 GiB gp3 root (OS only).
     { name = "docker-lib", emptyDir = { sizeLimit = "14Gi" } },
     { name = "dind-mirror-certs", configMap = { name = "dind-mirror-certs" } },
     # Node-local Gradle home cache — survives pod restarts on the same Karpenter

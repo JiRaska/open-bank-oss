@@ -78,13 +78,13 @@ resource "aws_eks_cluster" "this" {
   # `audit` restored 2026-09-30. It was dropped for FinOps (audit logs every API
   # call — Karpenter scaling, ArgoCD syncs, ARC runner churn — ~10 GB/day, ~$5.80/day
   # ingest), which left the cluster with no record of WHO did WHAT through the API:
-  # no secret reads, no exec into a pod, no RBAC change is reconstructable, and
-  # GuardDuty EKS Audit Log Monitoring (audit-baseline) has nothing of ours to read
-  # besides its own feed. A bank's control plane without an audit trail is not a
+  # no secret reads, no exec into a pod, no RBAC change is reconstructable (GuardDuty
+  # EKS Audit Log Monitoring reads its own feed and keeps only findings, and may be
+  # switched off per env). A bank's control plane without an audit trail is not a
   # FinOps trade-off (DORA Art. 17, ADR-0279 WS2). controllerManager/scheduler stay
   # off: they are debugging volume, not evidence. The log group's 30d retention
   # bounds the cost.
-  enabled_cluster_log_types = ["api", "audit", "authenticator"]
+  enabled_cluster_log_types = var.cluster_log_types
 
   tags = var.tags
 
