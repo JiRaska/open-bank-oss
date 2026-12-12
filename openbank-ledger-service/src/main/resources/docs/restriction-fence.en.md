@@ -96,3 +96,13 @@ maker/checker orchestration are separate activation prerequisites.
   the revocation-aware posting fence, and never drop the rows. A pre-V55 fence does not read
   revocation tombstones and is not a supported rollback target after any tombstone exists; a full
   rollback then needs a separately reviewed database-enforced compatibility control.
+
+## Who may call the restriction endpoints (#16324)
+
+`ledger.restriction.inspect`, `ledger.restriction.permit` and `ledger.restriction.revoke` are
+granted in `ledger_rest_ext.rego` to one principal only: `service-account-openbank-balance`, whose
+token must also carry client id `openbank-balance`. Staff roles, the shared service client and other
+service accounts are denied. `ledger.restriction.apply` is still granted to no principal; it lands
+with the restriction owner's own identity. Revocation is flagged for four-eyes approval by policy.
+Ledger runs four-eyes in advisory mode today, so it does not block Balance; before enforcement is
+switched on, Balance's identity needs an exemption.
