@@ -4,8 +4,6 @@
 
 package com.openbank.fraud.infrastructure.persistence
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.fraud.application.port.out.FraudThresholdRepository
 import com.openbank.fraud.application.port.out.ThresholdSetProposal
 import com.openbank.fraud.domain.rules.FraudThresholdSet
@@ -16,6 +14,8 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

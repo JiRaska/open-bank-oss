@@ -3,8 +3,6 @@
 
 package com.openbank.ledger.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.ledger.application.port.out.CloseEvidenceRepository
 import com.openbank.ledger.application.usecase.CloseParticipantsConfig
 import com.openbank.ledger.application.usecase.CloseReadinessConfig
@@ -18,6 +16,8 @@ import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate

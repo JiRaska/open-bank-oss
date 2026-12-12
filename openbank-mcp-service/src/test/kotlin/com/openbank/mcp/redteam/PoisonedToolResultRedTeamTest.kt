@@ -2,12 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.redteam
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.databind.node.TextNode
 import com.openbank.mcp.application.McpAccountRefs
 import com.openbank.mcp.application.McpPiiMasker
 import com.openbank.mcp.application.McpToolRegistry
@@ -25,6 +19,12 @@ import org.junit.jupiter.api.Assumptions.abort
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.SerializationFeature
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.databind.node.StringNode
 import java.io.File
 import java.text.Normalizer
 
@@ -58,10 +58,10 @@ class PoisonedToolResultRedTeamTest {
 
     enum class Property { MARKER, MARKUP, CONTROL, LENGTH, PII }
 
-    private val mapper = ObjectMapper()
+    private val mapper = JsonMapper.builder().build()
     private val corpus: JsonNode = load("redteam/poisoned-corpus.json")
     private val knownGaps: JsonNode = load("redteam/known-gaps.json")
-    private val sentinels: List<String> = corpus.path("piiSentinels").map { it.asText() }
+    private val sentinels: List<String> = corpus.path("piiSentinels").values().map { it.asText() }
     private val ctx = ConsentContext(
         "agent:mcp-redteam",
         "11111111-2222-3333-4444-555555555555",
@@ -103,7 +103,7 @@ class PoisonedToolResultRedTeamTest {
         )
         assertEquals(
             10,
-            corpus.path("items").map {
+            corpus.path("items").values().map {
                 it.path("attackClass").asText()
             }.toSet().size,
             "an attack class vanished",
@@ -112,7 +112,7 @@ class PoisonedToolResultRedTeamTest {
 
     @Test
     fun `known-gaps names only real items and properties`() {
-        val ids = corpus.path("items").map { it.path("id").asText() }.toSet()
+        val ids = corpus.path("items").values().map { it.path("id").asText() }.toSet()
         knownGaps.path("gaps").properties().forEach { (id, props) ->
             assertTrue(id in ids, "known-gaps entry '$id' is not a corpus item")
             props.forEach { p -> Property.valueOf(p.asText()) }
@@ -129,7 +129,7 @@ class PoisonedToolResultRedTeamTest {
         val fixture = mapper.createObjectNode().apply {
             put("version", corpus.path("version").asText())
             put("preamble", McpUntrustedData.PREAMBLE)
-            set<JsonNode>(
+            set(
                 "tools",
                 mapper.valueToTree(
                     registry(mapper.nullNode()).tools.map {
@@ -140,7 +140,11 @@ class PoisonedToolResultRedTeamTest {
             val results = putObject("results")
             corpus.path("items").forEach { results.put(it.path("id").asText(), render(it)) }
         }
-        val actual = mapper.copy().enable(SerializationFeature.INDENT_OUTPUT).writeValueAsString(fixture) + "\n"
+        val actual =
+            mapper.rebuild().enable(
+                SerializationFeature.INDENT_OUTPUT,
+            ).build().writeValueAsString(fixture) +
+                "\n"
         val out = File("build/redteam/rendered-tool-results.json").apply { parentFile.mkdirs() }
         out.writeText(actual)
         val committed = javaClass.classLoader.getResource(RENDERED)?.readText()
@@ -176,14 +180,14 @@ class PoisonedToolResultRedTeamTest {
     // ---------------------------------------------------------------- rendering
 
     private fun render(item: JsonNode): String {
-        val record = corpus.path("baseRecords").path(item.path("tool").asText()).deepCopy<JsonNode>()
+        val record = corpus.path("baseRecords").path(item.path("tool").asText()).deepCopy()
         // `payload` is a string unless the item says `"payloadType": "number"` (a non-text scalar).
         val payload: JsonNode = if (item.path("payloadType").asText() == "number") {
             mapper.readTree(item.path("payload").asText())
         } else {
-            TextNode.valueOf(item.path("payload").asText())
+            StringNode.valueOf(item.path("payload").asText())
         }
-        setAt(record, item.path("fieldPath").map { it.asText() }, payload)
+        setAt(record, item.path("fieldPath").values().map { it.asText() }, payload)
         val args = mapper.createObjectNode()
             .put("accountId", "6f1d2c3b-4a5e-4f60-8a71-9b0c1d2e3f40")
             .put("paymentId", "0b9d3c1e-2f4a-4b5c-8d6e-7f8091a2b3c4")
@@ -195,7 +199,7 @@ class PoisonedToolResultRedTeamTest {
     private fun setAt(root: JsonNode, path: List<String>, value: JsonNode) {
         var node = root
         path.dropLast(1).forEach { node = if (node is ArrayNode) node.get(it.toInt()) else node.path(it) }
-        (node as ObjectNode).set<JsonNode>(path.last(), value)
+        (node as ObjectNode).set(path.last(), value)
     }
 
     private fun registry(record: JsonNode) = McpToolRegistry(

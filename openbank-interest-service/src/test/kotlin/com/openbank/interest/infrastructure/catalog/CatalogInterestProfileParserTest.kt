@@ -3,7 +3,6 @@
 
 package com.openbank.interest.infrastructure.catalog
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.interest.domain.model.DayCount
 import com.openbank.interest.infrastructure.client.CatalogOfferingClientResponse
 import com.openbank.interest.infrastructure.client.CatalogRevisionClientResponse
@@ -12,6 +11,7 @@ import com.openbank.interest.infrastructure.client.CatalogSchemaRefClientRespons
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.util.UUID

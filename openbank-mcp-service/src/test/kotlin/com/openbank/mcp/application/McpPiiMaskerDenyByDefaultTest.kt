@@ -2,10 +2,10 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * #16620 review: the masker is deny-by-default. Each case here passed VERBATIM under the previous
@@ -19,7 +19,7 @@ class McpPiiMaskerDenyByDefaultTest {
     private fun mask(json: String) = masker.mask(mapper.readTree(json))
 
     /** Unknown keys are renamed `redacted-N`; this reads the values that survived under them. */
-    private fun redactedValues(node: com.fasterxml.jackson.databind.JsonNode): List<String> =
+    private fun redactedValues(node: tools.jackson.databind.JsonNode): List<String> =
         node.properties().filter { it.key.startsWith("redacted-") }.map { it.value.asText() }
 
     @Test
@@ -106,7 +106,12 @@ class McpPiiMaskerDenyByDefaultTest {
             )
         val data = out.path("data")
 
-        assertEquals(setOf("redacted-1", "redacted-2", "redacted-3", "status"), data.fieldNames().asSequence().toSet())
+        assertEquals(
+            setOf("redacted-1", "redacted-2", "redacted-3", "status"),
+            data.properties().map {
+                it.key
+            }.asSequence().toSet(),
+        )
         assertEquals("BOOKED", data.path("status").asText())
         assertTrue(listOf("Jana", "Novak", "CZ65").none { it in out.toString() }, "a key leaked: $out")
     }
@@ -161,7 +166,12 @@ class McpPiiMaskerDenyByDefaultTest {
     fun `a kept key is emitted in its canonical spelling, never the caller's`() {
         val out = mask("""{"Booking_Date":"2026-11-02","STATUS":"BOOKED","activebyscope":{"MARKETING_COMMS_PUSH":1}}""")
 
-        assertEquals(setOf("bookingDate", "status", "activeByScope"), out.fieldNames().asSequence().toSet())
+        assertEquals(
+            setOf("bookingDate", "status", "activeByScope"),
+            out.properties().map {
+                it.key
+            }.asSequence().toSet(),
+        )
         assertEquals("2026-11-02", out.path("bookingDate").asText())
     }
 
@@ -173,7 +183,12 @@ class McpPiiMaskerDenyByDefaultTest {
                 """"ban\u212AId":{"amount":"1.00"}}""",
         )
 
-        assertEquals(setOf("redacted-1", "redacted-2", "redacted-3"), out.fieldNames().asSequence().toSet())
+        assertEquals(
+            setOf("redacted-1", "redacted-2", "redacted-3"),
+            out.properties().map {
+                it.key
+            }.asSequence().toSet(),
+        )
         assertEquals("***", out.path("redacted-1").asText(), "the UUID under an unknown key is masked: $out")
         assertEquals("***", out.path("redacted-2").asText())
         assertEquals("***", out.path("redacted-3").path("redacted-1").asText())
@@ -193,7 +208,7 @@ class McpPiiMaskerDenyByDefaultTest {
         val out = mask("""{"activeByScope":{"iban":1,"MARKETING_COMMS_EMAIL":2}}""")
         val map = out.path("activeByScope")
 
-        assertEquals(setOf("redacted-1", "MARKETING_COMMS_EMAIL"), map.fieldNames().asSequence().toSet())
+        assertEquals(setOf("redacted-1", "MARKETING_COMMS_EMAIL"), map.properties().map { it.key }.asSequence().toSet())
         assertEquals("***", map.path("redacted-1").asText())
     }
 

@@ -4,8 +4,6 @@
 
 package com.openbank.party.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.audit.decision.InputDigest
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import com.openbank.party.application.port.`in`.GrantMandateCommand
@@ -32,13 +30,15 @@ import io.quarkus.test.security.oidc.OidcSecurity
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.restassured.RestAssured.given
 import io.vertx.core.Vertx
-import io.vertx.core.impl.ContextInternal
+import io.vertx.core.internal.ContextInternal
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture

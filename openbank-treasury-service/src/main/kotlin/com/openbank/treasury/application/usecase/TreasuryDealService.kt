@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.treasury.application.port.`in`.AccrualRun
@@ -72,6 +71,7 @@ import com.openbank.treasury.domain.model.ReversalAccountsUnknownException
 import com.openbank.treasury.domain.reference.Ifrs9Category
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Duration

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.smallrye.common.annotation.Blocking
 import jakarta.annotation.security.PermitAll
 import jakarta.ws.rs.GET
@@ -10,6 +9,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.util.Optional
 
 /** Public, non-personal copy for the pre-login loader. Never expose the internal persona style. */

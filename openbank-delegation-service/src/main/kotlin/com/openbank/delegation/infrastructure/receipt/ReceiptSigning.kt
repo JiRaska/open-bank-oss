@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.infrastructure.receipt
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.ReceiptSigner
 import com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException
@@ -32,6 +31,7 @@ import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec

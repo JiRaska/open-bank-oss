@@ -5,11 +5,11 @@
 
 package com.openbank.regwatcher.infrastructure.register
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.regwatcher.application.port.ObligationRegisterPort
 import com.openbank.regwatcher.domain.Obligation
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 /**
  * The obligations register as packaged at build time (build.gradle.kts copies
@@ -28,7 +28,7 @@ class PackagedObligationRegister(yaml: String) : ObligationRegisterPort {
         val root = ObjectMapper(YAMLFactory()).readTree(yaml)
         val list = root.path("obligations")
         require(list.isArray && list.size() > 0) { "regulatory-obligations register has no obligations" }
-        return list.map { o ->
+        return list.asSequence().map { o ->
             Obligation(
                 id = o.path("id").asText(),
                 name = o.path("name").path("en").asText(o.path("name").asText("")),
@@ -37,11 +37,11 @@ class PackagedObligationRegister(yaml: String) : ObligationRegisterPort {
                 cadenceConfidence = o.path("cadence_confidence").asText(""),
                 sources = sources(o.path("sources")),
             )
-        }
+        }.toList()
     }
 
     private fun sources(node: JsonNode): Map<String, String> = buildMap {
-        node.fields().forEach { (k, v) -> if (v.isTextual && v.asText().startsWith("https://")) put(k, v.asText()) }
+        node.properties().forEach { (k, v) -> if (v.isTextual && v.asText().startsWith("https://")) put(k, v.asText()) }
     }
 
     companion object {

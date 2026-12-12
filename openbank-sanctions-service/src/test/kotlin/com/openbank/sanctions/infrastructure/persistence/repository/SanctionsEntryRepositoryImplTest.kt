@@ -7,7 +7,7 @@ package com.openbank.sanctions.infrastructure.persistence.repository
 import com.openbank.sanctions.domain.model.EntityType
 import com.openbank.sanctions.domain.model.SanctionsListType
 import io.mockk.mockk
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -33,7 +33,7 @@ import java.util.logging.Logger
  */
 class SanctionsEntryRepositoryImplTest {
 
-    private val repo = SanctionsEntryRepositoryImpl(mockk<PgPool>(), Clock.systemUTC())
+    private val repo = SanctionsEntryRepositoryImpl(mockk<Pool>(), Clock.systemUTC())
 
     private val captured = mutableListOf<LogRecord>()
     private val captureHandler = object : Handler() {
@@ -79,7 +79,7 @@ class SanctionsEntryRepositoryImplTest {
             """["Vova Putin","V. Putin"]""",
             emptyList<String>(),
         ) {
-            com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().readValue(it, Array<String>::class.java).toList()
+            tools.jackson.module.kotlin.jacksonObjectMapper().readValue(it, Array<String>::class.java).toList()
         }
         assertThat(result).containsExactly("Vova Putin", "V. Putin")
     }
@@ -87,7 +87,7 @@ class SanctionsEntryRepositoryImplTest {
     @Test
     fun `malformed JSON falls back to the default instead of throwing`() {
         val result = repo.parseColumnOrWarn("row-4", "aliases_json", "{not valid json", emptyList<String>()) {
-            com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().readValue(it, Array<String>::class.java).toList()
+            tools.jackson.module.kotlin.jacksonObjectMapper().readValue(it, Array<String>::class.java).toList()
         }
         assertThat(result).isEmpty()
     }

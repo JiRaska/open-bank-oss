@@ -4,7 +4,6 @@
 
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.ledger.application.port.`in`.AccountingDayUseCase
 import com.openbank.ledger.application.port.`in`.GetAccountingDayQuery
 import com.openbank.ledger.application.port.`in`.ListAccountingDaysQuery
@@ -19,6 +18,7 @@ import com.openbank.ledger.domain.model.requireValid
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.LocalDate
 

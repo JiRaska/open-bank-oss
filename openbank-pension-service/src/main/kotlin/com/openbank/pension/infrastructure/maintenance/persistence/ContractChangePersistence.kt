@@ -4,8 +4,6 @@
 
 package com.openbank.pension.infrastructure.maintenance.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.pension.application.maintenance.ContractChangeStore
 import com.openbank.pension.domain.maintenance.BeneficiaryDesignationHistory
 import com.openbank.pension.domain.maintenance.BeneficiaryDesignationVersion
@@ -27,6 +25,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Table
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.context.application.ContextReadAudit
 import com.openbank.context.application.ContextReadAuditPort
 import com.openbank.context.infrastructure.ContextAuditCommitmentRelay
@@ -14,7 +13,7 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.uni
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +22,7 @@ import org.eclipse.microprofile.config.ConfigProvider
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.sql.DriverManager
 import java.time.Instant
 import java.util.UUID
@@ -43,8 +43,8 @@ class ContextAuditCommitmentRelayIT {
     @Inject lateinit var mapper: ObjectMapper
 
     @Inject
-    @Connector("smallrye-in-memory")
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Test
     fun `committed read audit relays only a digest and marks the row sent`() {
@@ -67,11 +67,11 @@ class ContextAuditCommitmentRelayIT {
             relay.dispatch()
         }
 
-        val messages = connector.sink<String>("context-audit-commitments-out").received()
+        val messages = connector.sink<String>("context-audit-commitments-out").sent()
         assertThat(messages).hasSize(1)
         val message = messages.single() as Message<String>
         val node = mapper.readTree(message.payload)
-        assertThat(node.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+        assertThat(node.properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder(
             "schemaVersion",
             "eventId",
             "eventType",

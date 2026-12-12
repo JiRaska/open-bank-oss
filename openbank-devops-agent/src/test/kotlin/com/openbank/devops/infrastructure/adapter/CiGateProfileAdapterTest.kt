@@ -2,9 +2,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.devops.domain.model.DeliveryEvidenceState
 import com.openbank.devops.infrastructure.config.DevOpsConfig
 import com.openbank.libs.security.EgressDecision
@@ -21,6 +18,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ObjectNode
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.time.Clock
@@ -32,7 +31,7 @@ import java.util.zip.ZipOutputStream
 class CiGateProfileAdapterTest {
     private val github = mockk<GitHubMetricsAdapter>()
     private val config = mockk<DevOpsConfig>()
-    private val mapper = ObjectMapper()
+    private val mapper = wireMapper()
     private val now = Instant.parse("2026-11-08T08:00:00Z")
     private val source = "a".repeat(40)
     private val ref = "/git/ref/heads/main"
@@ -106,7 +105,7 @@ class CiGateProfileAdapterTest {
                 mapper.createObjectNode().put(
                     "total_count",
                     1,
-                ).set<JsonNode>("workflow_runs", mapper.createArrayNode().add(run)),
+                ).set("workflow_runs", mapper.createArrayNode().add(run)),
             )
         }
         coEvery { github.profileResponse(attempt) } answers { response(run) }
@@ -115,7 +114,7 @@ class CiGateProfileAdapterTest {
                 mapper.createObjectNode().put(
                     "total_count",
                     1,
-                ).set<JsonNode>("artifacts", mapper.createArrayNode().add(artifact)),
+                ).set("artifacts", mapper.createArrayNode().add(artifact)),
             )
         }
         coEvery { github.profileResponse(download) } returns

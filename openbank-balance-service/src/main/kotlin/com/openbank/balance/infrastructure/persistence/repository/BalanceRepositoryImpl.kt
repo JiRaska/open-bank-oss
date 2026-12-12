@@ -190,7 +190,7 @@ class HoldRepositoryImpl(
     private val repo: HoldPanacheRepo,
     private val balanceRepo: BalancePanacheRepo,
     private val outboxRepo: BalanceOutboxRepository,
-    private val mapper: com.fasterxml.jackson.databind.ObjectMapper,
+    private val mapper: tools.jackson.databind.ObjectMapper,
     private val clock: Clock,
 ) : HoldRepository {
 

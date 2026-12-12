@@ -5,7 +5,6 @@
 
 package com.openbank.fetchbroker
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.fetchbroker.application.FetchCollaborators
 import com.openbank.fetchbroker.application.HostRateLimiter
 import com.openbank.fetchbroker.application.WebFetchService
@@ -26,6 +25,7 @@ import com.openbank.libs.security.EgressResponse
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.time.Duration
 

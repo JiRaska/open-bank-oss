@@ -4,7 +4,6 @@
 
 package com.openbank.sepa.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -20,6 +19,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
+import tools.jackson.databind.ObjectMapper
 
 @ApplicationScoped
 class KafkaSepaPaymentEventPublisher(

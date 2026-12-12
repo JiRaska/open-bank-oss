@@ -5,21 +5,22 @@
 package com.openbank.treasury.infrastructure
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.core.JsonGenerator
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.databind.DeserializationContext
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializerProvider
-import com.fasterxml.jackson.databind.annotation.JsonSerialize
-import com.fasterxml.jackson.databind.deser.std.StdDeserializer
-import com.fasterxml.jackson.databind.module.SimpleModule
-import com.fasterxml.jackson.databind.ser.std.StdSerializer
 import com.openbank.libs.finance.schedule.Frequency
 import com.openbank.treasury.domain.model.LegSpec
 import com.openbank.treasury.domain.model.StubType
 import com.openbank.treasury.infrastructure.rest.LegSpecDto
-import io.quarkus.jackson.ObjectMapperCustomizer
+import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
+import tools.jackson.core.JsonGenerator
+import tools.jackson.core.JsonParser
+import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationContext
+import tools.jackson.databind.annotation.JsonSerialize
+import tools.jackson.databind.deser.std.StdDeserializer
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.module.SimpleModule
+import tools.jackson.databind.ser.std.StdSerializer
 
 /**
  * The wire spelling of a leg's `openbank-libs-finance` schedule types, unchanged from when treasury
@@ -38,7 +39,9 @@ object LegWireJackson {
         setMixInAnnotation(LegSpecDto::class.java, NoStubAsNone::class.java)
     }
 
-    fun register(mapper: ObjectMapper): ObjectMapper = mapper.registerModule(module())
+    fun register(mapper: ObjectMapper): ObjectMapper = requireNotNull(mapper as? JsonMapper) {
+        "leg wire serialization needs a JSON mapper, got ${mapper.javaClass.name}"
+    }.rebuild().addModule(module()).build()
 
     private abstract class NoStubAsNone {
         @get:JsonInclude(JsonInclude.Include.ALWAYS)
@@ -47,7 +50,7 @@ object LegWireJackson {
     }
 
     private class FrequencySerializer : StdSerializer<Frequency>(Frequency::class.java) {
-        override fun serialize(value: Frequency, gen: JsonGenerator, provider: SerializerProvider) {
+        override fun serialize(value: Frequency, gen: JsonGenerator, provider: SerializationContext) {
             gen.writeString(
                 Frequency.codeOf(value) ?: throw IllegalArgumentException("frequency ${value.token} has no named code"),
             )
@@ -78,16 +81,16 @@ object LegWireJackson {
     }
 
     class NoStubSerializer : StdSerializer<Any>(Any::class.java) {
-        override fun serialize(value: Any?, gen: JsonGenerator, provider: SerializerProvider) {
+        override fun serialize(value: Any?, gen: JsonGenerator, provider: SerializationContext) {
             gen.writeString(NO_STUB)
         }
     }
 }
 
-/** Registers [LegWireJackson] on the service's ObjectMapper. */
+/** Registers [LegWireJackson] on the service's immutable Jackson 3 mapper builder. */
 @Singleton
-class LegWireObjectMapperCustomizer : ObjectMapperCustomizer {
-    override fun customize(objectMapper: ObjectMapper) {
-        LegWireJackson.register(objectMapper)
+class LegWireObjectMapperCustomizer : JsonMapperBuilderCustomizer {
+    override fun customize(builder: JsonMapper.Builder) {
+        builder.addModule(LegWireJackson.module())
     }
 }

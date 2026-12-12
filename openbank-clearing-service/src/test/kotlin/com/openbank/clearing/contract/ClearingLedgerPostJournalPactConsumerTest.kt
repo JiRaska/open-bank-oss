@@ -12,8 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clearing.application.port.out.NetSettlementPosting
 import com.openbank.clearing.infrastructure.client.ClearingLedgerRestClient
 import com.openbank.clearing.infrastructure.client.JournalResponse
@@ -23,6 +21,8 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.core.StreamWriteFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -133,7 +133,7 @@ class ClearingLedgerPostJournalPactConsumerTest {
             .statusCode(201)
             .extract().asString()
 
-        val response = MAPPER.readValue(raw, JournalResponse::class.java)
+        val response: JournalResponse = MAPPER.readValue(raw, JournalResponse::class.java)
         assertThat(response.transactionId).isEqualTo(posting.batchId)
         assertThat(response.status).isEqualTo("POSTED")
     }
@@ -149,7 +149,7 @@ class ClearingLedgerPostJournalPactConsumerTest {
         const val EXPECTED_JOURNALS_PATH = "/api/v1/journals"
 
         /** Same Jackson shape the REST client uses; plain BigDecimal keeps the amount scale on the wire. */
-        val MAPPER = jacksonObjectMapper().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        val MAPPER = jacksonMapperBuilder().enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
 
         fun clientDerivedJournalsPath(): String =
             ClearingLedgerRestClient::class.java.getAnnotation(Path::class.java).value

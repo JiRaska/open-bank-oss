@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyb.application.port.out.KybMetricsPort
 import com.openbank.kyb.application.port.out.RegistryUnavailableException
 import com.openbank.kyb.application.port.out.UboAdapter
@@ -19,6 +18,7 @@ import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset

@@ -4,9 +4,6 @@
 
 package com.openbank.account.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.account.application.port.out.ApprovalGroupRevisionRepository
 import com.openbank.account.application.port.out.DelegationProjectionRepository
 import com.openbank.account.domain.model.ApprovalGroupRevision
@@ -18,13 +15,15 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 class DelegationEventConsumerTest {
 
     private val repository: DelegationProjectionRepository = mockk(relaxed = true)
     private val approvalGroupRepository: ApprovalGroupRevisionRepository = mockk(relaxed = true)
-    private val objectMapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = jacksonObjectMapper()
     private lateinit var consumer: DelegationEventConsumer
 
     private val grantId: UUID = UUID.randomUUID()

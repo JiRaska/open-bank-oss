@@ -351,7 +351,7 @@ class TreasuryDealConsumerIT {
         }
         logger.addHandler(handler)
         try {
-            val consumer = TreasuryDealConsumer().apply { objectMapper = com.fasterxml.jackson.databind.ObjectMapper() }
+            val consumer = TreasuryDealConsumer().apply { objectMapper = tools.jackson.databind.ObjectMapper() }
             val secret = "SENTINEL-FINANCIAL-PAYLOAD-77441"
             assertThat(consumer.parseCashFlows("""{"dealId":"$secret","flows":[]}""")).isNull()
             val firstLogCount = records.size

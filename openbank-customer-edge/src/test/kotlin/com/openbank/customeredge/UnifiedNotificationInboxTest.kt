@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.UnifiedNotificationInbox
@@ -18,6 +16,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.jboss.logging.MDC
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 import java.time.Clock
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -51,7 +51,7 @@ class UnifiedNotificationInboxTest {
         ).list(listOf(human, company), 2)
         assertThat(response.status).isEqualTo(200)
         val body = mapper.readTree(response.entity as String)
-        assertThat(body.path("items").map { it.path("partyId").asText() })
+        assertThat(body.path("items").values().map { it.path("partyId").asText() })
             .containsExactly(company.toString(), human.toString())
         assertThat(body.path("total").asInt()).isEqualTo(2)
         assertThat(body.path("unreadCount").asInt()).isEqualTo(3)
@@ -397,9 +397,9 @@ class UnifiedNotificationInboxTest {
             .readTree(requireNotNull(javaClass.getResource("/openapi.yaml")).readText())
         val schema = spec.path("paths").path("/notifications/unified").path("get")
             .path("responses").path("200").path("content").path("application/json").path("schema")
-        assertThat(schema.path("required").map { it.asText() })
+        assertThat(schema.path("required").values().map { it.asText() })
             .contains("items", "total", "unreadCount", "size", "page")
-        assertThat(schema.path("properties").path("items").path("items").path("required").map { it.asText() })
+        assertThat(schema.path("properties").path("items").path("items").path("required").values().map { it.asText() })
             .contains("id", "partyId", "createdAt")
         val itemProperties = schema.path("properties").path("items").path("items").path("properties")
         val personalProperties = spec.path("components").path("schemas").path("PersonalNotificationSummary")
@@ -410,11 +410,15 @@ class UnifiedNotificationInboxTest {
             assertThat(properties.path("proposalId").path("format").asText()).isEqualTo("uuid")
         }
         for (field in listOf("sentAt", "readAt")) {
-            assertThat(itemProperties.path(field).path("type").map { it.asText() }).contains("string", "null")
+            assertThat(itemProperties.path(field).path("type").values().map { it.asText() }).contains("string", "null")
         }
         for (route in listOf("/notifications/{id}", "/notifications/{id}/read")) {
             val method = if (route.endsWith("read")) "patch" else "get"
-            assertThat(spec.path("paths").path(route).path(method).path("parameters").map { it.path("name").asText() })
+            assertThat(
+                spec.path("paths").path(route).path(method).path("parameters").values().map {
+                    it.path("name").asText()
+                },
+            )
                 .contains("partyId")
         }
     }
@@ -494,7 +498,7 @@ class UnifiedNotificationInboxTest {
         )
         val inbox = UnifiedNotificationInbox(upstream, mapper, "http://notifications")
         val first = mapper.readTree(inbox.list(listOf(human), 1).entity as String)
-        assertThat(first.path("items").map { it.path("id").asText() }).containsExactly(newer.toString())
+        assertThat(first.path("items").values().map { it.path("id").asText() }).containsExactly(newer.toString())
         val cursor = first.path("nextCursor").asText()
         assertThat(cursor).isNotBlank()
 
@@ -506,7 +510,7 @@ class UnifiedNotificationInboxTest {
             )
         } returns rows(human, listOf(older to "2026-10-08T09:00:00Z"), keyset = true)
         val second = mapper.readTree(inbox.list(listOf(human), 1, cursor).entity as String)
-        assertThat(second.path("items").map { it.path("id").asText() }).containsExactly(older.toString())
+        assertThat(second.path("items").values().map { it.path("id").asText() }).containsExactly(older.toString())
         assertThat(second.path("nextCursor").isNull).isTrue()
     }
 

@@ -10,8 +10,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.interest.infrastructure.client.CatalogEventPageClientResponse
 import com.openbank.interest.infrastructure.client.CatalogOfferingClientResponse
 import com.openbank.interest.infrastructure.client.CatalogRevisionClientResponse
@@ -19,6 +17,7 @@ import com.openbank.interest.infrastructure.client.ProductCatalogClient
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -34,7 +33,7 @@ import jakarta.ws.rs.Path as JaxrsPath
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-product-catalog", pactVersion = PactSpecVersion.V3)
 class ProductCatalogInterestSnapshotPactConsumerTest {
-    private val mapper = ObjectMapper().findAndRegisterModules().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
 
     @Pact(consumer = "openbank-interest-service", provider = "openbank-product-catalog")
     fun publishedEventPact(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -69,6 +68,29 @@ class ProductCatalogInterestSnapshotPactConsumerTest {
         .willRespondWith().status(200).headers(mapOf("Content-Type" to "application/json"))
         .body(OFFERING)
         .toPact()
+
+    @Pact(consumer = "openbank-interest-service", provider = "openbank-product-catalog")
+    fun unknownOfferingPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(STATE)
+        .uponReceiving("GET an offering that does not exist")
+        .path("/api/v2/offerings/20000000-0000-0000-0000-000000000099")
+        .method("GET")
+        .headers(mapOf("Accept" to "application/json"))
+        .willRespondWith().status(404)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "unknownOfferingPact")
+    fun `an unknown offering is not disclosed as an existing catalog resource`(server: MockServer) {
+        val response = HttpClient.newHttpClient().send(
+            HttpRequest.newBuilder(URI.create(server.getUrl() + "/api/v2/offerings/$UNKNOWN_OFFERING_ID"))
+                .header("Accept", "application/json")
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+        assertThat(response.statusCode()).isEqualTo(404)
+    }
 
     @Test
     @PactTestFor(pactMethod = "publishedEventPact")
@@ -119,6 +141,7 @@ class ProductCatalogInterestSnapshotPactConsumerTest {
         const val STATE = "a published fixed-rate deposit revision exists for interest synchronization"
         const val SPECIFICATION_ID = "10000000-0000-0000-0000-000000000010"
         const val OFFERING_ID = "20000000-0000-0000-0000-000000000010"
+        const val UNKNOWN_OFFERING_ID = "20000000-0000-0000-0000-000000000099"
         const val REVISION_ID = "30000000-0000-0000-0000-000000000010"
         const val EVENT_ID = "40000000-0000-0000-0000-000000000010"
         const val EVENTS_PATH = "/api/v2/events"

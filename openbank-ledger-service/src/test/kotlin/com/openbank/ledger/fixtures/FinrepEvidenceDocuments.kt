@@ -3,12 +3,11 @@
 
 package com.openbank.ledger.fixtures
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.w3c.dom.Document
 import org.xml.sax.ErrorHandler
 import org.xml.sax.SAXException
 import org.xml.sax.SAXParseException
+import tools.jackson.databind.JsonNode
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,9 +16,15 @@ import javax.xml.parsers.DocumentBuilderFactory
 internal object FinrepEvidenceDocuments {
     fun json(path: Path): JsonNode = try {
         require(Files.isRegularFile(path) && !Files.isSymbolicLink(path) && Files.size(path) <= 1_048_576)
-        ObjectMapper().enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+        tools.jackson.databind.json.JsonMapper.builder().enable(
+            tools.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION,
+        ).build()
             .readTree(Files.readAllBytes(path)).let { requireNotNull(it) { "Hosted evidence JSON is invalid" } }
     } catch (_: IOException) {
+        throw IllegalArgumentException("Hosted evidence JSON is invalid")
+    } catch (_: tools.jackson.core.JacksonException) {
+        // Jackson 3 parse errors are unchecked and no longer IOExceptions; their message carries
+        // the parser's source snippet, so they get the same sanitized refusal.
         throw IllegalArgumentException("Hosted evidence JSON is invalid")
     }
 

@@ -4,14 +4,14 @@
 
 package com.openbank.libs.idempotency
 
-import com.fasterxml.jackson.core.JsonGenerator
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.JsonNodeFactory
-import com.fasterxml.jackson.databind.node.ObjectNode
-import java.util.concurrent.ConcurrentHashMap
+import tools.jackson.core.StreamWriteFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
 
 /**
  * The ONE canonical form request bodies are fingerprinted in, so every service hashes the same
@@ -28,27 +28,29 @@ import java.util.concurrent.ConcurrentHashMap
  *    absent mean the same thing to every DTO here). Array elements keep their order and nulls.
  *
  * The DTO is first converted with the caller's own mapper, so its naming strategy, modules and
- * `@JsonProperty`/`@JsonIgnore` annotations still apply. The derived mapper copy is cached per
- * source mapper.
+ * `@JsonProperty`/`@JsonIgnore` annotations still apply. Raw JSON text is parsed by a separate
+ * canonical mapper (BigDecimal for floats), which also writes the normalised tree.
  */
 object RequestFingerprints {
-    private val canonicalMappers = ConcurrentHashMap<ObjectMapper, ObjectMapper>()
+    private val canonicalMapper = JsonMapper.builder()
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        .build()
 
     /** Canonical JSON of [dto], or of the raw JSON text when [dto] is a [String]. `null` → `""`. */
     fun canonical(objectMapper: ObjectMapper, dto: Any?): String {
         if (dto == null) return ""
-        val mapper = canonicalMappers.computeIfAbsent(objectMapper, ::canonicalCopy)
-        val tree: JsonNode = if (dto is String) mapper.readTree(dto) else mapper.valueToTree(dto)
-        return mapper.writeValueAsString(normalise(tree))
+        // A DTO is converted in memory with the caller's mapper (its naming, modules and
+        // annotations apply) and never round-tripped through text: a Float must stay a float
+        // node whose decimal value widens through double, exactly as under Jackson 2, or every
+        // fingerprint carrying one changes across the upgrade (pinned by RequestFingerprintsGoldenTest).
+        val tree: JsonNode = if (dto is String) canonicalMapper.readTree(dto) else objectMapper.valueToTree(dto)
+        return canonicalMapper.writeValueAsString(normalise(tree))
     }
 
     /** [RequestFingerprint] of `method`, `path` and the [canonical] body. */
     fun of(objectMapper: ObjectMapper, method: String, path: String, dto: Any?): String =
         RequestFingerprint.of(method, path, canonical(objectMapper, dto))
-
-    private fun canonicalCopy(source: ObjectMapper): ObjectMapper = source.copy()
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-        .enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN)
 
     private fun normalise(node: JsonNode): JsonNode = when {
         node.isObject -> {
@@ -56,7 +58,7 @@ object RequestFingerprints {
             node.properties()
                 .filterNot { it.value.isNull }
                 .sortedBy { it.key }
-                .forEach { sorted.set<JsonNode>(it.key, normalise(it.value)) }
+                .forEach { sorted.set(it.key, normalise(it.value)) }
             sorted
         }
         node.isArray -> ArrayNode(JsonNodeFactory.instance).also { out -> node.forEach { out.add(normalise(it)) } }

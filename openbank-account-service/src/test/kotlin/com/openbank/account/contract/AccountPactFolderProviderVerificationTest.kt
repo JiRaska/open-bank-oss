@@ -14,9 +14,6 @@ import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFilter
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.account.application.port.out.AccountRepository
 import com.openbank.account.application.port.out.AccountRestrictionCoverage
 import com.openbank.account.application.port.out.AccountRestrictionProjection
@@ -39,7 +36,7 @@ import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.vertx.core.Vertx
-import io.vertx.core.impl.ContextInternal
+import io.vertx.core.internal.ContextInternal
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -50,6 +47,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mockito
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -133,9 +132,7 @@ class AccountPactFolderProviderVerificationTest {
     // Quarkus' runtime ObjectMapper renders dates as ISO-8601 strings; a stock jacksonObjectMapper()
     // would emit Instant as a numeric epoch and any datetime-matcher contract (referral-service's
     // AccountCreated pact) would verify a wire shape the real producer never sends.
-    private val objectMapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val objectMapper = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
 
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var testPort: String

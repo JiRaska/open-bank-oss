@@ -4,8 +4,6 @@
 
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.ledger.application.port.`in`.AttestYearCloseCommand
 import com.openbank.ledger.application.port.`in`.CreateYearCloseDraftCommand
 import com.openbank.ledger.application.port.`in`.GetFiscalYearTrialBalanceQuery
@@ -31,6 +29,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -85,7 +84,7 @@ class YearCloseServiceTest {
         service = YearCloseService(
             journalRepository,
             yearCloseRepository,
-            ObjectMapper().registerModule(JavaTimeModule()),
+            ObjectMapper(),
             clock,
             // ADR-0207: the accounting date is no longer derived from `clock` inside the service.
             AccountingClock.bank(clock),

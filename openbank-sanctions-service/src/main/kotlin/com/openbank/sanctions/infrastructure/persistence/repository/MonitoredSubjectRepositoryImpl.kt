@@ -4,8 +4,6 @@
 
 package com.openbank.sanctions.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.sanctions.application.port.out.MonitoredSubjectCandidate
 import com.openbank.sanctions.application.port.out.MonitoredSubjectRepository
 import com.openbank.sanctions.application.port.out.MonitoredSubjectUpsert
@@ -13,20 +11,22 @@ import com.openbank.sanctions.application.port.out.MonitoringRegistryStats
 import com.openbank.sanctions.domain.model.EntityType
 import com.openbank.sanctions.domain.model.MonitoredSubject
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Duration
 import java.time.ZoneOffset
 import java.util.UUID
 import io.vertx.sqlclient.Tuple as CoreTuple
 
 /**
- * PgPool persistence of the monitored-subject registry (ADR-0376).
+ * Pool persistence of the monitored-subject registry (ADR-0376).
  *
- * PgPool rather than Panache for the reason [SanctionsEntryRepositoryImpl] gives: the match is a
+ * Pool rather than Panache for the reason [SanctionsEntryRepositoryImpl] gives: the match is a
  * native pg_trgm query whose score column has to be read off the row.
  *
  * A subject's names are stored twice on purpose: `search_names` on the registry row is what the
@@ -38,7 +38,7 @@ import io.vertx.sqlclient.Tuple as CoreTuple
  * clocks say.
  */
 @ApplicationScoped
-class MonitoredSubjectRepositoryImpl(private val pool: PgPool) : MonitoredSubjectRepository {
+class MonitoredSubjectRepositoryImpl(private val pool: Pool) : MonitoredSubjectRepository {
 
     private val mapper = jacksonObjectMapper()
 

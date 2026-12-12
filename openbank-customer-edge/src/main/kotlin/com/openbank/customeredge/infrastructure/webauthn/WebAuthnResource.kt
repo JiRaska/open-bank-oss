@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.webauthn
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.webauthn4j.WebAuthnManager
 import com.webauthn4j.converter.AttestedCredentialDataConverter
 import com.webauthn4j.converter.util.ObjectConverter
@@ -26,6 +25,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.security.SecureRandom
 import java.util.Base64
 

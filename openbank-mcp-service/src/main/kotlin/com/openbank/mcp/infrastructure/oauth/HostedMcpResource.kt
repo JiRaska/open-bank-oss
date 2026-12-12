@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.mcp.application.protocol.McpError
 import com.openbank.mcp.application.protocol.McpErrorCode
 import com.openbank.mcp.application.protocol.McpResponse
@@ -15,6 +14,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.Response.Status
+import tools.jackson.databind.JsonNode
 
 /** Separate opaque OAuth public resource. Bank-issued tokens continue to use /customer/mcp. */
 @Path("/customer/hosted-mcp")

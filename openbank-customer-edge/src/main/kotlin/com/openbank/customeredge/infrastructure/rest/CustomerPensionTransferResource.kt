@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
 import com.openbank.libs.authz.Authorize
 import io.smallrye.common.annotation.Blocking
@@ -21,6 +20,7 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -157,7 +157,7 @@ class CustomerPensionTransferResource(
         val response = upstream.get("${api()}/transfers$query", party())
         if (response.status != OK) return PensionFailure.ofRead(response)
         val list = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return badUpstream()
-        return EdgeJson.ok(list.map { project(it) }, OK)
+        return EdgeJson.ok(list.asSequence().map { project(it) }.toList(), OK)
     }
 
     /**

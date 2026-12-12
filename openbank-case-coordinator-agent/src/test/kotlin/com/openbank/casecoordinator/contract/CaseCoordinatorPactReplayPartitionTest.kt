@@ -6,10 +6,10 @@
 package com.openbank.casecoordinator.contract
 
 import au.com.dius.pact.provider.junitsupport.loader.PactFilter
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /**
@@ -28,7 +28,8 @@ class CaseCoordinatorPactReplayPartitionTest {
     private val positiveFilter = filterOf(CaseCoordinatorPactProviderVerificationTest::class.java)
     private val negativeFilter = filterOf(CaseCoordinatorUnauthorizedProviderVerificationTest::class.java)
 
-    private fun states(i: JsonNode): List<String> = i["providerStates"]?.map { it["name"].asText() } ?: emptyList()
+    private fun states(i: JsonNode): List<String> =
+        i["providerStates"]?.values()?.map { it["name"].asText() } ?: emptyList()
 
     // pact-jvm matches a state against the filter with String.matches; an interaction is selected when any state matches.
     private fun selectedBy(i: JsonNode, filter: String) = states(i).any { it.matches(Regex(filter)) }

@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.interest.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.interest.infrastructure.outbox.InterestOutboxDispatcher
 import com.openbank.interest.infrastructure.persistence.entity.InterestOutboxEntity
 import com.openbank.interest.infrastructure.persistence.repository.InterestOutboxRepositoryImpl
@@ -27,6 +26,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.UUID
@@ -162,12 +162,12 @@ class InterestOutboxDispatchIT {
             val mapper = ObjectMapper()
             val producedJson = mapper.readTree(produced.payload)
             val seededJson = mapper.readTree(payload)
-            seededJson.fieldNames().forEach { field ->
+            seededJson.properties().map { it.key }.forEach { field ->
                 assertThat(producedJson.get(field)).isEqualTo(seededJson.get(field))
             }
             assertThat(producedJson.get("sourceService").asText()).isEqualTo("interest-service")
-            val added = producedJson.fieldNames().asSequence().toSet() -
-                seededJson.fieldNames().asSequence().toSet()
+            val added = producedJson.properties().map { it.key }.asSequence().toSet() -
+                seededJson.properties().map { it.key }.asSequence().toSet()
             assertThat(added).isEqualTo(setOf("sourceService"))
         }
 

@@ -5,14 +5,14 @@
 
 package com.openbank.fetchbroker.infrastructure.charter
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.fetchbroker.application.port.out.CharterHostsPort
 import com.openbank.fetchbroker.domain.HostAllowlist
 import com.openbank.fetchbroker.domain.HostGrant
 import com.openbank.fetchbroker.domain.RenderMode
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 /**
  * Reads `data_scope.public_web.hosts` from the packaged agents.yaml (ADR-0387 D1). Deny-by-default:

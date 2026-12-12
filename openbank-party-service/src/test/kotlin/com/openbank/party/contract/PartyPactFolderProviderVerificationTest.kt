@@ -13,8 +13,6 @@ import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import com.openbank.party.application.port.`in`.DeclareAmlProfileCommand
 import com.openbank.party.application.port.`in`.GrantMandateCommand
@@ -49,7 +47,7 @@ import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.vertx.core.Vertx
-import io.vertx.core.impl.ContextInternal
+import io.vertx.core.internal.ContextInternal
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -59,6 +57,7 @@ import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -133,7 +132,7 @@ class PartyPactFolderProviderVerificationTest {
     @Inject
     lateinit var testIdentityAssociation: TestIdentityAssociation
 
-    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
 
     /**
      * Bridges a reactive-Panache block into Pact-JVM's synchronous `@State` callback — same fix as

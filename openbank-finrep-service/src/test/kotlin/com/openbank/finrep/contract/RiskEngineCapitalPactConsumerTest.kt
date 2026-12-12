@@ -13,9 +13,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.finrep.application.port.out.RiskCapitalLookup
 import com.openbank.finrep.application.port.out.RiskCapitalResult
 import com.openbank.finrep.application.port.out.RiskExposureClass
@@ -40,6 +37,9 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -57,8 +57,7 @@ import java.time.LocalDate
 @PactTestFor(providerName = "openbank-risk-engine", pactVersion = PactSpecVersion.V3)
 class RiskEngineCapitalPactConsumerTest {
 
-    private val json = jacksonObjectMapper().findAndRegisterModules()
-        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    private val json = jacksonMapperBuilder().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 
     @Pact(consumer = "openbank-finrep-service", provider = "openbank-risk-engine")
     fun listRunsPact(builder: PactDslWithProvider): RequestResponsePact = builder

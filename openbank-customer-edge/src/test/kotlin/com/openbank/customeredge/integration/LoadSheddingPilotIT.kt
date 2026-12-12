@@ -27,6 +27,7 @@ class LoadSheddingPilotProfile : QuarkusTestProfile {
     override fun getConfigOverrides(): Map<String, String> = mapOf(
         "quarkus.load-shedding.enabled" to "true",
         "quarkus.load-shedding.initial-limit" to "2",
+        "quarkus.load-shedding.min-limit" to "2",
         "quarkus.load-shedding.max-limit" to "2",
         "quarkus.load-shedding.priority.enabled" to "false",
         "openbank.rate-limit.enabled" to "false",

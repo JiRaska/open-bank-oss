@@ -3,12 +3,12 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.application
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.copilot.application.port.out.ActionProposalTool
 import com.openbank.copilot.application.port.out.ProposalResult
 import com.openbank.copilot.domain.model.ToolSpec
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Instance
+import tools.jackson.databind.JsonNode
 
 /**
  * Registry of money-path ACTION tools (ADR-0089 D2). Discovered via CDI; offered to the model

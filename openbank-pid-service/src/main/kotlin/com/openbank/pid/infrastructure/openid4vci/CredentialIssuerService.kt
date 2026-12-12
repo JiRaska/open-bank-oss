@@ -4,13 +4,13 @@
 
 package com.openbank.pid.infrastructure.openid4vci
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.PidVerificationException
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jose4j.base64url.Base64Url
 import org.jose4j.jwk.JsonWebKey
 import org.jose4j.jwk.PublicJsonWebKey
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
@@ -63,14 +63,14 @@ class CredentialIssuerService(
             put("exp", now + credentialTtlSeconds)
             put("issuing_country", claims.issuingCountry)
             put("_sd_alg", "sha-256")
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set(
                 "cnf",
                 objectMapper.createObjectNode().set(
                     "jwk",
                     objectMapper.readTree(holderJwk.toJson(JsonWebKey.OutputControlLevel.PUBLIC_ONLY)),
                 ),
             )
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set(
                 "status",
                 objectMapper.createObjectNode().set(
                     "status_list",
@@ -79,7 +79,7 @@ class CredentialIssuerService(
                         .put("uri", statusList.statusListUri),
                 ),
             )
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set(
                 "_sd",
                 objectMapper.createArrayNode().apply { sd.forEach { add(it) } },
             )

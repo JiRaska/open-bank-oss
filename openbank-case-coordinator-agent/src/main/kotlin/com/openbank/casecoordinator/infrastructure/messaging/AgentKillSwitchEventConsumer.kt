@@ -3,7 +3,6 @@
 
 package com.openbank.casecoordinator.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.casecoordinator.application.CaseKillSwitchCancellationService
 import com.openbank.casecoordinator.application.port.out.KillSwitchCommand
 import com.openbank.casecoordinator.infrastructure.observability.CaseCoordinatorMetricsService
@@ -12,6 +11,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 @ApplicationScoped

@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.mcp
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.web.SyntheticTaintContext
 import com.openbank.mcp.TestHttpRequests
 import com.openbank.mcp.TestJsonWebToken
@@ -24,6 +23,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class CustomerDiscoveryObservationTest {
     private val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)

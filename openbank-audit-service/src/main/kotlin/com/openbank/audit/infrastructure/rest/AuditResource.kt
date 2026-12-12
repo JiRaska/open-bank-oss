@@ -41,7 +41,7 @@ class AuditResource {
         /** Upper bound on a customer-facing page; mirrors the access-log cap. */
         private const val MAX_CUSTOMER_PAGE = 500
 
-        private val operationJson = com.fasterxml.jackson.databind.ObjectMapper()
+        private val operationJson = tools.jackson.databind.ObjectMapper()
     }
 
     @GET

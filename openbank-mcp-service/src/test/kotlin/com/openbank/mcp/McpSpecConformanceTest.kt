@@ -2,9 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.authz.AuthzDecision
@@ -30,6 +27,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Wire-protocol conformance for the MCP surface (issue #1922, the "no MCP spec conformance run"
@@ -200,7 +200,9 @@ class McpSpecConformanceTest {
 
     @Test
     fun `tool names are unique, since a client keys its tool table by name`() {
-        val names = bodyOf(send(request("tools/list"))).path("result").path("tools").map { it.path("name").asText() }
+        val names = bodyOf(send(request("tools/list"))).path("result").path("tools").values().map {
+            it.path("name").asText()
+        }
         assertThat(names).doesNotHaveDuplicates()
     }
 
@@ -374,7 +376,8 @@ class McpSpecConformanceTest {
     fun `tools list is deterministic and every inputSchema is structurally valid JSON Schema`() {
         val first = bodyOf(send(request("tools/list"))).path("result").path("tools")
         val second = bodyOf(send(request("tools/list"))).path("result").path("tools")
-        assertThat(second.map { it.path("name").asText() }).isEqualTo(first.map { it.path("name").asText() })
+        assertThat(second.values().map { it.path("name").asText() })
+            .isEqualTo(first.values().map { it.path("name").asText() })
 
         val validTypes = setOf("string", "integer", "number", "boolean", "object", "array", "null")
         first.forEach { tool ->
@@ -382,16 +385,17 @@ class McpSpecConformanceTest {
             assertThat(name).`as`("tool name charset/length").matches("[A-Za-z0-9_.-]{1,128}")
             val schema = tool.path("inputSchema")
             assertThat(schema.path("properties").isObject).`as`("%s: properties must be an object", name).isTrue()
-            val props = schema.path("properties").fieldNames().asSequence().toSet()
-            schema.path("properties").fields().forEach { (prop, def) ->
+            val props = schema.path("properties").properties().map { it.key }.asSequence().toSet()
+            schema.path("properties").properties().forEach { (prop, def) ->
                 assertThat(validTypes).`as`("%s.%s type", name, prop).contains(def.path("type").asText())
             }
             val required = schema.path("required")
             if (schema.has("required")) {
                 assertThat(required.isArray).`as`("%s: required must be an array", name).isTrue()
-                assertThat(required.map { it.asText() }).`as`("%s: required names an undeclared property", name)
+                assertThat(required.values().map { it.asText() })
+                    .`as`("%s: required names an undeclared property", name)
                     .isSubsetOf(props)
-                assertThat(required.map { it.asText() }).doesNotHaveDuplicates()
+                assertThat(required.values().map { it.asText() }).doesNotHaveDuplicates()
             }
         }
     }
@@ -501,7 +505,7 @@ class McpSpecConformanceTest {
             assertThat(result.path("protocolVersion").asText()).isEqualTo(version)
             val capabilities = result.path("capabilities")
             assertThat(capabilities.isObject).isTrue()
-            val advertised = capabilities.fieldNames().asSequence().toSet()
+            val advertised = capabilities.properties().map { it.key }.asSequence().toSet()
             assertThat(CAPABILITY_PROBES.keys).containsAll(advertised)
 
             val served = CAPABILITY_PROBES.filterValues { method ->

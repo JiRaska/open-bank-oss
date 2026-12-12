@@ -3,7 +3,6 @@
 
 package com.openbank.campaign.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.campaign.application.port.out.NotificationSendRequest
 import com.openbank.campaign.domain.model.Channel
 import io.mockk.every
@@ -13,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 

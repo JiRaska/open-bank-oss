@@ -4,7 +4,6 @@
 
 package com.openbank.sepa.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.iso20022.Pacs004Builder
@@ -40,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.sql.DriverManager
 import java.time.Instant

@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.mcp
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.application.AgentIdentityBinding
 import com.openbank.agent.application.AgentPolicyGate
 import com.openbank.agent.application.AgentSvidVerifier
@@ -31,6 +30,7 @@ import io.quarkus.security.identity.SecurityIdentity
 import jakarta.ws.rs.core.HttpHeaders
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.security.Principal
 import java.util.Optional
 

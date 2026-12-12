@@ -4,8 +4,6 @@
 
 package com.openbank.treasury.integration
 
-import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.treasury.portfolio.withSyntheticPortfolioIsins
 import io.quarkus.test.common.QuarkusTestResource
@@ -20,6 +18,8 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.sql.DriverManager
 import java.time.LocalDate
 import java.util.UUID

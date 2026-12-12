@@ -3,7 +3,6 @@
 
 package com.openbank.engagement.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.CampaignBannerPlacementRepository
 import com.openbank.engagement.domain.model.CampaignBannerPlacement
 import com.openbank.engagement.domain.model.SurfaceContentType
@@ -16,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 class CampaignBannerPlacementConsumerTest {

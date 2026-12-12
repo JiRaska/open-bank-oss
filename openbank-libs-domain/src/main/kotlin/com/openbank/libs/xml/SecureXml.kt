@@ -165,7 +165,11 @@ object SecureXml {
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false)
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
         factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+        // Woodstox rejects the JAXP schema-access key as unknown. StAX performs no schema
+        // validation; DTD and external-entity support above are the applicable hardening controls.
+        if (!factory.javaClass.name.startsWith("com.ctc.wstx.")) {
+            factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+        }
         return factory
     }
 }

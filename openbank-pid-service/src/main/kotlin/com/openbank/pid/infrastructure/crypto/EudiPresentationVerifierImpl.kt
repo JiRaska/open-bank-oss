@@ -4,8 +4,6 @@
 
 package com.openbank.pid.infrastructure.crypto
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.PidPresentationVerifierPort
 import com.openbank.pid.application.port.out.PidVerificationException
 import com.openbank.pid.domain.model.PidClaims
@@ -19,6 +17,8 @@ import org.jose4j.jwk.JsonWebKeySet
 import org.jose4j.jwk.PublicJsonWebKey
 import org.jose4j.jws.AlgorithmIdentifiers
 import org.jose4j.jws.JsonWebSignature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
@@ -165,7 +165,7 @@ class EudiPresentationVerifierImpl(
                 throw PidVerificationException("unsupported _sd_alg '$declared' (only '$SD_ALG_SHA_256' is supported)")
             }
         }
-        val sdHashes = (payload["_sd"]?.takeIf { it.isArray }?.map { it.asText() } ?: emptyList()).toSet()
+        val sdHashes = payload["_sd"]?.takeIf { it.isArray }?.asSequence()?.map { it.asText() }?.toSet().orEmpty()
         val sha = MessageDigest.getInstance("SHA-256")
         val claims = HashMap<String, JsonNode>()
         for (d in disclosures) {

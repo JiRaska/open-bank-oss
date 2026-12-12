@@ -4,8 +4,6 @@
 
 package com.openbank.notification.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.notification.application.NotificationConsumer
 import com.openbank.notification.domain.model.NotificationChannel
 import com.openbank.notification.domain.model.NotificationRequest
@@ -15,6 +13,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
@@ -90,7 +90,7 @@ class DelegationNotificationConsumer @Inject constructor(
      */
     @Incoming("delegation-events-in")
     // Mirrors PartyErasureConsumer/NotificationConsumer.consume: any malformed record is a poison
-    // pill and must be swallowed, not just the JsonProcessingException Jackson usually throws.
+    // pill and must be swallowed, not just the JacksonException Jackson usually throws.
     @Suppress("TooGenericExceptionCaught")
     fun consume(payload: String): Uni<Void> {
         val node = try {

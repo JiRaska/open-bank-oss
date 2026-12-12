@@ -6,12 +6,6 @@ package com.openbank.pension.infrastructure.exit.persistence
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect
 import com.fasterxml.jackson.annotation.PropertyAccessor
-import com.fasterxml.jackson.core.JsonGenerator
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.pension.application.exit.DeathClaimRepository
 import com.openbank.pension.application.exit.ExitConcurrentUpdateException
 import com.openbank.pension.application.exit.InstructionStatus
@@ -37,6 +31,11 @@ import jakarta.persistence.Entity
 import jakarta.persistence.MappedSuperclass
 import jakarta.persistence.Table
 import jakarta.persistence.Version
+import tools.jackson.core.StreamWriteFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -123,15 +122,15 @@ class PaymentInstructionEntity : PanacheEntity() {
 
 internal object ExitJson {
     /** Fields only: derived getters (hashes, totals) are recomputed on read, never stored. */
-    val mapper: ObjectMapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
-        .setVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.NONE)
-        .setVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
-        .setVisibility(PropertyAccessor.CREATOR, JsonAutoDetect.Visibility.ANY)
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN)
+    val mapper: ObjectMapper = jacksonMapperBuilder().changeDefaultVisibility {
+        it.withVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.NONE)
+            .withVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
+            .withVisibility(PropertyAccessor.CREATOR, JsonAutoDetect.Visibility.ANY)
+    }
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 }
 
 /**
@@ -221,7 +220,7 @@ private const val MAX_CAUSE_DEPTH = 8
 
 /** The stored body, with the row's current version stamped in so the next save can be checked. */
 internal fun <T> ExitDocumentEntity.toDomain(type: Class<T>): T {
-    val tree = ExitJson.mapper.readTree(body) as com.fasterxml.jackson.databind.node.ObjectNode
+    val tree = ExitJson.mapper.readTree(body) as tools.jackson.databind.node.ObjectNode
     tree.put("version", rowVersion)
     return ExitJson.mapper.treeToValue(tree, type)
 }

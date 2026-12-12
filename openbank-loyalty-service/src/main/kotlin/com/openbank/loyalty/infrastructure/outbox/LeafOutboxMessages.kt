@@ -4,13 +4,13 @@
 
 package com.openbank.loyalty.infrastructure.outbox
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.loyalty.domain.BenefitGrant
 import com.openbank.loyalty.domain.LeafLedgerEntry
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Builds the wire payload for every ledger event.

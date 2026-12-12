@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.infrastructure
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.context.domain.AuthorityEvidence
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -50,10 +50,10 @@ class AuthorityEventDecoder(private val mapper: ObjectMapper) {
         require(capabilities.isMissingNode || capabilities.isArray && capabilities.size() <= MAX_CAPABILITIES) {
             "invalid authority capabilities"
         }
-        return capabilities.map {
+        return capabilities.asSequence().map {
             require(it.isTextual && it.asText().matches(SAFE_ENUM)) { "invalid authority capability" }
-            it.asText()
-        }.distinct().sorted()
+            requireNotNull(it.asText())
+        }.distinct().sorted().toList()
     }
 
     private fun approvals(root: JsonNode): Int? {

@@ -12,6 +12,10 @@ Pohyb hodnoty se účtuje přes API ledgeru s idempotentním klíčem odvozeným
 
 Před zaúčtováním umístění nebo odchozí platby služba porovná aktuální zůstatek financujícího účtu se **všemi** zaúčtovanými nebo potvrzenými a dosud nevypořádanými odchozími platbami, bez ohledu na datum valuty. Kontrola proběhne znovu pod advisory zámkem, než se zaúčtování potvrdí. Zaúčtování, které by účet přečerpalo, je odmítnuto kódem 422 a nic se nezapíše. Nečitelný zůstatek je odmítnut kódem 502: kontrola nikdy nepovažuje chybějící zůstatek za nulu. Budoucí příchozí platby se neprojektují, takže denní projekce by dala stejný výsledek jako tento součet.
 
+## Serializace legů
+
+Kontejnerový mapper Jackson 3 registruje modul pro legy přes neměnný `JsonMapper.Builder` Quarkusu. Zápis frekvencí a stubů se nemění. Samostatné mappery zkopírují svou konfiguraci pomocí `rebuild()` a modul přidají před sestavením, místo změny již sestaveného mapperu.
+
 ## Externí a sandboxové hranice
 
 Import a párování nostro výpisů porovnává očekávané vypořádání se skutečnými položkami a ukazuje rozdíly k prověření. Sandboxové protistrany a kotace jsou simulace; úspěšné simulované potvrzení není důkazem spojení s živým trhem. Přehledy minimálních rezerv a časové rozlišení používají datovaná zdrojová fakta; chybějící fakta nesmějí splynout s výchozí sazbou.

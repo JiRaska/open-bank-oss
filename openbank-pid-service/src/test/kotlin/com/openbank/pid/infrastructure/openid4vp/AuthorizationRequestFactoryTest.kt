@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.openid4vp
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.EudiIssuerKey
 import org.assertj.core.api.Assertions.assertThat
 import org.jose4j.jwk.EcJwkGenerator
@@ -12,6 +11,7 @@ import org.jose4j.jwk.JsonWebKey
 import org.jose4j.jws.JsonWebSignature
 import org.jose4j.keys.EllipticCurves
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.time.Clock
@@ -61,7 +61,7 @@ class AuthorizationRequestFactoryTest {
         assertThat(p["nonce"]).isEqualTo("nonce-xyz")
         assertThat(p["state"]).isEqualTo("tx-42")
         val pd = mapper.readTree(p["presentation_definition"])
-        val paths = pd["input_descriptors"][0]["constraints"]["fields"].map { it["path"][0].asText() }
+        val paths = pd["input_descriptors"][0]["constraints"]["fields"].values().map { it["path"][0].asText() }
         assertThat(paths).containsExactlyInAnyOrder("$.given_name", "$.family_name", "$.birthdate")
     }
 

@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.crypto
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.out.PidVerificationException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -16,6 +15,7 @@ import org.jose4j.jws.AlgorithmIdentifiers
 import org.jose4j.jws.JsonWebSignature
 import org.jose4j.keys.EllipticCurves
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
@@ -68,7 +68,7 @@ class EudiPresentationVerifierImplTest {
                 put("issuing_country", "CZ")
                 sdAlg?.let { put("_sd_alg", it) }
                 if (bindHolder) {
-                    set<com.fasterxml.jackson.databind.JsonNode>(
+                    set(
                         "cnf",
                         mapper.createObjectNode().set(
                             "jwk",
@@ -76,7 +76,7 @@ class EudiPresentationVerifierImplTest {
                         ),
                     )
                 }
-                set<com.fasterxml.jackson.databind.JsonNode>(
+                set(
                     "_sd",
                     mapper.createArrayNode().apply { sd.forEach { add(it) } },
                 )

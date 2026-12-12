@@ -4,8 +4,8 @@
 
 package com.openbank.libs.security
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import java.io.IOException
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
@@ -41,7 +41,8 @@ class OpenBaoKubernetesLogin(
         }
         val auth = try {
             objectMapper.readTree(response.body())?.get("auth")
-        } catch (e: IOException) {
+        } catch (e: JacksonException) {
+            // Jackson 3 parse errors are unchecked; readTree(String) never throws IOException.
             throw FieldProtectionException("OpenBao kubernetes-auth login returned malformed JSON", e)
         }
         val token = auth?.get("client_token")?.takeIf { it.isTextual }?.asText()

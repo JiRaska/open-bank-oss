@@ -4,7 +4,6 @@
 
 package com.openbank.document.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.AgreementEntity
 import com.openbank.document.application.port.`in`.AgreementProduct
 import com.openbank.document.application.port.`in`.AgreementRepresentative
@@ -36,6 +35,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

@@ -4,9 +4,6 @@
 
 package com.openbank.treasury.parity
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.finance.cashflow.FixingSource
 import com.openbank.treasury.application.port.out.CashFlowRepository
 import com.openbank.treasury.application.port.out.ReferenceRepository
@@ -32,6 +29,8 @@ import com.openbank.treasury.domain.reference.ReferenceRecord
 import com.openbank.treasury.domain.reference.ReferenceStatus
 import com.openbank.treasury.infrastructure.LegWireJackson
 import com.openbank.treasury.infrastructure.rest.LegSpecDto
+import tools.jackson.databind.JsonNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 import java.math.BigDecimal
 import java.time.Clock
@@ -44,7 +43,7 @@ import java.util.UUID
 object ParityFixtures {
     private const val COUNTERPARTY = "CPTY-PARITY"
     private val DEALER = Actor("parity-replay", ActorType.HUMAN)
-    private val mapper = LegWireJackson.register(jacksonObjectMapper().registerModule(JavaTimeModule()))
+    private val mapper = LegWireJackson.register(jacksonObjectMapper())
 
     fun fixtures(): List<Pair<File, JsonNode>> {
         val dir = File(checkNotNull(ParityFixtures::class.java.getResource("/parity")) { "no parity fixtures" }.toURI())
@@ -71,7 +70,7 @@ object ParityFixtures {
         val product = ProductType.valueOf(d["product"].asText())
         val trade = LocalDate.parse(d["tradeDate"].asText())
         val header = DealHeader(
-            calendars = d["calendars"]?.map { it.asText() }.orEmpty(),
+            calendars = d["calendars"]?.values()?.map { it.asText() }.orEmpty(),
             businessDayConvention = d.textOrNull("businessDayConvention"),
             rollDirection = d.textOrNull("rollDirection")?.let(RollDirection::valueOf) ?: RollDirection.FROM_END,
             bookId = d.textOrNull("bookId"),
@@ -101,7 +100,7 @@ object ParityFixtures {
                 kind = DealKind.valueOf(d["kind"].asText()), header = header,
             )
         }
-        val legs = d["legs"].map { mapper.treeToValue(it, LegSpecDto::class.java).toDomain() }
+        val legs = d["legs"].values().map { mapper.treeToValue(it, LegSpecDto::class.java).toDomain() }
         val ccy = legs.first().currency
         return Deal.draft(
             id = UUID.randomUUID(),
@@ -127,7 +126,7 @@ object ParityFixtures {
     fun references(ref: JsonNode?): ReferenceRepository {
         val records = BaseCalendar.entries.map {
             record(ReferenceKind.CALENDAR, it.name, CalendarPayload(code = it.name, baseCalendar = it))
-        } + ref?.get("indices")?.fields()?.asSequence()?.map { (code, i) ->
+        } + ref?.get("indices")?.properties()?.asSequence()?.map { (code, i) ->
             record(
                 ReferenceKind.INDEX,
                 code,

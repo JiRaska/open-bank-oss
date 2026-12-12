@@ -4,9 +4,6 @@
 
 package com.openbank.securityscanner.contract
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.securityscanner.domain.IctIncident
 import com.openbank.securityscanner.domain.IncidentCategory
 import com.openbank.securityscanner.domain.IncidentSeverity
@@ -16,6 +13,9 @@ import com.openbank.securityscanner.domain.PlatformSecurityReport
 import com.openbank.securityscanner.domain.SecurityFinding
 import com.openbank.securityscanner.domain.ServiceScanResult
 import com.openbank.securityscanner.domain.Severity
+import tools.jackson.databind.MapperFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Instant
 import java.util.UUID
 
@@ -29,9 +29,11 @@ import java.util.UUID
  */
 object SecurityScannerPactFixtures {
 
-    val MAPPER: ObjectMapper = ObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    // Jackson 3 writes java.time as ISO-8601 by default and sorts properties alphabetically by
+    // default; declaration order is kept explicitly to match the fixtures.
+    val MAPPER: ObjectMapper = jacksonMapperBuilder()
+        .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
+        .build()
 
     val GENERATED_AT: Instant = Instant.parse("2026-12-10T09:00:00Z")
     val SCANNED_AT: Instant = Instant.parse("2026-12-10T08:58:11Z")

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.delegation.contract
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.delegation.domain.model.McpOperatorReasonCode
 import com.openbank.delegation.infrastructure.rest.McpOperatorResource
 import jakarta.ws.rs.GET
@@ -10,13 +8,16 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.dataformat.yaml.YAMLMapper
 
 /**
  * ADR-0384 D4: the published operator contract and the served resource are the same set of
  * (method, path) pairs, derived from both sides — a route added or renamed on either side fails.
  */
 class McpOperatorOpenApiTest {
-    private val spec = ObjectMapper(YAMLFactory()).readTree(requireNotNull(javaClass.getResource("/openapi.yaml")))
+    private val spec = requireNotNull(javaClass.getResource("/openapi.yaml")).openStream().use {
+        YAMLMapper().readTree(it)
+    }
 
     @Test
     fun `every served operator route is published and every published one is served`() {
@@ -29,9 +30,9 @@ class McpOperatorOpenApiTest {
             }
             verb to base + (m.getAnnotation(Path::class.java)?.value?.let { "/$it".replace("//", "/") } ?: "")
         }.toSet()
-        val published = spec["paths"].fields().asSequence()
+        val published = spec["paths"].properties().asSequence()
             .filter { it.key.startsWith(base) }
-            .flatMap { (path, item) -> item.fieldNames().asSequence().map { it to path } }
+            .flatMap { (path, item) -> item.properties().map { it.key }.asSequence().map { it to path } }
             .toSet()
 
         assertThat(served).hasSize(10)
@@ -40,7 +41,9 @@ class McpOperatorOpenApiTest {
 
     @Test
     fun `the published reason codes are exactly the closed domain set`() {
-        val published = spec["components"]["schemas"]["McpOperatorReasonCode"]["enum"].map { it.asText() }.toSet()
+        val published = spec["components"]["schemas"]["McpOperatorReasonCode"]["enum"].values().map {
+            it.asText()
+        }.toSet()
         assertThat(published).isEqualTo(McpOperatorReasonCode.entries.map { it.name }.toSet())
     }
 

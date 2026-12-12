@@ -4,10 +4,10 @@
 
 package com.openbank.aml.application.monitoring
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.domain.monitoring.CounterScheme
 import com.openbank.aml.infrastructure.monitoring.CounterSchemeLoader
 import com.openbank.aml.infrastructure.monitoring.MonitoringPackLoader
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /** The shipped synthetic monitoring files, loaded exactly as the service loads them. */

@@ -4,7 +4,6 @@
 
 package com.openbank.swift.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.fincrime.AmlCaseSeverity
 import com.openbank.libs.fincrime.ScreeningMatchStatus
@@ -39,6 +38,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -49,7 +49,7 @@ class SwiftServiceTest {
     private val repo = mockk<SwiftRepository>()
     private val schemeGatewayPort = mockk<SchemeGatewayPort>()
     private val settlementPort = mockk<SettlementPort>()
-    private val objectMapper = ObjectMapper().apply { findAndRegisterModules() }
+    private val objectMapper = JsonMapper.builder().findAndAddModules().build()
     private val redrive = mockk<SwiftSettlementRedrivePort>().also {
         coEvery { it.stop(any(), any(), any()) } returns true
     }
@@ -147,7 +147,7 @@ class SwiftServiceTest {
         // `SwiftMessageEventPayload` declares plus `sourceService`. `ackRef` is NOT one of them --
         // an earlier revision of the AsyncAPI document declared it and the producer never emitted
         // it, so #8718 adds an occurrence of an existing event, not a field.
-        assertThat(payload.fieldNames().asSequence().toList())
+        assertThat(payload.properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrderElementsOf(STATUS_CHANGED_PAYLOAD_KEYS)
     }
 
@@ -200,7 +200,7 @@ class SwiftServiceTest {
         assertThat(payload.path("swiftMessageId").asText()).isEqualTo(id.toString())
         // `rejectionReason` stays off the wire for the same reason `ackRef` does; it lives on the
         // aggregate, and the event carries the transition.
-        assertThat(payload.fieldNames().asSequence().toList())
+        assertThat(payload.properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrderElementsOf(STATUS_CHANGED_PAYLOAD_KEYS)
     }
 

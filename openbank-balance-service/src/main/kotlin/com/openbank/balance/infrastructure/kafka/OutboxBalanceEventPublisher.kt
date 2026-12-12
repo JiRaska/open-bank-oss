@@ -4,7 +4,6 @@
 
 package com.openbank.balance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.out.BalanceEventPublisher
 import com.openbank.balance.application.port.out.BalanceOutboxRepository
 import com.openbank.balance.domain.model.BalanceEvent
@@ -12,6 +11,7 @@ import com.openbank.balance.infrastructure.persistence.repository.toOutboxMessag
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Transactional-outbox-backed [BalanceEventPublisher] (#8510) — the replacement for the retired

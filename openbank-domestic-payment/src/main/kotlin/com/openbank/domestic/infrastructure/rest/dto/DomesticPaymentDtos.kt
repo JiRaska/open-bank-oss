@@ -4,8 +4,6 @@
 
 package com.openbank.domestic.infrastructure.rest.dto
 
-import com.fasterxml.jackson.databind.annotation.JsonSerialize
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer
 import com.openbank.domestic.application.port.`in`.CreateDomesticPaymentCommand
 import com.openbank.domestic.application.port.`in`.TransitionDomesticPaymentStatusCommand
 import com.openbank.domestic.application.usecase.CzechDomesticIban
@@ -19,6 +17,8 @@ import com.openbank.domestic.domain.model.InitiationChannel
 import com.openbank.domestic.domain.model.InitiationOrigin
 import com.openbank.libs.domain.error.requireValid
 import com.openbank.libs.domain.money.Money
+import tools.jackson.databind.annotation.JsonSerialize
+import tools.jackson.databind.ser.std.ToStringSerializer
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID

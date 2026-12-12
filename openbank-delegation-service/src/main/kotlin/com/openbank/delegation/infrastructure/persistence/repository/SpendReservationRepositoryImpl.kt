@@ -4,7 +4,6 @@
 
 package com.openbank.delegation.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.ReserveOutcome
 import com.openbank.delegation.application.port.out.SpendReservationRepository
@@ -29,6 +28,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.LockModeType
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.util.UUID

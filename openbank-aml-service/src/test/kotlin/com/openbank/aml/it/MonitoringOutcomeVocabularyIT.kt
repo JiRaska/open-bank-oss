@@ -4,13 +4,13 @@
 
 package com.openbank.aml.it
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * The outcome vocabulary is served over real HTTP, to the compliance role only, and lists exactly
@@ -31,9 +31,9 @@ class MonitoringOutcomeVocabularyIT {
         )
         assertThat(served["vocabularyId"].asText()).isEqualTo(source["id"].asText())
         assertThat(served["vocabularyRevision"].asInt()).isEqualTo(source["revision"].asInt())
-        assertThat(served["entries"].map { it["code"].asText() }.sorted())
-            .isEqualTo(source["entries"].map { it["code"].asText() }.sorted())
-        assertThat(served["entries"].all { it["label"].asText().isNotBlank() }).isTrue()
+        assertThat(served["entries"].values().map { it["code"].asText() }.sorted())
+            .isEqualTo(source["entries"].values().map { it["code"].asText() }.sorted())
+        assertThat(served["entries"].values().all { it["label"].asText().isNotBlank() }).isTrue()
     }
 
     @Test

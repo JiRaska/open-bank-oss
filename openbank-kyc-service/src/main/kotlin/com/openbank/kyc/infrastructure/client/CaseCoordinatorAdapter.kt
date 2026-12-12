@@ -4,8 +4,6 @@
 
 package com.openbank.kyc.infrastructure.client
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.port.out.CaseCoordinatorPort
 import com.openbank.kyc.application.port.out.CaseOpenOutcome
 import com.openbank.kyc.domain.model.ScreeningTriggerFailure
@@ -20,6 +18,8 @@ import org.eclipse.microprofile.faulttolerance.Retry
 import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.Optional
 import java.util.UUID
 

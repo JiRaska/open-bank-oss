@@ -4,8 +4,6 @@
 
 package com.openbank.kyc.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.ScreeningTriggerService
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -16,6 +14,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
@@ -144,8 +144,8 @@ class SanctionsListChangedConsumer {
             publicationId = publicationId,
             chunkIndex = node.path("chunkIndex").asLong(0),
             listType = node.path("listType").asText(null),
-            changedExternalIds = node.path("changedExternalIds").map { it.asText() },
-            deactivatedExternalIds = node.path("deactivatedExternalIds").map { it.asText() },
+            changedExternalIds = node.path("changedExternalIds").values().map { it.asText() },
+            deactivatedExternalIds = node.path("deactivatedExternalIds").values().map { it.asText() },
         )
         if (!enabled.toBoolean()) {
             // Switch off: record, never act. Same retry-then-rethrow as the live path — losing the

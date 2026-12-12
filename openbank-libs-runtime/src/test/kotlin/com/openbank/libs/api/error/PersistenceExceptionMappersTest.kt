@@ -7,7 +7,7 @@ package com.openbank.libs.api.error
 import org.assertj.core.api.Assertions.assertThat
 import org.hibernate.exception.ConstraintViolationException
 import org.hibernate.exception.DataException
-import org.jboss.resteasy.reactive.server.core.multipart.MultipartParser
+import org.jboss.resteasy.reactive.common.util.MultipartParser
 import org.junit.jupiter.api.Test
 import java.io.CharConversionException
 import java.io.IOException
@@ -101,6 +101,34 @@ class PersistenceExceptionMappersTest {
 class GenericExceptionMapperClassificationTest {
 
     private fun sql(state: String, message: String) = java.sql.SQLException(message, state)
+
+    @Test
+    fun `a body Jackson cannot decode the encoding of is classified 400`() {
+        // Found by schemathesis on notification-service under Quarkus 4 (#17914): Jackson 3 raises
+        // JacksonIOException (not Jackson 2's CharConversionException) for these leading bytes.
+        // The exception is produced by the real parser, never hand-built, so a Jackson upgrade that
+        // changes the type or the throwing frame turns this test red instead of leaving it vacuous.
+        val undecodable = byteArrayOf(0x00, 0x00, 0xFF.toByte(), 0xFE.toByte())
+        val thrown = runCatching {
+            tools.jackson.databind.json.JsonMapper.builder().build()
+                .readerFor(Map::class.java)
+                .readValue<Any>(java.io.ByteArrayInputStream(undecodable))
+        }.exceptionOrNull() as Exception
+        assertThat(thrown.javaClass.name).isEqualTo("tools.jackson.core.exc.JacksonIOException")
+
+        val response = GenericExceptionMapper().toResponse(thrown)
+
+        assertThat(response.status).isEqualTo(400)
+        assertThat((response.entity as ApiError).code).isEqualTo(ErrorCode.VALIDATION_ERROR.code)
+    }
+
+    @Test
+    fun `a JacksonIOException from outside the encoding bootstrapper stays 500`() {
+        val elsewhere = tools.jackson.core.exc.JacksonIOException.construct(java.io.IOException("disk full"))
+        elsewhere.stackTrace = arrayOf(StackTraceElement("com.example.Storage", "write", "Storage.kt", 1))
+
+        assertThat(GenericExceptionMapper().toResponse(elsewhere).status).isEqualTo(500)
+    }
 
     @Test
     fun `a wrapped DataException is still classified 400`() {

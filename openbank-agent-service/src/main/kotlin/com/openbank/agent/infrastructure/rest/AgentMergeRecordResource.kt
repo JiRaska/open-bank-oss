@@ -6,7 +6,6 @@
 package com.openbank.agent.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.agent.application.port.`in`.MergeRecordCommand
 import com.openbank.agent.application.port.`in`.MergeRecordQueries
 import com.openbank.agent.application.port.`in`.RecordMergeUseCase
@@ -27,6 +26,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.JsonNode
 import java.time.Instant
 import java.util.UUID
 

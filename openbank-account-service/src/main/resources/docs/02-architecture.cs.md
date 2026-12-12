@@ -39,7 +39,7 @@ graph LR
 
 ```mermaid
 graph TB
-  subgraph "openbank-account-service (Quarkus 3.33.2)"
+  subgraph "openbank-account-service (Quarkus 4.0.1)"
     direction TB
     rest[REST<br/>AccountResource<br/>AuthorizationResource]
     uc[Application<br/>AccountService<br/>AuthorizationService]
@@ -86,6 +86,8 @@ com.openbank.account/
 ```
 
 **Pravidlo závislostí:** `domain` ← `application` ← `infrastructure`. Doménový kód nikdy nevidí JPA, Kafka, REST DTO.
+
+Kontejner Quarkus 4 vstřikuje do REST a delegation-event adaptérů Jackson 3 (`tools.jackson.databind.ObjectMapper`). Jejich JSON kontrakty zůstávají stejné; izolované testovací fixtures pro klienty na Jackson 2 používají Jackson 2 nadále explicitně.
 
 ## Outbox flow
 
@@ -147,3 +149,7 @@ Deklarovanými volajícími jsou pension-service a sdd-service; ani jeden nemá 
 ## Generování IBAN (#16748)
 
 Generované IBANy berou kontrolní číslice ISO 7064 ze sdíleného `IbanCheckDigits.build` v libs-domain, který výsledek znovu ověří přes `Iban`. Výstup se nemění; oprava specifikace v libs-domain se nyní projeví u každého nového účtu.
+
+## Hranice Jackson mapperů
+
+CDI-injektované mappery v account repozitářích, passport adaptéru, Kafka publisherech a party konzumentu používají Jackson 3 (`tools.jackson.databind.ObjectMapper`), jak vyžaduje Quarkus 4. Izolovaní Pact klienti ponechávají explicitní Jackson 2 mapper a Kotlin modul; tvary payloadů a event kontrakty se nemění.

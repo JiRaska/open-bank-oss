@@ -5,7 +5,6 @@
 
 package com.openbank.regwatcher
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.EgressResponse
 import com.openbank.regwatcher.application.port.IssueResult
 import com.openbank.regwatcher.domain.FindingKind
@@ -16,6 +15,7 @@ import com.openbank.regwatcher.infrastructure.llm.LlmObligationAssessor
 import com.openbank.regwatcher.infrastructure.register.PackagedObligationRegister
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 class AssessorAndIssueWriterTest {
     private val assessor = LlmObligationAssessor(FakeModel(), "m", "system", 1000)

@@ -3,7 +3,6 @@
 
 package com.openbank.agent.infrastructure.audit
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.observability.DomainMetrics
@@ -22,6 +21,7 @@ import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Duration

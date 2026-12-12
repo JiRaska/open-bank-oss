@@ -135,7 +135,7 @@ class LedgerPostingAdapterTest {
 
     @Test
     fun `with the switch off a CZK fee's legs are the explicit accounts the ledger has always accepted`() {
-        val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+        val mapper = tools.jackson.databind.ObjectMapper()
         val charge = capture(false) { it.post(command().copy(currency = "CZK")) }
         val reversal = capture(false) { it.postReversal(reversalCommand().copy(currency = "CZK")) }
         for ((name, request) in listOf("charge" to charge, "reversal" to reversal)) {
@@ -157,7 +157,7 @@ class LedgerPostingAdapterTest {
     @Test
     fun `with the switch off a non-CZK fee still posts by class - the CZK literals were always refused for it`() {
         // #13226: 2100/4003 are CZK accounts; an EUR leg on them was a 422 that wedged the outbox row.
-        val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+        val mapper = tools.jackson.databind.ObjectMapper()
         val charge = capture(false) { it.post(command().copy(currency = "EUR")) }
         val legs = mapper.readTree(mapper.writeValueAsString(charge))["lines"]
         assertThat(legs[0]["accountingClass"].asText()).isEqualTo("CUSTOMER_DEPOSIT_DEMAND")
@@ -167,7 +167,7 @@ class LedgerPostingAdapterTest {
 
     @Test
     fun `with the switch on the legs name a class and role and no account`() {
-        val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+        val mapper = tools.jackson.databind.ObjectMapper()
         val request = capture(true) { it.post(command()) }
         val legs = mapper.readTree(mapper.writeValueAsString(request))["lines"]
         assertThat(legs[0]["accountingClass"].asText()).isEqualTo("CUSTOMER_DEPOSIT_DEMAND")

@@ -5,7 +5,6 @@
 package com.openbank.delegation.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.usecase.CreatePaymentProposalCommand
 import com.openbank.delegation.application.usecase.PaymentProposalService
 import com.openbank.delegation.domain.model.HostedConnectionClientSuspendedException
@@ -41,6 +40,7 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.OffsetDateTime

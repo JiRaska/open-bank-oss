@@ -4,14 +4,14 @@
 
 package com.openbank.delegation.infrastructure.rest
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.ObjectReader
 import com.openbank.delegation.infrastructure.rest.dto.CreatePaymentApprovalRequest
 import com.openbank.delegation.infrastructure.rest.dto.DomesticSubmissionClaimBody
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.BadRequestException
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectReader
 
 /** Preserve decimal JSON numbers before the mode-bound payload is compared or fingerprinted. */
 @ApplicationScoped
@@ -33,7 +33,7 @@ class BusinessSigningRequestJson(mapper: ObjectMapper) {
         require(!request.isNullOrBlank()) { "request body is required" }
         val parsed = try {
             readValue<T?>(request)
-        } catch (_: JsonProcessingException) {
+        } catch (_: JacksonException) {
             throw BadRequestException("Invalid request body")
         }
         return requireNotNull(parsed) { "request body is required" }

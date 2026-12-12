@@ -23,7 +23,7 @@ import io.quarkus.test.security.oidc.OidcSecurity
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.Vertx
-import io.vertx.core.impl.ContextInternal
+import io.vertx.core.internal.ContextInternal
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher

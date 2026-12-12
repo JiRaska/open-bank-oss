@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 /**
  * The published contract of GET /business/company, parsed as YAML. Field names are literals here
@@ -20,7 +20,7 @@ class CustomerBusinessCompanyOpenApiTest {
         .readTree(requireNotNull(javaClass.getResource("/openapi.yaml")).readText())
     private val schema = spec.path("components").path("schemas").path("BusinessCompany")
 
-    private fun JsonNode.keys(): List<String> = fieldNames().asSequence().toList()
+    private fun JsonNode.keys(): List<String> = propertyNames().asSequence().toList()
 
     @Test
     fun `the route requires X-Acting-For and documents the 403`() {

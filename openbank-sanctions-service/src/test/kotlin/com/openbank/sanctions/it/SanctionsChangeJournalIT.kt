@@ -4,8 +4,6 @@
 
 package com.openbank.sanctions.it
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.sanctions.application.port.out.ListImportResult
@@ -29,7 +27,7 @@ import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +38,8 @@ import org.eclipse.microprofile.config.ConfigProvider
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
@@ -53,13 +53,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
-/** Exercise the migration-installed trigger through the same independent PgPool used by imports. */
+/** Exercise the migration-installed trigger through the same independent Pool used by imports. */
 @Suppress("LargeClass") // one PostgreSQL fixture verifies journal, publication, and lost-owner fencing together
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
 class SanctionsChangeJournalIT {
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     @Inject
     lateinit var publisher: SanctionsChangePublisher
@@ -662,7 +662,7 @@ class SanctionsChangeJournalIT {
         assertThat(payloads.map { it["publicationId"].asText() }.distinct()).hasSize(1)
         assertThat(payloads.map { it["chunkIndex"].asInt() }).containsExactly(0, 1, 2)
         assertThat(payloads.map { it["chunkCount"].asInt() }).containsOnly(3)
-        val ids = payloads.flatMap { node -> node["changedExternalIds"].map { it.asText() } }
+        val ids = payloads.flatMap { node -> node["changedExternalIds"].values().map { it.asText() } }
         assertThat(ids).containsExactlyInAnyOrderElementsOf((1..130).map { "chunk-fixture-$it" })
         retainPayloads("SANCTIONS_LIST_CHANGED", payloads)
     }
@@ -806,9 +806,9 @@ class SanctionsChangeJournalIT {
         execute("UPDATE sanctions_entries SET external_id = 'renamed-source' WHERE external_id = 'source-3'")
         assertThat(publish()).isEqualTo(SanctionsPublicationOutcome.PUBLISHED)
         val payload = payloads("SANCTIONS_LIST_CHANGED").single()
-        assertThat(payload["changedExternalIds"].map { it.asText() })
+        assertThat(payload["changedExternalIds"].values().map { it.asText() })
             .containsExactlyInAnyOrder("source-2", "renamed-source")
-        assertThat(payload["deactivatedExternalIds"].map { it.asText() })
+        assertThat(payload["deactivatedExternalIds"].values().map { it.asText() })
             .containsExactlyInAnyOrder("source-1", "source-3")
         assertThat(payload["changeCount"].asInt()).isEqualTo(4)
         assertThat(journalCount()).isZero()
@@ -837,7 +837,7 @@ class SanctionsChangeJournalIT {
         assertThat(publish()).isEqualTo(SanctionsPublicationOutcome.PUBLISHED)
         assertThat(unresolvedJournalCount()).isZero()
         assertThat(journalCount()).isEqualTo(2)
-        assertThat(payloads("SANCTIONS_LIST_CHANGED").single()["changedExternalIds"].map { it.asText() })
+        assertThat(payloads("SANCTIONS_LIST_CHANGED").single()["changedExternalIds"].values().map { it.asText() })
             .containsExactly("repaired-source")
     }
 
@@ -893,7 +893,7 @@ class SanctionsChangeJournalIT {
         assertThat(archivedTargets).containsExactly("OFAC_SDN", "OFAC_SDN")
         assertThat(publish(SanctionsListType.OFAC_SDN)).isEqualTo(SanctionsPublicationOutcome.PUBLISHED)
         assertThat(unresolvedJournalCount()).isZero()
-        assertThat(payloads("SANCTIONS_LIST_CHANGED").single()["changedExternalIds"].map { it.asText() })
+        assertThat(payloads("SANCTIONS_LIST_CHANGED").single()["changedExternalIds"].values().map { it.asText() })
             .containsExactly("moved-source")
     }
 

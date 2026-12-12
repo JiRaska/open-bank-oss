@@ -4,9 +4,9 @@
 
 package com.openbank.party.domain.model
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.cfg.DateTimeFeature
 import java.time.Instant
 import java.util.UUID
 
@@ -31,8 +31,9 @@ class PartyChangeMaterialityContractTest {
     // written against it would assert a wire shape no consumer ever receives (Quarkus defaults
     // `quarkus.jackson.write-dates-as-timestamps` to false). The `Z` assertion below is the one
     // that caught it; `PartyOutboxWriteIT` re-asserts it against the real serialized outbox row.
-    private val mapper = ObjectMapper().findAndRegisterModules()
-        .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().disable(
+        tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS,
+    ).build()
     private val at = Instant.parse("2026-08-14T08:00:00Z")
 
     private fun party() = Party(
@@ -66,7 +67,8 @@ class PartyChangeMaterialityContractTest {
 
         assertThat(json.get("eventType").asText()).isEqualTo("PARTY_UPDATED")
         assertThat(json.get("materiality").asText()).isEqualTo("MATERIAL")
-        assertThat(json.get("materialFields").map { it.asText() }).containsExactly("legalName")
+        val materialFields: List<String> = json.get("materialFields").asSequence().map { it.asText() }.toList()
+        assertThat(materialFields).containsExactly("legalName")
     }
 
     @Test

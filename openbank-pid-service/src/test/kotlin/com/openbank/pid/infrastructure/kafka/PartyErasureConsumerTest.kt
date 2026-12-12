@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pid.application.port.`in`.ErasePartyUseCase
 import com.openbank.pid.application.port.`in`.ErasureOutcome
 import io.mockk.coEvery
@@ -13,6 +12,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 class PartyErasureConsumerTest {

@@ -28,15 +28,22 @@ object FuzzPayloads {
         val isString: Boolean get() = json.startsWith("\"")
         val isHuge: Boolean get() = json.length > HUGE_THRESHOLD
         val isUnparseableDeep: Boolean get() = label.startsWith("deep-") && label.endsWith("-over-limit")
+        val isUnparseableKey: Boolean get() = label in UNPAIRED_SURROGATE_LABELS
         override fun toString() = label
     }
 
     private const val HUGE_THRESHOLD = 500_000
     const val MEGABYTE = 1_048_576
 
-    /** Jackson's default StreamReadConstraints nesting limit is 1000; stay clearly on each side. */
-    private const val NEST_UNDER = 900
+    /** Jackson 3's default StreamReadConstraints nesting limit is 500; stay clearly on each side. */
+    private const val NEST_UNDER = 400
     private const val NEST_OVER = 5_000
+    private val UNPAIRED_SURROGATE_LABELS = setOf(
+        "lone-high-surrogate",
+        "lone-low-surrogate",
+        "two-high-surrogates",
+        "reversed-surrogate-pair",
+    )
 
     private fun str(label: String, body: String, nul: Boolean = false) = Payload(label, "\"$body\"", nul)
 

@@ -4,10 +4,10 @@
 
 package com.openbank.campaign.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
 import com.openbank.campaign.domain.model.SegmentRule
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ArrayNode
 
 /**
  * Persistence format for [SegmentRule], owned by the adapter rather than the domain (ADR-0002).
@@ -65,7 +65,7 @@ object SegmentRuleSerde {
             ?: throw IllegalArgumentException(
                 "segment rules must be a JSON array, got: ${json.take(ERROR_SNIPPET_LENGTH)}",
             )
-        return array.map { node ->
+        return array.values().map { node ->
             when (val type = node[TYPE]?.asText()) {
                 "PartyStatusIs" -> SegmentRule.PartyStatusIs(field(node, "status", type).asText())
                 "TenureAtLeastDays" -> SegmentRule.TenureAtLeastDays(field(node, "minDays", type).asLong())

@@ -17,7 +17,7 @@ enum class OwaspCategory {
     A07_AUTH_FAILURES,
     A08_SOFTWARE_INTEGRITY_FAILURES,
     A09_LOGGING_MONITORING_FAILURES,
-    A10_SSRF
+    A10_SSRF,
 }
 
 data class SecurityFinding(
@@ -30,7 +30,7 @@ data class SecurityFinding(
     val cweId: String?,
     val cvssScore: Double?,
     val endpoint: String?,
-    val evidence: String?
+    val evidence: String?,
 )
 
 data class ServiceScanResult(
@@ -40,16 +40,16 @@ data class ServiceScanResult(
     val durationMs: Long,
     val reachable: Boolean,
     val findings: List<SecurityFinding>,
-    val score: Int,           // 0-100, higher = more secure
-    val grade: String,        // A+ A B C D F
+    val score: Int, // 0-100, higher = more secure
+    val grade: String, // A+ A B C D F
     val tlsVersion: String?,
     val headersPresent: Map<String, Boolean>,
     val openApiAvailable: Boolean,
-    val healthEndpointSecured: Boolean
+    val healthEndpointSecured: Boolean,
 ) {
     val criticalCount get() = findings.count { it.severity == Severity.CRITICAL }
-    val highCount     get() = findings.count { it.severity == Severity.HIGH }
-    val mediumCount   get() = findings.count { it.severity == Severity.MEDIUM }
+    val highCount get() = findings.count { it.severity == Severity.HIGH }
+    val mediumCount get() = findings.count { it.severity == Severity.MEDIUM }
 }
 
 data class PlatformSecurityReport(
@@ -62,6 +62,8 @@ data class PlatformSecurityReport(
     val platformGrade: String,
     val criticalFindings: Int,
     val highFindings: Int,
-    val owaspCoverage: Map<OwaspCategory, Int>,  // category -> finding count
-    val complianceStatus: Map<String, Boolean>   // PSD2, EBA, GDPR checks
+    // category -> finding count
+    val owaspCoverage: Map<OwaspCategory, Int>,
+    // PSD2, EBA, GDPR checks
+    val complianceStatus: Map<String, Boolean>,
 )

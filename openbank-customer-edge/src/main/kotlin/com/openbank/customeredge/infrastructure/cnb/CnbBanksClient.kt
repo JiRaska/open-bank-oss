@@ -3,11 +3,12 @@
 package com.openbank.customeredge.infrastructure.cnb
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.runtime.StartupEvent
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import java.io.IOException
 import java.time.LocalDate
 import java.util.logging.Logger
@@ -84,6 +85,9 @@ class CnbBanksClient {
         val snapshot = try {
             objectMapper.readValue(stream, BankSnapshot::class.java)
         } catch (ex: IOException) {
+            throw IllegalStateException("Bank registry snapshot $RESOURCE is not parseable", ex)
+        } catch (ex: JacksonException) {
+            // Jackson 3 parse errors are unchecked and no longer IOExceptions.
             throw IllegalStateException("Bank registry snapshot $RESOURCE is not parseable", ex)
         }
         check(snapshot.banks.isNotEmpty()) { "Bank registry snapshot $RESOURCE contains no banks" }

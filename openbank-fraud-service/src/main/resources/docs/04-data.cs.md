@@ -28,6 +28,10 @@ Consumer group id, offset reset a dead-letter topic pro kanály fraud-service z�
 
 V profilu `%test` je odchozí kanál `fraud-outbox-out` vypnutý vedle již vypnutého konzumenta `transaction-signal` a `dispatch-enabled=false`, takže integrační testy startují bez brokeru. Produkční a vývojová konfigurace se nemění.
 
+## Reaktivní PostgreSQL a serializace podepsaných epoch
+
+Úložiště historie příjemců, velocity agregátů a shadow epoch používá v Quarkus 4 Vert.x `Pool`. Úložiště shadow epoch a všechny ostatní CDI-injektované mappery používají kontejnerový typ Jackson 3. SQL příkazy, podepsaná obálka, datové obsahy událostí ani schéma persistence se nemění.
+
 ## Historie příjemců: klíčovaný pseudonym protistrany (ADR-0377 D3)
 
 `POST /api/v1/fraud/score` přijímá volitelný objekt `counterparty` (`scheme` je `IBAN` nebo `DOMESTIC_ACCOUNT`, k tomu `value`; verze API kontraktu 1.4.0). Služba surovou hodnotu nikdy neukládá: zahashuje ji pomocí HMAC-SHA-256 s klíčem `openbank.fraud.counterparty-hmac.key`, do `payee_history.payee_identifier` zapíše `cp2:<keyId>:<hex>` (id klíče z `openbank.fraud.counterparty-hmac.key-id`) a surový identifikátor zahodí.

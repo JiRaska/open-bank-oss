@@ -11,9 +11,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.delegation.infrastructure.client.DocumentDisclosureExportRequest
 import com.openbank.delegation.infrastructure.client.DocumentServiceDisclosureRestClient
 import io.restassured.RestAssured.given
@@ -21,6 +18,8 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Instant
 import java.util.UUID
 
@@ -128,9 +127,7 @@ class DocumentDisclosureExportPactConsumerTest {
         const val EXPECTED_EXPORT_PATH = "/api/v1/documents/$DOCUMENT_ID/external-disclosures/export"
 
         /** The same Jackson shape the REST client puts on the wire: ISO-8601 instants, not epoch numbers. */
-        val MAPPER = jacksonObjectMapper()
-            .registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        val MAPPER = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
 
         fun clientDerivedExportPath(): String {
             val base = DocumentServiceDisclosureRestClient::class.java.getAnnotation(Path::class.java).value

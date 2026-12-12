@@ -4,6 +4,24 @@
   },
   "interactions": [
     {
+      "description": "GET an offering that does not exist",
+      "providerStates": [
+        {
+          "name": "a published fixed-rate deposit revision exists for interest synchronization"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json"
+        },
+        "method": "GET",
+        "path": "/api/v2/offerings/20000000-0000-0000-0000-000000000099"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
       "description": "GET one published catalog revision event for interest synchronization",
       "providerStates": [
         {

@@ -12,7 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.fx.infrastructure.client.FraudScoreClient
 import com.openbank.fx.infrastructure.client.FraudScoreClientRequest
 import com.openbank.fx.infrastructure.client.FraudScoreClientResponse
@@ -21,6 +20,7 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.util.UUID
 

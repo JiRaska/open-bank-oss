@@ -51,7 +51,7 @@ class KafkaLendingOutboxEventPublisherTest {
         KafkaLendingOutboxEventPublisher(
             emitter,
             mockk(),
-            com.fasterxml.jackson.databind.ObjectMapper(),
+            tools.jackson.databind.ObjectMapper(),
         ).publish(entry)
 
         val message = messageSlot.captured

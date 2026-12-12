@@ -4,8 +4,6 @@
 
 package com.openbank.pension.infrastructure.onboarding.persistence
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pension.application.onboarding.ConcurrentModificationException
 import com.openbank.pension.application.onboarding.OnboardingApplicationRepository
 import com.openbank.pension.application.onboarding.SuitabilityAssessmentRepository
@@ -28,13 +26,17 @@ import jakarta.persistence.LockModeType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.UUID
 
 /** The payload mapper: tolerant of derived getters the domain exposes (they are not state). */
 @ApplicationScoped
 class PayloadMapper(objectMapper: ObjectMapper) {
-    val mapper: ObjectMapper = objectMapper.copy().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    val mapper: ObjectMapper = (objectMapper as tools.jackson.databind.json.JsonMapper).rebuild().disable(
+        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+    ).build()
 
     fun write(value: Any): String = mapper.writeValueAsString(value)
     fun <T> read(json: String, type: Class<T>): T = mapper.readValue(json, type)

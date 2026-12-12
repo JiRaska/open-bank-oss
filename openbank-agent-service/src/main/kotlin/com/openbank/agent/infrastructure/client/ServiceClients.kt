@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.libs.web.SyntheticTaintExternalBoundary
 import io.quarkus.oidc.client.filter.OidcClientFilter
@@ -22,6 +21,7 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
+import tools.jackson.databind.JsonNode
 
 // Each downstream banking service validates a Keycloak bearer token (@RolesAllowed). The
 // OidcClientRequestReactiveFilter acquires a client-credentials token for the `openbank-services`

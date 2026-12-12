@@ -4,8 +4,6 @@
 
 package com.openbank.psd2.infrastructure.rest
 
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.idempotency.IdempotencyRecord
 import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.idempotency.ReserveResult
@@ -23,6 +21,7 @@ import jakarta.ws.rs.container.ContainerRequestContext
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.OffsetDateTime
 
 /**
@@ -34,7 +33,7 @@ class BerlinPisResourceTest {
 
     private val pis = mockk<PaymentInitiationUseCase>()
     private val idempotencyStore = mockk<IdempotencyStore>()
-    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
     private val resource = BerlinPisResource(pis, idempotencyStore, objectMapper)
 
     private fun ctxWithTpp(tppId: String?): ContainerRequestContext {

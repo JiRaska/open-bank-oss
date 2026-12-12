@@ -4,7 +4,6 @@
 
 package com.openbank.fraud.infrastructure.streams
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.kafka.common.serialization.Serdes
 import org.apache.kafka.streams.StreamsBuilder
 import org.apache.kafka.streams.Topology
@@ -21,6 +20,7 @@ import org.apache.kafka.streams.processor.api.FixedKeyRecord
 import org.apache.kafka.streams.processor.api.ProcessorSupplier
 import org.apache.kafka.streams.state.Stores
 import org.apache.kafka.streams.state.WindowStore
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -70,7 +70,7 @@ class ShadowVelocityTopology(
             .aggregate(
                 { "{\"count\":0}" },
                 { _, signal, previous ->
-                    mapper.readTree(signal).deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>()
+                    (mapper.readTree(signal).deepCopy() as tools.jackson.databind.node.ObjectNode)
                         .put("count", mapper.readTree(previous).path("count").asLong() + 1).toString()
                 },
                 Materialized.`as`<String, String, WindowStore<org.apache.kafka.common.utils.Bytes, ByteArray>>(

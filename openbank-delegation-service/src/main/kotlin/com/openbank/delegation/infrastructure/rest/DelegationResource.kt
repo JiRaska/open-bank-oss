@@ -4,7 +4,6 @@
 
 package com.openbank.delegation.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.`in`.CheckDelegationCommand
 import com.openbank.delegation.application.port.`in`.CheckDelegationUseCase
 import com.openbank.delegation.application.port.`in`.DelegationRecertificationUseCase
@@ -55,6 +54,7 @@ import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 private val log: Logger = Logger.getLogger("com.openbank.delegation.infrastructure.rest.IdempotencyReservation")

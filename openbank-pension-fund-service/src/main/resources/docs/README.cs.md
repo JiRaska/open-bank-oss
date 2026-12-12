@@ -26,6 +26,10 @@ Dokumentaci publikuje služba na management endpointu `/q/openbank/docs` (Docs-a
 | `POST /api/v2/contracts/{id}/orders` | Nákup, prodej nebo přestup. Vyžaduje `Idempotency-Key` |
 | `GET /api/v2/contracts/{id}/holdings` · `/orders` · `/transactions` | Držba oceněná poslední zveřejněnou NAV a její historie |
 
+## Idempotentní opakování zápisů
+
+Adaptér pro opakování PostgreSQL zápisů používá mapper Jackson 3 vyžadovaný sdíleným API `RequestFingerprints`. Všechny CDI-injektované mappery včetně publikování poplatků a čtení podmínek katalogu používají stejný kontejnerový typ Jackson 3. Uložený fingerprint požadavku a význam opakování se nemění.
+
 ## Čísla
 
 Každá částka je `BigDecimal` s explicitní škálou:

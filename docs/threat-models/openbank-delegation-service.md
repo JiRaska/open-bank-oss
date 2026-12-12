@@ -1033,3 +1033,16 @@ additive event contains no proposal, party, amount, IBAN or reference inside its
 Neither observation changes approval, execution, grants or the ordinary verdict. Rollback: revert
 the caller and additive mapping; retain or archive the V65 approval evidence rather than rewriting
 an approved proposal's history.
+
+
+## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
+
+Corrected 2026-12-12 against measurements; the first version of this section asserted equivalence
+without evidence.
+
+- **Contract replay.** 19 pact classes, 53 interactions, 0 failed, 4 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI.** `oasdiff` of the generated `/q/openapi` against `main` shows no endpoint or schema change. The only difference is that Quarkus 4 no longer lists local `servers` entries in the generated document.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

@@ -4,14 +4,14 @@
 
 package com.openbank.aml.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.port.out.MovementIntakeRepository
 import com.openbank.libs.messaging.EventRetry
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 
@@ -42,7 +42,7 @@ class TransactionOriginConsumer(
         } catch (e: IllegalArgumentException) {
             meters.counter(METRIC, "outcome", "rejected").increment()
             throw e
-        } catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+        } catch (e: tools.jackson.core.JacksonException) {
             meters.counter(METRIC, "outcome", "rejected").increment()
             throw IllegalArgumentException("transaction event is not JSON", e)
         }

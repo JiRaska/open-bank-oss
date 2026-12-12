@@ -4,7 +4,6 @@
 
 package com.openbank.notification.infrastructure.push
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.notification.application.port.out.PushMessage
 import com.openbank.notification.domain.model.PushResult
 import io.smallrye.mutiny.Uni
@@ -12,6 +11,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

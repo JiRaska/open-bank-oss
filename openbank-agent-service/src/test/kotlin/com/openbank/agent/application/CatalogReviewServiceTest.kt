@@ -5,7 +5,6 @@
 
 package com.openbank.agent.application
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.application.port.`in`.CreateProposalUseCase
 import com.openbank.agent.application.port.out.CatalogRevisionReadPort
 import com.openbank.agent.application.port.out.CatalogRevisionSnapshot
@@ -21,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 

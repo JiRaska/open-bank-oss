@@ -4,11 +4,11 @@
 
 package com.openbank.notification.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.notification.domain.model.NotificationLanguage
 import org.apache.kafka.clients.consumer.ConsumerRecord
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -36,11 +36,11 @@ internal object McpNotificationSupport {
         if (locale?.lowercase()?.startsWith("en") == true) NotificationLanguage.EN else NotificationLanguage.CS
 
     fun JsonNode.canonicalId(field: String): UUID? {
-        val value = path(field).takeIf { it.isTextual }?.textValue() ?: return null
+        val value = path(field).takeIf { it.isTextual }?.stringValueOpt()?.orElse(null) ?: return null
         return runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString() == value }
     }
 
-    fun JsonNode.text(field: String): String? = path(field).takeIf { it.isTextual }?.textValue()
+    fun JsonNode.text(field: String): String? = path(field).takeIf { it.isTextual }?.stringValueOpt()?.orElse(null)
 
     /**
      * ADR-0252 taint exists only on the outbox row and its Kafka header, never in the event body.

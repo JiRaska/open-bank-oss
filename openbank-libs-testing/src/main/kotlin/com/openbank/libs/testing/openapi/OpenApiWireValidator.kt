@@ -3,16 +3,16 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.libs.testing.openapi
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.networknt.schema.InputFormat
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SchemaValidatorsConfig
 import com.networknt.schema.SpecVersion
 import org.snakeyaml.engine.v2.api.Load
 import org.snakeyaml.engine.v2.api.LoadSettings
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 
 /**
  * Validates a REAL response body against the 200 schema an `openapi.yaml` publishes for an
@@ -50,8 +50,8 @@ class OpenApiWireValidator private constructor(specYaml: String) {
         require(!schema.isMissingNode) { "no $status JSON schema for ${method.uppercase()} $specPath" }
         // Root: components (so '#/components/schemas/X' resolves) + the operation's schema.
         val root = mapper.createObjectNode()
-        root.set<JsonNode>("components", spec.path("components"))
-        root.set<JsonNode>("allOf", mapper.createArrayNode().add(schema))
+        root.set("components", spec.path("components"))
+        root.set("allOf", mapper.createArrayNode().add(schema))
         val config = SchemaValidatorsConfig.builder().formatAssertionsEnabled(true).build()
         val compiled = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
             .getSchema(mapper.writeValueAsString(root), InputFormat.JSON, config)
@@ -62,12 +62,12 @@ class OpenApiWireValidator private constructor(specYaml: String) {
     private fun nullableToType(node: JsonNode): JsonNode {
         when (node) {
             is ObjectNode -> {
-                node.fieldNames().asSequence().toList().forEach { f ->
-                    node.set<JsonNode>(f, nullableToType(node.get(f)))
+                node.properties().map { it.key }.forEach { f ->
+                    node.set(f, nullableToType(node.get(f)))
                 }
                 if (node.path("nullable").asBoolean(false) && node.get("type")?.isTextual == true) {
                     val types: ArrayNode = mapper.createArrayNode().add(node.get("type").asText()).add("null")
-                    node.set<JsonNode>("type", types)
+                    node.set("type", types)
                 }
             }
             is ArrayNode -> for (i in 0 until node.size()) node.set(i, nullableToType(node.get(i)))

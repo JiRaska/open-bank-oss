@@ -828,3 +828,14 @@ The branch workflow is a new Temporal type: dispatch is asynchronous and recover
 ADR-0380 B2 accounting-capability admission uses the same `BranchPaymentCurrency` contract as Ledger. Valid but unbacked ISO denominations (for example PLN/HUF/CHF) refuse before persistence and before the non-expiring branch reservation. Ledger validates the capability before its receipt transaction and maps the closed capability exhaustively, so extending admission without implementing the posting mapping fails compilation. Real HTTP tests assert refusal, no durable transaction and no hold/Ledger request.
 
 A confirmed `422 INSUFFICIENT_FUNDS` from Balance terminates branch payment cover and durably records the failed transaction. Temporary errors and uncertain outcomes keep retrying the same operation. This prevents a refused payment from settling when money arrives later.
+
+## 2026-12-12 — Quarkus 4 and Jackson 3 platform port
+
+Measured 2026-12-12 on the migration branch, merged with `main`.
+
+- **Contract replay.** 9 pact classes, 35 interactions, 0 failed, 1 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI.** `oasdiff` of the generated `/q/openapi` against `main` shows no endpoint or schema change. The only difference is that Quarkus 4 no longer lists local `servers` entries in the generated document.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

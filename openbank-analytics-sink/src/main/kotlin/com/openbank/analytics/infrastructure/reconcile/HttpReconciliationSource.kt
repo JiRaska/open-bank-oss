@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.reconcile
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.ReconciliationSource
 import com.openbank.libs.analytics.AggregateKey
 import com.openbank.libs.analytics.ServiceReconciliationSummary
@@ -19,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

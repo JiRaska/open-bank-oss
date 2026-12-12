@@ -4,8 +4,6 @@
 
 package com.openbank.swift.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.swift.application.usecase.InstitutionTransferRefusedException
 import com.openbank.swift.application.usecase.InstitutionTransferService
@@ -16,6 +14,8 @@ import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
@@ -63,7 +63,7 @@ class TreasuryPaymentReleasedConsumer(
     suspend fun handle(payload: String) {
         val node = try {
             objectMapper.readTree(payload)?.takeIf { it.isObject }
-        } catch (_: com.fasterxml.jackson.core.JacksonException) {
+        } catch (_: tools.jackson.core.JacksonException) {
             null
         } ?: run {
             log.error("Unparseable treasury.payment.released.v1; dead-lettering")
@@ -139,7 +139,8 @@ class TreasuryPaymentReleasedConsumer(
 
         private fun JsonNode.textList(field: String): List<String>? {
             val arr = path(field).takeIf { it.isArray } ?: return null
-            return arr.map { it.takeIf(JsonNode::isTextual)?.textValue() ?: return null }
+            val values = arr.asSequence().map { it.takeIf(JsonNode::isTextual)?.textValue() }.toList()
+            return if (null in values) null else values.filterNotNull()
         }
     }
 }

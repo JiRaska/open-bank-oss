@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.audit.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.test.common.QuarkusTestResource
@@ -14,6 +13,7 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 
 /** Exercise CDI and the real HTTP interceptor; the remote policy decision is a local fixture. */

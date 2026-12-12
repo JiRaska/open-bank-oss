@@ -2,12 +2,12 @@
 
 package com.openbank.transaction.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.booking.BookingOperatingMode
 import com.openbank.transaction.infrastructure.persistence.repository.singleBookingContext
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 class AccountBookingContextTest {

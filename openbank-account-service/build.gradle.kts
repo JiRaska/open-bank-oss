@@ -26,8 +26,8 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
+    implementation(libs.jackson3.module.kotlin)
 
     implementation(libs.quarkus.smallrye.fault.tolerance)
     implementation(libs.quarkus.scheduler)
@@ -41,7 +41,7 @@ dependencies {
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)
-    testImplementation("io.quarkus:quarkus-junit5-mockito")
+    testImplementation("io.quarkus:quarkus-junit-mockito")
     testImplementation(libs.mockk)
     // Provider-side message Pact verification for the AccountCreated event (ADR-0063 P1).
     testImplementation(libs.pact.provider)

@@ -4,7 +4,6 @@
 
 package com.openbank.domestic.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.domestic.application.workflow.DomesticPaymentActivities
 import com.openbank.domestic.application.workflow.DomesticPaymentWorkflow
 import com.openbank.domestic.application.workflow.DomesticPaymentWorkflowImpl
@@ -51,6 +50,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID

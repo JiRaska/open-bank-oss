@@ -12,12 +12,12 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.billing.infrastructure.client.ProductCatalogRestClient
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -55,7 +55,7 @@ import jakarta.ws.rs.Path as JaxrsPath
 @PactTestFor(providerName = "openbank-product-catalog", pactVersion = PactSpecVersion.V3)
 class ProductCatalogRevisionPactConsumerTest {
 
-    private val mapper: ObjectMapper = ObjectMapper().registerKotlinModule()
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     @Pact(consumer = "openbank-billing-service", provider = "openbank-product-catalog")
     fun publishedRevisionLookupPact(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -184,7 +184,7 @@ class ProductCatalogRevisionPactConsumerTest {
         assertThat(revision.content.attributes["productType"]).isEqualTo("CURRENT")
         // The bridge keys the embedded fee by the same code the price component carries.
         val embedded = mapper.readTree(revision.content.attributes["legacyDocument"] as String)["fees"]
-        assertThat(embedded.map { it["id"].asText() }).containsExactly("f1")
+        assertThat(embedded.asSequence().map { it["id"].asText() }.toList()).containsExactly("f1")
     }
 
     @Test

@@ -12,9 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.tax.infrastructure.returns.crsfatca.AccountReportingClient
 import com.openbank.tax.infrastructure.returns.crsfatca.AccountSummaryDto
@@ -24,6 +21,9 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 
 /**
  * Consumer contract: tax-reporting-service -> account-service
@@ -43,8 +43,10 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = TaxReportingAccountPactConsumerTest.PROVIDER, pactVersion = PactSpecVersion.V3)
 class TaxReportingAccountPactConsumerTest {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
-        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    private val mapper = jacksonMapperBuilder().configure(
+        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+        false,
+    ).build()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun activeAccountsPact(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -73,6 +75,7 @@ class TaxReportingAccountPactConsumerTest {
                     // accrual pact on this same state.
                 }
                 o.`object`("pagination") { p ->
+                    p.numberType("limit", PAGE_LIMIT)
                     p.booleanType("hasNextPage", false)
                 }
             }.build(),
@@ -110,6 +113,7 @@ class TaxReportingAccountPactConsumerTest {
                     a.stringType("accountType", "CURRENT")
                 }
                 o.`object`("pagination") { p ->
+                    p.numberType("limit", PAGE_LIMIT)
                     p.booleanType("hasNextPage", false)
                 }
             }.build(),

@@ -4,10 +4,6 @@
 
 package com.openbank.productcatalog
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.databind.exc.InvalidDefinitionException
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -21,6 +17,11 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationFeature
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.databind.exc.InvalidDefinitionException
 import java.time.Duration
 
 /**
@@ -44,7 +45,7 @@ class CatalogClassificationPackResourceTest {
     @Test
     fun `the default mapper rejects empty beans and serializes durations numerically`() {
         assertThat(mapper.isEnabled(SerializationFeature.FAIL_ON_EMPTY_BEANS)).isTrue()
-        assertThat(mapper.isEnabled(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)).isTrue()
+        assertThat(mapper.isEnabled(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS)).isTrue()
         assertThatThrownBy { mapper.writeValueAsString(Any()) }
             .isInstanceOf(InvalidDefinitionException::class.java)
         assertThat(mapper.writeValueAsString(Duration.ofSeconds(90))).isEqualTo("90.000000000")
@@ -131,9 +132,9 @@ class CatalogClassificationPackResourceTest {
         val seed = seedAttributes()
         validate(PENSION, 2, seed.toString(), true)
         validate(PENSION, 3, seed.toString(), false)
-        val v3 = (seed.deepCopy<JsonNode>() as com.fasterxml.jackson.databind.node.ObjectNode).apply {
+        val v3 = (seed.deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             put("accountingClass", "PENSION_SAVINGS_DPS")
-            set<JsonNode>("regulatoryClass", mapper.readTree(PENSION_REGULATORY))
+            set("regulatoryClass", mapper.readTree(PENSION_REGULATORY))
         }
         validate(PENSION, 3, v3.toString(), true)
         v3.put("accountingClass", "PENSION_SAVINGS_DIP")
@@ -145,7 +146,7 @@ class CatalogClassificationPackResourceTest {
     private fun seedAttributes(): JsonNode =
         requireNotNull(javaClass.getResourceAsStream("/catalog-seeds/retirement/cz-illustrative-offerings.json"))
             .use(mapper::readTree)["offerings"][0]["attributes"].let {
-            (it.deepCopy<JsonNode>() as com.fasterxml.jackson.databind.node.ObjectNode).apply {
+            (it.deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
                 putArray("instrumentClasses").add("PENSION_FUNDS")
             }
         }
@@ -173,8 +174,8 @@ class CatalogClassificationPackResourceTest {
         val seen = ids.flatMap { id ->
             val schema = requireNotNull(javaClass.getResourceAsStream("/catalog-packs/$id.schema.json"))
                 .use(mapper::readTree)
-            assertThat(schema["required"].map { it.asText() }).contains("accountingClass", "regulatoryClass")
-            schema["properties"]["accountingClass"]["enum"].map { it.asText() }
+            assertThat(schema["required"].values().map { it.asText() }).contains("accountingClass", "regulatoryClass")
+            schema["properties"]["accountingClass"]["enum"].values().map { it.asText() }
         }
         assertThat(seen).isSubsetOf(VOCABULARY).doesNotHaveDuplicates()
     }

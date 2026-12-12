@@ -4,9 +4,9 @@
 
 package com.openbank.balance.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.domain.model.BalanceEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Maps a domain [BalanceEvent] onto the transactional-outbox row (#8510).

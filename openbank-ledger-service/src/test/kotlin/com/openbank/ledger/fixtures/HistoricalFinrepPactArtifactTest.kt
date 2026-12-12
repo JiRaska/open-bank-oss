@@ -3,12 +3,12 @@
 
 package com.openbank.ledger.fixtures
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpServer
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.file.Files
@@ -91,7 +91,7 @@ class HistoricalFinrepPactArtifactTest {
     @Test
     fun `wrong service pair in content is refused even with a matching digest`() {
         val tree = mapper.readTree(pactBytes())
-        (tree.path("consumer") as com.fasterxml.jackson.databind.node.ObjectNode).put("name", "another-consumer")
+        (tree.path("consumer") as tools.jackson.databind.node.ObjectNode).put("name", "another-consumer")
         val bytes = mapper.writeValueAsBytes(tree)
         val (file, metadata) = write(bytes, manifest(bytes))
         assertThatThrownBy { HistoricalFinrepPactArtifact.validate(file, metadata, origin, expectation(bytes)) }
@@ -174,7 +174,7 @@ class HistoricalFinrepPactArtifactTest {
         val (file, metadata) = write(bytes, manifest(bytes))
         Files.writeString(metadata, "{\"consumer\":\"openbank-finrep-service\",\"consumer\":\"other\"}")
         assertThatThrownBy { HistoricalFinrepPactArtifact.validate(file, metadata, origin, expectation(bytes)) }
-            .isInstanceOf(com.fasterxml.jackson.core.JsonParseException::class.java)
+            .isInstanceOf(tools.jackson.core.exc.StreamReadException::class.java)
         val duplicate = "{\"consumer\":{},\"consumer\":{}}".toByteArray()
         write(duplicate, manifest(bytes).apply { put("contentSha256", HistoricalFinrepPactArtifact.sha256(duplicate)) })
         assertThatThrownBy {
@@ -186,7 +186,7 @@ class HistoricalFinrepPactArtifactTest {
                     contentSha256 = HistoricalFinrepPactArtifact.sha256(duplicate),
                 ),
             )
-        }.isInstanceOf(com.fasterxml.jackson.core.JsonParseException::class.java)
+        }.isInstanceOf(tools.jackson.core.exc.StreamReadException::class.java)
     }
 
     @Test

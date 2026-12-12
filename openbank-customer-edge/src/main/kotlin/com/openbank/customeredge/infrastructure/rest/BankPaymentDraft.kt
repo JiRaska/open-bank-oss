@@ -4,8 +4,8 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.math.BigDecimal
 
 /** Immutable rail input. Preparing this value neither opens a challenge nor sends a payment. */

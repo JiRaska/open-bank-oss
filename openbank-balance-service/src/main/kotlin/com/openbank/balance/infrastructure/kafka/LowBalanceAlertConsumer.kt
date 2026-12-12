@@ -4,10 +4,10 @@
 
 package com.openbank.balance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.application.usecase.LowBalanceAlertService
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /** A balance fact wakes an evaluation against the current locked pocket, not the event amount. */

@@ -4,8 +4,6 @@
 
 package com.openbank.fraud.infrastructure.streams
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.libs.testing.containers.DockerRequirement
 import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
@@ -27,6 +25,8 @@ import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.redpanda.RedpandaContainer
 import org.testcontainers.utility.DockerImageName
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock

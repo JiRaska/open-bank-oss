@@ -4,9 +4,6 @@
 
 package com.openbank.risk.integration
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.out.TreasuryDealBook
 import com.openbank.risk.application.port.out.TreasuryDealEvent
@@ -23,6 +20,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -39,7 +38,9 @@ class RiskLiquidityForecastApiIT {
     @Inject
     lateinit var ledger: FakeLedgerPort
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     @Inject
     lateinit var treasury: TreasuryDealBook
@@ -110,7 +111,7 @@ class RiskLiquidityForecastApiIT {
         // eu-2015-61-crr2 is the configured default (#11005, ADR-0313 phase 1 EU parameter sets);
         // its L1 haircut is 0% same as BCBS's, so the HQLA stock value below is unaffected.
         assertThat(body["parameterSetId"].asText()).isEqualTo("eu-2015-61-crr2")
-        assertThat(body["assumptions"].map { it["key"].asText() }).contains("new-business-not-modelled")
+        assertThat(body["assumptions"].values().map { it["key"].asText() }).contains("new-business-not-modelled")
 
         val czk = body["currencies"].single()
         val lcrStock = get("/api/v1/risk/snapshots/$runId/liquidity")["total"]["lcr"]["hqla"]["stock"].decimalValue()
@@ -135,7 +136,11 @@ class RiskLiquidityForecastApiIT {
         ladder.forEach {
             assertThat(it["minCumulative"].decimalValue()).isLessThanOrEqualTo(it["cumulative"].decimalValue())
         }
-        assertThat(body["assumptions"].map { it["key"].asText() }).contains("hqla-instruments-in-opening-stock")
+        assertThat(
+            body["assumptions"].values().map {
+                it["key"].asText()
+            },
+        ).contains("hqla-instruments-in-opening-stock")
         assertThat(czk["survivalHorizonDays"].isNull).isTrue()
         assertThat(czk["survivalDate"].isNull).isTrue()
     }

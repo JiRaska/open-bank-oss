@@ -4,10 +4,10 @@
 
 package com.openbank.analytics.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.PiiMask
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 

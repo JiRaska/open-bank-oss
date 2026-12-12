@@ -4,8 +4,6 @@
 
 package com.openbank.pensionfund.infrastructure.persistence
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.pensionfund.application.port.ClassificationReceipt
 import com.openbank.pensionfund.application.port.PensionFundStore
 import com.openbank.pensionfund.application.port.StoreChanges
@@ -37,6 +35,8 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.LockModeType
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.time.LocalDate
@@ -57,7 +57,7 @@ class PanachePensionFundStore(
     private val receipts: ClassificationReceiptRepository,
 ) : PensionFundStore {
 
-    private val json = jacksonObjectMapper().findAndRegisterModules()
+    private val json = jacksonObjectMapper()
 
     /**
      * One transaction, written in dependency order with a flush after each NAV: a correction's

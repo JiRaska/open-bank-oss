@@ -4,11 +4,11 @@
 
 package com.openbank.standingorder.infrastructure.rest.dto
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 
 /**
  * #8351 burn-down: the creation POST's idempotency handle is enforced by the DTO itself —
@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test
  */
 class CreateStandingOrderRequestIdempotencyTest {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     private val validBody = """
         {

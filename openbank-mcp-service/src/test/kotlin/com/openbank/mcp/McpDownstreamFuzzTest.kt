@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.mcp.FuzzPayloads.Payload
 import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.infrastructure.read.AccountServiceClient
@@ -21,6 +20,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.concurrent.atomic.AtomicInteger
 
 /**

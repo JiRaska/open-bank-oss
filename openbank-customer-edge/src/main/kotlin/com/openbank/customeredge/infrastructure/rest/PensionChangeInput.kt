@@ -4,10 +4,10 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.decimalString
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.int
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -110,7 +110,7 @@ internal object PensionChangeInput {
         require(list.isArray && list.size() in 1..MAX_BENEFICIARIES) {
             "beneficiaries must list 1 to $MAX_BENEFICIARIES people"
         }
-        val beneficiaries = list.map { b ->
+        val beneficiaries = list.asSequence().map { b ->
             require(b.isObject) { "each beneficiary must be an object" }
             val name = requireNotNull(b.text("name")?.trim()?.takeIf { it.length in 1..MAX_NAME }) {
                 "beneficiary name is required and at most $MAX_NAME characters"
@@ -124,7 +124,7 @@ internal object PensionChangeInput {
                 "partyId" to b.text("partyId")?.let { uuid(it, "beneficiary partyId") },
                 "sharePercent" to share,
             )
-        }
+        }.toList()
         require(beneficiaries.sumOf { it["sharePercent"] as BigDecimal }.compareTo(HUNDRED) == 0) {
             "shares must total exactly 100"
         }
@@ -133,11 +133,11 @@ internal object PensionChangeInput {
 
     fun annuityOffers(node: JsonNode?): Result<Map<String, Any?>> = runCatching {
         requireNotNull(node) { "body must be a JSON object" }
-        val types = node.path("annuityTypes").takeIf { !it.isMissingNode && !it.isNull }?.map { t ->
+        val types = node.path("annuityTypes").takeIf { !it.isMissingNode && !it.isNull }?.asSequence()?.map { t ->
             requireNotNull(t.takeIf { it.isTextual }?.textValue()?.takeIf { it in ANNUITY_TYPES }) {
                 "annuityTypes must be drawn from ${ANNUITY_TYPES.joinToString()}"
             }
-        }
+        }?.toList()
         val survivor = node.decimalString("survivorShare")?.let(::BigDecimal)
         require(survivor == null || (survivor >= BigDecimal.ZERO && survivor <= BigDecimal.ONE)) {
             "survivorShare must be between 0 and 1"
@@ -172,11 +172,11 @@ internal object PensionChangeInput {
         val list = node.path(field)
         if (list.isMissingNode || list.isNull) return emptyList()
         require(list.isArray) { "$field must be a list" }
-        return list.map { w ->
+        return list.asSequence().map { w ->
             requireNotNull(w.takeIf { it.isTextual }?.textValue()?.takeIf { it in WARNINGS }) {
                 "$field must be drawn from ${WARNINGS.joinToString()}"
             }
-        }.distinct()
+        }.distinct().toList()
     }
 
     private fun code(node: JsonNode, field: String): String =

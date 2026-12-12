@@ -115,8 +115,7 @@ dependencies {
     testImplementation("io.smallrye.reactive:mutiny")
     // A real JAX-RS client implementation, so the facade tests run against real sockets and real Responses.
     testImplementation("io.quarkus.resteasy.reactive:resteasy-reactive-client")
-    testImplementation(libs.jackson.module.kotlin)
-    testImplementation(libs.jackson.datatype.jsr310)
+    testImplementation(libs.jackson3.module.kotlin)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj)

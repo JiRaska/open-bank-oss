@@ -14,10 +14,6 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.V4Interaction
 import au.com.dius.pact.core.model.V4Pact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.kyb.application.usecase.MonitoringFindingOutcome
 import com.openbank.kyb.application.usecase.MonitoringFindingService
 import com.openbank.kyb.application.usecase.MonitoringSettings
@@ -42,6 +38,10 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Duration
 import java.util.UUID
 
@@ -76,6 +76,8 @@ class KybSanctionsMonitoringPactConsumerTest {
     private val findings = mockk<MonitoringFindingService>()
     private val registry = SimpleMeterRegistry()
     private val mapper: ObjectMapper = jacksonObjectMapper()
+    private val consumerMapper: tools.jackson.databind.ObjectMapper =
+        tools.jackson.module.kotlin.jacksonObjectMapper()
     private lateinit var consumer: MonitoredSubjectMatchedConsumer
 
     @BeforeEach
@@ -85,7 +87,7 @@ class KybSanctionsMonitoringPactConsumerTest {
             it.findings = findings
             it.settings = settings
             it.metrics = MicrometerKybMonitoringMetrics(registry, settings).apply { register() }
-            it.objectMapper = mapper
+            it.objectMapper = consumerMapper
         }
         coEvery { findings.handle(any(), any()) } returns MonitoringFindingOutcome.REVIEW_OPENED
     }

@@ -4,7 +4,6 @@
 
 package com.openbank.aml.it
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -18,6 +17,7 @@ import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -182,7 +182,7 @@ class SuspiciousTransactionReportIT : MonitoringDecisionITSupport() {
         assertThat(events.map { it["state"].asText() }).containsExactly("DRAFT", "APPROVED", "FILED")
         assertThat(events).allSatisfy { event ->
             assertThat(
-                event.fieldNames().asSequence().toSet(),
+                event.propertyNames().asSequence().toSet(),
             ).containsExactlyInAnyOrder("reportId", "state", "occurredAt")
             assertThat(event["reportId"].asText()).isEqualTo(reportId())
         }

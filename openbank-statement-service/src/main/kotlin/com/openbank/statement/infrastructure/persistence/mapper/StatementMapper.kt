@@ -3,16 +3,15 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.statement.infrastructure.persistence.mapper
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.KotlinModule
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.statement.domain.model.StatementPeriod
 import com.openbank.statement.domain.model.StatementSnapshot
 import com.openbank.statement.infrastructure.persistence.entity.StatementPeriodEntity
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.KotlinModule
+import tools.jackson.module.kotlin.readValue
 
 @ApplicationScoped
 class StatementMapper {
@@ -24,12 +23,12 @@ class StatementMapper {
      * strings (never epoch numbers) and `BigDecimal` keeps its scale, so `100.00` round-trips as
      * `100.00` and not `100.0` — a re-render prints the amount the statement was issued with.
      */
-    private val json: ObjectMapper = ObjectMapper()
-        .registerModule(KotlinModule.Builder().build())
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val json: ObjectMapper = tools.jackson.databind.json.JsonMapper.builder()
+        .addModule(KotlinModule.Builder().build())
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
         .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .build()
 
     fun toEntity(period: StatementPeriod): StatementPeriodEntity = StatementPeriodEntity().apply {
         id = period.id

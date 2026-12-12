@@ -4,9 +4,6 @@
 
 package com.openbank.risk.integration
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.application.port.out.TreasuryDealBook
 import com.openbank.risk.application.port.out.TreasuryDealEvent
@@ -25,6 +22,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -44,7 +43,9 @@ class RiskLiquidityApiIT {
     @Inject
     lateinit var lending: FakeLendingPort
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     @Inject
     lateinit var treasury: TreasuryDealBook
@@ -155,21 +156,21 @@ class RiskLiquidityApiIT {
         val lcr = total["lcr"]
         assertThat(lcr["hqla"]["stock"].decimalValue()).isEqualByComparingTo("0")
         assertThat(lcr["totalOutflows"].decimalValue()).isEqualByComparingTo("150.00")
-        assertThat(lcr["inflows"].map { it["factorKey"].asText() })
+        assertThat(lcr["inflows"].values().map { it["factorKey"].asText() })
             .contains("lcr-operational-deposit-inflow", "lcr-retail-loan-inflow")
         assertThat(lcr["cappedInflows"].decimalValue()).isLessThanOrEqualTo(lcr["inflowCap"].decimalValue())
         assertThat(lcr["ratio"].decimalValue()).isEqualByComparingTo("0")
 
         val nsfr = total["nsfr"]
-        assertThat(nsfr["asf"].map { it["factorKey"].asText() })
+        assertThat(nsfr["asf"].values().map { it["factorKey"].asText() })
             .contains("nsfr-asf-capital", "nsfr-asf-retail-less-stable", "nsfr-asf-other")
         assertThat(nsfr["ratio"].isNull).isFalse()
 
         // 1000 "Cash and Cash Equivalents" is NOT mapped: listed, never counted.
-        assertThat(body["unclassified"].map { it["glAccountCode"].asText() }).containsExactly("1000")
+        assertThat(body["unclassified"].values().map { it["glAccountCode"].asText() }).containsExactly("1000")
         assertThat(lcr["hqla"]["lines"].isEmpty).isTrue()
         // No ČNB lombard balance: no pledged-collateral note.
-        assertThat(body["notes"].map { it.asText() }).noneMatch { it.contains("lombard") }
+        assertThat(body["notes"].values().map { it.asText() }).noneMatch { it.contains("lombard") }
 
         val a = body["assumptions"]
         assertThat(a["parameterSetId"].asText()).isEqualTo("eu-2015-61-crr2")
@@ -198,14 +199,18 @@ class RiskLiquidityApiIT {
         )
         val body = liquidity(snapshot("2026-09-30", "TIED_OUT"))
 
-        assertThat(body["unclassified"].map { it["glAccountCode"].asText() }).doesNotContain("2320")
+        assertThat(body["unclassified"].values().map { it["glAccountCode"].asText() }).doesNotContain("2320")
         val lcr = body["total"]["lcr"]
         val out = lcr["outflows"].single { it["glAccountCode"].asText() == "2320" }
         assertThat(out["factorKey"].asText()).isEqualTo("lcr-central-bank-secured-outflow")
         assertThat(out["weighted"].decimalValue()).isEqualByComparingTo("0")
         val asf = body["total"]["nsfr"]["asf"].single { it["glAccountCode"].asText() == "2320" }
         assertThat(asf["factorKey"].asText()).isEqualTo("nsfr-asf-central-bank-under-6m")
-        assertThat(body["notes"].map { it.asText() }).anyMatch { it.contains("lombard") && it.contains("HQLA") }
+        assertThat(
+            body["notes"].values().map {
+                it.asText()
+            },
+        ).anyMatch { it.contains("lombard") && it.contains("HQLA") }
     }
 
     @Inject
@@ -283,7 +288,7 @@ class RiskLiquidityApiIT {
         assertThat(body["total"].isNull).isTrue()
         assertThat(body["totalNotStated"].asText()).contains("EUR").contains("2026-08-06")
         assertThat(body["fxRates"].isEmpty).isTrue()
-        assertThat(body["currencies"].map { it["currency"].asText() }).containsExactly("CZK", "EUR")
+        assertThat(body["currencies"].values().map { it["currency"].asText() }).containsExactly("CZK", "EUR")
     }
 
     @Test

@@ -2,10 +2,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.CiGateProfilePort
 import com.openbank.devops.domain.model.CiGateObservation
 import com.openbank.devops.domain.model.CiGateProfileEvidence
@@ -15,6 +11,10 @@ import com.openbank.devops.infrastructure.config.DevOpsConfig
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -34,9 +34,9 @@ class CiGateProfileAdapter(
     private val config: DevOpsConfig,
     private val clock: Clock,
 ) : CiGateProfilePort {
-    private val json = mapper.copy()
-        .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-        .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+    private val json = mapper.reader()
+        .with(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun collect(): CiGateProfileEvidence {
@@ -140,7 +140,7 @@ class CiGateProfileAdapter(
             ARTIFACT.matchEntire(text(it, "name"))?.groupValues?.get(2) == attempt.toString()
         }
         ensure(candidates.isNotEmpty(), "NO_ATTEMPT_ARTIFACT")
-        ensure(rows.map { positive(it, "id") }.distinct().size == rows.size(), "DUPLICATE_ARTIFACT")
+        ensure(rows.values().map { positive(it, "id") }.distinct().size == rows.size(), "DUPLICATE_ARTIFACT")
         ensure(candidates.map { text(it, "name") }.distinct().size == candidates.size, "DUPLICATE_ARTIFACT")
         return candidates.minBy { text(it, "name") }
     }
@@ -196,7 +196,7 @@ class CiGateProfileAdapter(
         val bytes = archiveJson(archive, "gate-results-$slug.json")
         val rows = json.readTree(bytes)
         ensure(rows != null && rows.isArray && rows.size() in 1..MAX_GATES, "GATE_RECORDS_INVALID")
-        val result = rows.map(::gate)
+        val result = rows.values().map(::gate)
         ensure(result.map { it.id }.distinct().size == result.size, "DUPLICATE_GATE")
         return result
     }

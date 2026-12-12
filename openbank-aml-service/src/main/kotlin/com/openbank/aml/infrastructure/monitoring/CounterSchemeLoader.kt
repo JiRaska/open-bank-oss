@@ -4,8 +4,6 @@
 
 package com.openbank.aml.infrastructure.monitoring
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.domain.monitoring.AmountBand
 import com.openbank.aml.domain.monitoring.CounterScheme
 import com.openbank.libs.audit.AuditChain
@@ -15,6 +13,8 @@ import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 
 /**
@@ -77,7 +77,7 @@ class CounterSchemeLoader(
                 revision = root["revision"].intValue(),
                 contentHash = AuditChain.sha256Hex(json),
                 bucketSeconds = root["bucketSeconds"].longValue(),
-                bands = bands.map { band ->
+                bands = bands.values().map { band ->
                     exactFields(band, BAND_FIELDS)
                     AmountBand(
                         code = text(band["code"]),
@@ -91,7 +91,7 @@ class CounterSchemeLoader(
 
         private fun exactFields(node: JsonNode?, expected: Set<String>) {
             require(node != null && node.isObject) { "expected an object" }
-            require(node.fieldNames().asSequence().toSet() == expected) { "unknown or missing scheme fields" }
+            require(node.propertyNames().asSequence().toSet() == expected) { "unknown or missing scheme fields" }
         }
 
         private fun text(node: JsonNode): String {

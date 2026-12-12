@@ -12,13 +12,13 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.read.BalanceServiceClient
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Consumer-driven contract for `GET /api/v1/balances/{accountId}` — the balance read behind the MCP
@@ -27,7 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith
  * `BalancePactProviderVerificationTest` in openbank-balance-service.
  *
  * What this pact is FOR, and it is not the response shape: mcp's client returns a raw
- * [com.fasterxml.jackson.databind.JsonNode] which
+ * [tools.jackson.databind.JsonNode] which
  * [com.openbank.mcp.infrastructure.read.RealAccountReadPort] passes straight through to the tool
  * caller, so no field of the body is load-bearing on this side. The **route** is. A wrong path is
  * invisible to every unit test (the port is mocked) and invisible to a consumer pact on its own

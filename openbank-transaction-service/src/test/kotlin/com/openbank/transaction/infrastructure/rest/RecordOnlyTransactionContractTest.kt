@@ -4,7 +4,6 @@
 
 package com.openbank.transaction.infrastructure.rest
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.api.error.DomainExceptionMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.transaction.application.port.`in`.RecordOnlyResult
@@ -30,6 +29,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * ADR-0392 contract: the endpoint's access gates, the published OpenAPI shape, the status each

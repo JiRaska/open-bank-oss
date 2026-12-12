@@ -112,7 +112,8 @@ mp:
     log:
       level: DEBUG
       console:
-        json: false
+        json:
+          enabled: false
     oidc:
       tls:
         verification: none

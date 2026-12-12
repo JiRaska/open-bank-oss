@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.audit.application
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.audit.domain.model.AttributionSource
 import com.openbank.audit.domain.model.AuditEntry
 import com.openbank.audit.domain.model.OccurredAtSource
@@ -12,6 +10,8 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -32,7 +32,7 @@ class ContextAuditCommitmentConsumer(
     internal suspend fun persist(payload: String) {
         require(payload.toByteArray().size <= MAX_PAYLOAD_BYTES) { "Context audit commitment is oversized" }
         val node = mapper.readTree(payload)
-        require(node.isObject && node.fieldNames().asSequence().toSet() == FIELDS) {
+        require(node.isObject && node.properties().map { it.key }.asSequence().toSet() == FIELDS) {
             "Context audit commitment has unexpected fields"
         }
         require(node.required("schemaVersion").isIntegralNumber && node.path("schemaVersion").intValue() == 1)

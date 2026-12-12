@@ -4,8 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.customer
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.web.SyntheticTaintExternalBoundary
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -18,6 +16,8 @@ import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.Base64
 import java.util.Optional
 import kotlin.coroutines.cancellation.CancellationException
@@ -119,7 +119,7 @@ class KeycloakCustomerTokenExchange @Inject constructor(
         val claims = claimsOf(token)
         refuseUnless(claims.path("sub").asText(null) == subject, "exchanged token is not the customer's")
         val aud = claims.path("aud")
-        val audiences = if (aud.isArray) aud.map { it.asText() } else listOf(aud.asText(""))
+        val audiences = if (aud.isArray) aud.values().map { it.asText() } else listOf(aud.asText(""))
         refuseUnless(audience.clientId in audiences, "exchanged token is not for ${audience.clientId}")
         // Issued to mcp-service's own exchange client, and carrying no scope beyond the one read scope
         // asked for: a realm that added a default or optional scope would otherwise widen the token.

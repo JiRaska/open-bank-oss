@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.ratelimit.RateLimiter
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.decimalString
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.instant
@@ -23,6 +22,7 @@ import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.JsonNode
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -150,7 +150,7 @@ class CustomerReferralResource(
         if (response.status != Response.Status.OK.statusCode) return EdgeJson.upstreamFailure(response, SERVICE)
         val invites = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return badUpstream()
         val now = Instant.now(clock)
-        return EdgeJson.ok(invites.map { projectInvite(it, now) })
+        return EdgeJson.ok(invites.asSequence().map { projectInvite(it, now) }.toList())
     }
 
     /**

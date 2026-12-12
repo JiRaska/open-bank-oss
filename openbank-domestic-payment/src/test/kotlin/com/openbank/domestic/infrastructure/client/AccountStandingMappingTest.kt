@@ -4,12 +4,13 @@
 
 package com.openbank.domestic.infrastructure.client
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.libs.fincrime.admission.UnavailableCause
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.KotlinModule
 import java.util.UUID
 
 /**
@@ -18,7 +19,10 @@ import java.util.UUID
  * answer, and everything short of it is "could not find out".
  */
 class AccountStandingMappingTest {
-    private val mapper = jacksonObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    private val mapper = JsonMapper.builder()
+        .addModule(KotlinModule.Builder().build())
+        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .build()
 
     private fun lookup(json: String) = mapper.readValue(json, AccountDto::class.java).toStandingLookup()
 

@@ -3,7 +3,6 @@
 
 package com.openbank.referral.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.referral.application.port.out.ReferralAuditRepository
@@ -26,6 +25,7 @@ import com.openbank.referral.domain.ReferrerRewardView
 import com.openbank.referral.domain.RewardStatus
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest

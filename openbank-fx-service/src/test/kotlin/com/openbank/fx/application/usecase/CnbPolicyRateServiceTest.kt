@@ -4,10 +4,6 @@
 
 package com.openbank.fx.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.fx.application.port.out.CnbPolicyRateDocument
 import com.openbank.fx.application.port.out.CnbPolicyRateFeed
 import com.openbank.fx.application.port.out.CnbPolicyRateProvenance
@@ -27,6 +23,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.Clock
@@ -40,8 +38,7 @@ class CnbPolicyRateServiceTest {
     private val now = Instant.parse("2026-10-04T12:45:00Z")
     private val feed: CnbPolicyRateFeed = mockk()
     private val repo: CnbPolicyRateRepository = mockk()
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val mapper = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
     private val service = CnbPolicyRateService(feed, repo, Clock.fixed(now, ZoneOffset.UTC), mapper)
 
     private val url = "https://www.cnb.cz/cs/casto-kladene-dotazy/.galleries/vyvoj_repo_historie.txt"

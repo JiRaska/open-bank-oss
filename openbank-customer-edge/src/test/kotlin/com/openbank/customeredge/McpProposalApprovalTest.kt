@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpProposal
@@ -19,6 +18,7 @@ import io.mockk.verifyOrder
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -172,7 +172,7 @@ class McpProposalApprovalTest {
         assertThat(origin.get("mandateId").asText()).isEqualTo(mandate.toString())
         assertThat(origin.get("mandateRevision").asLong()).isEqualTo(2)
         // Identifiers only: the origin repeats no payee, amount or reference.
-        assertThat(origin.fieldNames().asSequence().toSet())
+        assertThat(origin.properties().map { it.key }.asSequence().toSet())
             .containsExactlyInAnyOrder("channel", "proposalId", "mcpClientId", "mandateId", "mandateRevision")
     }
 
@@ -291,7 +291,7 @@ class McpProposalApprovalTest {
     fun `an own-account draft consumes destination-linked SCA before submitting a transfer`() {
         val target = UUID.randomUUID()
         val mapper = ObjectMapper()
-        val json = mapper.readTree(proposalJson()) as com.fasterxml.jackson.databind.node.ObjectNode
+        val json = mapper.readTree(proposalJson()) as tools.jackson.databind.node.ObjectNode
         json.put("operationType", CustomerMcpProposal.OWN_ACCOUNT_TRANSFER)
         json.put("destinationAccountId", target.toString())
         json.put("creditorName", "")

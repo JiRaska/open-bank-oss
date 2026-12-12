@@ -82,6 +82,8 @@ com.openbank.sanctions/
 
 **Pravidlo závislostí:** `domain` ← `application` ← `infrastructure`. Doménový kód nikdy nevidí JPA, Kafka ani REST DTO.
 
+REST mapper v Quarkus 4 aplikuje screening-profile mix-iny přes builder API Jackson 3. Ručně vytvořené Jackson 2 mappery v izolovaných kompatibilních cestách zachovávají stejné chování: chybějící volitelná screening pole zůstávají vynechaná, nikoli explicitně null.
+
 ## Screeningový algoritmus
 
 Při zavolání `POST /api/v1/sanctions/screen` spouští `SanctionsService` tento pipeline:

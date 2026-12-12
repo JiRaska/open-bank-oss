@@ -12,7 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.api.TransactionsApi
 import com.openbank.clients.transaction.model.TransactionPage
 import com.openbank.party.application.port.out.GdprAggregationAuthException
@@ -34,6 +33,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 /**
@@ -256,7 +256,7 @@ class PartyTransactionListPactConsumerTest {
                     every { response.status } returns wire.statusCode
                     every { response.hasEntity() } returns (wire.body.asString().isNotBlank())
                     if (wire.statusCode == OK) {
-                        val page = jacksonObjectMapper().findAndRegisterModules()
+                        val page = jacksonObjectMapper()
                             .readValue(wire.body.asString(), TransactionPage::class.java)
                         every { response.readEntity(TransactionPage::class.java) } returns page
                     }

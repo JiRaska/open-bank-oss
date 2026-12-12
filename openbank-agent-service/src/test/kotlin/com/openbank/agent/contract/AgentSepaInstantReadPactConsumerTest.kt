@@ -14,8 +14,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.infrastructure.client.RestDownstreamReadAdapter
 import com.openbank.agent.infrastructure.client.SepaInstantServiceClient
 import io.restassured.RestAssured.given
@@ -24,6 +22,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.JsonNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Consumer-driven contract for the assistant's SCT Inst read tools against sepa-instant

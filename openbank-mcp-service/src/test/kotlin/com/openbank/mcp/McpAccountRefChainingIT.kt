@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.mcp.application.McpAccountRefs
 import com.openbank.mcp.application.port.out.ConsentContext
@@ -20,6 +19,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * #16678 over the REAL HTTP stack and CDI graph: `list_accounts` returns a masked IBAN plus an
@@ -52,14 +52,14 @@ class McpAccountRefChainingIT {
         limiter.enabled = true
     }
 
-    private fun call(tool: String, arguments: String): com.fasterxml.jackson.databind.JsonNode {
+    private fun call(tool: String, arguments: String): tools.jackson.databind.JsonNode {
         val body = given().contentType(ContentType.JSON)
             .body("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"$tool","arguments":$arguments}}""")
             .post("/mcp").then().statusCode(200).extract().body().asString()
         return mapper.readTree(body)
     }
 
-    private fun text(resp: com.fasterxml.jackson.databind.JsonNode) =
+    private fun text(resp: tools.jackson.databind.JsonNode) =
         resp.path("result").path("content")[0].path("text").asText()
 
     @Test
@@ -154,7 +154,7 @@ class McpAccountRefChainingIT {
         )
     }
 
-    private fun assertRefused(resp: com.fasterxml.jackson.databind.JsonNode) {
+    private fun assertRefused(resp: tools.jackson.databind.JsonNode) {
         assertThat(resp.path("error").path("code").asInt()).`as`("%s", resp).isEqualTo(INVALID_PARAMS)
         assertThat(resp.path("error").path("message").asText()).isEqualTo("accountRef is not valid for this caller")
         assertThat(resp.toString()).doesNotContain(TestAccountReadPort.GRANTED_IBAN)

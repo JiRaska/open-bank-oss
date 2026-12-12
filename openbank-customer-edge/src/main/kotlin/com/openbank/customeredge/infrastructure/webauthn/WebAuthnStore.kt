@@ -4,10 +4,10 @@
 
 package com.openbank.customeredge.infrastructure.webauthn
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.logging.Log
 import io.quarkus.redis.datasource.RedisDataSource
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 
 /**
  * A registered WebAuthn credential (ADR-0066 F2). [attestedCredentialDataB64] is the webauthn4j

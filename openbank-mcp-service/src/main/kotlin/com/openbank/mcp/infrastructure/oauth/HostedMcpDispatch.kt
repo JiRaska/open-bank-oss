@@ -2,9 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.mcp.application.McpInputBounds
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools.Companion.GET_PAYMENT_PROPOSAL_STATUS
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools.Companion.PROPOSE_PAYMENT
@@ -15,6 +12,9 @@ import jakarta.ws.rs.core.Response.Status
 import jakarta.ws.rs.core.Response.Status.FORBIDDEN
 import jakarta.ws.rs.core.Response.Status.UNAUTHORIZED
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 
 internal fun interface HostedBankDpopBinding {
     fun thumbprint(vendor: Vendor): String?
@@ -123,7 +123,7 @@ internal class HostedMcpDispatch(
             else -> "OTHER_RPC"
         }
         log.infof("Hosted MCP refused category=%s", category)
-        if (McpInputBounds.containsNul(request) || request.get("params")?.isContainerNode == false) {
+        if (McpInputBounds.containsNul(request) || request.get("params")?.isContainer == false) {
             return Outcome.Refused.INVALID_REQUEST
         }
         val id = request.get("id") ?: return Outcome.NotificationAccepted
@@ -157,7 +157,7 @@ internal class HostedMcpDispatch(
         if (canRequestProposalConsent || canUseProposalTool) {
             allowed.add(proposalDescriptor())
         }
-        result.set<JsonNode>("tools", allowed)
+        result.set("tools", allowed)
         return Outcome.Forwarded(HostedBankMcpUpstream.Reply(reply.status, body))
     }
 
@@ -170,12 +170,12 @@ internal class HostedMcpDispatch(
                 "The tool cannot execute a payment. Reuse the same clientRequestId when retrying.",
         )
         descriptor.putObject("annotations").put("readOnlyHint", false).put("destructiveHint", false)
-        descriptor.set<JsonNode>("inputSchema", mapper.valueToTree(proposeSchema()))
+        descriptor.set("inputSchema", mapper.valueToTree(proposeSchema()))
         val schemes = descriptor.putArray("securitySchemes")
         val oauth = schemes.addObject().put("type", "oauth2")
         val scopes = oauth.putArray("scopes")
         Scope.BALANCE_AND_PROPOSAL.wire.split(" ").forEach(scopes::add)
-        descriptor.putObject("_meta").set<JsonNode>("securitySchemes", schemes.deepCopy())
+        descriptor.putObject("_meta").set("securitySchemes", schemes.deepCopy())
         return descriptor
     }
 }
@@ -208,7 +208,7 @@ private fun bankToolRequest(vendor: Vendor, method: String, request: ObjectNode)
     }
     val arguments = params.path("arguments")
     val routingValue = arguments.get(CHATGPT_LINK_ID) ?: return request
-    val linkId = routingValue.textValue() ?: return null
+    val linkId = routingValue.takeIf { it.isTextual }?.asText() ?: return null
     if (linkId.isBlank() || linkId.length > MAX_CHATGPT_LINK_ID_LENGTH || McpInputBounds.containsNul(routingValue)) {
         return null
     }

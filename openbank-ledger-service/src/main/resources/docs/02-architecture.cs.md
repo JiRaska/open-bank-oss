@@ -55,6 +55,10 @@ graph TB
   fxcli -.-> fxsvc[fx-service]
 ```
 
+## Kompatibilita mapperu fingerprintů požadavků
+
+Adaptéry historie deníku a párování penzijní knihy používají typ mapperu Jackson 3 vyžadovaný sdíleným API `RequestFingerprints`. Všechny CDI-injektované mappery v případech použití ledgeru, persistenci a publikování outboxu používají stejný kontejnerový typ. Vstupy JSON kanonikalizace, datové obsahy událostí a chování fingerprintů se nemění.
+
 ## Hexagonální vrstvy
 
 Struktura adresářů odráží **ports-and-adapters** (ADR-0002):

@@ -4,9 +4,6 @@
 
 package com.openbank.risk.infrastructure.kafka
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.finance.schedule.ScheduleGenerator
 import com.openbank.libs.finance.schedule.StubType
 import com.openbank.libs.messaging.EventRetry
@@ -30,6 +27,9 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.core.type.TypeReference
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.util.UUID
 
@@ -262,7 +262,8 @@ class TreasuryDealConsumer {
             val published = publishedLegs(
                 node,
                 LegDefaults(
-                    calendars = node.get("calendars")?.takeIf { it.isArray && it.size() > 0 }?.map { it.asText() },
+                    calendars = node.get("calendars")?.takeIf { it.isArray && it.size() > 0 }
+                        ?.asSequence()?.map { it.asText() }?.toList(),
                     businessDayConvention = node.text("businessDayConvention"),
                 ),
                 node.text("rollDirection"),

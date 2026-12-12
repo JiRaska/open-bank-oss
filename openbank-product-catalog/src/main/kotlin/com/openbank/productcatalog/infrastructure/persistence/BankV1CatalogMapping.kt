@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.productcatalog.application.CatalogNotFoundException
 import com.openbank.productcatalog.application.CatalogValidationException
@@ -27,6 +26,7 @@ import com.openbank.productcatalog.domain.catalog.TaxTreatment
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import io.vertx.core.json.JsonObject
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest

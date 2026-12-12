@@ -19,14 +19,16 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
+import io.restassured.RestAssured.given
 import io.vertx.core.Vertx
-import io.vertx.core.impl.ContextInternal
+import io.vertx.core.internal.ContextInternal
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 import org.junit.jupiter.api.extension.ExtendWith
@@ -105,6 +107,20 @@ class FxPactProviderVerificationTest {
             }
         }
         future.get(10, TimeUnit.SECONDS)
+    }
+
+    @Test
+    @ExtendWith(NoFxPactContext::class)
+    @TestSecurity
+    fun `rate lookup requires an authenticated identity`() {
+        given().get("/api/v1/fx/rates/EUR/CZK").then().statusCode(401)
+    }
+
+    @Test
+    @ExtendWith(NoFxPactContext::class)
+    @TestSecurity(user = "fx-unauthorized-client", roles = ["ROLE_AUDITOR"])
+    fun `rate lookup rejects an identity without an allowed role`() {
+        given().get("/api/v1/fx/rates/EUR/CZK").then().statusCode(403)
     }
 
     @TestTemplate

@@ -4,7 +4,6 @@
 
 package com.openbank.pensionfund.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.pensionfund.application.port.FundTermsPort
 import com.openbank.pensionfund.application.port.PinnedFundTerms
@@ -20,6 +19,7 @@ import jakarta.enterprise.inject.Alternative
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.sql.Connection
 import java.sql.DriverManager

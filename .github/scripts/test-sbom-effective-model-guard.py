@@ -140,6 +140,8 @@ def make_fixture(repo: Path, fixture: Path) -> tuple[Path, Path]:
 gradle.beforeProject {
     buildscript.configurations.configureEach {
         resolutionStrategy.force("org.freemarker:freemarker:2.3.35")
+        // Match the root buildscript pin: CycloneDX needs Keyword and Jackson 2 jsonMapper.
+        resolutionStrategy.force("com.networknt:json-schema-validator:2.0.1")
     }
 }
 rootProject.name = "sbom-effective-model-fixture"

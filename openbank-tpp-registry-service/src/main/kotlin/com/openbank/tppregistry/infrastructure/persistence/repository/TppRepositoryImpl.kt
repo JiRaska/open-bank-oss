@@ -4,7 +4,6 @@
 
 package com.openbank.tppregistry.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.tpp.application.port.out.TppOutboxRepository
 import com.openbank.tppregistry.application.port.out.TppRepository
@@ -19,6 +18,7 @@ import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 
 @ApplicationScoped
 class TppEntryPanacheRepo : PanacheRepository<TppEntryEntity>

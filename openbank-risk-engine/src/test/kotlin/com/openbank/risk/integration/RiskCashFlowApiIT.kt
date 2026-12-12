@@ -4,9 +4,6 @@
 
 package com.openbank.risk.integration
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.sl
@@ -21,6 +18,8 @@ import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.sql.DriverManager
 import java.util.UUID
@@ -37,7 +36,9 @@ class RiskCashFlowApiIT {
     @Inject
     lateinit var ledger: FakeLedgerPort
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     /** Fixtures.tiedOut() plus a EUR customer deposit of 200 on control 2101. */
     private fun twoCurrencies() = Fixtures.tiedOut().let {
@@ -112,7 +113,7 @@ class RiskCashFlowApiIT {
             // Outflows discounted at positive rates: smaller in magnitude, same sign.
             assertThat(pv).isLessThan(BigDecimal.ZERO).isGreaterThan(want)
         }
-        assertThat(body["currencies"].map { it["discountIndex"].asText() }).containsExactly("CZEONIA", "ESTR")
+        assertThat(body["currencies"].values().map { it["discountIndex"].asText() }).containsExactly("CZEONIA", "ESTR")
     }
 
     @Test
@@ -123,7 +124,7 @@ class RiskCashFlowApiIT {
         val setId = uploadCurveSet("2026-07-31", "CZEONIA")
 
         val body = cashFlows(runId, setId)
-        assertThat(body["unpriced"].map { it.asText() }).containsExactly("EUR")
+        assertThat(body["unpriced"].values().map { it.asText() }).containsExactly("EUR")
         val eur = body["currencies"].single { it["currency"].asText() == "EUR" }
         assertThat(eur["priced"].asBoolean()).isFalse()
         assertThat(eur["presentValue"].isNull).isTrue()

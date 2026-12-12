@@ -3,7 +3,6 @@
 
 package com.openbank.pensionfund.integration
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.pensionfund.FixedFundTerms
 import com.openbank.pensionfund.infrastructure.accounting.PensionAccountingOutbox
@@ -27,6 +26,7 @@ import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.sql.DriverManager
 import java.time.Duration

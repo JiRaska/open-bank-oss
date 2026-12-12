@@ -4,7 +4,6 @@
 
 package com.openbank.tax.infrastructure.returns
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.tax.application.port.out.CompanyPortfolio
 import com.openbank.tax.application.port.out.CompanyPortfolioPosition
 import com.openbank.tax.application.port.out.PortfolioQuantityBasis
@@ -18,6 +17,7 @@ import com.openbank.tax.infrastructure.returns.pension.TreasurySourceStatementDt
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -25,7 +25,7 @@ import java.time.LocalDate
 class Psp3412PsAssemblerTest {
     private val end = LocalDate.parse("2026-12-31")
     private val catalogue = CatalogueParser.parse(
-        jacksonObjectMapper().findAndRegisterModules(),
+        jacksonObjectMapper(),
         "statutory-returns/cz/pension-cnb.v1.json",
     )
     private val definition = catalogue.definition("PSP34-12-PS")!!
@@ -149,7 +149,7 @@ class Psp3412PsAssemblerTest {
 
     @Test
     fun `the actual producer contract fixture decodes and assembles without class translation`() {
-        val mapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().findAndRegisterModules()
+        val mapper = tools.jackson.module.kotlin.jacksonObjectMapper()
         val body = requireNotNull(javaClass.getResource("/portfolio-reporting.json")) {
             "shared reporting fixture missing"
         }.readText()

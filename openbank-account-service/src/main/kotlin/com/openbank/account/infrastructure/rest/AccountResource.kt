@@ -4,7 +4,6 @@
 
 package com.openbank.account.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.`in`.AccountUseCase
 import com.openbank.account.application.port.`in`.AddPocketCommand
 import com.openbank.account.application.port.`in`.ClearSavingsGoalCommand
@@ -76,6 +75,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.time.Duration
 import java.util.UUID

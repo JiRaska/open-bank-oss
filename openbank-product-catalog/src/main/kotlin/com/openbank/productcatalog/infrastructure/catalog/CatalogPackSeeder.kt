@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.productcatalog.domain.catalog.RevisionApprovalPolicy
 import io.quarkus.runtime.StartupEvent
@@ -13,6 +12,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.interceptor.Interceptor
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.sql.Connection
 import java.sql.PreparedStatement
@@ -50,7 +50,7 @@ class CatalogPackSeeder(
         require(manifest.path("pack").asText() == pack) {
             "$resource declares pack '${manifest.path("pack").asText()}'"
         }
-        return manifest.path("schemas").map { entry ->
+        return manifest.path("schemas").values().map { entry ->
             PackSchema(
                 pack = pack,
                 id = entry.path("id").asText(),

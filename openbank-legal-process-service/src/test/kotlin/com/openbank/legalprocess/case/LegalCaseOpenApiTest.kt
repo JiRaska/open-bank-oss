@@ -3,16 +3,15 @@
 
 package com.openbank.legalprocess.case
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tools.jackson.dataformat.yaml.YAMLMapper
 
 class LegalCaseOpenApiTest {
     private val contract = requireNotNull(javaClass.getResource("/openapi.yaml")).readText()
-    private val snapshotSchema = ObjectMapper(YAMLFactory()).readTree(contract)
+    private val snapshotSchema = YAMLMapper().readTree(contract)
         .path("components").path("schemas").path("LegalInstrumentSnapshotRequest")
 
     @Test
@@ -64,7 +63,7 @@ class LegalCaseOpenApiTest {
                 "packRevision",
                 "reviewData",
             ),
-            snapshotSchema.required("required").map { it.asText() },
+            snapshotSchema.required("required").values().map { it.asText() },
         )
         assertTrue(contract.contains("enum: [ENFORCEMENT, INFO_REQUEST, INSOLVENCY]"))
         assertTrue(contract.contains("const: REVIEW_REQUIRED"))

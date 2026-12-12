@@ -4,7 +4,6 @@
 
 package com.openbank.aml.application.report
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.port.out.SuspiciousTransactionReportRepository
 import com.openbank.aml.domain.report.AmlReportStateChangedEvent
 import com.openbank.aml.domain.report.ReportState
@@ -15,6 +14,7 @@ import com.openbank.libs.domain.error.ResourceNotFoundException
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

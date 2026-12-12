@@ -5,7 +5,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.devops.domain.model.DetectorId
 import com.openbank.devops.domain.model.DevOpsFinding
 import com.openbank.devops.domain.model.DoraMetric
@@ -26,6 +25,7 @@ import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -70,7 +70,7 @@ class RemediationProposalAdapterTest {
     }
 
     private fun adapter() = RemediationProposalAdapter(config).also {
-        it.objectMapper = ObjectMapper()
+        it.objectMapper = wireMapper()
         it.allowedHosts = listOf("stub.test:${server.address.port};http;private")
         it.resolver = EgressResolver { listOf(InetAddress.getLoopbackAddress()) }
     }

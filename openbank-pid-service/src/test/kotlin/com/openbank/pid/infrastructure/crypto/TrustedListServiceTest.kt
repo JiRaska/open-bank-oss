@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.crypto
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.security.EgressResolver
@@ -20,6 +19,7 @@ import org.jose4j.jws.AlgorithmIdentifiers
 import org.jose4j.jws.JsonWebSignature
 import org.jose4j.keys.EllipticCurves
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.security.PrivateKey
@@ -44,7 +44,7 @@ class TrustedListServiceTest {
         val issuers = mapper.createArrayNode().add(
             mapper.createObjectNode().apply {
                 put("iss", "https://pid-issuer.cz")
-                set<com.fasterxml.jackson.databind.JsonNode>(
+                set(
                     "jwks",
                     mapper.readTree("""{"keys":[${pidIssuerKey.toJson(JsonWebKey.OutputControlLevel.PUBLIC_ONLY)}]}"""),
                 )
@@ -54,7 +54,7 @@ class TrustedListServiceTest {
             put("iss", "https://lotl.scheme.eu")
             put("iat", Instant.now(testClock).epochSecond)
             exp?.let { put("exp", it) }
-            set<com.fasterxml.jackson.databind.JsonNode>("trusted_issuers", issuers)
+            set("trusted_issuers", issuers)
         }
         return JsonWebSignature().apply {
             this.payload = mapper.writeValueAsString(payload)

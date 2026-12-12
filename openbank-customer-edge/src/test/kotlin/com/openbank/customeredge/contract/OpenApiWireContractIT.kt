@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.customeredge.contract
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.libs.testing.openapi.OpenApiWireValidator
 import io.mockk.every
@@ -18,6 +17,7 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * The published `openapi.yaml` must describe what the REAL customer-edge endpoints put on the wire
@@ -162,7 +162,7 @@ class OpenApiWireContractIT {
         assertThat(uri.query).isEqualTo("partyId=$WIRE_PARTY_ID&page=2&size=1")
         assertThat(party).isEqualTo(WIRE_PARTY_ID)
         for (field in listOf("items", "total", "unreadCount", "page", "size")) {
-            val malformed = mapper.readTree(body) as com.fasterxml.jackson.databind.node.ObjectNode
+            val malformed = mapper.readTree(body) as tools.jackson.databind.node.ObjectNode
             malformed.remove(field)
             assertThat(validate(malformed.toString(), "/notifications"))
                 .describedAs("missing required %s", field).isNotEmpty()

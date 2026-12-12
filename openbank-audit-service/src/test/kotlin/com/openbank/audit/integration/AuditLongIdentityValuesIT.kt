@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.audit.integration
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.audit.application.AuditConsumer
 import com.openbank.audit.infrastructure.persistence.AuditRepository
 import com.openbank.libs.testing.containers.PostgresTestResource
@@ -16,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 /**
@@ -36,7 +36,7 @@ class AuditLongIdentityValuesIT {
 
     private fun consumer() = AuditConsumer().also {
         it.repo = repository
-        it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+        it.objectMapper = jacksonObjectMapper()
         it.clock = java.time.Clock.systemUTC()
     }
 

@@ -55,7 +55,7 @@ class CashFlowRepositoryImpl(
 
     // Field injection: a tenth constructor parameter trips detekt's LongParameterList.
     @jakarta.inject.Inject
-    lateinit var objectMapper: com.fasterxml.jackson.databind.ObjectMapper
+    lateinit var objectMapper: tools.jackson.databind.ObjectMapper
 
     override suspend fun flows(dealId: UUID, scheduleVersion: Int?): List<CashFlow> = Panache.withSession {
         val version: Uni<Int?> = if (scheduleVersion != null) {

@@ -4,8 +4,6 @@
 
 package com.openbank.analytics.application.mcp
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.analytics.application.AnalyticsConsumer
 import com.openbank.analytics.application.port.out.AnalyticsSink
 import com.openbank.analytics.application.port.out.DeadLetterRecord
@@ -21,13 +19,15 @@ import org.apache.kafka.common.header.internals.RecordHeader
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.IOException
 import java.time.Clock
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 
 class McpChannelConsumerTest {
-    private val mapper: ObjectMapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper: ObjectMapper = jacksonObjectMapper()
     private val party = "7f9c2ba4-e88f-4c1a-9c55-3b0f1d2e4a61"
 
     private class Refs(

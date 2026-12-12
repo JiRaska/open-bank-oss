@@ -4,12 +4,12 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.application
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.databind.node.TextNode
 import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.databind.node.StringNode
 import java.math.BigDecimal
 import java.util.Locale
 
@@ -74,7 +74,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     private fun maskNode(node: JsonNode, fieldName: String?, path: String): JsonNode {
         val key = Key(fieldName)
         return when {
-            node.isContainerNode && (key.redacted || key.iban) -> TextNode.valueOf(MASK)
+            node.isContainer && (key.redacted || key.iban) -> StringNode.valueOf(MASK)
 
             node.isObject -> maskObject(node, path)
 
@@ -98,13 +98,13 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         // the same guard the string token shapes apply.
         isAllowedNumber(node, key.norm) -> node
 
-        key.redacted -> TextNode.valueOf(MASK)
+        key.redacted -> StringNode.valueOf(MASK)
 
-        key.iban -> TextNode.valueOf(tail(node.asText()))
+        key.iban -> StringNode.valueOf(tail(node.asText()))
 
         node.isBoolean && key.norm in BOOLEAN_FIELDS -> node
 
-        else -> TextNode.valueOf(MASK)
+        else -> StringNode.valueOf(MASK)
     }
 
     private fun maskObject(node: JsonNode, path: String): ObjectNode = mapper.createObjectNode().apply {
@@ -116,7 +116,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             val masked = if (known) maskNode(value, name, childPath(path, name)) else maskUnknown(value)
             // A kept key is emitted in its CANONICAL spelling, never the raw one: `Booking_Date` or
             // `BOOKINGDATE` must not carry attacker-chosen spelling into the model context.
-            set<JsonNode>(if (known) canonicalKey(name, path) else "$REDACTED_KEY_PREFIX$redactedKeys", masked)
+            set(if (known) canonicalKey(name, path) else "$REDACTED_KEY_PREFIX$redactedKeys", masked)
         }
     }
 
@@ -127,26 +127,26 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     private fun maskUnknown(node: JsonNode): JsonNode = when {
         node.isObject -> mapper.createObjectNode().apply {
             var i = 0
-            node.properties().forEach { (_, value) -> set<JsonNode>("$REDACTED_KEY_PREFIX${++i}", maskUnknown(value)) }
+            node.properties().forEach { (_, value) -> set("$REDACTED_KEY_PREFIX${++i}", maskUnknown(value)) }
         }
 
         node.isArray -> mapper.createArrayNode().apply { node.forEach { add(maskUnknown(it)) } }
 
         node.isNull || node.isMissingNode -> node
 
-        else -> TextNode.valueOf(MASK)
+        else -> StringNode.valueOf(MASK)
     }
 
     private fun maskText(value: String, key: Key): JsonNode = when {
-        key.redacted -> TextNode.valueOf(MASK)
+        key.redacted -> StringNode.valueOf(MASK)
 
-        key.iban || looksLikeIban(value) -> TextNode.valueOf(tail(value))
+        key.iban || looksLikeIban(value) -> StringNode.valueOf(tail(value))
 
-        key.norm in UUID_FIELDS && UUID_PATTERN.matches(value) -> TextNode.valueOf(value)
+        key.norm in UUID_FIELDS && UUID_PATTERN.matches(value) -> StringNode.valueOf(value)
 
-        allowed(key.norm, value) -> TextNode.valueOf(value)
+        allowed(key.norm, value) -> StringNode.valueOf(value)
 
-        else -> TextNode.valueOf(MASK)
+        else -> StringNode.valueOf(MASK)
     }
 
     /** A field name, normalised for exact allow-list lookups and split into words for deny-lists. */

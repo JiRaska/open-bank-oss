@@ -118,9 +118,9 @@ class RedteamFindingEmitIT {
             st.executeQuery().use { rs ->
                 rs.next()
                 val json = rs.getString(1)
-                com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                tools.jackson.databind.ObjectMapper().readValue(
                     json,
-                    object : com.fasterxml.jackson.core.type.TypeReference<Map<String, String>>() {},
+                    object : tools.jackson.core.type.TypeReference<Map<String, String>>() {},
                 )
             }
         }

@@ -4,7 +4,6 @@
 
 package com.openbank.aml.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.port.`in`.HoldDecisionCommand
 import com.openbank.aml.application.port.`in`.HoldDecisionUseCase
 import com.openbank.aml.application.port.`in`.WithdrawHoldDecisionCommand
@@ -12,6 +11,7 @@ import com.openbank.aml.application.port.out.AmlCaseRepository
 import com.openbank.aml.application.port.out.HoldDecisionRepository
 import com.openbank.aml.domain.model.AmlCase
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 

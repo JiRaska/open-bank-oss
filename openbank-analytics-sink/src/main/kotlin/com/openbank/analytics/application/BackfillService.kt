@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.AnalyticsSink
 import com.openbank.analytics.application.port.out.BackfillSource
 import com.openbank.analytics.application.port.out.IntegrityAnchor
@@ -17,6 +16,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant

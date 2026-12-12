@@ -4,9 +4,9 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 class CustomerMcpProposalTest {
@@ -121,9 +121,9 @@ class CustomerMcpProposalTest {
             "Synthetic payer",
         )
 
-        val app = mapper.readTree(requireNotNull(prepared(appBody))) as com.fasterxml.jackson.databind.node.ObjectNode
+        val app = mapper.readTree(requireNotNull(prepared(appBody))) as tools.jackson.databind.node.ObjectNode
         val assistant = mapper.readTree(requireNotNull(prepared(proposal.sepaBody(mapper))))
-            as com.fasterxml.jackson.databind.node.ObjectNode
+            as tools.jackson.databind.node.ObjectNode
         assertThat(assistant.remove("amount").decimalValue()).isEqualByComparingTo(app.remove("amount").decimalValue())
         assertThat(assistant).isEqualTo(app)
     }

@@ -5,7 +5,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.EgressDeniedException
 import com.openbank.libs.security.EgressResolver
 import com.sun.net.httpserver.HttpServer
@@ -48,7 +47,7 @@ class RemediationProposalAdapterEgressTest {
             every { githubRepo() } returns "r"
         },
     ).also {
-        it.objectMapper = ObjectMapper()
+        it.objectMapper = wireMapper()
         it.allowedHosts = listOf("stub.test:${server.address.port};http;private")
         it.resolver = EgressResolver { listOf(InetAddress.getLoopbackAddress()) }
     }

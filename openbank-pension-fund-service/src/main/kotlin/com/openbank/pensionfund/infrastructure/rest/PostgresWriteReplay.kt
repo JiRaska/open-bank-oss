@@ -4,10 +4,6 @@
 
 package com.openbank.pensionfund.infrastructure.rest
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.IdempotencyRecordCorruptException
 import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
@@ -25,6 +21,10 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
@@ -102,7 +102,7 @@ class PostgresWriteReplay(private val mapper: ObjectMapper, private val identity
     private fun validateSnapshot(body: String) {
         try {
             if (snapshotReader.readValue<JsonNode>(body) == null) corruptReceipt()
-        } catch (_: JsonProcessingException) {
+        } catch (_: JacksonException) {
             corruptReceipt()
         }
     }

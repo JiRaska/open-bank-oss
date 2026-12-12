@@ -4,8 +4,6 @@
 
 package com.openbank.pid.infrastructure.openid4vp
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.pid.application.port.`in`.CandidateSummary
 import com.openbank.pid.application.port.`in`.EudiResolutionResult
 import com.openbank.pid.application.port.`in`.ResolutionResult
@@ -20,6 +18,8 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -102,8 +102,8 @@ class PostgresPresentationExchangeStore(
         // rest (only the blind index is ever persisted). It was already consumed by the resolver during
         // verification and is never surfaced on the poll endpoint, so dropping it is lossless here.
         val persisted = result.claims.copy(nationalIdentifier = null)
-        node.set<ObjectNode>("claims", objectMapper.valueToTree(persisted))
-        node.set<ObjectNode>("resolution", encodeResolution(result.resolution))
+        node.set("claims", objectMapper.valueToTree(persisted))
+        node.set("resolution", encodeResolution(result.resolution))
         return objectMapper.writeValueAsString(node)
     }
 
@@ -137,7 +137,7 @@ class PostgresPresentationExchangeStore(
         return EudiResolutionResult(claims, decodeResolution(node.get("resolution")))
     }
 
-    private fun decodeResolution(node: com.fasterxml.jackson.databind.JsonNode): ResolutionResult =
+    private fun decodeResolution(node: tools.jackson.databind.JsonNode): ResolutionResult =
         when (node.get("type").asText()) {
             MATCH_EXISTING -> ResolutionResult.MatchExisting(UUID.fromString(node.get("partyId").asText()))
             NO_MATCH -> ResolutionResult.NoMatch
@@ -155,7 +155,7 @@ class PostgresPresentationExchangeStore(
             else -> error("unknown resolution type")
         }
 
-    private fun com.fasterxml.jackson.databind.JsonNode?.orEmpty(): List<com.fasterxml.jackson.databind.JsonNode> =
+    private fun tools.jackson.databind.JsonNode?.orEmpty(): List<tools.jackson.databind.JsonNode> =
         this?.toList() ?: emptyList()
 
     private companion object {

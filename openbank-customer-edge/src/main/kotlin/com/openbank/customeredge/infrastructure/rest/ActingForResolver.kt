@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.logging.Log
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.ForbiddenException
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -133,14 +133,14 @@ class ActingForResolver(
         val node = runCatching { objectMapper.readTree(body) }.getOrNull()
             ?.takeIf { it.isArray }
             ?: throw jakarta.ws.rs.ServiceUnavailableException("Notification profiles unavailable")
-        return node.map { profile ->
+        return node.asSequence().map { profile ->
             if (deadlineNanos != null && nanoTime() >= deadlineNanos) {
                 throw jakarta.ws.rs.ServiceUnavailableException("Notification profiles unavailable")
             }
             val id = runCatching { UUID.fromString(profile.path("partyId").asText()) }.getOrNull()
                 ?: throw jakarta.ws.rs.ServiceUnavailableException("Notification profiles unavailable")
             mapOf("partyId" to id)
-        }
+        }.toList()
     }
 
     private fun mayActFor(agent: UUID, entity: UUID): Boolean {

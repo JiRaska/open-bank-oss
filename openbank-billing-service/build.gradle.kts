@@ -11,8 +11,7 @@ plugins {
 
 dependencies {
     implementation(libs.quarkus.opentelemetry)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
 

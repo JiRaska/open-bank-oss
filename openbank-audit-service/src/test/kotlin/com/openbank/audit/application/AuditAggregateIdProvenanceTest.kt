@@ -4,7 +4,6 @@
 
 package com.openbank.audit.application
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.audit.domain.model.AggregateIdProvenance
 import com.openbank.audit.infrastructure.persistence.AuditRepository
 import com.openbank.audit.infrastructure.persistence.PartyMergeIndexRepository
@@ -16,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -40,7 +40,7 @@ class AuditAggregateIdProvenanceTest {
     fun setUp() {
         consumer = AuditConsumer().also {
             it.repo = repo
-            it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+            it.objectMapper = jacksonObjectMapper()
             it.clock = Clock.fixed(Instant.parse("2026-06-01T00:00:00Z"), ZoneOffset.UTC)
             it.meterRegistry = registry
         }

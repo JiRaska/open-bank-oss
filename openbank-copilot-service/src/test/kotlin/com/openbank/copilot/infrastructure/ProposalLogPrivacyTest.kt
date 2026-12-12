@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.copilot.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.copilot.application.port.out.ProposalTokenStore
 import com.openbank.copilot.application.port.out.ToolPolicyDecision
 import com.openbank.copilot.application.port.out.ToolPolicyPort
@@ -21,6 +20,7 @@ import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.time.Clock
 import java.time.Instant

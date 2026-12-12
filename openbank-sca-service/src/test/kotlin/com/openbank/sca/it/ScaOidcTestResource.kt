@@ -4,13 +4,13 @@
 
 package com.openbank.sca.it
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.evidence.TestInfrastructureEvidence
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.builder.Transferable
 import org.testcontainers.utility.DockerImageName
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Path
 import java.time.Duration
 import java.util.UUID

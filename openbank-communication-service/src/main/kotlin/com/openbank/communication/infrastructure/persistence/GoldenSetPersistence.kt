@@ -5,8 +5,6 @@
 
 package com.openbank.communication.infrastructure.persistence
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.communication.application.port.out.GoldenSetRepository
 import com.openbank.communication.domain.GoldenSetEntry
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -18,6 +16,8 @@ import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Instant
 import java.util.UUID
 

@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 /**
  * The published contract of business signing (#10281), parsed from openapi.yaml. Route and field
@@ -21,7 +21,7 @@ class BusinessApprovalOpenApiTest {
     private val paths = spec.path("paths")
     private val schemas = spec.path("components").path("schemas")
 
-    private fun JsonNode.keys(): List<String> = fieldNames().asSequence().toList()
+    private fun JsonNode.keys(): List<String> = propertyNames().asSequence().toList()
 
     @Test
     fun `every business signing route is published with its method`() {
@@ -43,7 +43,7 @@ class BusinessApprovalOpenApiTest {
     @Test
     fun `business routes require X-Acting-For, the personal pending list does not take it`() {
         listOf("/business/signing-policy", "/business/approvals/{id}/sign", "/business/trusted-payees").forEach { p ->
-            val op = paths.path(p).elements().next()
+            val op = paths.path(p).iterator().next()
             val header = op.path("parameters").first { it.path("name").asText() == "X-Acting-For" }
             assertThat(header.path("required").asBoolean()).describedAs(p).isTrue()
         }
@@ -63,7 +63,7 @@ class BusinessApprovalOpenApiTest {
         val lookup = paths.path("/domestic-payments/submissions/approval-lookup").path("post")
         assertThat(lookup.path("operationId").asText()).isEqualTo("lookupDomesticPaymentApproval")
         val found = schemas.path("DomesticApprovalSubmission").path("oneOf")[1]
-        assertThat(found.path("properties").path("approvalStatus").path("enum").map { it.asText() })
+        assertThat(found.path("properties").path("approvalStatus").path("enum").values().map { it.asText() })
             .containsExactly(
                 "AWAITING_INITIATOR",
                 "PENDING",
@@ -74,13 +74,13 @@ class BusinessApprovalOpenApiTest {
                 "RELEASE_FAILED",
             )
         assertThat(
-            found.path("required").map {
+            found.path("required").values().map {
                 it.asText()
             },
         ).containsExactly("outcome", "approvalId", "approvalStatus")
         assertThat(found.path("properties").path("paymentId").path("format").asText()).isEqualTo("uuid")
         val approval = schemas.path("BusinessApprovalRequest")
-        assertThat(approval.path("required").map { it.asText() }).doesNotContain("release")
+        assertThat(approval.path("required").values().map { it.asText() }).doesNotContain("release")
     }
 
     @Test
@@ -111,7 +111,11 @@ class BusinessApprovalOpenApiTest {
             )
                 .isEqualTo("#/components/schemas/ApprovalCreated")
         }
-        assertThat(schemas.path("ApprovalCreated").path("properties").path("status").path("enum").map { it.asText() })
+        assertThat(
+            schemas.path("ApprovalCreated").path("properties").path("status").path("enum").values().map {
+                it.asText()
+            },
+        )
             .containsExactly("AWAITING_INITIATOR")
         listOf("/business/approvals", "/business/trusted-payees", "/me/approvals/pending").forEach { p ->
             val schema = paths.path(

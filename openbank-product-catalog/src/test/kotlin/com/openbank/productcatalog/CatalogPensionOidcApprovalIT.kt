@@ -4,8 +4,6 @@
 
 package com.openbank.productcatalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -21,6 +19,8 @@ import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.util.Base64
 import java.util.UUID
 import javax.sql.DataSource
@@ -58,7 +58,7 @@ class CatalogPensionOidcApprovalIT {
         assertThat(jwtPayload(unmarked).path("scope").asText().split(' '))
             .contains("catalog:read", "catalog:publish")
         assertThat(jwtPayload(unmarked).has("preferred_username")).isFalse()
-        assertThat(jwtPayload(unmarked).path("realm_access").path("roles").map { it.asText() })
+        assertThat(jwtPayload(unmarked).path("realm_access").path("roles").values().map { it.asText() })
             .doesNotContain("ROLE_API")
         given().auth().oauth2(unmarked).get("/api/v2/offerings").then().statusCode(200)
         given().auth().oauth2(unmarked).get(path).then().statusCode(403)
@@ -98,7 +98,7 @@ class CatalogPensionOidcApprovalIT {
         val offeringId = given().contentType("application/json")
             .body("""{"specificationId":"$specificationId","code":"$code","market":{"countries":["CZ"]}}""")
             .post("/api/v2/offerings").then().statusCode(201).extract().path<String>("id")
-        val attributes = fixture["attributes"].deepCopy<ObjectNode>().apply {
+        val attributes = (fixture["attributes"].deepCopy() as ObjectNode).apply {
             putArray("instrumentClasses").add("BOND_FUNDS").add("EQUITY_FUNDS")
             put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
         }
@@ -124,12 +124,12 @@ class CatalogPensionOidcApprovalIT {
         val product = humanToken("product-reviewer", "openid profile pension:product-approve")
         val missingScope = humanToken("legal-reviewer", "openid profile")
         assertThat(jwtPayload(legal).path("scope").asText().split(' ')).contains("pension:legal-approve")
-        assertThat(jwtPayload(legal).path("realm_access").path("roles").map { it.asText() })
+        assertThat(jwtPayload(legal).path("realm_access").path("roles").values().map { it.asText() })
             .contains("ROLE_PENSION_LEGAL_COUNSEL")
         assertThat(jwtPayload(legal).path("preferred_username").asText()).isEqualTo("legal-reviewer")
         assertThat(jwtPayload(legal).path("sub").asText()).isNotBlank()
         assertThat(jwtPayload(product).path("scope").asText().split(' ')).contains("pension:product-approve")
-        assertThat(jwtPayload(product).path("realm_access").path("roles").map { it.asText() })
+        assertThat(jwtPayload(product).path("realm_access").path("roles").values().map { it.asText() })
             .contains("ROLE_PENSION_PRODUCT_OWNER")
         assertThat(jwtPayload(product).path("sub").asText()).isNotBlank()
         assertThat(jwtPayload(missingScope).path("scope").asText().split(' '))

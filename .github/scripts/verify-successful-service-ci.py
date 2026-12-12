@@ -550,7 +550,7 @@ def _source_metadata_contract(
             return None
     elif (
         hashlib.sha256(legacy_detect.encode()).hexdigest()
-        != "09c5ceb2cbafbce2ef1d0bece05d0dbf94d25c477365051f449b7ace52301286"
+        != "d4f2320152b64224cf649bd90574a4d0ea59731175c0bc45a58db483f57d5a62"
     ):
         # Reviewed inline detector from Services CI immediately before #13579.
         return None

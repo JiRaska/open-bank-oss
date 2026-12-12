@@ -5,12 +5,12 @@
 
 package com.openbank.regwatcher.infrastructure.policy
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.regwatcher.application.port.DraftTicketPolicyPort
 import com.openbank.regwatcher.application.port.PolicyVerdict
 import com.openbank.regwatcher.infrastructure.config.WatcherConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

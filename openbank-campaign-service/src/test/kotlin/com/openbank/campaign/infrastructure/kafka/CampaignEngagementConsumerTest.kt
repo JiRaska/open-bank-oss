@@ -4,7 +4,6 @@
 
 package com.openbank.campaign.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.campaign.application.port.out.CampaignEngagementEvent
 import com.openbank.campaign.application.port.out.CampaignEngagementEventType
 import com.openbank.campaign.application.port.out.CampaignEngagementRepository
@@ -18,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

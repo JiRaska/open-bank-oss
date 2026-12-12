@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.libs.testing.mtls.ProductionListenerKeys
 import com.openbank.mcp.infrastructure.customer.DpopTestProofs
@@ -35,6 +34,7 @@ import org.jose4j.jws.JsonWebSignature
 import org.jose4j.jwt.JwtClaims
 import org.jose4j.jwt.NumericDate
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.Socket
 import java.nio.file.Files
 import java.security.KeyStore

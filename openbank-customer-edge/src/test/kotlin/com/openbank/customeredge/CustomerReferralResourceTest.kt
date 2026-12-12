@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.ratelimit.RateLimiter
 import com.openbank.customeredge.infrastructure.rest.CustomerPartyResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerReferralResource
@@ -17,6 +15,8 @@ import io.mockk.verify
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -47,7 +47,7 @@ class CustomerReferralResourceTest {
 
     private fun json(response: Response): JsonNode = mapper.readTree(response.entity as String)
 
-    private fun JsonNode.keys(): Set<String> = fieldNames().asSequence().toSet()
+    private fun JsonNode.keys(): Set<String> = propertyNames().asSequence().toSet()
 
     // ---- GET /referrals/program ----
 
@@ -217,7 +217,11 @@ class CustomerReferralResourceTest {
 
         val out = json(resource(upstream).invites())
 
-        assertThat(out.map { it["status"].asText() }).containsExactly("ISSUED", "EXPIRED", "ATTRIBUTED")
+        assertThat(
+            out.asSequence()
+                .map { it["status"].asText() }
+                .toList(),
+        ).containsExactly("ISSUED", "EXPIRED", "ATTRIBUTED")
         assertThat(out[0]["createdAt"].isNull).isTrue()
         assertThat(out[0]["reward"].isNull).isTrue()
         // Upstream sent no referralLink (pre-column invite): the projection passes the null through.

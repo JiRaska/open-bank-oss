@@ -11,7 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.redis.datasource.ReactiveRedisDataSource
 import io.smallrye.mutiny.Uni
-import io.vertx.mutiny.redis.client.Response
+import io.vertx.redis.client.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

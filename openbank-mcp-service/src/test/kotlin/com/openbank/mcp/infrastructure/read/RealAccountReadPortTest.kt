@@ -2,8 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.read
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.mcp.application.port.out.ConsentContext
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +11,8 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.UUID
@@ -55,7 +55,7 @@ class RealAccountReadPortTest {
 
         val result = port.listAccounts(ctx)
 
-        assertThat(result.map { it.path("id").asText() }).containsExactlyInAnyOrder(A1, A2)
+        assertThat(result.values().map { it.path("id").asText() }).containsExactlyInAnyOrder(A1, A2)
         assertThat(consent.lastRequest?.requiredScope).isEqualTo(ConsentScopes.ACCOUNTS_READ)
     }
 

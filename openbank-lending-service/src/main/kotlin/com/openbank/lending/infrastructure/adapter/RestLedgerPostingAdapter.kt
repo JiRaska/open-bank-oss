@@ -4,7 +4,6 @@
 
 package com.openbank.lending.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.AccrualPostingReceipt
 import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
@@ -22,6 +21,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID

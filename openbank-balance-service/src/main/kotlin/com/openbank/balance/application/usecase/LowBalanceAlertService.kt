@@ -4,7 +4,6 @@
 
 package com.openbank.balance.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.out.BalanceOutboxRepository
 import com.openbank.balance.domain.model.LowBalanceAlertRule
 import com.openbank.balance.domain.model.LowBalanceAlertState
@@ -21,6 +20,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.LockModeType
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.time.Clock

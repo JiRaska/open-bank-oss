@@ -5,12 +5,6 @@
 package com.openbank.pension.infrastructure.annuity
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.pension.application.annuity.AnnuityApplication
 import com.openbank.pension.application.annuity.AnnuityProviderAdapter
 import com.openbank.pension.application.annuity.AnnuityQuoteRequest
@@ -24,6 +18,11 @@ import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.config.ConfigProvider
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import java.io.IOException
 import java.math.BigDecimal
 import java.net.URI
@@ -196,14 +195,12 @@ class ReferenceRestAnnuityAdapter internal constructor(
         private val HTTP_OK_RANGE = 200..299
 
         /** Wire mapper: tolerant of fields a partner adds (forward compatibility), strict on types. */
-        internal val MAPPER: ObjectMapper = jacksonObjectMapper()
-            .registerModule(JavaTimeModule())
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        internal val MAPPER: ObjectMapper = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .setDefaultPropertyInclusion(
-                JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL),
-            )
+            .changeDefaultPropertyInclusion {
+                JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL)
+            }.build()
 
         /** For tests: an adapter with explicit collaborators. */
         internal fun create(credentials: PartnerCredentials, http: HttpClient = HttpClient.newHttpClient()) =

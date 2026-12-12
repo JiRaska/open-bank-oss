@@ -4,18 +4,17 @@
 
 package com.openbank.fraud.evals
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 
 /** Regression floor read from `src/test/resources/evals/fraud-review-baseline.json`. */
 private data class Baseline(val suite: String, val version: String, val minPassRate: Double)
 
-private val baselineMapper = ObjectMapper().registerKotlinModule()
+private val baselineMapper = jacksonObjectMapper()
 
 /**
  * The fraud-review-queue eval pack — issue #4463 ("evals: runnable benchmark suite for agent

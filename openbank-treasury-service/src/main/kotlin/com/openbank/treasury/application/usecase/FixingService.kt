@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.finance.cashflow.FixingSource
 import com.openbank.treasury.application.port.out.DealEvent
@@ -30,6 +29,7 @@ import com.openbank.treasury.domain.model.Actor
 import com.openbank.treasury.domain.model.CashFlowFixed
 import com.openbank.treasury.domain.model.Deal
 import com.openbank.treasury.domain.model.FixedFlowItem
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate

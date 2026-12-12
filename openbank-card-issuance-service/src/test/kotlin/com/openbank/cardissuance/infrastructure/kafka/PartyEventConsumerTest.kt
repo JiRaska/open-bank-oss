@@ -4,7 +4,6 @@
 
 package com.openbank.cardissuance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.cardissuance.application.port.out.CardRepository
 import io.mockk.coJustRun
 import io.mockk.coVerify
@@ -12,6 +11,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 class PartyEventConsumerTest {

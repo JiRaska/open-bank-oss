@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.infrastructure.onboarding
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.logging.Log
 import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.redis.datasource.value.SetArgs
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 
 /**
  * An onboarding paused on a pid four-eyes identity-verification case (ADR-0072). Captured when

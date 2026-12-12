@@ -4,7 +4,6 @@
 
 package com.openbank.pensionfund.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.pensionfund.application.port.FundTermsPort
 import com.openbank.pensionfund.application.port.PinnedFundTerms
@@ -19,6 +18,7 @@ import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.util.UUID
 

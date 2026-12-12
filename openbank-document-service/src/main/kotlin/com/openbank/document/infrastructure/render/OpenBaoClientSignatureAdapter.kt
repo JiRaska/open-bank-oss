@@ -4,7 +4,6 @@
 
 package com.openbank.document.infrastructure.render
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.out.ClientSignatureIssuerPort
 import com.openbank.document.application.port.out.PartyLookupPort
 import com.openbank.document.application.port.out.SignedDocumentRef
@@ -18,6 +17,7 @@ import org.bouncycastle.openssl.PEMParser
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.io.StringReader
 import java.net.URI
 import java.net.http.HttpClient
@@ -218,11 +218,12 @@ class OpenBaoClientSignatureAdapter(
         val response = httpClient.send(request, BodyHandlers.ofString())
         check(response.statusCode() == HTTP_OK) { "OpenBao pki issuance failed: HTTP ${response.statusCode()}" }
         val data = objectMapper.readTree(response.body())["data"]
-        val caChain = data["ca_chain"]?.map { it.asText() }.orEmpty()
+        val caChain = data["ca_chain"]?.asSequence()?.map { requireNotNull(it.asText()) }?.toList().orEmpty()
+        val certificate = requireNotNull(data["certificate"].asText()) { "OpenBao returned no certificate" }
         return SigningIdentity(
             privateKey = parsePrivateKey(data["private_key"].asText()),
-            certificate = parseCertificate(data["certificate"].asText()),
-            certificateChain = listOf(parseCertificate(data["certificate"].asText())) + caChain.map(::parseCertificate),
+            certificate = parseCertificate(certificate),
+            certificateChain = listOf(parseCertificate(certificate)) + caChain.map(::parseCertificate),
         )
     }
 

@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerPartyResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerPensionChangeResource
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
@@ -16,6 +14,8 @@ import io.mockk.verify
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
@@ -260,7 +260,7 @@ class CustomerPensionChangeResourceTest {
         val body = json(response)
         assertThat(response.status).isEqualTo(422)
         assertThat(body["code"].asText()).isEqualTo("INCONSISTENT_ANSWERS")
-        assertThat(body["inconsistencies"][0]["questions"].map { it.asText() }).containsExactly("q1", "q2")
+        assertThat(body["inconsistencies"][0]["questions"].values().map { it.asText() }).containsExactly("q1", "q2")
         assertThat(response.entity as String).doesNotContain("debug")
     }
 

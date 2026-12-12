@@ -2,8 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditResult
@@ -29,6 +27,8 @@ import com.openbank.mcp.infrastructure.read.StubMarketingReachPort
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Plain-unit coverage of the MCP JSON-RPC dispatch + the deny-by-default OPA gate (ADR-0181). No
@@ -409,7 +409,7 @@ class McpEndpointTest {
     @Test
     fun `tools list exposes the curated tool set`() {
         val resp = body(endpoint(allowAll()).handle(rpc("tools/list")).entity)
-        val names = resp.path("result").path("tools").map { it.path("name").asText() }
+        val names = resp.path("result").path("tools").values().map { it.path("name").asText() }
         assertThat(
             names,
         ).contains("list_accounts", "get_balance", "list_transactions", "list_consents", "propose_payment")
@@ -422,7 +422,7 @@ class McpEndpointTest {
         val resp = body(
             endpoint(allowOnly("query.account.readonly", "query.balance.readonly")).handle(rpc("tools/list")).entity,
         )
-        val names = resp.path("result").path("tools").map { it.path("name").asText() }
+        val names = resp.path("result").path("tools").values().map { it.path("name").asText() }
         assertThat(names)
             .containsExactlyInAnyOrder("list_accounts", "get_balance")
             .doesNotContain("list_transactions", "propose_payment", "count_marketing_consents")
@@ -793,7 +793,7 @@ class McpEndpointTest {
         const val TEST_CONSENT_ID = "11111111-1111-1111-1111-111111111111"
     }
 
-    private class StubReads(private val m: com.fasterxml.jackson.databind.ObjectMapper) :
+    private class StubReads(private val m: tools.jackson.databind.ObjectMapper) :
         AccountReadPort,
         StatementReadPort,
         PaymentConfirmationReadPort,

@@ -10,13 +10,12 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.lending.infrastructure.client.CreditProfileClient
 import com.openbank.lending.infrastructure.client.CreditProfileResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -27,7 +26,7 @@ import jakarta.ws.rs.Path as JaxrsPath
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-analytics-sink", pactVersion = PactSpecVersion.V3)
 class AnalyticsCreditProfilePactConsumerTest {
-    private val mapper = ObjectMapper().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
     private val client = HttpClient.newHttpClient()
 
     @Pact(consumer = "openbank-lending-service", provider = "openbank-analytics-sink")

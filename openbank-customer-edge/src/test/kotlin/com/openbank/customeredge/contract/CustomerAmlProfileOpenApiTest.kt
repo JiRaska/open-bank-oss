@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 /**
  * The published contract the app is built against (pinned with the app): `tin` is a map keyed by
@@ -20,7 +20,7 @@ class CustomerAmlProfileOpenApiTest {
         .readTree(requireNotNull(javaClass.getResource("/openapi.yaml")).readText())
     private val schemas = spec.path("components").path("schemas")
 
-    private fun JsonNode.names(): List<String> = map { it.asText() }
+    private fun JsonNode.names(): List<String> = asSequence().map { it.asText() }.toList()
 
     @Test
     fun `the route is published for GET and PUT with the pass-through 400`() {

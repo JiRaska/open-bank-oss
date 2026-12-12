@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -15,6 +14,7 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.concurrent.CopyOnWriteArrayList
 
 class HostedBankMcpHttpUpstreamTest {

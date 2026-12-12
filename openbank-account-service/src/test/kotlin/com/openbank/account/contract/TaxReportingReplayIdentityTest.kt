@@ -4,9 +4,9 @@
 
 package com.openbank.account.contract
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /**
@@ -20,7 +20,7 @@ class TaxReportingReplayIdentityTest {
 
     @Test
     fun `every authorised tax-reporting interaction is replayed as its service account, no refused one is`() {
-        val interactions = ObjectMapper().readTree(pact).path("interactions").toList()
+        val interactions = ObjectMapper().readTree(pact).path("interactions").values().toList()
         assertThat(interactions).isNotEmpty()
 
         val (authorised, refused) = interactions.partition { it.path("response").path("status").asInt() != 401 }
@@ -33,7 +33,7 @@ class TaxReportingReplayIdentityTest {
             .noneMatch { TaxReportingReplayIdentity.appliesTo(it) }
         // The broker twin clears the identity by provider STATE, while this test splits by STATUS.
         // Hold the two to each other, so that a refused replay can never reach the tax branch.
-        assertThat(refused.map { i -> i.path("providerStates").map { it.path("name").asText() } })
+        assertThat(refused.map { i -> i.path("providerStates").values().map { it.path("name").asText() } })
             .allMatch { NEGATIVE_AUTH_STATE in it }
     }
 }

@@ -11,8 +11,7 @@ dependencies {
     implementation(libs.quarkus.opentelemetry)
     implementation(libs.quarkus.smallrye.fault.tolerance)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // Apache-2.0 shared libs — copyleft may consume permissive (ADR-0136). The shared ADR-0034 PDP
     // (PolicyDecisionPoint / OpaSidecarPolicyDecisionPoint) lives here. Mandate signature
     // verification reuses the JDK JCA (like openbank-sca-service) — no JOSE dependency.
@@ -24,7 +23,7 @@ dependencies {
     // openapi.yaml, which it PARSES rather than greps. jackson-dataformat-yaml carries no version:
     // it is managed by the enforcedPlatform(quarkus.bom) above (testImplementation extends
     // implementation), so it can never drift from the Jackson the runtime already uses.
-    testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml")
+    testImplementation("tools.jackson.dataformat:jackson-dataformat-yaml")
 }
 
 kover {

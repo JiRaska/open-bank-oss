@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.kyb.application.port.`in`.DeclaredEntity
 import com.openbank.kyb.application.port.out.RegistryAdapter
 import com.openbank.kyb.application.port.out.RegistryUnavailableException
@@ -29,6 +28,7 @@ import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -108,7 +108,7 @@ class GleifRegistryAdapter : RegistryAdapter {
             legalFormClass = classify(entity.path("category").text(null) ?: "", elf),
             status = status,
             registeredAddress = RegisteredAddress(
-                line1 = addr.path("addressLines").mapNotNull {
+                line1 = addr.path("addressLines").values().mapNotNull {
                     it.asText().takeIf(String::isNotBlank)
                 }.joinToString(", ").ifBlank { null },
                 city = addr.text("city"),

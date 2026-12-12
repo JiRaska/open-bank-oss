@@ -4,11 +4,6 @@
 
 package com.openbank.clients.transaction
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.api.TransactionsApi
 import com.openbank.clients.transaction.model.TransactionPage
 import com.openbank.clients.transaction.model.TransactionPagePagination
@@ -19,6 +14,10 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.io.File
 import java.lang.reflect.Method
 
@@ -34,10 +33,9 @@ import java.lang.reflect.Method
  */
 class GeneratedClientContractBindingTest {
 
-    private val mapper: ObjectMapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonMapperBuilder()
         // Strict on purpose: the generated DTOs must cover the recorded bodies field for field.
-        .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
 
     @Test
     fun `generated operations resolve to the literal provider routes`() {
@@ -76,8 +74,8 @@ class GeneratedClientContractBindingTest {
             // that is not a transaction-service field (the wire name is `currencyCode`), so a strict
             // bind would test the pact's mistake, not the contract.
             mapper.treeToValue(body.path("pagination"), TransactionPagePagination::class.java)
-            val page = mapper.copy()
-                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            val page = (mapper as tools.jackson.databind.json.JsonMapper).rebuild()
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
                 .treeToValue(body, TransactionPage::class.java)
             assertThat(page.data).isNotNull
         }

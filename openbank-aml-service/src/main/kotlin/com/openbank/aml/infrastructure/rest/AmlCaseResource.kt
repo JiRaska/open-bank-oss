@@ -4,7 +4,6 @@
 
 package com.openbank.aml.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.port.`in`.AmlCaseUseCase
 import com.openbank.aml.application.port.`in`.HoldDecisionUseCase
 import com.openbank.aml.application.port.`in`.ListAmlCasesQuery
@@ -51,6 +50,7 @@ import org.eclipse.microprofile.jwt.JsonWebToken
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.util.UUID
 

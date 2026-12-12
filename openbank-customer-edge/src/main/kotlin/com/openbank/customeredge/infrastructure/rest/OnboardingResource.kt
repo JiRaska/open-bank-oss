@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.onboarding.OnboardingFunnelPublisher
 import com.openbank.customeredge.infrastructure.webauthn.EnrollmentTicketService
 import io.smallrye.common.annotation.Blocking
@@ -22,6 +21,7 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 /**

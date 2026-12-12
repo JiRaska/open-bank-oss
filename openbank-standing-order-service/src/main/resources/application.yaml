@@ -88,7 +88,8 @@ quarkus:
   log:
     level: INFO
     console:
-      json: true
+      json:
+        enabled: true
   otel:
     # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
     traces:
@@ -112,7 +113,8 @@ quarkus:
     log:
       level: DEBUG
       console:
-        json: false
+        json:
+          enabled: false
     oidc:
       tls:
         verification: none

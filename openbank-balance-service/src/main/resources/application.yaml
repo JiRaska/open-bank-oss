@@ -108,7 +108,8 @@ quarkus:
   log:
     level: INFO
     console:
-      json: true
+      json:
+        enabled: true
 
   otel:
     # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
@@ -224,7 +225,8 @@ mp:
     log:
       level: DEBUG
       console:
-        json: false
+        json:
+          enabled: false
         format: "%d{HH:mm:ss} %-5p [%c{2.}] %s%e%n"
     oidc:
       tls:

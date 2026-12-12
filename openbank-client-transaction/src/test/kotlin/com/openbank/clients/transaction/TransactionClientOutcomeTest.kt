@@ -4,9 +4,6 @@
 
 package com.openbank.clients.transaction
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every
@@ -27,6 +24,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -42,7 +41,7 @@ import java.util.UUID
  */
 class TransactionClientOutcomeTest {
 
-    private val mapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonObjectMapper()
     private val client = ClientBuilder.newBuilder().register(JsonReader(mapper)).build()
     private lateinit var server: HttpServer
     private var status = 201

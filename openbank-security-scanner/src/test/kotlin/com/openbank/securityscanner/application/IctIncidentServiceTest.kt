@@ -4,7 +4,6 @@
 
 package com.openbank.securityscanner.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.security.application.port.out.IctIncidentRepository
 import com.openbank.securityscanner.domain.IncidentCategory
@@ -16,6 +15,7 @@ import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -33,7 +33,7 @@ import java.util.UUID
 class IctIncidentServiceTest {
 
     private val fixedClock: Clock = Clock.fixed(Instant.parse("2026-08-16T10:00:00Z"), ZoneOffset.UTC)
-    private val objectMapper = ObjectMapper().findAndRegisterModules()
+    private val objectMapper = ObjectMapper()
     private val repository = mockk<IctIncidentRepository>()
 
     @Test

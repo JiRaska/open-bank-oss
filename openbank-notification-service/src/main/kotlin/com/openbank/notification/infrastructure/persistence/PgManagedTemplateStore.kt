@@ -12,7 +12,7 @@ import com.openbank.notification.domain.model.NotificationLanguage
 import com.openbank.notification.domain.model.NotificationTemplate
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 @ApplicationScoped
-class PgManagedTemplateStore(private val pool: PgPool) {
+class PgManagedTemplateStore(private val pool: Pool) {
     private data class Key(
         val template: NotificationTemplate,
         val language: NotificationLanguage,

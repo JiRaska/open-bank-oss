@@ -4,8 +4,6 @@
 
 package com.openbank.notification.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.notification.application.NotificationConsumer
 import com.openbank.notification.domain.model.NotificationChannel
 import com.openbank.notification.domain.model.NotificationRequest
@@ -15,6 +13,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
@@ -71,7 +71,7 @@ class ConsentNotificationConsumer @Inject constructor(
     /** Reactive `Uni`, not `suspend` — see [DelegationNotificationConsumer.consume]. */
     @Incoming("consent-events-in")
     // Mirrors DelegationNotificationConsumer/PartyErasureConsumer: any malformed record is a
-    // poison pill and must be swallowed, not just the JsonProcessingException Jackson throws.
+    // poison pill and must be swallowed, not just the JacksonException Jackson throws.
     @Suppress("TooGenericExceptionCaught")
     fun consume(payload: String): Uni<Void> {
         val node = try {
@@ -153,7 +153,7 @@ class ConsentNotificationConsumer @Inject constructor(
      * check downstream, so the fallback names the situation instead of sending a blank.
      */
     private fun scopeText(node: JsonNode): String {
-        val scopes = node.path("scopes").mapNotNull { it.asText(null) }.filter { it.isNotBlank() }.sorted()
+        val scopes = node.path("scopes").values().mapNotNull { it.asText(null) }.filter { it.isNotBlank() }.sorted()
         return if (scopes.isEmpty()) "unspecified" else scopes.joinToString(", ")
     }
 

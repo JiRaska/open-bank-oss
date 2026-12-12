@@ -6,7 +6,6 @@ package com.openbank.account.infrastructure.kafka
 
 import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonIgnore
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountRestrictionFailureStore
 import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.application.usecase.AccountRestrictionConflictException
@@ -31,6 +30,7 @@ import kotlinx.coroutines.delay
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

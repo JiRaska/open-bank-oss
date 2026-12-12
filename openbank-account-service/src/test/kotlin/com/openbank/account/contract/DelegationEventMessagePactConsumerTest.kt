@@ -13,10 +13,10 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.annotations.Pact
 import au.com.dius.pact.core.model.messaging.Message
 import au.com.dius.pact.core.model.messaging.MessagePact
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.Date
@@ -221,7 +221,7 @@ class DelegationEventMessagePactConsumerTest {
         assertThat(UUID.fromString(node.path("aggregateId").asText())).isNotNull()
         assertThat(UUID.fromString(node.path("ownerPartyId").asText())).isNotNull()
         assertThat(node.path("members")).hasSize(2)
-        assertThat(node.path("members").map { UUID.fromString(it.asText()) }).hasSize(2)
+        assertThat(node.path("members").values().map { UUID.fromString(it.asText()) }).hasSize(2)
         assertThat(node.path("threshold").asInt()).isEqualTo(2)
         assertThat(node.path("revision").asLong()).isEqualTo(4)
         assertThat(node.path("active").asBoolean()).isTrue()

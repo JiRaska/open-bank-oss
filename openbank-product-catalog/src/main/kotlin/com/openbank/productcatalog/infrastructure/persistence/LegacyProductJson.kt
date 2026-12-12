@@ -1,8 +1,8 @@
 package com.openbank.productcatalog.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.productcatalog.domain.Product
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -34,7 +34,7 @@ object LegacyProductJson {
         if (!node.has("updatedAt") || node.get("updatedAt").isNull) {
             node.put("updatedAt", created.toString())
         }
-        (node.get("versionHistory") as? com.fasterxml.jackson.databind.node.ArrayNode)?.forEach { version ->
+        (node.get("versionHistory") as? tools.jackson.databind.node.ArrayNode)?.forEach { version ->
             if (version is ObjectNode && (!version.has("createdAt") || version.get("createdAt").isNull)) {
                 version.put(
                     "createdAt",

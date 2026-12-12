@@ -4,8 +4,6 @@
 
 package com.openbank.aml.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.aml.infrastructure.persistence.repository.AmlCountShadowEpochStore
 import com.openbank.aml.it.PostgresRedisTestResource
 import com.openbank.libs.fincrime.pack.CountShadowAppendOutcome
@@ -18,7 +16,7 @@ import com.openbank.libs.fincrime.pack.SignedCountShadowEpoch
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.async
@@ -26,6 +24,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.time.Instant
@@ -39,7 +39,7 @@ class AmlCountShadowEpochStoreIT {
     lateinit var epochs: AmlCountShadowEpochStore
 
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     @Inject
     lateinit var mapper: ObjectMapper

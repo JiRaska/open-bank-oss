@@ -4,14 +4,14 @@
 
 package com.openbank.balance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.`in`.AccountBookedChange
 import com.openbank.balance.application.port.`in`.LedgerProjectionUseCase
 import com.openbank.libs.domain.money.Money
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.util.UUID
 
@@ -42,7 +42,7 @@ class LedgerProjectionConsumer(
         abortOn = [
             IllegalStateException::class,
             IllegalArgumentException::class, NullPointerException::class,
-            com.fasterxml.jackson.core.JsonProcessingException::class, java.time.DateTimeException::class,
+            tools.jackson.core.JacksonException::class, java.time.DateTimeException::class,
             com.openbank.libs.domain.money.InvalidMoneyException::class,
         ],
     )

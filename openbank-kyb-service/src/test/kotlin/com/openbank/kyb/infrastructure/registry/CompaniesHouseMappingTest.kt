@@ -4,7 +4,6 @@
 
 package com.openbank.kyb.infrastructure.registry
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyb.domain.model.EntityStatus
 import com.openbank.kyb.domain.model.IdentifierScheme
 import com.openbank.kyb.domain.model.LegalEntityIdentifier
@@ -12,6 +11,7 @@ import com.openbank.kyb.domain.model.LegalFormClass
 import com.openbank.kyb.domain.model.RepresentationMode
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.LocalDate
 

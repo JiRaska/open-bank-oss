@@ -4,13 +4,12 @@
 
 package com.openbank.pension.infrastructure.pack
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.pension.domain.pack.JurisdictionPack
 import com.openbank.pension.domain.pack.JurisdictionPackRegistry
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 
 /**
  * Loads the reviewed pack files under `jurisdiction-packs/` (ADR-0334 §3). The list is an explicit
@@ -25,10 +24,8 @@ object JurisdictionPackLoader {
 
     private const val ROOT = "jurisdiction-packs"
 
-    private val mapper: ObjectMapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
-        .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-        .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+    private val mapper: ObjectMapper = jacksonMapperBuilder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).build()
 
     fun loadRegistry(): JurisdictionPackRegistry = JurisdictionPackRegistry(loadAll())
 

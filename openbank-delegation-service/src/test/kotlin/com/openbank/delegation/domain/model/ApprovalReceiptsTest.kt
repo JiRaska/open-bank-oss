@@ -87,7 +87,7 @@ class ApprovalReceiptsTest {
     @Test
     fun `the ADR-0401 test vector canonicalises to the committed signing input and verifies`() {
         val dir = java.io.File("../openbank-contracts/openbank-delegation-service/receipt-test-vector")
-        val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+        val mapper = tools.jackson.databind.ObjectMapper()
 
         @Suppress("UNCHECKED_CAST")
         val receipt = mapper.readValue(java.io.File(dir, "receipt.json"), Map::class.java) as Map<String, Any>

@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.feedback
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.logging.Log
 import io.smallrye.reactive.messaging.kafka.Record
@@ -13,6 +11,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.eclipse.microprofile.reactive.messaging.OnOverflow
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 
@@ -127,7 +126,7 @@ class FeedbackPublisher(
             node.put("sourceService", "customer-edge")
             node.put("schemaVersion", 1)
             node.put("occurredAt", Instant.now(clock).toString())
-            node.set<ObjectNode>("payload", payload)
+            node.set("payload", payload)
 
             emitter.send(Record.of(submission.reference, objectMapper.writeValueAsString(node)))
                 .whenComplete { _, err ->

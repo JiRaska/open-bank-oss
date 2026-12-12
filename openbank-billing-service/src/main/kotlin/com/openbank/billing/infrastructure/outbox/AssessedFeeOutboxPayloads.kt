@@ -4,8 +4,8 @@
 
 package com.openbank.billing.infrastructure.outbox
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.infrastructure.persistence.entity.AssessedFeeEntity
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Serializes an [AssessedFeeEntity] into the `billing.fee.post-intent.v1` /
@@ -36,7 +36,7 @@ import com.openbank.billing.infrastructure.persistence.entity.AssessedFeeEntity
  */
 internal object AssessedFeeOutboxPayloads {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     fun postIntent(fee: AssessedFeeEntity): String = mapper.writeValueAsString(
         FeePostIntentWirePayload(

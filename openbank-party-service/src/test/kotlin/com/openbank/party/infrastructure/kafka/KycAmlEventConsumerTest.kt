@@ -4,7 +4,6 @@
 
 package com.openbank.party.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.party.application.port.`in`.PartyUseCase
 import com.openbank.party.domain.model.AmlStatus
 import com.openbank.party.domain.model.KycStatus
@@ -14,6 +13,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 private class TransientDbFailure : RuntimeException("connection refused")

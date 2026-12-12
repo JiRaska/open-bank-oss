@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.productcatalog.application.CatalogConflictException
 import io.micrometer.core.instrument.Gauge
@@ -21,6 +20,7 @@ import jakarta.interceptor.Interceptor
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap

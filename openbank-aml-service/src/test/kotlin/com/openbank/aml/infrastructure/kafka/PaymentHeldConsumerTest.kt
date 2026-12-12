@@ -4,8 +4,6 @@
 
 package com.openbank.aml.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.aml.application.port.`in`.AmlCaseUseCase
 import com.openbank.aml.application.port.`in`.CreateAmlCaseCommand
 import com.openbank.aml.domain.model.AmlCase
@@ -22,6 +20,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 import java.util.UUID
 
@@ -216,6 +216,8 @@ class PaymentHeldConsumerTest {
             held(mapOf("customerReference" to " ")),
         )
         broken.forEach { payload ->
+            // Jackson 3's StreamReadException is wrapped too: every unreadable event surfaces as
+            // IllegalArgumentException, the type the consumer rethrows for the dead-letter queue.
             assertThatThrownBy { runBlocking { consumer.consume(payload) } }
                 .describedAs(payload.take(60))
                 .isInstanceOf(IllegalArgumentException::class.java)

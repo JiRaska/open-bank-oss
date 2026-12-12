@@ -23,8 +23,7 @@ dependencies {
     implementation(libs.quarkus.cache)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-fincrime"))
     implementation(project(":openbank-libs-iso20022"))
@@ -33,6 +32,8 @@ dependencies {
     implementation(project(":openbank-client-transaction"))
     implementation(libs.quarkus.scheduler)
     // @TestSecurity for the ADR-0034 Phase 5 advisory-mode authz regression test.
+    // Tests scrape PrometheusMeterRegistry directly.
+    testImplementation(libs.quarkus.micrometer.registry.prometheus)
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.mockk)
     // Boot smoke-test (SwiftBootSmokeIT): per-job Testcontainers Postgres + Valkey and the

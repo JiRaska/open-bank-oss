@@ -4,7 +4,6 @@
 
 package com.openbank.aml.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.port.out.AmlCaseRepository
 import com.openbank.aml.domain.event.AmlCaseStatusChangedEvent
 import com.openbank.aml.domain.model.AmlCase
@@ -12,6 +11,7 @@ import com.openbank.aml.domain.model.AmlCaseStatus
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID

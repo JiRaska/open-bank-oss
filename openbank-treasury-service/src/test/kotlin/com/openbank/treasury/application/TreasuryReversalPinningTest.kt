@@ -4,9 +4,6 @@
 
 package com.openbank.treasury.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.treasury.application.port.`in`.DraftDealCommand
 import com.openbank.treasury.application.port.out.CounterpartyRepository
 import com.openbank.treasury.application.port.out.FxMidRatePort
@@ -26,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
@@ -46,7 +44,7 @@ class TreasuryReversalPinningTest {
         override suspend fun findById(id: String) = listOf(DealFixtures.bankA).find { it.id == id }
         override suspend fun list() = listOf(DealFixtures.bankA)
     }
-    private val mapper = LegWireJackson.register(ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule()))
+    private val mapper = LegWireJackson.register(jacksonObjectMapper())
     private val service get() = TreasuryDealService(
         deals, cps, ledger, mapper, clock, FxMidRatePort.NONE, FxRateTolerance.DISABLED, true, null,
         DealFixtures.permissiveProductLimits,

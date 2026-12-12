@@ -5,8 +5,8 @@
 package com.openbank.billing.infrastructure.outbox
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.domain.AnnualFeeSummary
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
@@ -37,14 +37,15 @@ internal object AnnualFeeSummaryOutboxPayloads {
      */
     const val EVENT_TYPE: String = AnnualFeeSummaryReadyPayload.EVENT_TYPE
 
-    // setDefaultPropertyInclusion, not setSerializationInclusion: the latter is deprecated
+    // changeDefaultPropertyInclusion, not setSerializationInclusion: the latter is deprecated
     // (CodeQL alert 413) and this is the only call site in the fleet, so there was no local
     // convention to follow. Same effect — NON_NULL default inclusion — and the serialized
     // output is asserted unchanged by AnnualFeeSummaryOutboxPayloadsTest, which matters here
     // because this payload carries money.
-    private val mapper = jacksonObjectMapper()
-        .findAndRegisterModules()
-        .setDefaultPropertyInclusion(JsonInclude.Include.NON_NULL)
+    private val mapper = jacksonMapperBuilder()
+        .changeDefaultPropertyInclusion {
+            JsonInclude.Value.construct(JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL)
+        }.build()
 
     fun toJson(summary: AnnualFeeSummary, occurredAt: Instant): String = mapper.writeValueAsString(
         AnnualFeeSummaryReadyPayload(

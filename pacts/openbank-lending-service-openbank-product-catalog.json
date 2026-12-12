@@ -4,6 +4,24 @@
   },
   "interactions": [
     {
+      "description": "GET a loan offering that does not exist",
+      "providerStates": [
+        {
+          "name": "a published priced loan revision exists for lending originations"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json"
+        },
+        "method": "GET",
+        "path": "/api/v2/products/20000000-0000-0000-0000-000000000099"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
       "description": "GET the published priced loan offering for origination",
       "providerStates": [
         {

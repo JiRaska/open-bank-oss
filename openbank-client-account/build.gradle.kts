@@ -104,9 +104,8 @@ dependencies {
     compileOnly("com.fasterxml.jackson.core:jackson-annotations")
     // AccountClient binds bodies with its OWN ObjectMapper (unknown enum values -> null, scoped to this
     // client, never the consumer's global mapper). Consumers already carry these at runtime.
-    compileOnly("com.fasterxml.jackson.core:jackson-databind")
-    compileOnly(libs.jackson.module.kotlin)
-    compileOnly(libs.jackson.datatype.jsr310)
+    compileOnly("tools.jackson.core:jackson-databind")
+    compileOnly(libs.jackson3.module.kotlin)
     compileOnly("io.smallrye.reactive:mutiny")
 
     testImplementation(enforcedPlatform(libs.quarkus.bom))
@@ -115,8 +114,7 @@ dependencies {
     testImplementation("io.smallrye.reactive:mutiny")
     // A real JAX-RS client implementation, so the facade tests run against real sockets and real Responses.
     testImplementation("io.quarkus.resteasy.reactive:resteasy-reactive-client")
-    testImplementation(libs.jackson.module.kotlin)
-    testImplementation(libs.jackson.datatype.jsr310)
+    testImplementation(libs.jackson3.module.kotlin)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj)

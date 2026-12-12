@@ -4,9 +4,6 @@
 
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.ledger.application.port.`in`.JournalLineRequest
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.application.port.out.GlAccountRepository
@@ -33,6 +30,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -177,8 +175,6 @@ class LedgerServiceIdempotencyPropertyTest {
             coEvery { yearCloseRepository.isFiscalYearAttested(any()) } returns false
             val metrics = mockk<DomainMetrics>(relaxed = true)
             val jsonMapper = ObjectMapper()
-                .registerModule(JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             val service = LedgerService(
                 journalRepository,
                 glAccountRepository,

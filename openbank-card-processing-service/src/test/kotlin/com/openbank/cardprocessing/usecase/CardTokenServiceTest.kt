@@ -4,9 +4,6 @@
 
 package com.openbank.cardprocessing.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.cardprocessing.application.port.`in`.ChangeTokenStatusCommand
 import com.openbank.cardprocessing.application.port.`in`.ProvisionTokenCommand
 import com.openbank.cardprocessing.application.port.out.CardIssuerUnavailableException
@@ -45,6 +42,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -66,7 +64,7 @@ class CardTokenServiceTest {
     private val registrations = mockk<CardTokenRegistrationRepository>()
     private val cards = mockk<CardLookupPort>()
     private val metrics = mockk<CardLifecycleMetricsPort>(relaxed = true)
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     // The real simulator, not a mock: it is the binding this repository ships, and a mock would let
     // the reconcile and terminal-status paths pass without the port ever being exercised.

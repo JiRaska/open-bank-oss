@@ -4,7 +4,6 @@
 
 package com.openbank.consent.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.consent.application.port.`in`.ActivateConsentUseCase
 import com.openbank.consent.application.port.`in`.CheckConsentCommand
 import com.openbank.consent.application.port.`in`.CreateConsentCommand
@@ -44,6 +43,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 // @Authorize alone is the fine-grained per-resource check; it must be paired with the coarse

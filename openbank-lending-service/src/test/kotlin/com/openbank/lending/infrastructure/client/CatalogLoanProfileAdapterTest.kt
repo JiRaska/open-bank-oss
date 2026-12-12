@@ -3,12 +3,12 @@
 
 package com.openbank.lending.infrastructure.client
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.market.MarketCountry
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 class CatalogLoanProfileAdapterTest {

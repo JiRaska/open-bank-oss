@@ -11,11 +11,11 @@ import io.restassured.module.kotlin.extensions.Extract
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
-import io.smallrye.reactive.messaging.memory.InMemorySource
-import jakarta.enterprise.inject.Any
+import io.smallrye.reactive.messaging.memory.TestIncoming
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -43,9 +43,9 @@ class ReferralQualificationIT {
     @Inject
     lateinit var dataSource: DataSource
 
-    @Any
     @Inject
-    lateinit var connector: InMemoryConnector
+    @Connector(TestingConnector.CONNECTOR)
+    lateinit var connector: TestingConnector
 
     private val programs = mutableListOf<UUID>()
 
@@ -199,9 +199,9 @@ class ReferralQualificationIT {
     }
 
     private fun accountCreated(eventId: String, partyId: UUID, occurredAt: Instant) {
-        val source: InMemorySource<String> = connector.source("account-created-in")
+        val source: TestIncoming<String> = connector.source("account-created-in")
         source.runOnVertxContext(true)
-        source.send(
+        source.deliver(
             """{"eventId":"$eventId","aggregateId":"${UUID.randomUUID()}","aggregateType":"Account",""" +
                 """"eventType":"AccountCreated","version":0,"accountNumber":"123","accountType":"CURRENT",""" +
                 """"partyId":"$partyId","productId":"${UUID.randomUUID()}","currency":"CZK",""" +

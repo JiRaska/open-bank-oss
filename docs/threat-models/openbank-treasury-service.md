@@ -265,3 +265,18 @@ traffic rather than widening it.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+
+## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
+
+Corrected 2026-12-12 against measurements; the first version of this section asserted equivalence
+without evidence.
+
+- **Contract replay.** 4 pact classes, 15 interactions, 0 failed, 1 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI.** `DraftDealRequest.inputs` is a `JsonNode`. SmallRye OpenAPI documents a JsonNode field by introspecting the class's getters, and Jackson 3 changed those getters. Left alone, that would change the served `/q/openapi` on 12 operations. The shared libs-runtime config pins `mp.openapi.schema` for `JsonNode` and `JsonNodeType` to main's served components, copied verbatim. Measured: the generated document parses equal to `main` (99d8295b) once the `servers` entries are removed; `oasdiff` shows 0 changed operations and 0 breaking changes. No residue.
+- **Suite.** 858 tests, 0 failed, 1 skipped (the broker-sourced pact class), 92 classes including 26 integration classes; slowest class 28 s. The earlier hang did not reproduce on the merged tree, so no root cause is claimed.
+- **Tests only.** Six test files reordered imports for ktlint.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** This service sets no console-JSON key of its own; it inherits `quarkus.log.console.json.enabled=true` from the shared libs-runtime config, which replaced the scalar form Quarkus 4 ignores. Enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

@@ -4,9 +4,9 @@
 
 package com.openbank.billing.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.billing.domain.ShadowRevisionIdentity
 import com.openbank.libs.productrevision.RevisionIdentity
+import tools.jackson.databind.JsonNode
 import java.util.UUID
 
 /** Optional metadata must not turn a legacy fee assessment into a catalog outage. */

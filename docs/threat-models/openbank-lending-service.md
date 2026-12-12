@@ -1188,3 +1188,28 @@ reused for that. Tracked as #16993.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+
+## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
+
+Corrected 2026-12-11 against measurements; the first version of this section asserted equivalence
+without evidence.
+
+- **Wire format.** The exact-price contract (amounts serialised as plain decimals) passes unchanged
+  under the Jackson 3 mapper with the shared `WireDefaults` pins, so no money amount changes shape on
+  the wire. Measured 2026-12-11: pact replay green (12 consumer and 3
+  provider interactions, regenerated pact files identical to the committed ones), and `oasdiff`
+  of the generated OpenAPI against `main` reports no endpoint or schema change. The one
+  difference is that Quarkus 4 no longer lists local `servers` entries (port 8126) in the
+  generated document; the published `openapi.yaml` is unaffected.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an
+  `IOException`); the fleet gate `jackson3-ioexception-catch` fails any `IOException`-only catch
+  around a Jackson 3 parse. This service had none.
+- **Logging.** The scalar `quarkus.log.console.json` opt-out is ignored by Quarkus 4; the config now
+  uses `json.enabled`, enforced by the `json-logging-extension-present` gate.
+- **Messaging tests.** The in-memory test connector failed to resolve under SmallRye Reactive
+  Messaging 5 ("unknown connector"); 11 test classes moved to the testing connector. Production
+  channel configuration is unchanged.
+
+Measured: 667 tests, 0 failed, 1 skipped, all 39 `@QuarkusTest` classes ran.
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

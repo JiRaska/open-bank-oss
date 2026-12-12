@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.feedback.FeedbackPublisher
 import com.openbank.customeredge.infrastructure.feedback.FeedbackScreenshotStore
 import com.openbank.customeredge.infrastructure.feedback.FeedbackSubmission
@@ -16,6 +15,7 @@ import io.mockk.slot
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.Base64
 import java.util.UUID
 

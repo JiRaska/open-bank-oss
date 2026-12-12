@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.customer.CustomerCapabilities
 import com.openbank.mcp.infrastructure.customer.CustomerChannel
 import com.openbank.mcp.infrastructure.customer.DelegationGrantSource
@@ -13,10 +12,11 @@ import io.smallrye.config.WithDefault
 import io.vertx.core.Vertx
 import io.vertx.core.net.PemKeyCertOptions
 import io.vertx.core.net.PemTrustOptions
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tools.jackson.databind.ObjectMapper
 import java.net.http.HttpClient
 import java.nio.file.Path
 import java.time.Clock
@@ -45,7 +45,7 @@ internal interface HostedOAuthConfiguration {
 internal class HostedOAuthRuntimeProducer(
     config: HostedOAuthConfiguration,
     channel: CustomerChannel,
-    private val pool: PgPool,
+    private val pool: Pool,
     private val mapper: ObjectMapper,
     private val vertx: Vertx,
     private val authority: DelegationGrantSource,

@@ -6,10 +6,10 @@
 package com.openbank.fetchbroker.contract
 
 import au.com.dius.pact.provider.junitsupport.loader.PactFilter
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 
 /**
@@ -22,23 +22,24 @@ import java.io.File
  */
 class FetchBrokerPactReplayPartitionTest {
 
-    private val pact: JsonNode = ObjectMapper().readTree(File("../pacts/$PACT_FILE"))
+    private val pact: JsonNode = jacksonObjectMapper().readTree(File("../pacts/$PACT_FILE"))
 
-    private val interactions: List<JsonNode> = pact["interactions"].toList()
+    private val interactions: List<JsonNode> = pact["interactions"].values().toList()
 
     private fun filterOf(type: Class<*>): String = type.getAnnotation(PactFilter::class.java).value.single()
 
     private val authenticatedFilter = filterOf(FetchBrokerPactProviderVerificationTest::class.java)
     private val anonymousFilter = filterOf(FetchBrokerAnonymousPactProviderVerificationTest::class.java)
 
-    private fun states(i: JsonNode): List<String> = i["providerStates"]?.map { it["name"].asText() } ?: emptyList()
+    private fun states(i: JsonNode): List<String> =
+        i["providerStates"]?.values()?.map { it["name"].asString() } ?: emptyList()
 
     // pact-jvm matches a state against the filter with String.matches; an interaction is selected when any state matches.
     private fun selectedBy(i: JsonNode, filter: String) = states(i).any { it.matches(Regex(filter)) }
 
     @Test
     fun `the committed pact holds the expected interactions`() {
-        assertThat(interactions.map { it["description"].asText() }).containsExactlyInAnyOrder(
+        assertThat(interactions.map { it["description"].asString() }).containsExactlyInAnyOrder(
             "fetch a public regulation page through the broker",
             "the broker refuses a host outside the caller's charter",
             "the broker refuses a request without a credential",
@@ -49,7 +50,7 @@ class FetchBrokerPactReplayPartitionTest {
     fun `every interaction carries a provider state`() {
         interactions.forEach {
             assertThat(states(it))
-                .describedAs("states of %s", it["description"].asText())
+                .describedAs("states of %s", it["description"].asString())
                 .isNotEmpty()
         }
     }
@@ -59,7 +60,7 @@ class FetchBrokerPactReplayPartitionTest {
         interactions.forEach { i ->
             val selected = listOf(authenticatedFilter, anonymousFilter).count { selectedBy(i, it) }
             assertThat(selected)
-                .describedAs("classes selecting '%s'", i["description"].asText())
+                .describedAs("classes selecting '%s'", i["description"].asString())
                 .isEqualTo(1)
         }
     }

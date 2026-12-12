@@ -1166,3 +1166,16 @@ action, because Balance revokes only inside its own maker/checker release
 at the ledger would park every approved release. The client is dedicated (no human-reachable flow),
 the exemption is action-specific, and every other caller of revoke stays four-eyes-flagged (rego
 tests both directions).
+
+## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
+
+Corrected 2026-12-12 against measurements; the first version of this section asserted equivalence
+without evidence.
+
+- **Contract replay.** 5 pact classes, 41 interactions, 0 failed, 1 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI.** `oasdiff` of the generated `/q/openapi` against `main` shows no endpoint or schema change. The only difference is that Quarkus 4 no longer lists local `servers` entries in the generated document.
+- **Exception types.** The FINREP evidence fixture catches `JacksonException` (unchecked in Jackson 3) so malformed hosted evidence still raises `IllegalArgumentException`. `FinrepEvidenceDocumentsTest`, `StructuredLogEncodingIT` and `StructuredLogOptOutIT`: 6 tests, 0 failed.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

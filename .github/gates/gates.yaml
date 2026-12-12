@@ -9199,7 +9199,7 @@ gates:
     mode: enforced
     rationale: "A config key nobody reads is invisible from the config; pairing the request with the extension that reads it is the only place the mismatch is decidable without booting every service."
     review_after: "2027-03-30"
-    verified: "2026-09-30 — 67 Quarkus application modules examined, 0 findings; removing the convention-plugin dependency flags 66 (exit 1)"
+    verified: "2026-09-30 — 67 Quarkus application modules examined, 0 findings; removing the convention-plugin dependency flags 66 (exit 1); 2026-12-11 Quarkus 4 — restoring the dead scalar `json: true` in openbank-swift-service flags 1 (exit 1)"
     budget_seconds: 10
     min_subjects: 33   # 67 measured 2026-09-30; half, so the fleet can shrink without a red
     selftest: python3 .github/scripts/check-json-logging-extension.py --self-test
@@ -9207,6 +9207,22 @@ gates:
     selftest_inputs: [".github/scripts/check-json-logging-extension.py"]
     run: |
       python3 .github/scripts/check-json-logging-extension.py --enforce
+  # Jackson 3 made JacksonException unchecked (no longer an IOException), so a catch written for
+  # Jackson 2 compiles and silently stops handling malformed JSON.
+  - id: jackson3-ioexception-catch
+    name: "Jackson 3 parse inside try => IOException catch also catches JacksonException (enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "Jackson 3 parse failures are unchecked; an IOException-only handler compiles, reads as handled and lets a raw parser exception escape where a domain error was intended."
+    review_after: "2027-06-30"
+    verified: "2026-12-11 — 4099 src/main Kotlin files, 0 findings; the four pre-fix sites of the Quarkus 4 port (customer-edge CNB client, three OpenBao clients) flag 4 (exit 1)"
+    budget_seconds: 15
+    min_subjects: 2000   # 4099 measured 2026-12-11
+    selftest: python3 .github/scripts/check-jackson3-ioexception-catch.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-jackson3-ioexception-catch.py"]
+    run: |
+      python3 .github/scripts/check-jackson3-ioexception-catch.py --enforce
 
   - id: log-trace-id-path
     name: "Alloy extracts trace/span/correlation ids from the path the log encoder writes (enforced)"

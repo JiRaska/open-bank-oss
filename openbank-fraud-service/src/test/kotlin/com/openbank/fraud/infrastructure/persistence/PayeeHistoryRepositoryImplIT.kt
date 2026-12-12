@@ -9,7 +9,7 @@ import com.openbank.fraud.application.port.out.PayeeHistoryRepository
 import com.openbank.fraud.domain.model.FraudVerdict
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import jakarta.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -19,7 +19,7 @@ import java.util.UUID
 
 /**
  * Real-Postgres acceptance test for the ADR-0084 §3 v4 payee-history signal (V3__create_payee_history.sql
- * + [PayeeHistoryRepositoryImpl]). Unlike [VelocityAggregateRepositoryImplTest] (mocked `PgPool` —
+ * + [PayeeHistoryRepositoryImpl]). Unlike [VelocityAggregateRepositoryImplTest] (mocked `Pool` —
  * asserts a query was issued), this runs the actual upsert/guard SQL against a real database so the
  * idempotent-replay behaviour is verified for real, not just "a query happened".
  */
@@ -31,7 +31,7 @@ class PayeeHistoryRepositoryImplIT {
     lateinit var repository: PayeeHistoryRepository
 
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     @Test
     fun `a payee with no recorded payment is new (findHistory returns null)`(): Unit = runBlocking {

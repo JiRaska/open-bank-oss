@@ -4,11 +4,10 @@
 
 package com.openbank.document.domain.event
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -23,7 +22,7 @@ import java.util.UUID
  */
 class DocumentEventsTest {
 
-    private val mapper: ObjectMapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper: ObjectMapper = jacksonObjectMapper()
     private val at: Instant = Instant.parse("2026-01-02T03:04:05Z")
 
     private fun keysOf(event: Any): Set<String> =

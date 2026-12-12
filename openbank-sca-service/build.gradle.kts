@@ -26,8 +26,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
 
     implementation(libs.quarkus.smallrye.fault.tolerance)
     implementation(project(":openbank-libs-domain"))
@@ -60,6 +59,11 @@ tasks.test {
 }
 
 kover {
+    currentProject {
+        instrumentation {
+            includedClasses.add("com.openbank.sca.*")
+        }
+    }
     reports {
         filters {
             excludes {

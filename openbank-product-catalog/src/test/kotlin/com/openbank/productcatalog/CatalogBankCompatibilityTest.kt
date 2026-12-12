@@ -4,8 +4,6 @@
 
 package com.openbank.productcatalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CompatibilityBackfill
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
@@ -22,6 +20,8 @@ import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.security.Principal
 import java.sql.SQLException
 import java.util.UUID
@@ -554,9 +554,9 @@ class CatalogBankCompatibilityTest {
         val revision = mapper.readTree(response)
         val content = revision.path("content")
         return mapper.createObjectNode().apply {
-            set<ObjectNode>("schemaRef", revision.path("schemaRef").deepCopy())
-            set<ObjectNode>("name", content.path("name").deepCopy())
-            set<ObjectNode>("attributes", content.path("attributes").deepCopy())
+            set("schemaRef", revision.path("schemaRef").deepCopy())
+            set("name", content.path("name").deepCopy())
+            set("attributes", content.path("attributes").deepCopy())
             replace("prices", content.path("prices").deepCopy())
             replace("eligibility", content.path("eligibility").deepCopy())
             replace("relationships", content.path("relationships").deepCopy())

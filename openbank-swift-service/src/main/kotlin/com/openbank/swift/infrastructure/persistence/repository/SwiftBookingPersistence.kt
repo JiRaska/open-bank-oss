@@ -2,7 +2,6 @@
 
 package com.openbank.swift.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.swift.application.port.out.SwiftOutboxMessage
 import com.openbank.swift.domain.model.SwiftMessage
@@ -14,6 +13,7 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.persistence.LockModeType
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /** Short local transaction only; never hold the aggregate lock across a provider call. */

@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.treasury.application.port.`in`.CounterpartyExposure
 import com.openbank.treasury.application.port.`in`.CurrencyPosition
 import com.openbank.treasury.application.port.`in`.PositionBasis
@@ -19,6 +18,7 @@ import com.openbank.treasury.domain.model.LimitCheck
 import com.openbank.treasury.domain.model.LimitNote
 import com.openbank.treasury.domain.model.ProductType
 import com.openbank.treasury.domain.model.SimulatedQuote
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate

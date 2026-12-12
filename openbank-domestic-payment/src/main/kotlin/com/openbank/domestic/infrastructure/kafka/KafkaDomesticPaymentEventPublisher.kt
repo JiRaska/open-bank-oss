@@ -4,7 +4,6 @@
 
 package com.openbank.domestic.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.domain.event.PaymentHeldEvent
 import com.openbank.domestic.domain.event.toCreatedEvent
@@ -22,6 +21,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 
 @ApplicationScoped

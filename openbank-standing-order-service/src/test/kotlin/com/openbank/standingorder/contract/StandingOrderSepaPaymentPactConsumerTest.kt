@@ -12,8 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.standingorder.infrastructure.client.CreateSepaPaymentRequest
 import com.openbank.standingorder.infrastructure.client.SepaPaymentClient
 import io.restassured.RestAssured.given
@@ -22,6 +20,8 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.core.StreamWriteFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -137,7 +137,7 @@ class StandingOrderSepaPaymentPactConsumerTest {
         /** LITERAL, retyped from sepa-payment's `SepaPaymentResource` — never derived from the client. */
         const val EXPECTED_PAYMENTS_PATH = "/api/v1/sepa-payments"
 
-        val MAPPER = jacksonObjectMapper().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        val MAPPER = jacksonMapperBuilder().enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
 
         /** This client declares the route on the method, not the interface. */
         fun clientDerivedPaymentsPath(): String {

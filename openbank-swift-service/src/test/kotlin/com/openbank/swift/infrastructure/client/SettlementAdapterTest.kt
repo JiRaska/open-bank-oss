@@ -14,8 +14,8 @@ import com.openbank.swift.domain.model.SwiftMessageType
 import com.openbank.swift.domain.model.SwiftPriority
 import com.openbank.swift.domain.model.SwiftStatus
 import com.openbank.swift.infrastructure.observability.SwiftSettlementMetrics
-import io.micrometer.prometheus.PrometheusConfig
-import io.micrometer.prometheus.PrometheusMeterRegistry
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -59,12 +59,12 @@ class SettlementAdapterTest {
     fun `Prometheus exports bounded rail and outcome tags and real zero counters before attempts`() {
         assertAllUnsettledZero()
         assertThat(registry.scrape()).contains(
-            """openbank_payment_unsettled_total{outcome="mismatch",rail="SWIFT",} 0.0""",
+            """openbank_payment_unsettled_total{outcome="mismatch",rail="SWIFT"} 0.0""",
         )
         metrics.unsettled(UnsettledOutcome.MISMATCH)
         assertSingleUnsettled("mismatch")
         assertThat(registry.scrape()).contains(
-            """openbank_payment_unsettled_total{outcome="mismatch",rail="SWIFT",} 1.0""",
+            """openbank_payment_unsettled_total{outcome="mismatch",rail="SWIFT"} 1.0""",
         )
         registry.meters.forEach { meter ->
             assertThat(meter.id.tags.map { it.key }).containsExactlyInAnyOrder("rail", "outcome")

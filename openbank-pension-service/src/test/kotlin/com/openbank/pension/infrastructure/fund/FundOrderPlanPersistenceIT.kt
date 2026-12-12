@@ -4,7 +4,6 @@
 
 package com.openbank.pension.infrastructure.fund
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pension.application.port.out.ContributionOrderOrigin
 import com.openbank.pension.domain.contribution.ContributionSource
 import com.openbank.pension.it.PostgresTestResource
@@ -18,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

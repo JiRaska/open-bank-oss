@@ -40,7 +40,8 @@ quarkus:
   log:
     level: INFO
     console:
-      json: true
+      json:
+        enabled: true
   otel:
     # Head sampling (#17923, ADR-0077): ratio from OTEL_TRACES_SAMPLER_ARG (gitops), 10% default.
     traces:
@@ -286,7 +287,8 @@ mp:
     log:
       level: DEBUG
       console:
-        json: false
+        json:
+          enabled: false
     oidc:
       tls:
         verification: none

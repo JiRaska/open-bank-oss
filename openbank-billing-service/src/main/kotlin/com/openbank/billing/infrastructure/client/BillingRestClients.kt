@@ -109,15 +109,15 @@ data class RevisionDto(
     val state: String,
     val content: RevisionContentDto = RevisionContentDto(),
     // Raw nodes keep malformed optional shadow metadata from breaking legacy fee decoding.
-    val number: com.fasterxml.jackson.databind.JsonNode? = null,
-    val irSignature: com.fasterxml.jackson.databind.JsonNode? = null,
+    val number: tools.jackson.databind.JsonNode? = null,
+    val irSignature: tools.jackson.databind.JsonNode? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class RevisionContentDto(
     val attributes: Map<String, Any?> = emptyMap(),
     val prices: List<PriceComponentDto> = emptyList(),
-    val behaviour: com.fasterxml.jackson.databind.JsonNode? = null,
+    val behaviour: tools.jackson.databind.JsonNode? = null,
 )
 
 /** One price component; [value] is an exact decimal STRING in v2, never a binary float. */

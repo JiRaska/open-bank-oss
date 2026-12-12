@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.reconcile
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.BackfillSource
 import com.openbank.analytics.application.port.out.DurableBackfillUnavailableException
 import com.openbank.libs.analytics.BackfillRequest
@@ -17,6 +16,7 @@ import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 

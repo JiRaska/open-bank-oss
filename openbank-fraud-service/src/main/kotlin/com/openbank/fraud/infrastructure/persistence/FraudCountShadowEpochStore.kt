@@ -4,7 +4,6 @@
 
 package com.openbank.fraud.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.fincrime.pack.CountShadowAppendOutcome
 import com.openbank.libs.fincrime.pack.CountShadowEpoch
 import com.openbank.libs.fincrime.pack.CountShadowEpochStore
@@ -12,16 +11,17 @@ import com.openbank.libs.fincrime.pack.PackDomain
 import com.openbank.libs.fincrime.pack.RecordedCountShadowEpoch
 import com.openbank.libs.fincrime.pack.SignedCountShadowEpoch
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 @ApplicationScoped
-class FraudCountShadowEpochStore(private val pool: PgPool, private val mapper: ObjectMapper) : CountShadowEpochStore {
+class FraudCountShadowEpochStore(private val pool: Pool, private val mapper: ObjectMapper) : CountShadowEpochStore {
     override suspend fun latest(domain: PackDomain): RecordedCountShadowEpoch? {
         requireFraud(domain)
         return pool.query("SELECT * FROM fraud_count_shadow_epoch ORDER BY epoch_number DESC LIMIT 1")

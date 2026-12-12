@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.analytics.infrastructure.clickhouse.ClickHouseClient
 import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
@@ -16,6 +15,7 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

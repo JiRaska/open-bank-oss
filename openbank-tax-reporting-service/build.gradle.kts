@@ -26,8 +26,7 @@ dependencies {
     implementation(libs.quarkus.oidc.client.reactive.filter)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // #15356: OpenPGP encryption of the GSFT depositor batch (decree annex 1.1.6).
     // Pinned to the catalog `bouncycastle` line (1.86) so it stays aligned with bcprov.
     implementation("org.bouncycastle:bcpg-jdk18on:1.86")

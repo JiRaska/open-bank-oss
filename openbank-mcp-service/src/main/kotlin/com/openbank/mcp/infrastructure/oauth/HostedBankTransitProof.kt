@@ -4,8 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.core.JacksonException
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.security.OpenBaoTokenSource
 import com.openbank.libs.security.OpenBaoTransport
@@ -14,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import java.math.BigInteger
 import java.net.URI
 import java.net.http.HttpClient

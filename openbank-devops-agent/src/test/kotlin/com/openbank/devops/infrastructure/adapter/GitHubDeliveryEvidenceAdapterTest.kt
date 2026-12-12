@@ -2,7 +2,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.devops.domain.model.DeliveryEvidenceState
 import com.openbank.devops.infrastructure.config.DevOpsConfig
 import io.mockk.coEvery
@@ -20,7 +19,7 @@ import java.time.Instant
 class GitHubDeliveryEvidenceAdapterTest {
     private val github = mockk<GitHubMetricsAdapter>()
     private val config = mockk<DevOpsConfig>()
-    private val mapper = ObjectMapper()
+    private val mapper = wireMapper()
     private val adapter = GitHubDeliveryEvidenceAdapter(github, mapper, config)
     private val start = Instant.parse("2026-01-01T00:00:00Z")
     private val end = Instant.parse("2026-01-02T00:00:00Z")

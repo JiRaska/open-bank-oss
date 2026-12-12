@@ -4,7 +4,6 @@
 
 package com.openbank.balance.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.it.PostgresRedpandaTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -20,6 +19,7 @@ import org.apache.kafka.common.TopicPartition
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.LocalDate
@@ -107,7 +107,7 @@ class BalanceConsumerMoneyDlqIT {
         }
         val correct = bookedInBook(account, book)
         val wrong = mapper.readTree(correct).also {
-            (it as com.fasterxml.jackson.databind.node.ObjectNode)
+            (it as tools.jackson.databind.node.ObjectNode)
                 .put("branchBookId", other.toString())
         }.toString()
         withKafka(DLQ_LEDGER) { producer, admin, deadLetters ->
@@ -212,7 +212,7 @@ class BalanceConsumerMoneyDlqIT {
     )
 
     private fun bookedInBook(account: UUID, book: UUID) = mapper.readTree(booked(account, "EUR", "10.00")).also {
-        (it as com.fasterxml.jackson.databind.node.ObjectNode).put("branchBookId", book.toString())
+        (it as tools.jackson.databind.node.ObjectNode).put("branchBookId", book.toString())
     }.toString()
 
     private fun assertBranchPosting(account: UUID, book: UUID) {

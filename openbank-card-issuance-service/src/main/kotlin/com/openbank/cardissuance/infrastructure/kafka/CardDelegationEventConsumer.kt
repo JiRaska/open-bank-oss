@@ -4,7 +4,6 @@
 
 package com.openbank.cardissuance.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.cardissuance.application.port.`in`.CardUseCase
 import com.openbank.cardissuance.application.port.out.CardDelegationProjectionRepository
 import com.openbank.cardissuance.domain.model.DelegatedCardGrant
@@ -15,6 +14,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.delay
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.OffsetDateTime
 
 /**

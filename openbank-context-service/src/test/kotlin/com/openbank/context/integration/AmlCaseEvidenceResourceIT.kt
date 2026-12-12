@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.context.infrastructure.AmlCaseEventDecoder
 import com.openbank.context.infrastructure.AmlCaseHistoryRepository
 import com.openbank.context.infrastructure.AmlCaseSourceStatus
@@ -29,6 +28,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

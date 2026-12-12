@@ -3,9 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.interest.infrastructure.kafka
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -21,6 +18,9 @@ import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 
 /**
  * Relays an interest outbox row to Kafka (ADR-0050 N2/N3).
@@ -86,7 +86,7 @@ class KafkaInterestOutboxEventPublisher(
             is ObjectNode -> objectMapper.writeValueAsString(node.put("sourceService", SOURCE_SERVICE))
             else -> payload.also { log.warn("outbox payload is not a JSON object; emitting without sourceService") }
         }
-    } catch (e: JsonProcessingException) {
+    } catch (e: JacksonException) {
         log.warn("outbox payload is not parseable JSON; emitting without sourceService", e)
         payload
     }

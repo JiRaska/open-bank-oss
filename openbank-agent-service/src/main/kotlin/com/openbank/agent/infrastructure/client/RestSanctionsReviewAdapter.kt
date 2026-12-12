@@ -5,14 +5,14 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.SanctionsReviewPort
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * REST adapter for [SanctionsReviewPort]. A 4xx/5xx from sanctions-service (403 when the grant is

@@ -4,17 +4,18 @@
 
 package com.openbank.libs.authz
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.JsonNodeFactory
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.approval.ApprovalRequestBinding
 import com.openbank.libs.idempotency.RequestFingerprint
 import com.openbank.libs.idempotency.RequestFingerprints
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.interceptor.InvocationContext
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
 import java.io.File
 import java.io.InputStream
 import java.io.Reader
@@ -46,7 +47,7 @@ internal object ApprovalRequestBindings {
     /** Upper bound on [ApprovalRequestBinding.summary]; the domain type enforces the same limit. */
     const val MAX_SUMMARY_LENGTH = ApprovalRequestBinding.MAX_SUMMARY_LENGTH
 
-    private val mapper: ObjectMapper = ObjectMapper().findAndRegisterModules()
+    private val mapper: ObjectMapper = JsonMapper.builder().findAndAddModules().build()
 
     // Compound names ("userApiKey" -> "apikey") are matched by suffix only for tokens this long,
     // so short tokens like "pin" never match inside an unrelated word.
@@ -150,7 +151,7 @@ internal object ApprovalRequestBindings {
     private fun redact(node: JsonNode): JsonNode = when {
         node.isObject -> ObjectNode(JsonNodeFactory.instance).also { out ->
             node.properties().forEach { (k, v) ->
-                out.set<JsonNode>(k, if (isSensitiveKey(k)) JsonNodeFactory.instance.textNode("***") else redact(v))
+                out.set(k, if (isSensitiveKey(k)) JsonNodeFactory.instance.textNode("***") else redact(v))
             }
         }
         node.isArray -> ArrayNode(JsonNodeFactory.instance).also { out -> node.forEach { out.add(redact(it)) } }

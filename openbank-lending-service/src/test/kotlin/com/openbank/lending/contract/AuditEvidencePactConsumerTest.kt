@@ -12,9 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.lending.infrastructure.client.AuditEvidenceResponse
 import com.openbank.lending.infrastructure.client.AuditEvidenceRestClient
 import io.restassured.RestAssured.given
@@ -22,6 +19,7 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * lending → audit-service, ADR-0214 D3 evidence bundle (#11900). The request carries a PERSON's
@@ -33,7 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = "openbank-audit-service", pactVersion = PactSpecVersion.V3)
 class AuditEvidencePactConsumerTest {
 
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun evidenceBundlePact(builder: PactDslWithProvider): RequestResponsePact = builder

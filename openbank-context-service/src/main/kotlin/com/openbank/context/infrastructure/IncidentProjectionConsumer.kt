@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.infrastructure
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Tags
@@ -12,6 +10,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Clock
@@ -215,7 +215,8 @@ class IncidentProjectionConsumer(
         val occurredAt = Instant.parse(root.text("occurredAt"))
         val detectedAt = Instant.parse(incident.text("detectedAt"))
         val servicesNode = incident.path("affectedServices")
-        val services = servicesNode.takeIf { it.isArray }?.map { it.asText().trim() }.orEmpty()
+        val services: List<String> = servicesNode.takeIf { it.isArray }
+            ?.asSequence()?.map { it.asText().trim() }?.toList().orEmpty()
         require(
             runCatching { UUID.fromString(id) }.isSuccess &&
                 compatibilityVersion > 0 &&

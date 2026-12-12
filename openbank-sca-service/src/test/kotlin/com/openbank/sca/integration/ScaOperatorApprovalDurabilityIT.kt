@@ -4,8 +4,6 @@
 
 package com.openbank.sca.integration
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.approval.ApprovalLimitExceededException
 import com.openbank.libs.approval.ApprovalRequestBinding
 import com.openbank.libs.approval.ApprovalStatus
@@ -32,6 +30,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Path
 import java.util.UUID
 import javax.sql.DataSource
@@ -233,12 +233,12 @@ class ScaOperatorApprovalDurabilityIT {
         schema["required"].forEach { key ->
             assertThat(event.hasNonNull(key.asText())).describedAs("required event field %s", key.asText()).isTrue()
         }
-        schema["properties"].fields().forEach { (key, shape) ->
+        schema["properties"].properties().forEach { (key, shape) ->
             val value = event[key] ?: return@forEach
             if (shape.has("const")) assertThat(value).isEqualTo(shape["const"])
             if (shape.has("enum")) assertThat(shape["enum"].toList()).contains(value)
             val allowedTypes = shape["type"].let {
-                if (it.isArray) it.map { type -> type.asText() } else listOf(it.asText())
+                if (it.isArray) it.asSequence().map { type -> type.asText() }.toList() else listOf(it.asText())
             }
             val actualType = when {
                 value.isNull -> "null"

@@ -4,8 +4,6 @@
 
 package com.openbank.pension.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.pension.application.port.out.PensionContractRepository
 import com.openbank.pension.domain.model.Beneficiary
 import com.openbank.pension.domain.model.ContractStatus
@@ -23,6 +21,8 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.hibernate.reactive.mutiny.Mutiny
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.util.UUID
 

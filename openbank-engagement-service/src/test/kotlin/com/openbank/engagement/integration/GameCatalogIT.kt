@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.engagement.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.GameStore
 import com.openbank.engagement.domain.model.game.GameCourse
 import com.openbank.engagement.domain.model.game.GameLevel
@@ -20,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.DriverManager
@@ -142,22 +142,22 @@ class GameCatalogIT {
                 "dropZones", "rooftopObjects", "pigeons", "bridgePlatforms", "bridgeTraps",
             )
             for (field in fields) {
-                val content = mapper.readTree(raw) as com.fasterxml.jackson.databind.node.ObjectNode
+                val content = mapper.readTree(raw) as tools.jackson.databind.node.ObjectNode
                 content.putArray(field).addNull()
-                val document = mapper.valueToTree<com.fasterxml.jackson.databind.node.ObjectNode>(before)
+                val document = mapper.valueToTree<tools.jackson.databind.node.ObjectNode>(before)
                 val level = document.path("levels").first { it.path("id").asText() == "embankment" }
-                    as com.fasterxml.jackson.databind.node.ObjectNode
-                level.set<com.fasterxml.jackson.databind.JsonNode>("content", content)
+                    as tools.jackson.databind.node.ObjectNode
+                level.set("content", content)
                 for (path in listOf("/api/v1/game/admin/catalog", "/api/v1/game/admin/drafts")) {
                     given().contentType("application/json").body(document.toString()).put(path).then().statusCode(400)
                 }
             }
-            val content = mapper.readTree(raw) as com.fasterxml.jackson.databind.node.ObjectNode
+            val content = mapper.readTree(raw) as tools.jackson.databind.node.ObjectNode
             content.putArray("coins").add(mapper.readTree("""{"x":null,"y":38}"""))
-            val document = mapper.valueToTree<com.fasterxml.jackson.databind.node.ObjectNode>(before)
+            val document = mapper.valueToTree<tools.jackson.databind.node.ObjectNode>(before)
             val level = document.path("levels").first { it.path("id").asText() == "embankment" }
-                as com.fasterxml.jackson.databind.node.ObjectNode
-            level.set<com.fasterxml.jackson.databind.JsonNode>("content", content)
+                as tools.jackson.databind.node.ObjectNode
+            level.set("content", content)
             given().contentType("application/json").body(document.toString())
                 .put("/api/v1/game/admin/catalog").then().statusCode(400)
             assertThat(games.catalog()).isEqualTo(before)

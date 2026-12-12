@@ -23,8 +23,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // CBOR codec for ISO 18013-5 mdoc / COSE_Sign1 verification (ADR-0094). pid-scoped direct
     // coordinate (not the shared catalog) so adding it does not trigger a fleet-wide rebuild.
     implementation("com.upokecenter:cbor:4.5.2")
@@ -46,7 +45,7 @@ dependencies {
     // PidApiContractTest compares the served API against the committed openapi.yaml, which it PARSES
     // rather than greps. No version: managed by the enforcedPlatform(quarkus.bom) above
     // (testImplementation extends implementation), so it cannot drift from the runtime's Jackson.
-    testImplementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml")
+    testImplementation("tools.jackson.dataformat:jackson-dataformat-yaml")
     // Provider-side verification (git-pact, ADR-0063): PidPactFolderProviderVerificationTest
     // replays the pacts in pacts/ that name openbank-pid-service as provider — today
     // delegation-service's eligibility lookup (issue #2991). pid-service is a provider only, so

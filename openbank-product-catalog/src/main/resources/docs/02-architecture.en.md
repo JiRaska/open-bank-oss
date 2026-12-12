@@ -33,7 +33,7 @@ catalog value while accruing money.
 
 ```mermaid
 graph TB
-  subgraph "openbank-product-catalog (Quarkus 3.33, JDK 25)"
+  subgraph "openbank-product-catalog (Quarkus 4.0.1, JDK 25)"
     direction TB
     rest[REST adapters<br/>v1 banking + v2 generic catalog]
     app[Application<br/>legacy CRUD + governed publication]
@@ -74,6 +74,8 @@ com.openbank.productcatalog/
         ├── ProductCatalogResource   /api/v1/products
         └── FeesResource             /api/v1/fees
 ```
+
+Under Quarkus 4, `CatalogObjectMapperCustomizer` configures the immutable Jackson 3 `JsonMapper.Builder`. Arbitrary-precision numbers and strict duplicate detection remain mandatory before catalog JSON enters the framework-free domain kernel.
 
 `ProductRepository` is the outbound persistence port. Native-image reflection registration lives in infrastructure, keeping the domain free of framework imports (ADR-0002). It also covers the catalog-pack manifest types (`RevisionApprovalPolicy`, `ApprovalRoleSpec`) that `CatalogPackSeeder` deserializes at startup; without them the native image fails to boot.
 

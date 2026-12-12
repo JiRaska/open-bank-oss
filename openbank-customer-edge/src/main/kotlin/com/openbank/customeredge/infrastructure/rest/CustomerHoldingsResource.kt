@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.decimalString
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
 import com.openbank.libs.authz.Authorize
@@ -23,6 +22,7 @@ import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -111,7 +111,7 @@ class CustomerHoldingsResource(private val upstream: UpstreamClient, private val
         val response = upstream.get("${holdingsUrl()}/$holdingId/valuations", party.toString())
         if (response.status != OK) return@owned EdgeJson.upstreamFailure(response, SERVICE)
         val node = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return@owned badUpstream()
-        EdgeJson.ok(node.map(HoldingProjection::valuation))
+        EdgeJson.ok(node.asSequence().map(HoldingProjection::valuation).toList())
     }
 
     /** Restate the value. The previous value stays in the history; the label becomes CUSTOMER_DECLARED. */

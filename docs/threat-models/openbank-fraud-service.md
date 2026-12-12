@@ -432,3 +432,14 @@ version over a bounded window and excludes synthetic rows. It returns no account
 amount or payee value. Fraud history queries are restricted to the same account and prior MCP-origin
 rows. Rollback: remove the new caller and summary route and revert the additive response mapping;
 archive the V14 evidence columns rather than deleting recorded audit history.
+
+## 2026-12-12 — Quarkus 4 and Jackson 3 platform port
+
+Measured 2026-12-12 on the migration branch, merged with `main`.
+
+- **Contract replay.** 3 pact classes, 9 interactions, 0 failed, 1 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI.** `oasdiff` of the generated `/q/openapi` against `main` shows no endpoint or schema change. The only difference is that Quarkus 4 no longer lists local `servers` entries in the generated document.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

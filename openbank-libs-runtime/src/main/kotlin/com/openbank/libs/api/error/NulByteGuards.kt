@@ -4,17 +4,17 @@
 
 package com.openbank.libs.api.error
 
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.databind.DeserializationContext
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.deser.std.StringDeserializer
-import com.fasterxml.jackson.databind.module.SimpleModule
-import io.quarkus.jackson.ObjectMapperCustomizer
+import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
 import jakarta.ws.rs.BadRequestException
 import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.container.ContainerRequestFilter
 import jakarta.ws.rs.ext.Provider
+import tools.jackson.core.JsonParser
+import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.deser.jdk.StringDeserializer
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.module.SimpleModule
 
 /**
  * Rejects the **NUL character (U+0000) in any JSON string** with 400, fleet-wide.
@@ -73,7 +73,7 @@ import jakarta.ws.rs.ext.Provider
  * [DeserializationContext.reportInputMismatch] raises `MismatchedInputException`, which the
  * RESTEasy Reactive Jackson reader already renders as **400**. Deliberately used in preference to
  * throwing a bare `IllegalArgumentException`: Jackson's `WRAP_EXCEPTIONS` (on by default) re-wraps
- * that into a `JsonMappingException`, so the resulting status would depend on wrapping behaviour
+ * that into a `DatabindException`, so the resulting status would depend on wrapping behaviour
  * rather than on an explicit decision.
  */
 internal object NulByte {
@@ -113,7 +113,7 @@ internal class NulByteModule : SimpleModule("openbank-nul-byte") {
 /**
  * Installs [NulByteModule] on every service's `ObjectMapper`.
  *
- * `ObjectMapperCustomizer` is the mechanism Quarkus documents for this, and every Quarkus service
+ * `JsonMapperBuilderCustomizer` (Quarkus 4; `ObjectMapperCustomizer` before) is the mechanism Quarkus documents for this, and every Quarkus service
  * in the fleet carries `quarkus-rest-jackson` (which brings `quarkus-jackson`). The only
  * `openbank-libs-runtime` consumers that do not are `openbank-libs*` and `openbank-simulation`,
  * none of which is a Quarkus application — so none of them runs CDI discovery over this class, and
@@ -121,9 +121,9 @@ internal class NulByteModule : SimpleModule("openbank-nul-byte") {
  * out of [CommonExceptionMappers] does not arise here.
  */
 @Singleton
-class NulByteObjectMapperCustomizer : ObjectMapperCustomizer {
-    override fun customize(objectMapper: ObjectMapper) {
-        objectMapper.registerModule(NulByteModule())
+class NulByteObjectMapperCustomizer : JsonMapperBuilderCustomizer {
+    override fun customize(builder: JsonMapper.Builder) {
+        builder.addModule(NulByteModule())
     }
 }
 

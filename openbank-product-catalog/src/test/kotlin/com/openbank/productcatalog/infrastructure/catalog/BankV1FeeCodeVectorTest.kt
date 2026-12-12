@@ -4,13 +4,12 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.productcatalog.domain.Fee
 import com.openbank.productcatalog.domain.ProductSeed
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMapping
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Pins the price-component code a v1 fee id maps to. billing-service recomputes this code in its
@@ -20,7 +19,7 @@ import org.junit.jupiter.api.Test
  * new idempotency key.
  */
 class BankV1FeeCodeVectorTest {
-    private val mapper = ObjectMapper().registerKotlinModule().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
     private val mapping = BankV1CatalogMapping(mapper, CatalogJson(mapper))
 
     private fun codeOf(feeId: String): String {

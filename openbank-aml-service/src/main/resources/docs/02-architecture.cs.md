@@ -34,7 +34,7 @@ graph LR
 
 ```mermaid
 graph TB
-  subgraph "openbank-aml-service (Quarkus 3.x, reaktivní)"
+  subgraph "openbank-aml-service (Quarkus 4.0.1, reaktivní)"
     direction TB
     rest[REST<br/>AmlCaseResource<br/>ExceptionMappers]
     consumer[Kafka in<br/>PartyEventConsumer]
@@ -84,6 +84,8 @@ com.openbank.aml/
 ```
 
 **Pravidlo závislostí:** `domain` ← `application` ← `infrastructure`. Doménový kód nikdy nevidí JPA, Kafku ani REST DTO. Stavový automat případu (`AmlCase.transitionTo` / `canTransitionTo`) žije celý v doménové vrstvě.
+
+Quarkus 4 vstřikuje Jackson 3 do idempotentního vytváření případů a count-shadow epoch úložiště. Vert.x 5 zpřístupňuje PostgreSQL klienta jako generický mutiny `Pool`; SQL příkazy, idempotency fingerprinty a uložené JSON obálky se nemění.
 
 ## Stavový automat případu
 
@@ -178,3 +180,7 @@ Událost `aml.case.created.v1` s rizikem `HIGH` nebo `CRITICAL` se ze stejného 
 ## Čtení z account-service (ADR-0319)
 
 Sweep rozlišení strany čte `GET /api/v1/accounts/{accountId}` přes klienta generovaného z vlastního `openapi.yaml` account-service (`openbank-client-account`) a jeho fasádu `AccountClient`. 404 tiše znamená neznámého vlastníka; každé jiné selhání se zaloguje a také znamená neznámého vlastníka, takže se řádek zkusí znovu při dalším sweepu.
+
+## Hranice Jackson mapperů
+
+Všechny CDI-injektované mappery v case službách, monitoring loaderech a scheduleru, Kafka konzumentech a outbox publisheru používají Jackson 3 (`tools.jackson.databind.ObjectMapper`), jak vyžaduje Quarkus 4. Izolovaný account-ownership Pact klient ponechává Jackson 2; tvary payloadů a event kontrakty se nemění.

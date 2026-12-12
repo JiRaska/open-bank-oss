@@ -4,8 +4,6 @@
 
 package com.openbank.pid.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.agroal.api.AgroalDataSource
 import io.quarkus.arc.Arc
@@ -27,6 +25,8 @@ import jakarta.ws.rs.PUT
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.dataformat.yaml.YAMLMapper
 import java.io.File
 import java.lang.reflect.Method
 import java.net.URI
@@ -179,7 +179,7 @@ class PidApiContractTest {
     @TestSecurity(user = "contract-test", roles = ["ROLE_OPERATOR"])
     fun `the decision the endpoint returns is one the spec's enum declares`() {
         val declaredDecisions = responseSchema(RESOLVE_PATH, "post", "200")
-            .at("/properties/decision/enum").map { it.asText() }
+            .at("/properties/decision/enum").values().map { it.asText() }
         assertThat(declaredDecisions)
             .describedAs("declared resolve decisions")
             .isNotEmpty()
@@ -195,7 +195,7 @@ class PidApiContractTest {
     @TestSecurity(user = "contract-test", roles = ["ROLE_OPERATOR"])
     fun `legacy external-id lookup preserves its published spec while serving its actual parameters`() {
         val documented = spec.at("/paths/~1api~1v1~1parties~1by-external-id/get/parameters")
-            .map { it.path("name").asText() }
+            .asSequence().map { it.path("name").asText() }.toList()
         // Keep the existing GET contract unchanged in this additive POST release. The source
         // currently binds type/value; exact reconciliation of this legacy spec drift is separate.
         assertThat(documented).containsExactly("externalId", "source")
@@ -298,7 +298,7 @@ class PidApiContractTest {
     @Test
     @TestSecurity(user = "contract-test", roles = ["ROLE_OPERATOR"])
     fun `a resolve request missing every spec-required field is rejected, not silently resolved`() {
-        val required = requestSchema(RESOLVE_PATH, "post").get("required").map { it.asText() }
+        val required = requestSchema(RESOLVE_PATH, "post").get("required").values().map { it.asText() }
         assertThat(required).describedAs("declared required fields on %s", RESOLVE_PATH).isNotEmpty()
 
         // A 200 on an empty body would be a NO_MATCH over nothing — which, per this endpoint's own
@@ -317,9 +317,9 @@ class PidApiContractTest {
     @TestSecurity(user = "contract-test", roles = ["ROLE_OPERATOR"])
     fun `the deprecated risk field is optional on the wire and a new party remains unrated`() {
         val schema = requestSchema(KYC_PATH, "put")
-        assertThat(schema.path("required").map { it.asText() }).doesNotContain("amlRiskScore")
+        assertThat(schema.path("required").values().map { it.asText() }).doesNotContain("amlRiskScore")
         assertThat(schema.at("/properties/amlRiskScore/deprecated").asBoolean()).isTrue()
-        assertThat(schema.at("/properties/kycLevel/enum").map { it.asText() }).contains("ENHANCED")
+        assertThat(schema.at("/properties/kycLevel/enum").values().map { it.asText() }).contains("ENHANCED")
 
         val partyId = createKycParty()
         assertStoredRisk(partyId, null)
@@ -340,7 +340,7 @@ class PidApiContractTest {
     fun `explicit legacy risk values still round trip and a later omission does not erase them`() {
         val schema = requestSchema(KYC_PATH, "put")
         assertThat(schema.at("/properties/amlRiskScore/type").asText()).isEqualTo("string")
-        assertThat(schema.at("/properties/amlRiskScore/enum").map { it.asText() })
+        assertThat(schema.at("/properties/amlRiskScore/enum").values().map { it.asText() })
             .containsExactly("LOW", "MEDIUM", "HIGH", "UNACCEPTABLE")
         val partyId = createKycParty()
         val path = KYC_PATH.replace("{id}", partyId)
@@ -399,7 +399,7 @@ class PidApiContractTest {
         val body = given().get(WELL_KNOWN_PATH).then().statusCode(200)
             .extract().body().jsonPath().getMap<String, kotlin.Any>("")
         val issuer = body["credential_issuer"] as String
-        val declaredPaths = spec.at("/paths").fieldNames().asSequence().toSet()
+        val declaredPaths = spec.at("/paths").properties().map { it.key }.asSequence().toSet()
 
         // The discovery document hands a wallet absolute URLs built from the issuer id. Stripping the
         // issuer prefix must leave a path this spec declares — otherwise we publish, to third
@@ -438,7 +438,7 @@ class PidApiContractTest {
     /** `(METHOD, path)` pairs the spec declares, each resolved against the `servers:` base path. */
     private fun declaredOperations(): Set<String> = spec.at("/paths").properties()
         .flatMap { (rawPath, pathItem) ->
-            pathItem.fieldNames().asSequence()
+            pathItem.properties().map { it.key }.asSequence()
                 .map { it.uppercase() }
                 .filter { it in HTTP_METHODS }
                 .map { method -> "$method ${normalise(serverBasePath() + rawPath)}" }

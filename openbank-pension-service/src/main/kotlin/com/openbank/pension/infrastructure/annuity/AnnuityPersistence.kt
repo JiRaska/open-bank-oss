@@ -120,7 +120,7 @@ class AnnuityProviderRepositoryImpl :
     }
 
     private fun AnnuityProviderEntity.toDomain(): AnnuityProvider {
-        val tree = ExitJson.mapper.readTree(body) as com.fasterxml.jackson.databind.node.ObjectNode
+        val tree = ExitJson.mapper.readTree(body) as tools.jackson.databind.node.ObjectNode
         tree.put("version", rowVersion)
         return ExitJson.mapper.treeToValue(tree, AnnuityProvider::class.java)
     }

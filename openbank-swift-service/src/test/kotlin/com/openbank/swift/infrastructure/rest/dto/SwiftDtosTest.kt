@@ -96,10 +96,11 @@ class SwiftDtosTest {
     @Test
     fun `the view keeps the published SwiftMessage members and order`() {
         val view = message(UUID.randomUUID(), 1000, Instant.EPOCH, "JPY").toView()
-        val mapper = com.fasterxml.jackson.databind.ObjectMapper()
-            .registerModule(com.fasterxml.jackson.module.kotlin.KotlinModule.Builder().build())
-            .registerModule(com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
-        val names = mapper.readTree(mapper.writeValueAsString(view)).fieldNames().asSequence().toList()
+        val mapper = tools.jackson.databind.json.JsonMapper.builder().addModule(
+            tools.jackson.module.kotlin.KotlinModule.Builder().build(),
+        ).build()
+
+        val names = mapper.readTree(mapper.writeValueAsString(view)).properties().map { it.key }.asSequence().toList()
 
         assertThat(names).containsExactly(
             "id", "idempotencyKey", "messageType", "senderBic", "receiverBic", "transactionReference",

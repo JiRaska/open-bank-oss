@@ -2,15 +2,15 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.application
 
-import com.fasterxml.jackson.databind.JavaType
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.model.AccountResponse
 import com.openbank.libs.api.pagination.PageInfo
 import com.openbank.mcp.infrastructure.read.ConsentValidationResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JavaType
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 
 /**
@@ -21,7 +21,7 @@ import java.io.File
  */
 class McpPiiMaskerKnownKeysTest {
 
-    private val mapper: ObjectMapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper: ObjectMapper = jacksonObjectMapper()
 
     /** The PRODUCTION normalisation — a copy here could not catch a defect in it. */
     private fun normalise(name: String) = McpPiiMasker.normalise(name)
@@ -38,7 +38,10 @@ class McpPiiMaskerKnownKeysTest {
                 type.contentType?.let(::walk)
                 return
             }
-            mapper.serializationConfig.introspect(type).findProperties().forEach { p ->
+            val config = mapper.serializationConfig()
+            val introspector = config.classIntrospectorInstance().forOperation(config)
+            val annotated = introspector.introspectClassAnnotations(type)
+            introspector.introspectForSerialization(type, annotated).findProperties().forEach { p ->
                 names += p.name
                 walk(p.primaryType)
             }

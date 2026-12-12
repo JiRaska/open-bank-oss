@@ -4,7 +4,6 @@
 
 package com.openbank.fx.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.fx.application.port.`in`.CnbPolicyRateUseCase
 import com.openbank.fx.application.port.out.CnbPolicyRateFeed
 import com.openbank.fx.application.port.out.CnbPolicyRateProvenance
@@ -18,6 +17,7 @@ import com.openbank.fx.domain.event.CnbPolicyRatePublished
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets

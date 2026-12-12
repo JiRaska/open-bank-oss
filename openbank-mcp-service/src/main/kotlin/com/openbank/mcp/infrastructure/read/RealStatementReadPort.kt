@@ -4,15 +4,15 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.read
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.mcp.application.McpInputBounds
 import com.openbank.mcp.application.StatementEntryCategorizer
 import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.application.port.out.StatementReadPort
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import java.util.UUID
 
 /**
@@ -76,7 +76,7 @@ class RealStatementReadPort(
 
     /** Adds a best-effort [StatementEntryCategorizer.categorize] `category` field to every entry. */
     private fun withCategories(summary: JsonNode): JsonNode {
-        val root = summary.deepCopy<ObjectNode>()
+        val root = summary.deepCopy() as ObjectNode
         val entries = root.path("entries")
         if (entries is ArrayNode) {
             entries.forEach { entry ->

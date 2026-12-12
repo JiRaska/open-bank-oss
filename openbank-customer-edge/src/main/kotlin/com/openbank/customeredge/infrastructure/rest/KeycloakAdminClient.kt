@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import io.quarkus.logging.Log
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -157,10 +157,10 @@ class KeycloakAdminClient {
     internal fun withPartyId(userJson: String, partyId: String): String {
         val user = json.readTree(userJson) as ObjectNode
         val body = json.createObjectNode()
-        PROFILE_FIELDS.forEach { field -> user.get(field)?.let { body.set<ObjectNode>(field, it) } }
+        PROFILE_FIELDS.forEach { field -> user.get(field)?.let { body.set(field, it) } }
         val attributes = (user.get("attributes") as? ObjectNode)?.deepCopy() ?: json.createObjectNode()
         attributes.putArray("party_id").add(partyId)
-        body.set<ObjectNode>("attributes", attributes)
+        body.set("attributes", attributes)
         return json.writeValueAsString(body)
     }
 

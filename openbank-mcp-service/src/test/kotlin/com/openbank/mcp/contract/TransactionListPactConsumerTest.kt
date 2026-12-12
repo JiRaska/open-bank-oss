@@ -12,13 +12,13 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.read.TransactionServiceClient
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
@@ -28,7 +28,7 @@ import java.util.UUID
  * by `TransactionPactProviderVerificationTest` in openbank-transaction-service.
  *
  * As with the balance read, the value here is the **route and its query contract**, not the body:
- * the client returns a raw [com.fasterxml.jackson.databind.JsonNode] that
+ * the client returns a raw [tools.jackson.databind.JsonNode] that
  * [com.openbank.mcp.infrastructure.read.RealAccountReadPort] passes through untouched. What can
  * silently break is the collection route — transaction-service exposes the account listing on the
  * *base* path with `accountId` as a query parameter, while a sibling `GET /search` takes an

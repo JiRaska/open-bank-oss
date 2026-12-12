@@ -4,13 +4,11 @@
 
 package com.openbank.analytics.infrastructure.reconcile
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.libs.analytics.AggregateKey
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.time.Clock
 import java.util.Optional
@@ -22,7 +20,7 @@ import java.util.Optional
  */
 class HttpReconciliationSourceTest {
 
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     /** Captures requested URIs and returns canned bodies keyed by URI. Token acquisition is disabled. */
     private inner class FakeSource(spec: String, private val bodies: Map<String, String>) : HttpReconciliationSource() {

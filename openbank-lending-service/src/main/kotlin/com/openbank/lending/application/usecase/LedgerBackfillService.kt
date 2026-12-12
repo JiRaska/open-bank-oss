@@ -4,7 +4,6 @@
 
 package com.openbank.lending.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.LedgerBackfillRequestRepository
 import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPostingPort
@@ -21,6 +20,7 @@ import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
@@ -91,7 +91,7 @@ class LedgerBackfillService(
     private val clock: Clock,
 ) {
     private val log = Logger.getLogger(LedgerBackfillService::class.java)
-    private val json = ObjectMapper().findAndRegisterModules()
+    private val json = ObjectMapper()
 
     /** Pure read: the exact journal set, per-GL-relevant totals and the tie-out. Writes nothing anywhere. */
     fun dryRun(scope: BackfillScope): Uni<BackfillPlan> {

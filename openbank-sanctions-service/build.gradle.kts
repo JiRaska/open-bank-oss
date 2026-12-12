@@ -21,12 +21,13 @@ dependencies {
     implementation(libs.quarkus.scheduler)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     // ADR-0353: the financial-crime published language, declared once for producers and rails.
     implementation(project(":openbank-libs-fincrime"))
     implementation(project(":openbank-libs-runtime"))
+    // Tests scrape PrometheusMeterRegistry directly.
+    testImplementation(libs.quarkus.micrometer.registry.prometheus)
     testImplementation(libs.mockk)
     // AuditEventTime — the ONE copy of the rule openbank-audit-service's AuditConsumer applies to
     // a domain-event payload, so this service's producer tests assert against the real contract

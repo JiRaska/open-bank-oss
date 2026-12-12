@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.domain.catalog.CatalogValue
 import com.openbank.productcatalog.domain.catalog.LocalizedText
 import com.openbank.productcatalog.domain.catalog.PriceCadence
@@ -15,6 +14,7 @@ import com.openbank.productcatalog.domain.catalog.RevisionContent
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 
 /**
@@ -23,7 +23,7 @@ import java.math.BigDecimal
  * component with one round-trips it.
  */
 class PriceRoleContentTest {
-    private val mapper = ObjectMapper().findAndRegisterModules()
+    private val mapper = ObjectMapper()
     private val json = CatalogJson(mapper)
 
     private fun content(role: PriceRole?) = RevisionContent(
@@ -45,7 +45,7 @@ class PriceRoleContentTest {
     @Test
     fun `a component without a role serialises exactly as before roles existed`() {
         val price = json.toContentNode(content(null)).withArray("prices")[0]
-        assertThat(price.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+        assertThat(price.properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder(
             "code", "kind", "value", "currency", "unit", "cadence", "taxTreatment", "effectiveFrom", "effectiveTo",
         )
     }

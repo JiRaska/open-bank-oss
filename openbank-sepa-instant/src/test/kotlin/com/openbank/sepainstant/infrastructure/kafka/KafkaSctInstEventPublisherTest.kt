@@ -3,8 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.sepainstant.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.libs.persistence.outbox.OutboxStatus
@@ -14,6 +12,7 @@ import io.smallrye.reactive.messaging.MutinyEmitter
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -52,7 +51,7 @@ class KafkaSctInstEventPublisherTest {
 
     @Test
     fun `outbox payload carries the same sourceService attribution and identifiers`() {
-        val mapper = ObjectMapper().registerModule(JavaTimeModule())
+        val mapper = jacksonObjectMapper()
         val event = SctInstPaymentSubmitted(
             paymentId = UUID.randomUUID(),
             debtorIban = "DE89370400440532013000",

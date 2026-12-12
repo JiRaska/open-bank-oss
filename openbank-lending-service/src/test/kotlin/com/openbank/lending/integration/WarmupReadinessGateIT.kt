@@ -14,7 +14,7 @@ import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
@@ -60,13 +60,13 @@ class WarmupReadinessGateIT {
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
         override fun start(): Map<String, String> {
-            val props = InMemoryConnector.switchOutgoingChannelsToInMemory("lending-events-out").toMutableMap()
+            val props = TestingConnector.switchOutgoingChannelsToTesting("lending-events-out").toMutableMap()
             props["quarkus.kafka.devservices.enabled"] = "false"
             props["openbank.outbox.dispatch-enabled"] = "false"
             return props
         }
 
-        override fun stop() = InMemoryConnector.clear()
+        override fun stop() = TestingConnector.clear()
     }
 
     @Inject

@@ -5,11 +5,11 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.agent.application.port.out.DownstreamReadPort
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
 
 /** Hard cap on Loki log lines a single query_loki_logs call may pull back. */
 private const val MAX_LOKI_LINES = 1000

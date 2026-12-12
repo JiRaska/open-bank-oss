@@ -4,8 +4,6 @@
 
 package com.openbank.aml.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.aml.application.port.`in`.AmlCaseUseCase
 import com.openbank.aml.application.port.`in`.CreateAmlCaseCommand
 import com.openbank.aml.domain.model.AmlCase
@@ -17,6 +15,8 @@ import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
@@ -103,7 +103,7 @@ class PaymentHeldConsumer(
     } catch (e: IllegalArgumentException) {
         meters.counter(METRIC, "outcome", "rejected").increment()
         throw e
-    } catch (e: com.fasterxml.jackson.core.JsonProcessingException) {
+    } catch (e: tools.jackson.core.JacksonException) {
         meters.counter(METRIC, "outcome", "rejected").increment()
         throw IllegalArgumentException("payment event is not JSON", e)
     }
@@ -186,10 +186,13 @@ class PaymentHeldConsumer(
 
         /** What the reviewer reads first: why it is held, then each control that did not simply allow. */
         private fun detail(rail: String, node: JsonNode): String {
-            val reasons = node.path("reasons").mapNotNull { it.asText().ifBlank { null } }
-            val steps = node.path("steps").filter { it.path("outcome").asText() in setOf("DECIDED", "UNAVAILABLE") }
+            val reasons = node.path("reasons").values().mapNotNull { it.asText().ifBlank { null } }
+            val steps = node.path("steps").values().filter {
+                it.path("outcome").asText() in
+                    setOf("DECIDED", "UNAVAILABLE")
+            }
                 .joinToString("; ") { step ->
-                    val evidence = step.path("evidence").fields().asSequence()
+                    val evidence = step.path("evidence").properties().asSequence()
                         .joinToString(", ") { (key, value) -> "$key=${value.asText()}" }
                     listOf(
                         step.path("step").asText(),
@@ -202,8 +205,8 @@ class PaymentHeldConsumer(
                 "Expires ${node.path("expiresAt").asText("unknown")}. $steps"
         }
 
-        private fun matchedEntity(node: JsonNode): String? = node.path("steps")
-            .flatMap { it.path("evidence").fields().asSequence().toList() }
+        private fun matchedEntity(node: JsonNode): String? = node.path("steps").values()
+            .flatMap { it.path("evidence").properties().asSequence().toList() }
             .firstOrNull { (key, _) -> key.endsWith("_matched_entity") }
             ?.value?.asText()?.ifBlank { null }?.take(MAX_MATCHED_ENTITY)
     }

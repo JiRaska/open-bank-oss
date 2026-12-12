@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.instant
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.int
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
@@ -22,6 +21,7 @@ import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.JsonNode
 import java.util.Optional
 import java.util.UUID
 
@@ -69,7 +69,7 @@ class CustomerLoyaltyResource(private val upstream: UpstreamClient, private val 
                 "balance" to (node.int("balance") ?: 0),
                 "earnedThisYear" to (node.int("earnedThisYear") ?: 0),
                 "nextExpiry" to node.instant("nextExpiry")?.toString(),
-                "history" to node.path("history").map { e ->
+                "history" to node.path("history").values().map { e ->
                     mapOf(
                         "id" to e.text("id"),
                         "type" to e.text("type"),
@@ -177,7 +177,7 @@ class CustomerLoyaltyResource(private val upstream: UpstreamClient, private val 
         if (response.status != Response.Status.OK.statusCode) return EdgeJson.upstreamFailure(response, SERVICE)
         val node = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return badUpstream()
         return EdgeJson.ok(
-            node.map { g ->
+            node.asSequence().map { g ->
                 mapOf(
                     "grantId" to g.text("grantId"),
                     "benefitId" to g.text("benefitId"),
@@ -185,7 +185,7 @@ class CustomerLoyaltyResource(private val upstream: UpstreamClient, private val 
                     "grantedAt" to g.text("grantedAt"),
                     "validUntil" to g.text("expiresAt"),
                 )
-            },
+            }.toList(),
         )
     }
 
@@ -195,7 +195,7 @@ class CustomerLoyaltyResource(private val upstream: UpstreamClient, private val 
         val response = upstream.get("$base$API$path", party.toString())
         if (response.status != Response.Status.OK.statusCode) return EdgeJson.upstreamFailure(response, SERVICE)
         val node = EdgeJson.parse(response)?.takeIf { it.isArray } ?: return badUpstream()
-        return EdgeJson.ok(node.map(project))
+        return EdgeJson.ok(node.asSequence().map(project).toList())
     }
 
     private fun party(): UUID = parties.resolve(

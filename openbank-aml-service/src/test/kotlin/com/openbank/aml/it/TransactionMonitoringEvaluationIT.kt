@@ -10,7 +10,7 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
@@ -23,7 +23,7 @@ import java.util.UUID
 /** What both evaluation ITs share: real Postgres, the REAL scheduler, counters seeded as slice 1 writes them. */
 abstract class MonitoringEvaluationITSupport {
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     protected fun <T> onEventLoop(block: suspend () -> T): T =
         VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }

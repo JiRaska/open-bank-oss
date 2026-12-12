@@ -17,7 +17,7 @@ import com.openbank.pensionfund.domain.model.UnitTransaction
 import com.openbank.pensionfund.domain.model.UnitTransactionType
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.vertx.core.Vertx
-import io.vertx.core.impl.ContextInternal
+import io.vertx.core.internal.ContextInternal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch

@@ -4,9 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.productcatalog.domain.Product
 import com.openbank.productcatalog.domain.ProductIds
 import com.openbank.productcatalog.domain.ProductSeed
@@ -20,6 +17,8 @@ import jakarta.interceptor.Interceptor
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.util.UUID
 
 /**
@@ -104,7 +103,7 @@ class ProductCatalogSeeder(
         val doc = mapper.readTree(e.doc) as? ObjectNode ?: return false
         val fees = doc.get("fees")
         if (fees != null && fees.isArray && fees.size() > 0) return false // already has fees — leave it
-        doc.set<JsonNode>("fees", mapper.valueToTree(seedP.fees))
+        doc.set("fees", mapper.valueToTree(seedP.fees))
         e.doc = mapper.writeValueAsString(doc)
         return true
     }

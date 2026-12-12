@@ -4,7 +4,6 @@
 
 package com.openbank.lending.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.`in`.ApplyForLoanUseCase
 import com.openbank.lending.domain.model.FirstDueDate
 import com.openbank.lending.domain.model.LoanApplicationRequest
@@ -28,6 +27,7 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate

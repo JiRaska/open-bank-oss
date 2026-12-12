@@ -4,7 +4,6 @@
 
 package com.openbank.tppregistry.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
@@ -33,6 +32,7 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 
 private val log = Logger.getLogger(TppRegistryResource::class.java)
 

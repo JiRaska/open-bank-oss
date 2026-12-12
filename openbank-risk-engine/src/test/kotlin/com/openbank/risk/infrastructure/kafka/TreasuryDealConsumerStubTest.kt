@@ -4,15 +4,15 @@
 
 package com.openbank.risk.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /** A booked deal with the default `NONE` stub is valued, and its stored legs carry the resolved stub. */
 class TreasuryDealConsumerStubTest {
     private val consumer = TreasuryDealConsumer().also {
-        it.objectMapper = ObjectMapper()
+        it.objectMapper = jacksonObjectMapper()
         it.registry = SimpleMeterRegistry()
     }
 
@@ -28,7 +28,7 @@ class TreasuryDealConsumerStubTest {
     private fun stored(stub: String?, roll: String?): String {
         val event = consumer.parse("treasury.deal.booked.v1", payload(stub, roll))!!
         assertThat(event.legsError).isNull()
-        return ObjectMapper().readTree(event.legsJson).get(0).get("stub").asText()
+        return jacksonObjectMapper().readTree(event.legsJson).get(0).get("stub").asText()
     }
 
     @Test

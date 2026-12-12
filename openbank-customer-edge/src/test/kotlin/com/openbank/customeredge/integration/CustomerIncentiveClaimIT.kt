@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.customeredge.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.contract.StubUpstreamResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -15,6 +14,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 @QuarkusTest
 @QuarkusTestResource(StubUpstreamResource::class, restrictToAnnotatedClass = true)

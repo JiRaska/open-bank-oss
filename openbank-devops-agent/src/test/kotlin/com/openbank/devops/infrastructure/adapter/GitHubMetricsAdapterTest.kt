@@ -5,7 +5,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.GitHubReadBudget
 import com.openbank.devops.infrastructure.config.DevOpsConfig
 import com.openbank.libs.security.EgressDeniedException
@@ -70,7 +69,7 @@ class GitHubMetricsAdapterTest {
     }
 
     private fun adapter() = GitHubMetricsAdapter(config, budget, Clock.fixed(now, ZoneOffset.UTC)).also {
-        it.objectMapper = ObjectMapper()
+        it.objectMapper = wireMapper()
         it.allowedHosts = listOf("stub.test:${server.address.port};http;private")
         it.resolver = EgressResolver { listOf(InetAddress.getLoopbackAddress()) }
     }

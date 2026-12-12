@@ -4,8 +4,8 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.JsonNode
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
 
 /** ADR-0258's deliberately small, deterministic JSON Schema profile. */
 @ApplicationScoped
@@ -65,7 +65,7 @@ class CatalogSchemaProfile {
     private fun schemaTypes(node: JsonNode): Set<String> = node.get("type")?.let { type ->
         when {
             type.isTextual -> setOf(type.asText())
-            type.isArray -> type.map(JsonNode::asText).toSet()
+            type.isArray -> type.asSequence().map(JsonNode::asText).toSet()
             else -> emptySet()
         }
     }.orEmpty()
@@ -81,13 +81,13 @@ class CatalogSchemaProfile {
     }
 
     private fun visitArray(node: JsonNode, depth: Int, conditionalFragment: Boolean) {
-        node.elements().forEachRemaining { visit(it, depth + 1, conditionalFragment) }
+        node.iterator().forEachRemaining { visit(it, depth + 1, conditionalFragment) }
     }
 
     private fun visitInstance(node: JsonNode, depth: Int) {
         require(depth <= MAX_NESTING_DEPTH) { "catalog instance nesting exceeds $MAX_NESTING_DEPTH" }
         when {
-            node.isObject || node.isArray -> node.elements().forEachRemaining { visitInstance(it, depth + 1) }
+            node.isObject || node.isArray -> node.iterator().forEachRemaining { visitInstance(it, depth + 1) }
         }
     }
 

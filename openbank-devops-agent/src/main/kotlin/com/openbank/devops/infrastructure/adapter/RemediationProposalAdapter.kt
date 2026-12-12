@@ -5,7 +5,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.RemediationProposalPort
 import com.openbank.devops.domain.model.DevOpsFinding
 import com.openbank.devops.infrastructure.config.DevOpsConfig
@@ -21,6 +20,7 @@ import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.ConfigProvider
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.Base64
 

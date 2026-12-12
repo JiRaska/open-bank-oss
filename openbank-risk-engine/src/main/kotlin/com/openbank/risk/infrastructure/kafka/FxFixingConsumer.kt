@@ -4,8 +4,6 @@
 
 package com.openbank.risk.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.risk.application.port.out.FxFixingRate
 import com.openbank.risk.application.port.out.FxFixingRepository
@@ -14,6 +12,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -82,7 +82,7 @@ class FxFixingConsumer {
             val rates = node.path("rates")
             if (!rates.isArray || rates.isEmpty) return malformed("rates", payload)
             val receivedAt = clock.instant()
-            rates.map { r ->
+            rates.asSequence().map { r ->
                 FxFixingRate(
                     source = source,
                     fixingDate = fixingDate,
@@ -98,7 +98,7 @@ class FxFixingConsumer {
                     validTo = validTo,
                     receivedAt = receivedAt,
                 )
-            }
+            }.toList()
         } catch (e: Exception) {
             log.errorf(e, "[fx-fixing-in] malformed fixing event, acked: %.200s", payload)
             null

@@ -4,8 +4,6 @@
 
 package com.openbank.account.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.account.application.port.out.AccountRestrictionCoverage
 import com.openbank.account.application.port.out.AccountRestrictionProjection
 import com.openbank.account.application.usecase.AccountRestrictionConflictException
@@ -37,6 +35,8 @@ import org.hibernate.reactive.mutiny.Mutiny
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -245,7 +245,7 @@ class AccountRestrictionProjectionIT {
 
     @Test
     fun `an undeclared reason code is refused without advancing freshness`() {
-        val event = objectMapper.readTree(snapshot()).deepCopy<ObjectNode>()
+        val event = objectMapper.readTree(snapshot()).deepCopy() as ObjectNode
         event.put("reasonCode", "AML_SECRET")
 
         assertThat(consume(objectMapper.writeValueAsString(event))).isNull()

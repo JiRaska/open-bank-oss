@@ -4,7 +4,6 @@
 
 package com.openbank.lending.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.DeclineReviewRepository
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanApplicationRepository
@@ -32,6 +31,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -149,7 +149,7 @@ class DeclineReviewServiceTest {
         val payload = ObjectMapper().readTree(emitted.single().payload)
         assertThat(payload["schemaVersion"].asInt()).isEqualTo(1)
         assertThat(
-            payload["engineReasonCodes"].map {
+            payload["engineReasonCodes"].values().map {
                 it.asText()
             },
         ).containsExactly("AFFORDABILITY_FAILED:starter-aff-dsti")

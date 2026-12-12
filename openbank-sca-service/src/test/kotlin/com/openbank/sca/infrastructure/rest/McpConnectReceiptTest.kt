@@ -4,7 +4,6 @@
 
 package com.openbank.sca.infrastructure.rest
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.openapi.OpenApiWireValidator
 import com.openbank.sca.application.port.`in`.GetScaUseCase
 import com.openbank.sca.application.usecase.ScaChallengeNotFoundException
@@ -26,6 +25,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.security.Principal
 import java.time.OffsetDateTime
 import java.util.UUID

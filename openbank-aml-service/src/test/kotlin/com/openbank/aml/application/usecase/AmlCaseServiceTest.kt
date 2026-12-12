@@ -3,9 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.aml.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.kotlinModule
 import com.openbank.aml.application.port.`in`.CreateAmlCaseCommand
 import com.openbank.aml.application.port.`in`.HoldDecisionCommand
 import com.openbank.aml.application.port.`in`.UpdateAmlDecisionCommand
@@ -30,6 +27,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -39,9 +38,7 @@ class AmlCaseServiceTest {
 
     private lateinit var amlCaseRepository: AmlCaseRepository
 
-    private val objectMapper: ObjectMapper = ObjectMapper()
-        .registerModule(kotlinModule())
-        .registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = jacksonObjectMapper()
 
     private val clock = Clock.fixed(Instant.parse("2024-01-15T12:00:00Z"), ZoneOffset.UTC)
     private val meters = SimpleMeterRegistry()
@@ -349,7 +346,7 @@ class AmlCaseServiceTest {
             "{\"caseId\":\"$id\",\"partyId\":\"$party\"," +
                 "\"previousStatus\":\"UNDER_REVIEW\",\"newStatus\":\"CLEARED\"," +
                 "\"decisionReason\":\"false positive\",\"assignedAnalyst\":null,\"decidedBy\":\"analyst\"," +
-                "\"occurredAt\":1.70532E+9,\"transactionId\":\"$txn\",\"alertCode\":\"TM-900\"," +
+                "\"occurredAt\":\"2024-01-15T12:00:00Z\",\"transactionId\":\"$txn\",\"alertCode\":\"TM-900\"," +
                 "\"idempotencyKey\":\"legacy-1\"}",
         )
     }
@@ -438,7 +435,7 @@ class AmlCaseServiceTest {
         service.updateDecision(UpdateAmlDecisionCommand(case.id, AmlCaseStatus.BLOCKED, "listed", null, "analyst"))
 
         // 2024-01-15T12:00:00Z, as this mapper writes an Instant.
-        val at = "1705320000.000000000"
+        val at = "\"2024-01-15T12:00:00Z\""
         assertThat(objectMapper.readTree(created.single().payload)).isEqualTo(
             objectMapper.readTree(
                 """

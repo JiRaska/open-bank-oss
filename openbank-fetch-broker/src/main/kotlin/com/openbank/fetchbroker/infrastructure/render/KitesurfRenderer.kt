@@ -5,8 +5,6 @@
 
 package com.openbank.fetchbroker.infrastructure.render
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.fetchbroker.application.port.out.RenderRequest
 import com.openbank.fetchbroker.application.port.out.RendererPort
 import com.openbank.fetchbroker.domain.FetchMode
@@ -16,6 +14,8 @@ import com.openbank.fetchbroker.domain.RenderResult
 import com.openbank.fetchbroker.domain.UrlDecision
 import com.openbank.libs.security.EgressRequest
 import com.openbank.libs.security.EgressResponse
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.IOException
 
 /**

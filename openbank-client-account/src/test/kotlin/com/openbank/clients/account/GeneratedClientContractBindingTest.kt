@@ -4,18 +4,15 @@
 
 package com.openbank.clients.account
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountResponse
+import com.openbank.clients.account.model.AccountStanding
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
 import java.io.File
 import java.lang.reflect.Method
 
@@ -30,10 +27,7 @@ import java.lang.reflect.Method
  */
 class GeneratedClientContractBindingTest {
 
-    // Unknown keys tolerated, as under the Quarkus default the consumers run with. Types, enum values and
-    // formats of every KNOWN key are still bound strictly.
-    private val mapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
-        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    private val mapper = AccountClient.mapper
 
     @Test
     fun `facade operations resolve to the literal provider routes`() {
@@ -59,6 +53,13 @@ class GeneratedClientContractBindingTest {
                 assertThat(account.partyId).describedAs("partyId in %s", pact).isNotNull()
             }
         }
+    }
+
+    @Test
+    fun `production mapper retains the Jackson 2 explicit-null primitive default`() {
+        val standing = mapper.readValue("""{"mayDebit":true,"mayCredit":null}""", AccountStanding::class.java)
+        assertThat(standing.mayDebit).isTrue()
+        assertThat(standing.mayCredit).isFalse()
     }
 
     private fun recorded(): Map<String, JsonNode> {

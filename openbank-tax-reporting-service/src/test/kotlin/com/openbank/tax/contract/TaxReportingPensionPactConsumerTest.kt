@@ -12,9 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.tax.domain.returns.Periodicity
 import com.openbank.tax.domain.returns.ReportingPeriod
 import com.openbank.tax.infrastructure.returns.CatalogueParser
@@ -29,6 +26,9 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import java.time.LocalDate
 import java.util.UUID
 
@@ -43,8 +43,10 @@ import java.util.UUID
 @PactTestFor(providerName = TaxReportingPensionPactConsumerTest.PROVIDER, pactVersion = PactSpecVersion.V3)
 class TaxReportingPensionPactConsumerTest {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
-        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    private val mapper = jacksonMapperBuilder().configure(
+        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+        false,
+    ).build()
 
     private fun contributions(o: au.com.dius.pact.consumer.dsl.LambdaDslObject) {
         o.numberType("participant", 0)

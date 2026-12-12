@@ -4,7 +4,6 @@
 
 package com.openbank.pension.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.domain.questionnaire.StrategyInstrumentMapping
@@ -21,6 +20,7 @@ import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.JsonNode
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -150,10 +150,10 @@ class StrategyInstrumentCatalogResolver(private val catalog: StrategyCatalogRead
             requireRevisionApprovals(id, revisionId, revision)
             val classes = attributes.path("instrumentClasses")
             check(classes.isArray && classes.size() > 0) { "retirement mapping has no instrument classes" }
-            val classNames = classes.map { item ->
+            val classNames: List<String> = classes.asSequence().map { item ->
                 check(item.isTextual && item.textValue().isNotBlank()) { "invalid instrument class" }
                 item.textValue()
-            }
+            }.toList()
             check(classNames.size == classNames.distinct().size) { "duplicate instrument class" }
             val number = revision.path("number")
             check(number.isIntegralNumber && number.longValue() > 0) { "invalid catalog revision number" }

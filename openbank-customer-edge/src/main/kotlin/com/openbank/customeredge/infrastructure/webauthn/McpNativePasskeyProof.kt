@@ -6,8 +6,6 @@ package com.openbank.customeredge.infrastructure.webauthn
 
 import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
-import com.fasterxml.jackson.core.JacksonException
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.webauthn4j.util.Base64UrlUtil
 import com.webauthn4j.verifier.exception.VerificationException
 import io.micrometer.core.instrument.MeterRegistry
@@ -15,6 +13,8 @@ import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.redis.datasource.value.SetArgs
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock

@@ -4,8 +4,8 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.mcp
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.mcp.application.protocol.McpErrorCode
+import tools.jackson.databind.JsonNode
 import java.time.LocalDate
 
 // File-level, not in the companion: enum entry bodies initialise before the companion object.
@@ -131,7 +131,7 @@ enum class McpProtocolProfile(val version: String) {
                 ?: body.path("params").path("_meta").path("protocolVersion").takeIf { it.isTextual }?.asText()
             if (named != null) return of(named)?.let { Resolution.Supported(it) } ?: Resolution.Unsupported
             val proposed = body.path("params").path("protocolVersion")
-            return if (body.path("method").asText() == "initialize" && proposed.isTextual) {
+            return if (body.path("method").takeIf { it.isTextual }?.asText() == "initialize" && proposed.isTextual) {
                 Resolution.Supported(negotiate(proposed.asText()))
             } else {
                 Resolution.Supported(LEGACY)

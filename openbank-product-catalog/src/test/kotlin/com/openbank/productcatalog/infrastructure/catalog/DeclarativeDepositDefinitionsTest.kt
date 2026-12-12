@@ -4,14 +4,13 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class DeclarativeDepositDefinitionsTest {
-    private val mapper = ObjectMapper().findAndRegisterModules().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
     private val catalogJson = CatalogJson(mapper)
     private val validator = JsonSchemaCatalogValidator(catalogJson, CatalogSchemaProfile())
 

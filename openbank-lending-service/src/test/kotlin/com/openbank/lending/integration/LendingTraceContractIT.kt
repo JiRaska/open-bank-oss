@@ -16,7 +16,7 @@ import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
@@ -63,11 +63,11 @@ class LendingTraceContractIT {
      */
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
         override fun start(): Map<String, String> =
-            InMemoryConnector.switchOutgoingChannelsToInMemory("lending-events-out").toMutableMap().also {
+            TestingConnector.switchOutgoingChannelsToTesting("lending-events-out").toMutableMap().also {
                 it["quarkus.kafka.devservices.enabled"] = "false"
             }
 
-        override fun stop() = InMemoryConnector.clear()
+        override fun stop() = TestingConnector.clear()
     }
 
     /**

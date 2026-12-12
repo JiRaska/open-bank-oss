@@ -12,9 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.account.infrastructure.client.TransactionServiceRestClient
 import com.openbank.clients.transaction.api.TransactionsApi
 import com.openbank.clients.transaction.model.InitiateTransactionRequest
@@ -24,6 +21,8 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -43,10 +42,9 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-transaction-service", pactVersion = PactSpecVersion.V3)
 class AccountToTransactionPactConsumerTest {
 
-    private val mapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
+    private val mapper = jacksonMapperBuilder()
         // Quarkus' mapper writes java.time as ISO strings; the bare test mapper would write an array.
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
 
     /** Exactly what the welcome-bonus grant builds (TransactionServiceClient.grantWelcomeBonus). */
     private val welcomeBonus = InitiateTransactionRequest(

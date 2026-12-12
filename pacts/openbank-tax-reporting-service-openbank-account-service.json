@@ -34,7 +34,8 @@
             }
           ],
           "pagination": {
-            "hasNextPage": false
+            "hasNextPage": false,
+            "limit": 200
           }
         },
         "generators": {
@@ -130,6 +131,14 @@
                   "match": "type"
                 }
               ]
+            },
+            "$.pagination.limit": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
             }
           }
         },
@@ -167,7 +176,8 @@
             }
           ],
           "pagination": {
-            "hasNextPage": false
+            "hasNextPage": false,
+            "limit": 200
           }
         },
         "generators": {
@@ -241,6 +251,14 @@
               "matchers": [
                 {
                   "match": "type"
+                }
+              ]
+            },
+            "$.pagination.limit": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
                 }
               ]
             }

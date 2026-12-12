@@ -4,8 +4,6 @@
 
 package com.openbank.fraud.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.fraud.infrastructure.persistence.FraudCountShadowEpochStore
 import com.openbank.fraud.it.PostgresRedisTestResource
 import com.openbank.libs.fincrime.pack.CountShadowAppendOutcome
@@ -22,8 +20,8 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.Vertx
-import io.vertx.core.impl.ContextInternal
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.core.internal.ContextInternal
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +31,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.sql.DriverManager
@@ -55,7 +55,7 @@ class FraudCountShadowEpochStoreIT {
     lateinit var vertx: Vertx
 
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     @Inject
     lateinit var mapper: ObjectMapper

@@ -5,19 +5,18 @@
 
 package com.openbank.copilot.evals
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assumptions.abort
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.File
 
 /** Regression floor read from `src/test/resources/evals/copilot-proposal-baseline.json`. */
 private data class ProposalBaseline(val suite: String, val version: String, val minPassRate: Double)
 
-private val proposalBaselineMapper = ObjectMapper().registerKotlinModule()
+private val proposalBaselineMapper = jacksonObjectMapper()
 
 /**
  * The **copilot proposal-quality** eval pack — issue #4463's second scenario pack, deferred when the

@@ -4,7 +4,6 @@
 
 package com.openbank.domestic.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.domestic.integration.DomesticPaymentBootSmokeIT
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -17,6 +16,7 @@ import io.restassured.RestAssured
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 private const val BATCH_BASE = "/api/v1/business-payment-batches"
@@ -132,7 +132,7 @@ class BusinessPaymentBatchHttpIT {
         assertEquals(200, listing.statusCode)
         assertEquals(
             setOf("data", "page", "size"),
-            ObjectMapper().readTree(listing.asString()).fieldNames().asSequence().toSet(),
+            ObjectMapper().readTree(listing.asString()).propertyNames().asSequence().toSet(),
         )
         assertEquals(id, listing.jsonPath().getString("data[0].id"))
         val detail = RestAssured.given().header("X-Customer-Party-Id", COMPANY).get("$BATCH_BASE/$id")
@@ -191,10 +191,10 @@ class BusinessPaymentBatchHttpIT {
                 "id", "state", "debtorAccountId", "itemCount", "totalAmountMinor",
                 "currency", "revision", "createdAt", "updatedAt", "items",
             ),
-            node.fieldNames().asSequence().toSet(),
+            node.propertyNames().asSequence().toSet(),
         )
         assertTrue(node.path("items").isArray)
-        val itemFields = node.path("items").first().fieldNames().asSequence().toSet()
+        val itemFields = node.path("items").first().propertyNames().asSequence().toSet()
         assertTrue(
             itemFields.containsAll(
                 setOf("itemId", "creditorAccountNumber", "creditorBankCode", "creditorName", "amountMinor", "currency"),

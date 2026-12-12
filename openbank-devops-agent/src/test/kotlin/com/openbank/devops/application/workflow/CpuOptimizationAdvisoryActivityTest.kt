@@ -2,7 +2,6 @@
 
 package com.openbank.devops.application.workflow
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.devops.application.port.out.FindingRepository
 import com.openbank.devops.domain.model.CiGateObservation
 import com.openbank.devops.domain.model.CiGateProfileEvidence
@@ -17,11 +16,12 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 
 class CpuOptimizationAdvisoryActivityTest {
     private val repository = mockk<FindingRepository>()
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
     private val activity = object : CpuOptimizationAdvisoryActivityImpl(repository, mapper) {
         override fun <T> runOnVertxContext(block: suspend () -> T): T = runBlocking { block() }
     }

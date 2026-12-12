@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.ledger.application.port.`in`.TransitionAccountingDayCommand
 import com.openbank.ledger.application.port.out.AccountingDayRepository
 import com.openbank.ledger.domain.model.AccountingDayRecord
@@ -18,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate

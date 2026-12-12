@@ -168,8 +168,7 @@ jobs:
           bash .github/scripts/service-ci-select-modules.sh
           CHANGED=$(cat "$SELECT_OUT/changed.txt")
           FILES=$(cat "$SELECT_OUT/files.txt")
-          export FILES
-          python3 .github/scripts/check-service-build-results.py --select-renderer >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$FILES" | python3 .github/scripts/check-service-build-results.py --select-renderer >> "$GITHUB_OUTPUT"
 
           # grep -v exits 1 when CHANGED is empty (PR touched no service module);
           # `|| true` stops `set -e` from aborting — empty is valid (build nothing).

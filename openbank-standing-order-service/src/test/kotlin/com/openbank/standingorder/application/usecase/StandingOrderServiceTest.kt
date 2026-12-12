@@ -4,8 +4,6 @@
 
 package com.openbank.standingorder.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.standingorder.application.port.`in`.CreateStandingOrderCommand
 import com.openbank.standingorder.application.port.out.StandingOrderRepository
@@ -20,6 +18,7 @@ import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -28,7 +27,7 @@ import java.util.UUID
 class StandingOrderServiceTest {
 
     private val repo: StandingOrderRepository = mockk()
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
+    private val mapper = ObjectMapper()
     private val service = StandingOrderService(repo, Clock.fixed(FIXED_NOW, java.time.ZoneOffset.UTC), mapper)
 
     @Test

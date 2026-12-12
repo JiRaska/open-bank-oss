@@ -2,8 +2,6 @@
 
 package com.openbank.devops.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.DeliveryEvidencePort
 import com.openbank.devops.domain.model.DeliveryEvidence
 import com.openbank.devops.domain.model.DeliveryEvidenceSource
@@ -14,6 +12,8 @@ import com.openbank.devops.infrastructure.config.DevOpsConfig
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -40,7 +40,7 @@ class GitHubDeliveryEvidenceAdapter(
                             total.canConvertToLong() &&
                             total.asLong() >= rows.size(),
                     )
-                    Page(rows.map(::workflow), total.asLong(), rows.size() < PAGE_SIZE)
+                    Page(rows.values().map(::workflow), total.asLong(), rows.size() < PAGE_SIZE)
                 },
                 key = { it.id.toString() },
             )
@@ -49,7 +49,7 @@ class GitHubDeliveryEvidenceAdapter(
                 path = { "/pulls?state=closed&sort=updated&direction=desc&per_page=$PAGE_SIZE&page=$it" },
                 decode = { root ->
                     require(root.isArray)
-                    val rows = root.map(::pullRequest)
+                    val rows = root.values().map(::pullRequest)
                     rows.forEach { row ->
                         require(previousUpdated?.let { !row.updatedAt.isAfter(it) } != false)
                         previousUpdated = row.updatedAt

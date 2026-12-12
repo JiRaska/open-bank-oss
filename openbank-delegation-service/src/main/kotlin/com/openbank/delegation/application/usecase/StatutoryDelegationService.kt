@@ -4,7 +4,6 @@
 
 package com.openbank.delegation.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.StatutoryDelegationCommit
 import com.openbank.delegation.application.port.out.StatutoryDelegationDecision
@@ -23,6 +22,7 @@ import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.NotFoundException
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant

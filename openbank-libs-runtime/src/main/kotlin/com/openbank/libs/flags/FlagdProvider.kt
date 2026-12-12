@@ -4,10 +4,10 @@
 
 package com.openbank.libs.flags
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.BoundedBodyHandlers
 import com.openbank.libs.security.HttpExchangeDeadline
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

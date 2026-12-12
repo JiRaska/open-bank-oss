@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.model
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.ModelProvider
 import com.openbank.agent.domain.model.ChatRole
 import com.openbank.agent.domain.model.ModelDescriptor
@@ -16,6 +15,7 @@ import com.openbank.agent.domain.model.StopReason
 import com.openbank.agent.domain.model.ToolInvocation
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
@@ -92,7 +92,7 @@ class MockModelProvider : ModelProvider {
     )
 
     private fun invoke(tool: String, args: Map<String, String>, model: ModelDescriptor): ModelResponse {
-        val node = objectMapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(args)
+        val node = objectMapper.valueToTree<tools.jackson.databind.JsonNode>(args)
         return ModelResponse(
             content = "",
             toolInvocations = listOf(ToolInvocation(id = UUID.randomUUID().toString(), name = tool, arguments = node)),

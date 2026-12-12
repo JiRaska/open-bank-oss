@@ -5,21 +5,23 @@
 package com.openbank.delegation.infrastructure.messaging
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.module.SimpleModule
 import com.openbank.delegation.domain.event.PaymentProposalApproved
 import com.openbank.delegation.domain.event.ProposalFraudEvidenceWire
-import io.quarkus.jackson.ObjectMapperCustomizer
+import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.module.SimpleModule
 
 /** Jackson's wire-shape concerns stay outside the framework-free proposal event model. */
 object PaymentProposalEventJackson {
-    fun register(mapper: ObjectMapper): ObjectMapper = mapper.registerModule(
-        SimpleModule("delegation-payment-proposal-event-wire").apply {
-            setMixInAnnotation(PaymentProposalApproved::class.java, OptionalFraudEvidence::class.java)
-            setMixInAnnotation(ProposalFraudEvidenceWire::class.java, NonNullEvidenceFields::class.java)
-        },
-    )
+    fun customize(builder: JsonMapper.Builder) {
+        builder.addModule(
+            SimpleModule("delegation-payment-proposal-event-wire").apply {
+                setMixInAnnotation(PaymentProposalApproved::class.java, OptionalFraudEvidence::class.java)
+                setMixInAnnotation(ProposalFraudEvidenceWire::class.java, NonNullEvidenceFields::class.java)
+            },
+        )
+    }
 
     private abstract class OptionalFraudEvidence {
         @get:JsonInclude(JsonInclude.Include.NON_NULL)
@@ -31,8 +33,8 @@ object PaymentProposalEventJackson {
 }
 
 @Singleton
-class PaymentProposalEventJacksonCustomizer : ObjectMapperCustomizer {
-    override fun customize(objectMapper: ObjectMapper) {
-        PaymentProposalEventJackson.register(objectMapper)
+class PaymentProposalEventJacksonCustomizer : JsonMapperBuilderCustomizer {
+    override fun customize(objectMapper: JsonMapper.Builder) {
+        PaymentProposalEventJackson.customize(objectMapper)
     }
 }

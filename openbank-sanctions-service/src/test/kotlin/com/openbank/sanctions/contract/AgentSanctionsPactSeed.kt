@@ -15,7 +15,7 @@ import javax.sql.DataSource
  * `GET /api/v1/sanctions/{id}` answers a pinned 200 for the agent's `get_check` tool.
  *
  * Inserted directly against `sanctions_checks` (V1's schema) because this service's repositories
- * are reactive (`PgPool` / reactive Panache) and a plain `@State` callback carries no Vert.x
+ * are reactive (`Pool` / reactive Panache) and a plain `@State` callback carries no Vert.x
  * context — the documented HR000068 trap the existing screen-based states avoid by naming boot
  * state. Direct JDBC is the same escape hatch ledger's `NostroPactSeed` uses.
  *

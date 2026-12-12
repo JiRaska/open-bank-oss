@@ -5,7 +5,6 @@
 
 package com.openbank.flakytest.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.flakytest.domain.model.FindingSeverity
 import com.openbank.flakytest.domain.model.FlakyTestCheckType
 import com.openbank.flakytest.domain.model.FlakyTestFinding
@@ -23,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -481,7 +481,7 @@ class GitHubProposalAdapterTest {
         // Structured fields only — never the finding's free text.
         assertThat(issue.path("title").asText())
             .startsWith("flaky-test-hunter: TEST_COUNT_DRIFT in openbank-ledger-service [")
-        assertThat(issue.path("labels").map { it.asText() }).containsExactly("flaky-test")
+        assertThat(issue.path("labels").values().map { it.asText() }).containsExactly("flaky-test")
         assertThat(issue.path("body").asText())
             .contains("fedcba9876543210")
             .contains("<!-- flaky-test-hunter:key=")

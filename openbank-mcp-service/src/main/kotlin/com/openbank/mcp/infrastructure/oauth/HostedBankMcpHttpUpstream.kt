@@ -2,9 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.core.JacksonException
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.oauth.HostedBankMcpUpstream.Reply
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.vertx.core.Future
@@ -27,6 +24,9 @@ import jakarta.ws.rs.core.Response.Status.OK
 import jakarta.ws.rs.core.Response.Status.UNAUTHORIZED
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withTimeoutOrNull
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.IOException
 import java.net.URI
 
@@ -71,6 +71,7 @@ internal class HostedBankMcpHttpUpstream private constructor(
             .setHost(tlsPeer)
             .setPort(tlsPort)
             .setURI(RESOURCE.rawPath)
+            .setTimeout(timeoutMs)
             .setFollowRedirects(false)
             .putHeader("Host", RESOURCE.host)
             .putHeader("Authorization", "DPoP $accessToken")
@@ -80,7 +81,7 @@ internal class HostedBankMcpHttpUpstream private constructor(
         if (protocolVersion != null) options.putHeader("MCP-Protocol-Version", protocolVersion)
         val bytes = Buffer.buffer(mapper.writeValueAsBytes(payload))
         return withTimeoutOrNull(timeoutMs) {
-            val request = http.request(options).toCompletionStage().await().setTimeout(timeoutMs)
+            val request = http.request(options).toCompletionStage().await()
             // Attach the body handlers BEFORE the request is written. `send(bytes).compose { }` registers
             // them only after `send` returns; this coroutine is not on the connection's event loop, so a
             // fast peer can deliver and end the whole response in between, and the late `handler` then

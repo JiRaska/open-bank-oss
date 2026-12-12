@@ -4,7 +4,6 @@
 
 package com.openbank.document.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.`in`.DocumentRenderUseCase
 import com.openbank.document.application.port.`in`.RenderDocumentCommand
 import com.openbank.document.application.port.out.DocumentRepositoryPort
@@ -18,6 +17,7 @@ import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.storage.ObjectStorePort
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.Instant
 

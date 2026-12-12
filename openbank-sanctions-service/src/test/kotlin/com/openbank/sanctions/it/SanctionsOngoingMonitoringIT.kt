@@ -4,8 +4,6 @@
 
 package com.openbank.sanctions.it
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.sanctions.application.port.`in`.ReviewCommand
 import com.openbank.sanctions.application.port.`in`.SanctionsUseCase
@@ -35,6 +33,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -183,7 +183,7 @@ class SanctionsOngoingMonitoringIT {
         assertThat(event["listEntryVersion"].asText()).isNotBlank()
         assertThat(event["matchScore"].asDouble()).isGreaterThanOrEqualTo(0.85)
         assertThat(Instant.parse(event["occurredAt"].asText())).isBetween(before, after)
-        assertThat(event.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(*EVENT_FIELDS)
+        assertThat(event.properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder(*EVENT_FIELDS)
     }
 
     @Test

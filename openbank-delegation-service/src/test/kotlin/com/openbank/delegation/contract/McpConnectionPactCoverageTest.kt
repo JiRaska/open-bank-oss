@@ -5,10 +5,10 @@
 package com.openbank.delegation.contract
 
 import au.com.dius.pact.provider.junitsupport.State
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /**
@@ -46,7 +46,7 @@ class McpConnectionPactCoverageTest {
             "no customer-edge MCP connection interactions committed yet (#18013): the provider replay is NOT evidence",
         )
         connection.forEach { interaction ->
-            val states = interaction.path("providerStates").map { it.path("name").asText() }
+            val states = interaction.path("providerStates").values().map { it.path("name").asText() }
             assertThat(states).describedAs(interaction.path("description").asText()).isNotEmpty.allMatch {
                 it in served
             }

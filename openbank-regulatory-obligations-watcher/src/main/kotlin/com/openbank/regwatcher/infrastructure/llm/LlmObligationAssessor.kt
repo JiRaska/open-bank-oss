@@ -5,8 +5,6 @@
 
 package com.openbank.regwatcher.infrastructure.llm
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.llm.LlmGatewayPort
 import com.openbank.regwatcher.application.port.Assessment
 import com.openbank.regwatcher.application.port.ObligationAssessorPort
@@ -14,6 +12,8 @@ import com.openbank.regwatcher.domain.Obligation
 import com.openbank.regwatcher.domain.SourceFetch
 import com.openbank.regwatcher.domain.sha256Hex
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.SecureRandom
 
 /**
@@ -96,7 +96,7 @@ class LlmObligationAssessor(
             log.warnf("model verdict %s is outside the closed vocabulary — discarded", verdict.take(MAX_LOG))
             return null
         }
-        val extra = node.fieldNames().asSequence().filterNot { it in SCHEMA_KEYS }.toList()
+        val extra = node.properties().map { it.key }.asSequence().filterNot { it in SCHEMA_KEYS }.toList()
         if (extra.isNotEmpty()) {
             log.warnf(
                 "model answer carried unknown keys %s — ignored, never acted on",
@@ -105,7 +105,7 @@ class LlmObligationAssessor(
         }
         val chosen = node.path("obligation_ids").takeIf {
             it.isArray
-        }?.map { it.asText() }?.filter { it in ids }.orEmpty()
+        }?.asSequence()?.map { it.asText() }?.filter { it in ids }?.toList().orEmpty()
         val rawQuote = node.path("quote").asText("").trim().take(MAX_QUOTE)
         val quote = rawQuote.takeIf { it.isNotEmpty() && normalise(page).contains(normalise(it)) }
         if (rawQuote.isNotEmpty() && quote == null) {

@@ -4,9 +4,6 @@
 
 package com.openbank.cardprocessing.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.cardprocessing.application.port.`in`.OpenDisputeCommand
 import com.openbank.cardprocessing.application.port.`in`.RefreshDisputeCommand
 import com.openbank.cardprocessing.application.port.`in`.SubmitEvidenceCommand
@@ -46,6 +43,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -68,7 +66,7 @@ class CardDisputeServiceTest {
     private val cases = mockk<CardDisputeCaseRepository>()
     private val authorizations = mockk<CardAuthorizationRepository>()
     private val metrics = mockk<CardLifecycleMetricsPort>(relaxed = true)
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
     private val simulator = SimulatedDisputeAdapter(clock)
 
     private fun service(port: DisputePort = simulator) =

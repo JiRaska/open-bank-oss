@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerAmlProfileResource
 import com.openbank.customeredge.infrastructure.rest.PartyMergeResolver
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
@@ -17,6 +16,7 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 class CustomerAmlProfileResourceTest {

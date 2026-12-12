@@ -4,7 +4,6 @@
 
 package com.openbank.analytics.application
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.analytics.application.port.out.AnalyticsSink
 import com.openbank.analytics.application.port.out.CryptoErasure
 import com.openbank.analytics.application.port.out.DeadLetterRecord
@@ -19,6 +18,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 
 /**

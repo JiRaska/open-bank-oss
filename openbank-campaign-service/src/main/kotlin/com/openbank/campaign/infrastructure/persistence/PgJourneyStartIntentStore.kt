@@ -10,7 +10,7 @@ import com.openbank.campaign.application.usecase.JourneyStartIntentStore
 import com.openbank.campaign.application.usecase.JourneyStartSource
 import com.openbank.campaign.domain.model.ContentVariant
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
@@ -18,7 +18,7 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 @ApplicationScoped
-class PgJourneyStartIntentStore(private val pool: PgPool) : JourneyStartIntentStore {
+class PgJourneyStartIntentStore(private val pool: Pool) : JourneyStartIntentStore {
     override suspend fun begin(intent: JourneyStartIntent): JourneyStartIntent {
         pool.preparedQuery(
             """

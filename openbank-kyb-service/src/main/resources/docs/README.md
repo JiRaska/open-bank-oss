@@ -59,6 +59,10 @@ verify the new image's two-listener posture. Deploy the statutory authority rout
 verify its policy admits the named Delegation workload before deploying the collection consumer.
 The sandbox collection flag stays off while those checks run.
 
+## OpenAPI fixture serialization
+
+Production JSON uses Quarkus 4's Jackson 3 in every CDI-injected registry, persistence and Kafka mapper. The isolated `UboMappingTest` fixture keeps the Jackson 2 YAML dataformat because Jackson 3 has no YAML dataformat; this test-only dependency does not change production serialization.
+
 ## Shared build dependencies
 
 This service's `build.gradle.kts` does not list the dependencies every Quarkus service shares: the Quarkus BOM, quarkus-kotlin, RESTEasy Reactive with Jackson, SmallRye Health and OpenAPI, OIDC, the Micrometer Prometheus registry and config-yaml, plus the quarkus-junit5, AssertJ and REST Assured test libraries. The `openbank.quarkus-service` convention plugin in `build-logic` declares them. The resolved classpath is unchanged. `build.gradle.kts` lists only what this service adds.

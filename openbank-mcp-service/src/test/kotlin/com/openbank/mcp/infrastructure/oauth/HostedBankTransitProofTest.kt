@@ -4,7 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.OpenBaoTokenSource
 import com.openbank.libs.security.OpenBaoTransport
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
@@ -14,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
 import java.security.KeyPair

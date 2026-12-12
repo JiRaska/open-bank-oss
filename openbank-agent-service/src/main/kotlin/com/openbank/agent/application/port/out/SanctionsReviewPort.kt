@@ -5,7 +5,7 @@
 
 package com.openbank.agent.application.port.out
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 
 /**
  * The agent's one sanctions WRITE: submitting a review decision as the four-eyes MAKER (ADR-0155).

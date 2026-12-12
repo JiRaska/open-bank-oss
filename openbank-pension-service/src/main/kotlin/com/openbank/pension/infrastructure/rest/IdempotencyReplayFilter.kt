@@ -4,8 +4,6 @@
 
 package com.openbank.pension.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.RequestFingerprint
 import com.openbank.pension.application.port.out.PensionMetrics
@@ -20,6 +18,8 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.jboss.resteasy.reactive.server.ServerRequestFilter
 import org.jboss.resteasy.reactive.server.ServerResponseFilter
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.SerializationFeature
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest

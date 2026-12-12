@@ -3,13 +3,13 @@
 
 package com.openbank.legalprocess.case
 
-import com.fasterxml.jackson.core.type.TypeReference
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.worm.EvidenceDigestMismatch
 import com.openbank.legalprocess.worm.EvidenceObjectStore
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import org.postgresql.util.PGobject
+import tools.jackson.core.type.TypeReference
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet

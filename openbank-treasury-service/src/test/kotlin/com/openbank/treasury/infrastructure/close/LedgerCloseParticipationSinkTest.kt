@@ -4,7 +4,6 @@
 
 package com.openbank.treasury.infrastructure.close
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.close.CloseOutcome
 import com.openbank.libs.close.CloseParticipationReport
 import io.mockk.every
@@ -14,6 +13,7 @@ import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 
 class LedgerCloseParticipationSinkTest {
@@ -47,7 +47,7 @@ class LedgerCloseParticipationSinkTest {
         assertThat(json.path("journalsPosted").asInt()).isEqualTo(2)
         assertThat(json.path("itemsProcessed").asInt()).isEqualTo(3)
         assertThat(json.path("exercisedJobs").isArray).isTrue()
-        assertThat(json.path("exercisedJobs").map { it.asText() }).containsExactly("accrual")
+        assertThat(json.path("exercisedJobs").values().map { it.asText() }).containsExactly("accrual")
     }
 
     @Test

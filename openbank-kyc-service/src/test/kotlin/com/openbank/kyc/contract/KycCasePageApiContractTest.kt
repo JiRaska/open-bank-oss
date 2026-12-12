@@ -4,9 +4,6 @@
 
 package com.openbank.kyc.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
@@ -16,6 +13,9 @@ import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLMapper
 import java.io.File
 import java.util.UUID
 
@@ -92,7 +92,7 @@ class KycCasePageApiContractTest {
         assertThat(schema.at("/properties").isMissingNode)
             .describedAs("the 200 schema for GET %s must resolve to an object with properties", CASES_PATH)
             .isFalse()
-        assertThat(schema.at("/required").map { it.asText() })
+        assertThat(schema.at("/required").values().map { it.asText() })
             .describedAs("declared required properties of the page envelope")
             .isNotEmpty()
     }
@@ -104,9 +104,9 @@ class KycCasePageApiContractTest {
     fun `the list envelope emits every property the spec requires, and declares every one it emits`() {
         openCase()
         val body = listCases()
-        val declared = pageSchema().at("/properties").fieldNames().asSequence().toSet()
-        val required = pageSchema().at("/required").map { it.asText() }
-        val onTheWire = body.fieldNames().asSequence().toSet()
+        val declared = pageSchema().at("/properties").properties().map { it.key }.asSequence().toSet()
+        val required = pageSchema().at("/required").values().map { it.asText() }
+        val onTheWire = body.properties().map { it.key }.asSequence().toSet()
 
         assertThat(declared).describedAs("declared properties of KycCasePage").isNotEmpty()
         // Both directions at once. An undeclared property is one no generated client will carry; a
@@ -217,7 +217,7 @@ class KycCasePageApiContractTest {
         val declaredFilters = spec
             .at("/paths/${pointer(CASES_PATH)}/get/parameters")
             .single { it.path("name").asText() == "status" }
-            .at("/schema/enum").map { it.asText() }
+            .at("/schema/enum").values().map { it.asText() }
         assertThat(declaredFilters).describedAs("declared ?status= values").contains("OPEN")
 
         val body = listCases("?status=OPEN")
@@ -238,14 +238,14 @@ class KycCasePageApiContractTest {
         openCase()
 
         val itemSchema = deref(pageSchema().at("/properties/items/items"))
-        val declared = itemSchema.at("/properties").fieldNames().asSequence().toSet()
-        val required = itemSchema.at("/required").map { it.asText() }
+        val declared = itemSchema.at("/properties").properties().map { it.key }.asSequence().toSet()
+        val required = itemSchema.at("/required").values().map { it.asText() }
         val item = listCases().get("items").first()
 
-        assertThat(item.fieldNames().asSequence().toSet())
+        assertThat(item.properties().map { it.key }.asSequence().toSet())
             .describedAs("undeclared properties on a KycCaseResponse item")
             .isSubsetOf(declared)
-        assertThat(item.fieldNames().asSequence().toSet())
+        assertThat(item.properties().map { it.key }.asSequence().toSet())
             .describedAs("spec-required item properties missing from the wire")
             .containsAll(required)
     }
@@ -329,7 +329,7 @@ class KycCasePageApiContractTest {
     private fun declaredTypes(schema: JsonNode): Set<String> {
         val type = deref(schema).path("type")
         return when {
-            type.isArray -> type.map { it.asText() }.toSet()
+            type.isArray -> type.values().map { it.asText() }.toSet()
             type.isTextual -> setOf(type.asText())
             else -> emptySet()
         }

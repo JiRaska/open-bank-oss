@@ -108,7 +108,8 @@ quarkus:
   log:
     level: INFO
     console:
-      json: true
+      json:
+        enabled: true
   otel:
     # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
     traces:
@@ -156,7 +157,8 @@ mp:
     log:
       level: DEBUG
       console:
-        json: false
+        json:
+          enabled: false
     oidc:
       enabled: false
       tls:
@@ -173,7 +175,7 @@ mp:
         # HTTP/outbox tests assert the committed rows, not broker delivery. Keep the producer
         # local so the test JVM never retries a Kafka broker that CI does not start.
         card-processing-events-out:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
   quarkus:
     datasource:
       username: openbank

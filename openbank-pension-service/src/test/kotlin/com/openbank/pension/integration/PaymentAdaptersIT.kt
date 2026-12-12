@@ -13,7 +13,7 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.specification.RequestSpecification
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.common.header.internals.RecordHeader
@@ -21,6 +21,7 @@ import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.common.record.TimestampType
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
@@ -28,7 +29,6 @@ import java.sql.DriverManager
 import java.time.Instant
 import java.util.Optional
 import java.util.UUID
-import jakarta.enterprise.inject.Any as CdiAny
 
 /**
  * #12378 over real HTTP, a real Postgres (V7) and the real channel wiring (in-memory connector):
@@ -40,8 +40,8 @@ import jakarta.enterprise.inject.Any as CdiAny
 class PaymentAdaptersIT {
 
     @Inject
-    @CdiAny
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     private val funding = "/api/v2/pension/funding/contracts"
 
@@ -149,12 +149,12 @@ class PaymentAdaptersIT {
         instruction(contract, returned)
 
         val source = connector.source<ConsumerRecord<String, String>>("domestic-payment-events-in")
-        source.send(event(settled, "SENT_TO_CLEARING", "domestic.payment.status-changed"))
-        source.send(event(settled, "SETTLED", "domestic.payment.created")) // wrong ce-type: ignored
-        source.send(event(returned, "SETTLED", "domestic.payment.status-changed"))
-        source.send(event(returned, "RETURNED", "domestic.payment.status-changed"))
-        source.send(event(settled, "SETTLED", "domestic.payment.status-changed"))
-        source.send(event(UUID.randomUUID(), "SETTLED", "domestic.payment.status-changed")) // not ours
+        source.deliver(event(settled, "SENT_TO_CLEARING", "domestic.payment.status-changed"))
+        source.deliver(event(settled, "SETTLED", "domestic.payment.created")) // wrong ce-type: ignored
+        source.deliver(event(returned, "SETTLED", "domestic.payment.status-changed"))
+        source.deliver(event(returned, "RETURNED", "domestic.payment.status-changed"))
+        source.deliver(event(settled, "SETTLED", "domestic.payment.status-changed"))
+        source.deliver(event(UUID.randomUUID(), "SETTLED", "domestic.payment.status-changed")) // not ours
 
         await { status(settled) == "SETTLED" && status(returned) == "REJECTED" }
         assertThat(status(settled)).isEqualTo("SETTLED")

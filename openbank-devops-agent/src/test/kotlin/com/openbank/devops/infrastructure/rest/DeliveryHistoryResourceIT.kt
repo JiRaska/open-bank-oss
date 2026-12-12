@@ -2,7 +2,6 @@
 
 package com.openbank.devops.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.devops.application.port.out.DeliveryHistoryRepository
 import com.openbank.devops.application.port.out.GitHubReadBudget
 import com.openbank.devops.domain.model.DeliveryEvidenceState
@@ -26,6 +25,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.sql.DriverManager
 import java.time.Instant

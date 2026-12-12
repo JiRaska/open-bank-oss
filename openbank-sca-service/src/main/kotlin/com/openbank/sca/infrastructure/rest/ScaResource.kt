@@ -4,7 +4,6 @@
 
 package com.openbank.sca.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.api.error.ErrorCode
 import com.openbank.libs.audit.AuditChannel
@@ -80,6 +79,7 @@ import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

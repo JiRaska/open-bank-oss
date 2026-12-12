@@ -4,8 +4,6 @@
 
 package com.openbank.fraud.infrastructure.streams
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.feature.FeatureEvent
 import com.openbank.libs.domain.feature.TRANSACTION_INITIATED
 import com.openbank.libs.domain.feature.VELOCITY_TXN_COUNT_H1
@@ -25,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
@@ -79,8 +79,8 @@ class ShadowVelocityTopologyTest {
         }
         assertThat(serviceDoc.path("components").path("schemas").path("FraudShadowVelocityPayload")).isEqualTo(schema)
         snapshots().values.forEach { snapshot ->
-            assertThat(snapshot.fieldNames().asSequence().toSet())
-                .containsExactlyInAnyOrderElementsOf(schema.path("required").map { it.asText() })
+            assertThat(snapshot.propertyNames().asSequence().toSet())
+                .containsExactlyInAnyOrderElementsOf(schema.path("required").values().map { it.asText() })
             schema.path("properties").properties().forEach { (name, rule) ->
                 assertWireField(snapshot.path(name), rule, name)
             }
@@ -95,7 +95,7 @@ class ShadowVelocityTopologyTest {
             assertThat(value.isTextual).describedAs(name).isTrue()
         }
         if (rule.has("const")) assertThat(value.asText()).isEqualTo(rule.path("const").asText())
-        if (rule.has("enum")) assertThat(value.asText()).isIn(rule.path("enum").map { it.asText() })
+        if (rule.has("enum")) assertThat(value.asText()).isIn(rule.path("enum").values().map { it.asText() })
         when (rule.path("format").asText()) {
             "uuid" -> UUID.fromString(value.asText())
             "date-time" -> Instant.parse(value.asText())

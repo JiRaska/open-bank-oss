@@ -21,8 +21,7 @@ dependencies {
     implementation(libs.quarkus.scheduler)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
     testImplementation(libs.mockk)
@@ -31,6 +30,8 @@ dependencies {
     // Consumer-driven contracts for party-service (REST + Kafka) and kyc-service (Kafka)
     // (ADR-0063, issue #468).
     testImplementation(libs.pact.consumer)
+    // Restored Pact consumers use the external Jackson 2 API.
+    testImplementation(libs.jackson2.module.kotlin)
     // Drives the real @Incoming handler without a broker (#6248): the projection defect is only
     // observable as a row that does not change, so the test must go through the real channel.
     testImplementation(libs.smallrye.reactive.messaging.inmemory)

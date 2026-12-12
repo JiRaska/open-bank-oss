@@ -4,9 +4,9 @@
 
 package com.openbank.analytics.application.mcp
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.node.JsonNodeFactory
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
 import java.time.Instant
 import java.util.UUID
 
@@ -98,7 +98,7 @@ object McpChannelProjection {
      * invents an event id or event time: malformed facts are deterministic quarantine candidates.
      */
     fun validateToolCall(node: JsonNode) {
-        val actual = node.fieldNames().asSequence().toSet()
+        val actual = node.propertyNames().asSequence().toSet()
         require(actual == TOOL_CALL_FIELDS) { "tool-call v1 requires exactly its 13 declared fields" }
         require(node["schemaVersion"].isInt && node["schemaVersion"].intValue() == 1) { "unsupported schemaVersion" }
         require(node["channel"].isTextual && node["channel"].textValue() == "customer") { "wrong channel" }
@@ -151,9 +151,9 @@ object McpChannelProjection {
     fun minimisedBody(topic: String, node: JsonNode, partyRef: String?): ObjectNode {
         val allow = if (topic == McpChannel.PROPOSAL_EVENTS) PROPOSAL_FIELDS else CONNECTION_FIELDS
         val out = JsonNodeFactory.instance.objectNode()
-        node.fieldNames().asSequence().filter { it in allow }.forEach { out.set<JsonNode>(it, node[it]) }
+        node.propertyNames().asSequence().filter { it in allow }.forEach { out.set(it, node[it]) }
         out.put("aggregateType", aggregateTypeFor(topic, node))
-        if (!out.has("aggregateId")) node["grantId"]?.let { out.set<JsonNode>("aggregateId", it) }
+        if (!out.has("aggregateId")) node["grantId"]?.let { out.set("aggregateId", it) }
         if (partyRef == null) out.putNull("partyRef") else out.put("partyRef", partyRef)
         return out
     }

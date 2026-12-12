@@ -4,7 +4,6 @@
 
 package com.openbank.account.infrastructure.client
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.PassportCommitment
 import com.openbank.account.application.port.out.PassportIntent
 import com.openbank.account.application.port.out.PassportOpeningDraft
@@ -30,6 +29,7 @@ import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 @ApplicationScoped

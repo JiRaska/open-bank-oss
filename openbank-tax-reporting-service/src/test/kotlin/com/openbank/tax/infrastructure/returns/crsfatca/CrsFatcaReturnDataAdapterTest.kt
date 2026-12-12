@@ -200,5 +200,5 @@ class CrsFatcaReturnDataAdapterTest {
             .hasMessageContaining("cz-pension-cnb")
     }
 
-    private fun jackson() = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper().findAndRegisterModules()
+    private fun jackson() = tools.jackson.module.kotlin.jacksonObjectMapper()
 }

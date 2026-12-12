@@ -4,9 +4,6 @@
 
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.ledger.application.port.`in`.GetTrialBalanceQuery
 import com.openbank.ledger.application.port.`in`.LedgerUseCase
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
@@ -33,6 +30,7 @@ import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.Clock
@@ -49,12 +47,10 @@ class FxRevaluationServiceTest {
     private val glAccounts = mockk<GlAccountRepository>()
     private val cnbRates = mockk<CnbRateProvider>()
 
-    // Mirrors Quarkus's managed ObjectMapper (JavaTimeModule + dates-as-ISO-strings), matching
+    // Mirrors Quarkus's managed ObjectMapper (dates-as-ISO-strings), matching
     // LedgerServiceTest's own jsonMapper convention — without it, serializing occurredAt (Instant)
     // throws (Instant has no default Jackson handler).
     private val objectMapper = ObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
     private val now = Instant.parse("2026-05-30T15:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
 
@@ -213,15 +209,15 @@ class FxRevaluationServiceTest {
         assertThat(message.aggregateId).isEqualTo(entry.id)
         assertThat(message.eventType).isEqualTo("FxRevalued")
         val node = objectMapper.readTree(message.payload)
-        assertThat(node["aggregateId"].asText()).isEqualTo(entry.id.toString())
-        assertThat(node["date"].asText()).isEqualTo(date.toString())
+        assertThat(node.path("aggregateId").asText()).isEqualTo(entry.id.toString())
+        assertThat(node.path("date").asText()).isEqualTo(date.toString())
         // decimalValue(), not asText(): Jackson's default BigDecimal serialization uses
         // scientific notation for a value this large (pre-existing, unrelated to this change —
         // AccountBookedChangedEvent's payload has the same characteristic, no ObjectMapperCustomizer
         // overrides it), so the JSON node's text form is "2.5145E7", not "25145000.00" — the same
         // numeric value, different string representation. A caller reading this back with a real
         // JSON parser (as any consumer must) gets the same BigDecimal either way.
-        assertThat(node["movements"]["EUR"].decimalValue()).isEqualByComparingTo(BigDecimal("25145000.00"))
+        assertThat(node.path("movements").path("EUR").decimalValue()).isEqualByComparingTo(BigDecimal("25145000.00"))
     }
 
     @Test

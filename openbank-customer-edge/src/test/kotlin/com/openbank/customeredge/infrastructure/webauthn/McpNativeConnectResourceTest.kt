@@ -4,9 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.webauthn
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
@@ -16,6 +13,9 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.util.Optional
 
@@ -40,7 +40,11 @@ class McpNativeConnectResourceTest {
         assertThat(json["requestRef"].asText()).isEqualTo(REQUEST)
         val expected = openApi().path("paths").path("/mcp/connect-requests-v2/native-handoff/claim").path("post")
             .path("responses").path("200").path("content").path("application/json").path("schema").path("required")
-        assertThat(expected.map { it.asText() }).containsExactlyElementsOf(json.fieldNames().asSequence().toList())
+        assertThat(
+            expected.asSequence().map {
+                it.asText()
+            }.toList(),
+        ).containsExactlyElementsOf(json.properties().map { it.key }.asSequence().toList())
     }
 
     @Test
@@ -92,7 +96,7 @@ class McpNativeConnectResourceTest {
         every { proofs.complete(any(), ASSERTION) } returns null
         val refused = resource().complete(null, REQUEST, ASSERTION)
         assertThat(refused.status).isEqualTo(403)
-        assertThat(mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(refused.entity).toString())
+        assertThat(mapper.valueToTree<tools.jackson.databind.JsonNode>(refused.entity).toString())
             .contains("Passkey proof refused")
         verify(exactly = 0) { upstream.postToService(ORIGIN, "$BASE/$REQUEST/mark-verified", PARTY, any(), REQUEST) }
     }
@@ -123,7 +127,7 @@ class McpNativeConnectResourceTest {
         val name = "openbank.edge.mcp.native.app.rejected"
         for ((reason, response) in cases) {
             assertThat(response.status).isEqualTo(403)
-            assertThat(mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(response.entity).toString())
+            assertThat(mapper.valueToTree<tools.jackson.databind.JsonNode>(response.entity).toString())
                 .contains("Your own bank app session is required")
             assertThat(metrics.get(name).tag("reason", reason).counter().count()).isEqualTo(1.0)
         }

@@ -14,8 +14,8 @@ import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticTransferScope
 import com.openbank.libs.domain.money.Money
-import io.micrometer.prometheus.PrometheusConfig
-import io.micrometer.prometheus.PrometheusMeterRegistry
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -326,7 +326,7 @@ class SettlementAdapterTest {
 
         assertUnsettledCounts(emptyMap())
         assertThat(registry.scrape()).contains(
-            """openbank_payment_unsettled_total{outcome="mismatch",rail="DOMESTIC_CZK",} 0.0""",
+            """openbank_payment_unsettled_total{outcome="mismatch",rail="DOMESTIC_CZK"} 0.0""",
         )
         // Only bounded rail/outcome labels: never payment, account, card or caller identities.
         assertThat(registry.meters).hasSize(5)

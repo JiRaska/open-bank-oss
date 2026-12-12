@@ -2,10 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.authz.AuthzDecision
@@ -32,6 +28,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -147,6 +147,7 @@ class McpToolCallFuzzTest {
         val tool: String,
         val payload: Payload,
         val echoesInput: Boolean = false,
+        val parserRejects: Boolean = payload.isUnparseableDeep,
     ) {
         override fun toString() = label
     }
@@ -157,10 +158,10 @@ class McpToolCallFuzzTest {
     private fun violations(h: Harness, case: Case): List<String> {
         val request = try {
             h.mapper.readTree(case.build())
-        } catch (ex: JsonProcessingException) {
+        } catch (ex: JacksonException) {
             // Over the parser's nesting limit the platform answers 400 before the endpoint runs;
             // the wire-level sweep asserts that. Anything ELSE unparseable is a corpus bug.
-            return if (case.payload.isUnparseableDeep) emptyList() else listOf("corpus produced invalid JSON: $ex")
+            return if (case.parserRejects) emptyList() else listOf("corpus produced invalid JSON: $ex")
         }
         val before = h.ports.calls.size
         val entity = try {
@@ -255,9 +256,14 @@ class McpToolCallFuzzTest {
         FuzzPayloads.strings.filter { it.isString && !it.isHuge }.map { p ->
             val good = slotsByTool.getValue(tool).map { "\"$it\":${goodArgs.getValue(it)}" }
             // The payload is already a quoted JSON string, so it is used as the key text verbatim.
-            Case("$tool.extra-key=${p.label}", {
-                call(tool, (good + "${p.json}:1").joinToString(",", "{", "}"))
-            }, false, tool, p)
+            Case(
+                "$tool.extra-key=${p.label}",
+                { call(tool, (good + "${p.json}:1").joinToString(",", "{", "}")) },
+                false,
+                tool,
+                p,
+                parserRejects = p.isUnparseableKey,
+            )
         }
     }
 
@@ -456,7 +462,7 @@ class McpToolCallFuzzTest {
         val args = mapper.createObjectNode().put(key, 1)
         h.endpoint.handle(
             mapper.createObjectNode().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
-                .set<com.fasterxml.jackson.databind.node.ObjectNode>(
+                .set(
                     "params",
                     mapper.createObjectNode().put("name", "list_accounts").set("arguments", args),
                 ),

@@ -111,10 +111,10 @@ openbank:
     messaging:
       incoming:
         referral-qualified-in:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
       outgoing:
         loyalty-outbox-out:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
 
 "%dev":
   quarkus:

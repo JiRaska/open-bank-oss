@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
@@ -15,6 +14,7 @@ import io.mockk.verify
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.util.UUID
 
@@ -57,7 +57,7 @@ class CustomerEdgeCreditConsentTest {
 
     private fun bodyOf(response: Response): Map<String, Any?> {
         val node = ObjectMapper().readTree(response.entity.toString())
-        return node.fields().asSequence().associate { (k, v) -> k to (if (v.isBoolean) v.asBoolean() else v) }
+        return node.properties().asSequence().associate { (k, v) -> k to (if (v.isBoolean) v.asBoolean() else v) }
     }
 
     // ── Reading ───────────────────────────────────────────────────────────────

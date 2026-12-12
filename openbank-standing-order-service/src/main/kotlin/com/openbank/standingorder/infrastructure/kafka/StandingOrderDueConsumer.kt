@@ -4,7 +4,6 @@
 
 package com.openbank.standingorder.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.clients.account.AccountClient
 import com.openbank.clients.account.AccountLookup
 import com.openbank.clients.transaction.TransactionCallOutcome
@@ -24,6 +23,7 @@ import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
@@ -108,7 +108,7 @@ class StandingOrderDueConsumer(
         }
     }
 
-    private suspend fun executeSepa(orderId: UUID, node: com.fasterxml.jackson.databind.JsonNode) {
+    private suspend fun executeSepa(orderId: UUID, node: tools.jackson.databind.JsonNode) {
         val debtorIban = node.path("debtorIban").asText(null)?.takeIf { it.isNotBlank() }
         val debtorName = node.path("debtorName").asText(null)?.takeIf { it.isNotBlank() }
         if (debtorIban == null || debtorName == null) {
@@ -171,7 +171,7 @@ class StandingOrderDueConsumer(
      * IBAN→BBAN conversion this change does not attempt. Both gaps record a clear failure, same as
      * before this fix, rather than a wrong success.
      */
-    private suspend fun executeDomesticOrInternal(orderId: UUID, node: com.fasterxml.jackson.databind.JsonNode) {
+    private suspend fun executeDomesticOrInternal(orderId: UUID, node: tools.jackson.databind.JsonNode) {
         val creditorIban = node.path("creditorIban").asText(null)?.takeIf { it.isNotBlank() }
         if (creditorIban == null) {
             log.warnf("[standing-order-exec] order %s has no creditorIban — recording failure", orderId)
@@ -245,7 +245,7 @@ class StandingOrderDueConsumer(
      */
     private suspend fun resolveOwnAccountCreditor(
         orderId: UUID,
-        node: com.fasterxml.jackson.databind.JsonNode,
+        node: tools.jackson.databind.JsonNode,
         creditorIban: String,
     ): UUID? {
         val lookup = try {

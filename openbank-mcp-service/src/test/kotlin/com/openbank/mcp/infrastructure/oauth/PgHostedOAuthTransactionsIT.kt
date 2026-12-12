@@ -2,7 +2,6 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.security.LocalAesGcmFieldProtector
 import com.openbank.mcp.DockerRequirement
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.AuthorizationRequest
@@ -15,7 +14,7 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.core.Vertx
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import io.vertx.pgclient.PgConnectOptions
 import io.vertx.sqlclient.PoolOptions
@@ -26,6 +25,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.sql.DriverManager
 import java.time.Instant
@@ -47,7 +47,7 @@ class PgHostedOAuthTransactionsIT {
                     .setDatabase(postgres.databaseName)
                     .setUser(postgres.username)
                     .setPassword(postgres.password)
-                val pool = PgPool.pool(vertx, connect, PoolOptions())
+                val pool = Pool.pool(vertx, connect, PoolOptions())
                 try {
                     verifyStore(pool)
                     verifyApprovedCallback(
@@ -106,7 +106,7 @@ class PgHostedOAuthTransactionsIT {
         }
     }
 
-    private suspend fun verifyGrantRotation(pool: PgPool) = kotlinx.coroutines.coroutineScope {
+    private suspend fun verifyGrantRotation(pool: Pool) = kotlinx.coroutines.coroutineScope {
         val vendor = Vendor.CHATGPT
         val connection = UUID.randomUUID()
         var active = true
@@ -164,7 +164,7 @@ class PgHostedOAuthTransactionsIT {
         assertThat(grants.admit(next.accessToken)).isNull()
     }
 
-    private suspend fun verifyProposalRefresh(pool: PgPool) {
+    private suspend fun verifyProposalRefresh(pool: Pool) {
         val vendor = Vendor.CHATGPT
         val connection = UUID.randomUUID()
         var proposalApproved = false
@@ -200,7 +200,7 @@ class PgHostedOAuthTransactionsIT {
         assertThat(grants.refresh(rotated.refreshToken, credentials, resource, null)).isNull()
     }
 
-    private suspend fun verifyAbsoluteConsent(pool: PgPool) {
+    private suspend fun verifyAbsoluteConsent(pool: Pool) {
         val vendor = Vendor.CHATGPT
         val connection = UUID.randomUUID()
         val deadline = Instant.now().truncatedTo(ChronoUnit.SECONDS).plus(89, ChronoUnit.DAYS)
@@ -244,7 +244,7 @@ class PgHostedOAuthTransactionsIT {
         verifyIdleLimitedConsent(pool, vendor, deadline)
     }
 
-    private suspend fun verifyIdleLimitedConsent(pool: PgPool, vendor: Vendor, absoluteEnd: Instant) {
+    private suspend fun verifyIdleLimitedConsent(pool: Pool, vendor: Vendor, absoluteEnd: Instant) {
         val store = PgHostedVendorGrants(pool)
         for (requestScope in Scope.entries) {
             val identity = PgHostedVendorGrants.Identity(vendor, UUID.randomUUID(), scope = requestScope)
@@ -302,7 +302,7 @@ class PgHostedOAuthTransactionsIT {
     }
 
     private suspend fun verifyApprovedCallback(
-        pool: PgPool,
+        pool: Pool,
         registration: HostedOAuthAdmission.Registration,
         scope: Scope = Scope.BALANCE,
         consentExpiresAt: Instant? = null,
@@ -447,7 +447,7 @@ class PgHostedOAuthTransactionsIT {
         assertThat(complete.redeem(request, credentials)).isNull()
     }
 
-    private suspend fun verifyStore(pool: PgPool) = kotlinx.coroutines.coroutineScope {
+    private suspend fun verifyStore(pool: Pool) = kotlinx.coroutines.coroutineScope {
         val store = PgHostedOAuthTransactions(pool)
         val handle = "A".repeat(43)
         val binding = "B".repeat(43)

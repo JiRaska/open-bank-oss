@@ -4,8 +4,6 @@
 
 package com.openbank.sanctions.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.sanctions.application.port.out.SanctionsEntryRepository
 import com.openbank.sanctions.application.port.out.SanctionsPublicationPermit
 import com.openbank.sanctions.domain.model.EntityType
@@ -14,11 +12,13 @@ import com.openbank.sanctions.domain.model.SanctionsEntryMatch
 import com.openbank.sanctions.domain.model.SanctionsListType
 import io.quarkus.logging.Log
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.RowSet
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Clock
 import java.time.Instant
 import java.util.Locale
@@ -26,16 +26,16 @@ import java.util.UUID
 import io.vertx.sqlclient.Tuple as CoreTuple
 
 /**
- * PgPool-based implementation of [SanctionsEntryRepository].
+ * Pool-based implementation of [SanctionsEntryRepository].
  * Uses native PostgreSQL pg_trgm similarity for fuzzy name matching.
- * PgPool is used (not Panache) because similarity() native queries
+ * Pool is used (not Panache) because similarity() native queries
  * need direct row-level result access with score column.
  */
 @ApplicationScoped
 @Suppress("TooManyFunctions") // one method per persistence port shape plus shared fenced implementations
-class SanctionsEntryRepositoryImpl(private val pool: PgPool, private val clock: Clock) : SanctionsEntryRepository {
+class SanctionsEntryRepositoryImpl(private val pool: Pool, private val clock: Clock) : SanctionsEntryRepository {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     override suspend fun search(
         normalizedQuery: String,

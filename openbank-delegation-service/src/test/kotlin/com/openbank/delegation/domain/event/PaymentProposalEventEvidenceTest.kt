@@ -4,9 +4,6 @@
 
 package com.openbank.delegation.domain.event
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
@@ -14,6 +11,7 @@ import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.libs.domain.event.DomainEvent
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -22,8 +20,7 @@ import java.util.UUID
 
 class PaymentProposalEventEvidenceTest {
     private val mapper = ObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+
     private val proposalId = UUID.fromString("00000000-0000-0000-0000-000000000501")
     private val partyId = UUID.fromString("00000000-0000-0000-0000-000000000502")
     private val grantId = UUID.fromString("00000000-0000-0000-0000-000000000503")

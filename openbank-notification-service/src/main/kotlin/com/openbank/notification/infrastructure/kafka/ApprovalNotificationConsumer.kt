@@ -4,8 +4,6 @@
 
 package com.openbank.notification.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.notification.application.NotificationConsumer
 import com.openbank.notification.domain.model.MobileDeepLink
 import com.openbank.notification.domain.model.NotificationChannel
@@ -19,6 +17,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -80,7 +80,7 @@ class ApprovalNotificationConsumer @Inject constructor(
 
     /** Reactive `Uni`, not `suspend` — same reasoning as [NotificationConsumer.consume]. */
     @Incoming("approval-events-in")
-    // Any malformed record is a poison pill and must be swallowed, not only JsonProcessingException.
+    // Any malformed record is a poison pill and must be swallowed, not only JacksonException.
     @Suppress("TooGenericExceptionCaught")
     fun consume(payload: String): Uni<Void> {
         val node = try {
@@ -283,7 +283,7 @@ class ApprovalNotificationConsumer @Inject constructor(
         /** Every element a UUID, or `null` — one bad id rejects the list rather than silently shrinking it. */
         private fun JsonNode.uuidList(field: String): List<UUID>? {
             val array = path(field).takeIf { it.isArray } ?: return null
-            val ids = array.map { it.asText("").toUuidOrNull() }
+            val ids = array.values().map { it.asText("").toUuidOrNull() }
             return if (ids.any { it == null }) null else ids.filterNotNull()
         }
 

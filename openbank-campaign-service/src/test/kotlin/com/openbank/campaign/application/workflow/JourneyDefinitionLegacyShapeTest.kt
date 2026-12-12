@@ -3,14 +3,13 @@
 
 package com.openbank.campaign.application.workflow
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.google.protobuf.ByteString
 import com.openbank.campaign.domain.model.CampaignStep
 import io.temporal.api.common.v1.Payload
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 
 /**
  * The replay-safety argument for the #3585 branch conditions and the #4781/ADR-0263 decision
@@ -69,7 +68,7 @@ class JourneyDefinitionLegacyShapeTest {
     fun `a campaign row written before branch conditions existed reads with no condition`() {
         // The same absence on the other persistence path: campaigns store their steps as a JSON
         // text column (V2), so an existing row has no `condition` key either.
-        val step: CampaignStep = ObjectMapper().registerKotlinModule().readValue(legacyStepJson)
+        val step: CampaignStep = jacksonObjectMapper().readValue(legacyStepJson)
 
         assertThat(step.condition).isNull()
     }
@@ -97,7 +96,7 @@ class JourneyDefinitionLegacyShapeTest {
     @Test
     fun `a campaign row written before the decision graph existed reads with no next step`() {
         // The other persistence path (V2 JSON text column), same generation.
-        val step: CampaignStep = ObjectMapper().registerKotlinModule().readValue(preGraphStepJson)
+        val step: CampaignStep = jacksonObjectMapper().readValue(preGraphStepJson)
 
         assertThat(step.nextStepOrder).isNull()
     }

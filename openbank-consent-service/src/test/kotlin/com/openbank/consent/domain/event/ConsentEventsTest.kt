@@ -4,8 +4,6 @@
 
 package com.openbank.consent.domain.event
 
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.consent.domain.model.Consent
 import com.openbank.consent.domain.model.ConsentScope
 import com.openbank.consent.domain.model.GranteeType
@@ -13,6 +11,7 @@ import com.openbank.consent.domain.model.SuppressionReason
 import com.openbank.consent.domain.model.SuppressionScope
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -41,7 +40,7 @@ import java.util.UUID
  */
 class ConsentEventsTest {
 
-    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper = jacksonObjectMapper()
 
     private val now = Instant.parse("2026-08-16T10:00:00Z")
     private val validTo = OffsetDateTime.parse("2027-08-16T10:00:00Z")
@@ -67,7 +66,7 @@ class ConsentEventsTest {
         assertThat(node.get("aggregateType").asText()).isEqualTo("Consent")
         assertThat(node.get("version").asLong()).isEqualTo(1)
         assertThat(node.get("granteeId").asText()).isEqualTo("tpp-1")
-        assertThat(node.get("scopes").map { it.asText() }).containsExactly("ACCOUNTS_READ")
+        assertThat(node.get("scopes").values().map { it.asText() }).containsExactly("ACCOUNTS_READ")
     }
 
     @Test
@@ -87,7 +86,7 @@ class ConsentEventsTest {
         assertThat(node.get("aggregateType").asText()).isEqualTo("Consent")
         assertThat(node.get("version").asLong()).isEqualTo(1)
         assertThat(node.get("granteeId").asText()).isEqualTo("tpp-1")
-        assertThat(node.get("scopes").map { it.asText() }).containsExactly("ACCOUNTS_READ")
+        assertThat(node.get("scopes").values().map { it.asText() }).containsExactly("ACCOUNTS_READ")
     }
 
     @Test
@@ -108,7 +107,7 @@ class ConsentEventsTest {
         assertThat(node.get("aggregateType").asText()).isEqualTo("Consent")
         assertThat(node.get("version").asLong()).isEqualTo(1)
         assertThat(node.get("granteeId").asText()).isEqualTo("tpp-1")
-        assertThat(node.get("scopes").map { it.asText() }).containsExactly("ACCOUNTS_READ")
+        assertThat(node.get("scopes").values().map { it.asText() }).containsExactly("ACCOUNTS_READ")
         assertThat(node.get("supersededBy").asText()).isEqualTo(replacementId.toString())
     }
 

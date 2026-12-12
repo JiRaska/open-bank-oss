@@ -4,7 +4,6 @@
 
 package com.openbank.lending.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.usecase.LendingService
 import com.openbank.lending.application.usecase.TerminationService
 import com.openbank.lending.domain.model.Collateral
@@ -28,6 +27,7 @@ import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -51,7 +51,7 @@ class InstallmentMoneyWireIT {
         return ((response["content"] as Map<*, *>)["application/json"] as Map<*, *>)["schema"] as Map<*, *>
     }
 
-    private fun assertMoney(value: com.fasterxml.jackson.databind.JsonNode, field: String) {
+    private fun assertMoney(value: tools.jackson.databind.JsonNode, field: String) {
         val money = value.path(field)
         val required = (schemas["MoneyResponse"] as Map<*, *>)["required"] as List<*>
         required.forEach { assertThat(money.has(it as String)).describedAs("$field.$it").isTrue() }

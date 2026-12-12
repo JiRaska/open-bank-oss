@@ -4,11 +4,10 @@
 
 package com.openbank.fx.domain.event
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.kotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.kotlinModule
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -33,9 +32,9 @@ import java.util.UUID
  */
 class FxEventsTest {
 
-    private val objectMapper: ObjectMapper = ObjectMapper()
-        .registerModule(kotlinModule())
-        .registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = tools.jackson.databind.json.JsonMapper.builder().addModule(
+        kotlinModule(),
+    ).build()
 
     private val now = Instant.parse("2026-08-17T10:00:00Z")
 

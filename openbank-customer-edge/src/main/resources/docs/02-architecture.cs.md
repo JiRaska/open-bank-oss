@@ -181,3 +181,7 @@ Pozor na asymetrii oproti opravě u karet: **tahle není zadarmo.** Presety „�
 udělují `ACCOUNT_READ_BALANCES` bez `ACCOUNT_VIEW_DETAILS` — a právě proto se do záznamu dostaly.
 Katalog presetů opravuje dopředná migrace; už vystavené granty si nesou, co dostaly, a o detail
 přijdou, dokud je poskytovatel nesdílí znovu.
+
+## Testovací hranice Quarkus 4
+
+OpenAPI fixtury ponechávají Jackson 2 YAML dataformat jako explicitní testovací závislost. Testy Redis rate limitu používají typ `Response` z jádra Vert.x 5, který vrací `RedisDataSource`; runtime kontrakt se nemění.

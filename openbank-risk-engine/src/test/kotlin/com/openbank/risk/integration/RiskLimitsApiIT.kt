@@ -4,9 +4,6 @@
 
 package com.openbank.risk.integration
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.sl
@@ -21,6 +18,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 
 /**
  * ADR-0313 D9 end to end over REST: a snapshot that ties out on real Postgres, then
@@ -36,7 +35,9 @@ class RiskLimitsApiIT {
     @Inject
     lateinit var ledger: FakeLedgerPort
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     @AfterEach
     fun reset() {
@@ -81,7 +82,7 @@ class RiskLimitsApiIT {
         assertThat(body["limitSet"]["id"].asText()).isEqualTo("openbank-risk-appetite")
         assertThat(body["limitSet"]["version"].asText()).isEqualTo("2")
         assertThat(body["provenance"].asText()).isEqualTo("synthetic")
-        assertThat(body["limits"].map { it["limitId"].asText() }).containsExactlyInAnyOrder(
+        assertThat(body["limits"].values().map { it["limitId"].asText() }).containsExactlyInAnyOrder(
             "lcr-min",
             "nsfr-min",
             "total-capital-ratio-min",

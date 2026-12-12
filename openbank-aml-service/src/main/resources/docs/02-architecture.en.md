@@ -34,7 +34,7 @@ graph LR
 
 ```mermaid
 graph TB
-  subgraph "openbank-aml-service (Quarkus 3.x, reactive)"
+  subgraph "openbank-aml-service (Quarkus 4.0.1, reactive)"
     direction TB
     rest[REST<br/>AmlCaseResource<br/>ExceptionMappers]
     consumer[Kafka in<br/>PartyEventConsumer]
@@ -84,6 +84,8 @@ com.openbank.aml/
 ```
 
 **Dependency rule:** `domain` ← `application` ← `infrastructure`. Domain code never sees JPA, Kafka, or REST DTOs. The case state machine (`AmlCase.transitionTo` / `canTransitionTo`) lives entirely in the domain layer.
+
+Quarkus 4 injects Jackson 3 into the idempotent case-creation boundary and the count-shadow epoch store. Vert.x 5 exposes the PostgreSQL client as the generic mutiny `Pool`; SQL statements, idempotency fingerprints and stored JSON envelopes are unchanged.
 
 ## Case state machine
 
@@ -178,3 +180,7 @@ For `aml.case.created.v1` with `HIGH` or `CRITICAL` risk, the same durable outbo
 ## Account-service read (ADR-0319)
 
 The party-resolution sweep reads `GET /api/v1/accounts/{accountId}` through the client generated from account-service's own `openapi.yaml` (`openbank-client-account`), via its `AccountClient` facade. A 404 resolves to no owner silently; any other failure is logged and also resolves to no owner, so the row is retried on the next sweep.
+
+## Jackson mapper boundary
+
+All CDI-injected mappers in case services, monitoring loaders and scheduler, Kafka consumers and the outbox publisher use Jackson 3 (`tools.jackson.databind.ObjectMapper`), as required by Quarkus 4. The isolated account-ownership Pact client retains Jackson 2; payload shapes and event contracts are unchanged.

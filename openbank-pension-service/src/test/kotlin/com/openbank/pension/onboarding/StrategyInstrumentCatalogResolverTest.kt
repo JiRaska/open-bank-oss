@@ -4,8 +4,6 @@
 
 package com.openbank.pension.onboarding
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pension.domain.model.ProductLine
 import com.openbank.pension.domain.questionnaire.StrategyInstrumentMapping
 import com.openbank.pension.infrastructure.catalog.StrategyCatalogRead
@@ -15,6 +13,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -113,21 +113,21 @@ class StrategyInstrumentCatalogResolverTest {
     fun `maker authored review flag without catalog publication evidence fails closed`() {
         val approved = revision(validAttributes)
         listOf("checkerId", "reason", "contentHash").forEach { field ->
-            val missing = approved.deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>().apply { remove(field) }
+            val missing = (approved.deepCopy() as tools.jackson.databind.node.ObjectNode).apply { remove(field) }
             assertThatThrownBy { lookup(resolver(read = { _, _ -> missing })) }
                 .hasMessageContaining("catalog field $field")
         }
-        val sameActor = approved.deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>().apply {
+        val sameActor = (approved.deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             put("checkerId", "maker")
         }
         assertThatThrownBy { lookup(resolver(read = { _, _ -> sameActor })) }
             .hasMessageContaining("independent approval")
-        val malformedHash = approved.deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>().apply {
+        val malformedHash = (approved.deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             put("contentHash", "not-a-publication-hash")
         }
         assertThatThrownBy { lookup(resolver(read = { _, _ -> malformedHash })) }
             .hasMessageContaining("publication hash")
-        val missingDigest = approved.deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>().apply {
+        val missingDigest = (approved.deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             remove("approvalDigest")
         }
         assertThatThrownBy { lookup(resolver(read = { _, _ -> missingDigest })) }
@@ -155,7 +155,7 @@ class StrategyInstrumentCatalogResolverTest {
 
     @Test
     fun `approval evidence must match the requested effective interval`() {
-        val wrongInterval = revision(validAttributes).deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>().apply {
+        val wrongInterval = (revision(validAttributes).deepCopy() as tools.jackson.databind.node.ObjectNode).apply {
             put("effectiveTo", "2026-10-09T09:00:00Z")
         }
         assertThatThrownBy { lookup(resolver(read = { _, _ -> wrongInterval })) }

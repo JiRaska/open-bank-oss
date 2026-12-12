@@ -4,8 +4,6 @@
 
 package com.openbank.risk.integration
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.lendingLoan
@@ -21,6 +19,7 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
 import java.math.BigDecimal
 import java.sql.DriverManager
 
@@ -40,7 +39,9 @@ class RiskLoanInstrumentIT {
     @Inject
     lateinit var lending: FakeLendingPort
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     private val loanA = lendingLoan(id = Fixtures.LOAN_A).copy(contractNumber = "UV-2026-000007")
     private val loanB =
@@ -86,8 +87,8 @@ class RiskLoanInstrumentIT {
                 "/api/v1/risk/snapshots/$runId/instruments",
             ).then().statusCode(200).extract().asString(),
         )["instruments"]
-        assertThat(instruments.map { it["kind"].asText() }).containsOnly("AMORTISING_LOAN")
-        assertThat(instruments.map { it["loan"]["remainingPeriods"].asInt() }).containsOnly(6)
+        assertThat(instruments.asSequence().map { it["kind"].asText() }.toList()).containsOnly("AMORTISING_LOAN")
+        assertThat(instruments.asSequence().map { it["loan"]["remainingPeriods"].asInt() }.toList()).containsOnly(6)
         // #11107: the contract number survives persistence (V8) and reaches the read; B has none.
         val numbers = instruments.associate { i ->
             i["id"].asText() to i["contractNumber"]?.takeUnless { it.isNull }?.asText()

@@ -4,14 +4,14 @@
 
 package com.openbank.swift.institution
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.swift.domain.institution.InstitutionTransferStatus
 import com.openbank.swift.domain.institution.InstitutionTransferStatusChanged
 import com.openbank.swift.domain.institution.ReleaseValidation
 import com.openbank.swift.domain.institution.ReleasedPaymentValidator
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 
 /**
@@ -53,10 +53,10 @@ class InstitutionTransferSchemaContractTest {
 
     @Test
     fun `the 9_2 schema declares exactly the fields the payload class carries`() {
-        val declared = statusSchema.path("properties").fieldNames().asSequence().toSet()
+        val declared = statusSchema.path("properties").properties().map { it.key }.asSequence().toSet()
         val produced = mapper.valueToTree<JsonNode>(
             InstitutionTransferStatusChanged("p", null, "SENT", "pacs.009", null, null, null, "t", false),
-        ).fieldNames().asSequence().toSet()
+        ).properties().map { it.key }.asSequence().toSet()
         assertThat(declared).isEqualTo(produced)
     }
 
@@ -102,7 +102,7 @@ class InstitutionTransferSchemaContractTest {
         val out = mutableListOf<String>()
         val types = s.path("type").let { t ->
             if (t.isArray) {
-                t.map { it.asText() }
+                t.asSequence().map { it.asText() }.toList()
             } else if (t.isTextual) {
                 listOf(t.asText())
             } else {
@@ -138,7 +138,7 @@ class InstitutionTransferSchemaContractTest {
         }
         if (value.isObject) {
             s.path("required").forEach { if (!value.has(it.asText())) out += "$path.${it.asText()} is required" }
-            s.path("properties").fields().forEach { (k, sub) ->
+            s.path("properties").properties().forEach { (k, sub) ->
                 if (value.has(k)) {
                     out +=
                         violations(sub, value.get(k), root, "$path.$k")

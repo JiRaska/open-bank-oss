@@ -5,14 +5,14 @@ package com.openbank.mcp.infrastructure.oauth
 import com.openbank.mcp.infrastructure.oauth.HostedBankGrantStore.Record
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
-internal class PgHostedBankGrantStore(private val pool: PgPool) : HostedBankGrantStore {
+internal class PgHostedBankGrantStore(private val pool: Pool) : HostedBankGrantStore {
     override suspend fun put(vendor: Vendor, connectionId: UUID, sealed: String, expires: Instant): Boolean =
         pool.preparedQuery(
             """

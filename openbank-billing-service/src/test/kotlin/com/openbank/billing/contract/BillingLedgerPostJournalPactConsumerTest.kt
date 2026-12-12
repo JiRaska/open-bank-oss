@@ -12,14 +12,13 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.billing.domain.FeeJournalCommand
 import com.openbank.billing.infrastructure.client.BillingJournalFactory
 import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -84,7 +83,7 @@ class BillingLedgerPostJournalPactConsumerTest {
     // Same Jackson stack the real REST client (`quarkus-rest-client-reactive-jackson`) serializes
     // with — this is what makes the pact body a proof about the factory's output, not a
     // hand-maintained literal that merely happens to agree with it.
-    private val objectMapper = ObjectMapper().registerKotlinModule()
+    private val objectMapper = jacksonObjectMapper()
 
     private val requestBody: String = objectMapper.writeValueAsString(
         BillingJournalFactory.buildRequest(feeCommand, systemActorId, entryDate),

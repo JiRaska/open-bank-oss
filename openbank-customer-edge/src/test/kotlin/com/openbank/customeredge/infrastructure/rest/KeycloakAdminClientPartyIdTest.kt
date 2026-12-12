@@ -4,9 +4,9 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Keycloak 26 refuses a partial admin PUT (an omitted root attribute counts as removed), so the
@@ -23,11 +23,11 @@ class KeycloakAdminClientPartyIdTest {
             "enabled":true,"attributes":{"locale":["cs"],"party_id":["old"]}}"""
         val out = mapper.readTree(client.withPartyId(user, "11111111-1111-4111-8111-111111111111"))
         assertThat(
-            out["attributes"]["party_id"].map {
+            out["attributes"]["party_id"].values().map {
                 it.asText()
             },
         ).containsExactly("11111111-1111-4111-8111-111111111111")
-        assertThat(out["attributes"]["locale"].map { it.asText() }).containsExactly("cs")
+        assertThat(out["attributes"]["locale"].values().map { it.asText() }).containsExactly("cs")
         listOf("username", "email", "firstName", "lastName").forEach {
             assertThat(out[it]).`as`(it).isEqualTo(mapper.readTree(user)[it])
         }
@@ -49,14 +49,14 @@ class KeycloakAdminClientPartyIdTest {
             "enabled", "credentials", "requiredActions", "emailVerified", "totp", "federationLink",
             "access", "notBefore", "createdTimestamp", "disableableCredentialTypes", "id",
         ).forEach { assertThat(out.has(it)).`as`("$it must not be sent").isFalse() }
-        assertThat(out.fieldNames().asSequence().toList())
+        assertThat(out.properties().map { it.key }.asSequence().toList())
             .containsExactlyInAnyOrder("username", "email", "firstName", "lastName", "attributes")
     }
 
     @Test
     fun `a user without attributes gets the attribute map`() {
         val out = mapper.readTree(client.withPartyId("""{"id":"u1","email":"a@b.c"}""", "p"))
-        assertThat(out["attributes"]["party_id"].map { it.asText() }).containsExactly("p")
+        assertThat(out["attributes"]["party_id"].values().map { it.asText() }).containsExactly("p")
         assertThat(out["email"].asText()).isEqualTo("a@b.c")
     }
 }

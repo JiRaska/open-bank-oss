@@ -4,8 +4,6 @@
 
 package com.openbank.fx.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.fx.application.port.`in`.IngestCnbFixingCommand
 import com.openbank.fx.application.port.out.CnbRateProvider
 import com.openbank.fx.application.port.out.FxRateRepository
@@ -20,6 +18,7 @@ import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.cfg.DateTimeFeature
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -43,8 +42,9 @@ class CnbRateIngestionServiceTest {
 
     private val clock: Clock = Clock.fixed(Instant.parse("2026-05-30T12:00:00Z"), ZoneOffset.UTC)
 
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
-        .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().disable(
+        tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS,
+    ).build()
 
     private fun service(repo: FxRateRepository, provider: CnbRateProvider) =
         CnbRateIngestionService(provider, repo, "EUR,USD,GBP", clock, mapper)

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.context.infrastructure
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 
 class AuthorityEventDecoderTest {
-    private val mapper = ObjectMapper().findAndRegisterModules()
+    private val mapper = ObjectMapper()
     private val decoder = AuthorityEventDecoder(mapper)
 
     @Test

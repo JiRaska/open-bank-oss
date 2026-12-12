@@ -11,7 +11,7 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.smallrye.mutiny.coroutines.asUni
-import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +19,12 @@ import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
 import java.time.Instant
 import java.util.UUID
-import jakarta.enterprise.inject.Any as AnyQualifier
 
 @QuarkusTest
 @QuarkusTestResource(
@@ -34,8 +34,8 @@ import jakarta.enterprise.inject.Any as AnyQualifier
 @QuarkusTestResource(ContextMessagingTestResource::class)
 class AuthorityHistoryIT {
     @Inject
-    @AnyQualifier
-    lateinit var connector: InMemoryConnector
+    @field:Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Inject
     lateinit var assignments: AssignmentAdministrationService
@@ -57,9 +57,9 @@ class AuthorityHistoryIT {
         grant(case, id)
         val source = connector.source<String>("delegation-history-in")
         source.runOnVertxContext(true)
-        source.send(event(id, 0, "DelegationOffered"))
-        source.send(event(id, 1, "SpendReserved"))
-        source.send(event(id, 1, "DelegationActivated"))
+        source.deliver(event(id, 0, "DelegationOffered"))
+        source.deliver(event(id, 1, "SpendReserved"))
+        source.deliver(event(id, 1, "DelegationActivated"))
         awaitRows(id, 2)
         request(id, case).then().statusCode(200)
             .body("observations.size()", equalTo(2))
@@ -76,14 +76,14 @@ class AuthorityHistoryIT {
         val assignment = grant(case, id)
         val source = connector.source<String>("delegation-history-in")
         source.runOnVertxContext(true)
-        source.send(event(id, 1, "DelegationActivated"))
-        source.send(event(id, 1, "DelegationActivated"))
+        source.deliver(event(id, 1, "DelegationActivated"))
+        source.deliver(event(id, 1, "DelegationActivated"))
         awaitRows(id, 1)
         val first = request(id, case).then().statusCode(200)
             .body("observations.size()", equalTo(1)).body("actionAuthorization", equalTo("UNKNOWN"))
             .body("observations[0].evidence.revision", equalTo(1)).extract().jsonPath()
         val knownAt = first.getString("observations[0].recordedAt")
-        source.send(event(id, 2, "DelegationRevoked"))
+        source.deliver(event(id, 2, "DelegationRevoked"))
         awaitRows(id, 2)
 
         request(id, case).then().statusCode(200).body("observations.size()", equalTo(2))

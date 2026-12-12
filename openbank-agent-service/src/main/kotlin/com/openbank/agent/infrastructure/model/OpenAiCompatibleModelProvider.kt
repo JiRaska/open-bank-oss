@@ -5,10 +5,6 @@
 
 package com.openbank.agent.infrastructure.model
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.agent.application.port.out.ModelProvider
 import com.openbank.agent.domain.model.ChatRole
 import com.openbank.agent.domain.model.ModelDescriptor
@@ -23,6 +19,9 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.ConfigProvider
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -190,7 +189,7 @@ class OpenAiCompatibleModelProvider : ModelProvider {
                 val fn = tool.putObject("function")
                 fn.put("name", t.name)
                 fn.put("description", t.description)
-                fn.set<JsonNode>("parameters", objectMapper.valueToTree(t.inputSchema))
+                fn.set("parameters", objectMapper.valueToTree(t.inputSchema))
             }
             root.put("tool_choice", "auto")
         }
@@ -206,8 +205,8 @@ class OpenAiCompatibleModelProvider : ModelProvider {
         val content = message.path("content").let { if (it.isNull || it.isMissingNode) "" else it.asText() }
 
         val toolCallsNode = message.path("tool_calls")
-        val invocations = if (toolCallsNode is ArrayNode) {
-            toolCallsNode.map { tc ->
+        val invocations: List<ToolInvocation> = if (toolCallsNode is ArrayNode) {
+            toolCallsNode.asSequence().map { tc ->
                 val fn = tc.path("function")
                 val argsRaw = fn.path("arguments").asText("{}")
                 val args = runCatching { objectMapper.readTree(argsRaw) }
@@ -217,7 +216,7 @@ class OpenAiCompatibleModelProvider : ModelProvider {
                     name = fn.path("name").asText(""),
                     arguments = args,
                 )
-            }
+            }.toList()
         } else {
             emptyList()
         }

@@ -4,10 +4,6 @@
 
 package com.openbank.billing.infrastructure.adapter
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.billing.application.port.out.CatalogRevisionIrPort
 import com.openbank.billing.application.port.out.CatalogRevisionMismatchException
 import com.openbank.billing.application.port.out.CatalogRevisionUnavailableException
@@ -19,6 +15,9 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.ProcessingException
 import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 
 /**
  * Reads a pinned revision's product IR and publish-path signature from product-catalog
@@ -31,9 +30,10 @@ import org.eclipse.microprofile.rest.client.inject.RestClient
 @ApplicationScoped
 class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogRestClient) : CatalogRevisionIrPort {
 
-    private val mapper = ObjectMapper()
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-        .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
+    private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    )
+        .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS).build()
 
     override suspend fun fetch(revisionId: String): StoredRevisionIr = try {
         parse(revisionId, catalog.getRevisionJson(revisionId).awaitSuspending())
@@ -41,7 +41,7 @@ class RestCatalogRevisionIrPort(@RestClient private val catalog: ProductCatalogR
         throw CatalogRevisionUnavailableException("catalog answered HTTP ${e.response?.status}", e)
     } catch (e: ProcessingException) {
         throw CatalogRevisionUnavailableException("catalog unreachable", e)
-    } catch (e: JsonProcessingException) {
+    } catch (e: JacksonException) {
         throw CatalogRevisionUnavailableException("catalog returned an unreadable revision", e)
     }
 

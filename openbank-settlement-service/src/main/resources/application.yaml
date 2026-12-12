@@ -162,7 +162,7 @@ authz:
     messaging:
       outgoing:
         settlement-events-out:
-          connector: smallrye-in-memory
+          connector: smallrye-testing
 
 mp:
   messaging:

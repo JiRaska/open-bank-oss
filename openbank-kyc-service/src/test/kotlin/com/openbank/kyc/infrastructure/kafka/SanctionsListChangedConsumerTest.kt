@@ -4,7 +4,6 @@
 
 package com.openbank.kyc.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.ScreeningTriggerService
 import com.openbank.kyc.infrastructure.kafka.SanctionsListChangeWire.EVENT_CHANGED
 import com.openbank.kyc.infrastructure.kafka.SanctionsListChangeWire.EVENT_STORM
@@ -20,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID

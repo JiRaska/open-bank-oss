@@ -4,12 +4,12 @@
 
 package com.openbank.lending.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.domain.model.DeclineReview
 import com.openbank.lending.domain.model.DeclineReviewStatus
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.libs.lending.origination.OriginationActorKind
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 
 /**

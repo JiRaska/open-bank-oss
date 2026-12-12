@@ -5,7 +5,6 @@
 
 package com.openbank.mcp.infrastructure.customer
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.ws.rs.WebApplicationException
@@ -14,6 +13,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowable
 import org.assertj.core.api.Assertions.catchThrowableOfType
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /** ADR-0400 D3: only a reason from the closed mandate vocabulary crosses into mcp-service. */
 class RestPaymentProposalStoreMandateTest {

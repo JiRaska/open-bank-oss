@@ -12,7 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.sca.infrastructure.client.PartyRegisterClient
 import com.openbank.sca.infrastructure.client.PartyTypeView
 import io.restassured.RestAssured.given
@@ -20,6 +19,7 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Consumer-driven contract for the **party-type lookup** sca-service runs before a challenge:

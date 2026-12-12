@@ -4,7 +4,6 @@
 
 package com.openbank.fraud.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.fraud.application.port.out.FraudScoreRepository
 import com.openbank.fraud.application.port.out.McpProposalCounts
 import com.openbank.fraud.application.port.out.McpShadowSummary
@@ -16,13 +15,14 @@ import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheEntity
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Table
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -103,7 +103,7 @@ class FraudScoreEntity : PanacheEntity() {
  * per-verdict evidence trail.
  */
 @ApplicationScoped
-class FraudScoreRepositoryImpl(private val clock: Clock, private val pool: PgPool) :
+class FraudScoreRepositoryImpl(private val clock: Clock, private val pool: Pool) :
     FraudScoreRepository,
     PanacheRepository<FraudScoreEntity> {
 

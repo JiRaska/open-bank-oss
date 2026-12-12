@@ -89,8 +89,7 @@ dependencies {
     // Resource-server auth (issue #401): validate caller tokens for @Authenticated / @RolesAllowed.
     // The @Authorize interceptor, Roles and the Authorize annotation already arrive transitively via
     // :openbank-libs (which api-exports :openbank-libs-runtime + :openbank-libs-domain).
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     implementation("com.networknt:json-schema-validator:1.5.9")
 
     // Persistence: reactive Panache + Postgres + Flyway, the fleet standard (ADR-0009/0105 P1).

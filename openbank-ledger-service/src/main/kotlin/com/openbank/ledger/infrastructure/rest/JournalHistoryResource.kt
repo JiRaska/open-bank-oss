@@ -4,7 +4,6 @@
 
 package com.openbank.ledger.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.ledger.infrastructure.persistence.repository.HistoryCaptureParameters
 import com.openbank.ledger.infrastructure.persistence.repository.JournalHistoryCaptureReceipts
 import com.openbank.ledger.infrastructure.persistence.repository.JournalHistorySnapshots
@@ -28,6 +27,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.security.MessageDigest
 import java.time.LocalDate

@@ -5,7 +5,7 @@
 
 package com.openbank.agent.application.port.out
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 
 /**
  * Outbound port: the read-only view of the running bank that the MCP read tools expose

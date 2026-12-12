@@ -2,7 +2,6 @@
 
 package com.openbank.transaction.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.transaction.it.PostgresRedpandaTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -18,6 +17,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility.await
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.TimeUnit

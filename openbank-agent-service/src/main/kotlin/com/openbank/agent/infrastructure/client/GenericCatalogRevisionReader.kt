@@ -5,12 +5,12 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.CatalogRevisionReadPort
 import com.openbank.agent.application.port.out.CatalogRevisionSnapshot
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import tools.jackson.databind.ObjectMapper
 
 /** REST adapter for [CatalogRevisionReadPort]. Every call is the v2 GET-only revision endpoint. */
 @ApplicationScoped
@@ -40,12 +40,11 @@ class GenericCatalogRevisionReader : CatalogRevisionReadPort {
         )
     }
 
-    private fun com.fasterxml.jackson.databind.JsonNode.requiredText(name: String): String =
+    private fun tools.jackson.databind.JsonNode.requiredText(name: String): String =
         get(name)?.asText()?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("catalog revision is missing '$name'")
 
-    private fun com.fasterxml.jackson.databind.JsonNode.requiredObject(
-        name: String,
-    ): com.fasterxml.jackson.databind.JsonNode = get(name)?.takeIf { it.isObject }
-        ?: throw IllegalArgumentException("catalog revision is missing object '$name'")
+    private fun tools.jackson.databind.JsonNode.requiredObject(name: String): tools.jackson.databind.JsonNode =
+        get(name)?.takeIf { it.isObject }
+            ?: throw IllegalArgumentException("catalog revision is missing object '$name'")
 }

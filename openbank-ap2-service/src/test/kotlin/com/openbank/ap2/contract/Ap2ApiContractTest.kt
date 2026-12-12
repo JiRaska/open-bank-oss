@@ -4,8 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.ap2.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import io.quarkus.arc.Arc
 import io.quarkus.test.junit.QuarkusTest
 import io.restassured.RestAssured.given
@@ -20,6 +18,8 @@ import jakarta.ws.rs.PUT
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.dataformat.yaml.YAMLMapper
 import java.io.File
 import java.lang.reflect.Method
 import jakarta.enterprise.inject.Any as CdiAny
@@ -163,8 +163,8 @@ class Ap2ApiContractTest {
     @Test
     fun `every mandate kind and algorithm the spec declares is accepted on the wire`() {
         val mandateSchema = verifyPost.at("/requestBody/content/application~1json/schema/properties/mandate")
-        val kinds = mandateSchema.at("/properties/kind/enum").map { it.asText() }
-        val algorithms = mandateSchema.at("/properties/algorithm/enum").map { it.asText() }
+        val kinds = mandateSchema.at("/properties/kind/enum").values().map { it.asText() }
+        val algorithms = mandateSchema.at("/properties/algorithm/enum").values().map { it.asText() }
         assertThat(kinds).describedAs("declared mandate kinds").isNotEmpty()
         assertThat(algorithms).describedAs("declared signature algorithms").isNotEmpty()
 
@@ -187,7 +187,9 @@ class Ap2ApiContractTest {
 
     @Test
     fun `a request missing a spec-required top-level field is rejected, not silently defaulted`() {
-        val required = verifyPost.at("/requestBody/content/application~1json/schema/required").map { it.asText() }
+        val required = verifyPost.at("/requestBody/content/application~1json/schema/required").values().map {
+            it.asText()
+        }
         assertThat(required).contains("mandate", "payment")
 
         // Fail-closed is the whole point of an authorization-evidence surface: a 200 here would be a
@@ -219,7 +221,7 @@ class Ap2ApiContractTest {
         val base = spec.at("/servers/0/url").let { if (it.isMissingNode) "" else it.asText() }
             .trimEnd('/')
         return spec.at("/paths").properties().flatMap { (rawPath, pathItem) ->
-            pathItem.fieldNames().asSequence()
+            pathItem.properties().map { it.key }.asSequence()
                 .map { it.uppercase() }
                 .filter { it in HTTP_METHODS }
                 .map { method -> "$method ${normalise(base + rawPath)}" }

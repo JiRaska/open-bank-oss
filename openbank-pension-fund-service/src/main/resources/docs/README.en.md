@@ -26,6 +26,10 @@ This documentation is published by the service at the management endpoint `/q/op
 | `POST /api/v2/contracts/{id}/orders` | Subscription, redemption or switch. Requires `Idempotency-Key` |
 | `GET /api/v2/contracts/{id}/holdings` · `/orders` · `/transactions` | Holdings valued at the latest published NAV, and their history |
 
+## Idempotent write replay
+
+The PostgreSQL write-replay adapter uses the Jackson 3 mapper required by the shared `RequestFingerprints` API. All CDI-injected mappers, including fee publishing and catalog-term parsing, use the same Jackson 3 container type. The persisted request fingerprint and replay semantics are unchanged.
+
 ## Numbers
 
 Every amount is a `BigDecimal` with an explicit scale:

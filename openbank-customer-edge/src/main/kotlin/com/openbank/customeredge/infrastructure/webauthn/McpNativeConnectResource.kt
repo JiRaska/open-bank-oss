@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.webauthn
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.libs.authz.Authorize
 import io.micrometer.core.instrument.MeterRegistry
@@ -22,6 +21,7 @@ import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.Response.Status
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Base64

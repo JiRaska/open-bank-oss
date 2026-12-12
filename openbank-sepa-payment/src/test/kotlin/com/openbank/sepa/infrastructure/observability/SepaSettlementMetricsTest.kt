@@ -6,8 +6,8 @@ package com.openbank.sepa.infrastructure.observability
 
 import com.openbank.clients.transaction.UnsettledOutcome
 import io.micrometer.core.instrument.MeterRegistry
-import io.micrometer.prometheus.PrometheusConfig
-import io.micrometer.prometheus.PrometheusMeterRegistry
+import io.micrometer.prometheusmetrics.PrometheusConfig
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.enterprise.inject.Instance
@@ -30,11 +30,11 @@ class SepaSettlementMetricsTest {
             assertThat(registry.get(meter.id.name).tags(meter.id.tags).counter().count()).isZero()
         }
         assertThat(registry.scrape()).contains(
-            """openbank_payment_unsettled_total{outcome="mismatch",rail="SEPA",} 0.0""",
+            """openbank_payment_unsettled_total{outcome="mismatch",rail="SEPA"} 0.0""",
         )
         metrics.unsettled(UnsettledOutcome.CONFLICT)
         assertThat(registry.scrape()).contains(
-            """openbank_payment_unsettled_total{outcome="conflict",rail="SEPA",} 1.0""",
+            """openbank_payment_unsettled_total{outcome="conflict",rail="SEPA"} 1.0""",
         )
     }
 

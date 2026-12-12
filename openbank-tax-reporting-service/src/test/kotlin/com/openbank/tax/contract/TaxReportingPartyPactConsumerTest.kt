@@ -12,14 +12,14 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.tax.infrastructure.returns.crsfatca.PartyTaxFactsDto
 import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import java.util.UUID
 
 /**
@@ -34,8 +34,10 @@ import java.util.UUID
 @PactTestFor(providerName = TaxReportingPartyPactConsumerTest.PROVIDER, pactVersion = PactSpecVersion.V3)
 class TaxReportingPartyPactConsumerTest {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
-        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    private val mapper = jacksonMapperBuilder().configure(
+        DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+        false,
+    ).build()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun taxFactsPact(builder: PactDslWithProvider): RequestResponsePact = builder

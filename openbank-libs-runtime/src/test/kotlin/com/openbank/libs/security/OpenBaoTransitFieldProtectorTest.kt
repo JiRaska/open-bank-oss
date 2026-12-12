@@ -4,7 +4,6 @@
 
 package com.openbank.libs.security
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.identity.BlindIndex
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -13,6 +12,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.http.HttpTimeoutException
@@ -42,6 +42,8 @@ class OpenBaoTransitFieldProtectorTest {
         @Volatile var delayMillis: Long = 0
 
         @Volatile var oversizedBytes: Int = 0
+
+        @Volatile var forcedBody: String? = null
         val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool()
             createContext("/v1/transit/") { handle(it) }
@@ -64,6 +66,7 @@ class OpenBaoTransitFieldProtectorTest {
             synchronized(requests) { requests += ex.requestURI.path to body }
             if (delayMillis > 0) Thread.sleep(delayMillis)
             forcedStatus?.let { return reply(ex, it, """{"errors":["forced"]}""") }
+            forcedBody?.let { return reply(ex, 200, it) }
             if (oversizedBytes > 0) return reply(ex, 200, "{\"data\":{\"x\":\"" + "a".repeat(oversizedBytes) + "\"}}")
             if (ex.requestHeaders.getFirst("X-Vault-Token") !=
                 TOKEN
@@ -183,6 +186,22 @@ class OpenBaoTransitFieldProtectorTest {
             assertThatThrownBy { op() }
                 .isInstanceOf(FieldProtectionException::class.java)
                 .hasMessageContaining("HTTP 503")
+                .satisfies({ assertThat(it.message).doesNotContain(ct, TOKEN, SECRET.decodeToString(), SECRET_B64) })
+        }
+    }
+
+    @Test fun `a malformed JSON response fails closed as a FieldProtectionException on every operation`() {
+        // Jackson 3 parse errors are unchecked and no longer IOExceptions: without an explicit mapping
+        // a malformed Transit reply would escape as a raw JacksonException past every caller that
+        // handles FieldProtectionException.
+        val ct = protector().encrypt(SECRET)
+        stub.forcedBody = "{not json"
+        listOf<() -> Any>({
+            protector().encrypt(SECRET)
+        }, { protector().decrypt(ct) }, { protector().rewrap(ct) }).forEach { op ->
+            assertThatThrownBy { op() }
+                .isInstanceOf(FieldProtectionException::class.java)
+                .hasMessageContaining("malformed JSON")
                 .satisfies({ assertThat(it.message).doesNotContain(ct, TOKEN, SECRET.decodeToString(), SECRET_B64) })
         }
     }

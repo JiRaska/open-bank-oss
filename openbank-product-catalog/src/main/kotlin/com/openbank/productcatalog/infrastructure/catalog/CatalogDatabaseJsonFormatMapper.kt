@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.hibernate.orm.JsonFormat
 import io.quarkus.hibernate.orm.PersistenceUnitExtension
 import io.vertx.core.json.JsonObject
@@ -18,8 +17,10 @@ import org.hibernate.type.format.jackson.JacksonJsonFormatMapper
 @Singleton
 @JsonFormat
 @PersistenceUnitExtension
-class CatalogDatabaseJsonFormatMapper(mapper: ObjectMapper) : FormatMapper {
-    private val delegate = JacksonJsonFormatMapper(mapper.copy())
+class CatalogDatabaseJsonFormatMapper : FormatMapper {
+    private val delegate = JacksonJsonFormatMapper(
+        com.fasterxml.jackson.databind.json.JsonMapper.builder().findAndAddModules().build(),
+    )
 
     override fun <T> fromString(charSequence: CharSequence, javaType: JavaType<T>, wrapperOptions: WrapperOptions): T =
         if (javaType.javaTypeClass == JsonObject::class.java) {

@@ -4,7 +4,6 @@
 
 package com.openbank.libs.authz
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.security.runtime.QuarkusPrincipal
@@ -12,6 +11,7 @@ import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.File
 import java.security.Principal
 

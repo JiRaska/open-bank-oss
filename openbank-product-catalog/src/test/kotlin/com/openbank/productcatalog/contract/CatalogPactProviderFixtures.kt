@@ -4,10 +4,10 @@
 
 package com.openbank.productcatalog.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -289,7 +289,7 @@ class CatalogPactProviderFixtures(
             put("schemaVersion", 2)
             put("effectiveFrom", "2026-10-01T00:00:00Z")
             put("effectiveTo", "2026-11-01T00:00:00Z")
-            set<JsonNode>("content", content)
+            set("content", content)
         },
     )
 

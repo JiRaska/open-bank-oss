@@ -12,8 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.interest.application.port.out.CapitalizationPosting
 import com.openbank.interest.domain.tax.TaxProfile
 import com.openbank.interest.domain.tax.WithholdingTaxPolicy
@@ -26,6 +24,8 @@ import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.core.StreamWriteFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -147,6 +147,30 @@ class InterestLedgerPostJournalPactConsumerTest {
         )
         .toPact()
 
+    @Pact(consumer = "openbank-interest-service", provider = "openbank-ledger-service")
+    fun postCapitalizationJournalWithoutIdentityPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no valid M2M identity is presented")
+        .uponReceiving("POST an interest-capitalization journal without a caller identity")
+        .path("/api/v1/journals")
+        .method("POST")
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(withheldCzkBody)
+        .willRespondWith()
+        .status(401)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "postCapitalizationJournalWithoutIdentityPact")
+    fun `postJournal rejects a capitalization journal without a caller identity`(mockServer: MockServer) {
+        given()
+            .baseUri(mockServer.getUrl())
+            .contentType("application/json")
+            .body(withheldCzkBody)
+            .post("/api/v1/journals")
+            .then()
+            .statusCode(401)
+    }
+
     @Test
     @PactTestFor(pactMethod = "postWithheldCapitalizationJournalPact")
     fun `postJournal accepts the withheld three-leg split and returns the created journal`(mockServer: MockServer) {
@@ -231,7 +255,7 @@ class InterestLedgerPostJournalPactConsumerTest {
         /** ADR-0033 §C: the fiscally conservative default — a CZ-resident individual, withheld 15 %. */
         private val TAX_PROFILE = TaxProfile.FAIL_SAFE_DEFAULT
 
-        private val MAPPER = jacksonObjectMapper().enable(SerializationFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        private val MAPPER = jacksonMapperBuilder().enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN).build()
     }
 
     /**

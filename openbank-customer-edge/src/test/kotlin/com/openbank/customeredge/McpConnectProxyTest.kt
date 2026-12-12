@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectAccountScope
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectRequests
@@ -22,6 +21,7 @@ import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.util.UUID
 
@@ -108,7 +108,7 @@ class McpConnectProxyTest {
     fun `hosted review uses the configured delegation authority and separate path`() {
         val upstream = mockk<UpstreamClient>()
         val path = "/api/v1/delegations/mcp-connect/customer/requests-v2/$requestRef"
-        val hosted = mapper.readTree(reviewJson()).deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>()
+        val hosted = mapper.readTree(reviewJson()).deepCopy() as tools.jackson.databind.node.ObjectNode
         hosted.remove("parJkt")
         hosted.put("parBinding", "confidential_client")
         every { upstream.getToService(delegationOrigin, path, emptyMap(), mergedParty.toString()) } returns

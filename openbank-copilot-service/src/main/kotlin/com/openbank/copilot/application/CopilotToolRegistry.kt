@@ -3,12 +3,12 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.application
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.copilot.application.port.out.CopilotTool
 import com.openbank.copilot.application.port.out.ToolResult
 import com.openbank.copilot.domain.model.ToolSpec
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Instance
+import tools.jackson.databind.JsonNode
 
 /**
  * Registry of the tools the assistant may offer the model (ADR-0089). Tools are discovered via CDI;

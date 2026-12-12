@@ -4,8 +4,6 @@
 
 package com.openbank.domestic.integration
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.domestic.application.port.out.AccountStandingPort
 import com.openbank.domestic.application.port.out.AmlCasePort
@@ -73,6 +71,8 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Duration
@@ -208,7 +208,7 @@ class PaymentAdmissionJourneyIT {
         assertThat(event.path("eventType").asText()).isEqualTo("PAYMENT_HELD")
         assertThat(event.path("caseKey").asText()).isEqualTo(PaymentHoldPolicy.caseKey(payment))
         assertThat(event.path("debtorPartyId").asText()).isEqualTo(world.owner.toString())
-        assertThat(event.path("reasons").map { it.asText() }).containsExactly("SANCTIONS_POTENTIAL_MATCH")
+        assertThat(event.path("reasons").values().map { it.asText() }).containsExactly("SANCTIONS_POTENTIAL_MATCH")
         assertThat(event.toString()).doesNotContain("REVIEW Trading").doesNotContain("Alice Example")
         assertThat(Instant.parse(event.path("expiresAt").asText()))
             .isEqualTo(Instant.parse(event.path("heldAt").asText()).plus(PaymentHoldPolicy.EXPIRY))
@@ -254,7 +254,7 @@ class PaymentAdmissionJourneyIT {
 
         awaitStatus(payment, "HELD")
         assertThat(
-            heldEvents(payment).single().payload.path("reasons").map {
+            heldEvents(payment).single().payload.path("reasons").values().map {
                 it.asText()
             },
         ).containsExactly("FRAUD_REVIEW")
@@ -314,7 +314,7 @@ class PaymentAdmissionJourneyIT {
 
         await("the exhausted re-evaluation to request the case") { heldEvents(payment).size == 1 }
         val event = heldEvents(payment).single().payload
-        assertThat(event.path("reasons").map { it.asText() }).containsExactly("UNAVAILABLE_DEPENDENCY_DOWN")
+        assertThat(event.path("reasons").values().map { it.asText() }).containsExactly("UNAVAILABLE_DEPENDENCY_DOWN")
         // Standing was never read, so the event names no party; the case intake resolves it.
         assertThat(event.path("debtorPartyId").isNull).isTrue()
         assertThat(status(payment)).isEqualTo("HELD")
@@ -669,7 +669,7 @@ class PaymentAdmissionJourneyIT {
         val second = heldEvents(payment).last().payload
         assertThat(second.path("caseKey").asText()).isEqualTo(PaymentHoldPolicy.caseKey(payment, 2))
         assertThat(second.path("review").asInt()).isEqualTo(2)
-        assertThat(second.path("reasons").map { it.asText() }).containsExactly("SANCTIONS_POTENTIAL_MATCH")
+        assertThat(second.path("reasons").values().map { it.asText() }).containsExactly("SANCTIONS_POTENTIAL_MATCH")
         assertThat(status(payment)).isEqualTo("HELD")
         assertThat(column(payment, "hold_review")).isEqualTo("2")
         assertThat(column(payment, "hold_decision")).isEqualTo("none")

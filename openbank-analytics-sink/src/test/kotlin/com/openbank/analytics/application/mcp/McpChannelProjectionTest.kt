@@ -4,17 +4,16 @@
 
 package com.openbank.analytics.application.mcp
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
 class McpChannelProjectionTest {
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
     private val now = Instant.parse("2026-12-01T10:00:00Z")
 
     private fun fact(): ObjectNode = mapper.readTree(
@@ -38,7 +37,7 @@ class McpChannelProjectionTest {
         assertThat(row.latencyMs).isEqualTo(3)
         assertThat(row.responseBytes).isEqualTo(42)
         val serialized = mapper.readTree(mapper.writeValueAsString(row))
-        assertThat(serialized.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+        assertThat(serialized.propertyNames().asSequence().toSet()).containsExactlyInAnyOrder(
             "eventId", "occurredAt", "ingestedAt", "clientId", "partyRef", "tool", "capability",
             "decision", "outcome", "rejectLayer", "rejectReason", "latencyMs", "responseBytes",
             "synthetic", "schemaVersion",

@@ -12,11 +12,6 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.cardprocessing.infrastructure.client.CardClearingLedgerKey
 import com.openbank.cardprocessing.infrastructure.client.TransactionServiceClient
 import com.openbank.clients.transaction.api.TransactionsApi
@@ -27,6 +22,10 @@ import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -65,11 +64,10 @@ class CardClearingTransactionPactConsumerTest {
 
     // The real REST client ignores unknown properties (Quarkus default); bind the same way, since
     // transaction-service answers with many more fields than this consumer reads.
-    private val mapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
+    private val mapper = jacksonMapperBuilder()
         // Quarkus' mapper writes java.time as ISO strings; the bare test mapper would write an array.
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
 
     /** Exactly what `TransactionLedgerPostingAdapter.postClearedSpend` builds for a 123.45 CZK clearing. */
     private val clearingDebit = InitiateTransactionRequest(

@@ -5,7 +5,6 @@
 
 package com.openbank.agent.application
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.agent.domain.ToolCallResult
 import com.openbank.agent.domain.ToolContent
 import com.openbank.agent.domain.ToolDefinition
@@ -29,6 +28,7 @@ import io.opentelemetry.sdk.trace.export.SpanExporter
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * D7 (ADR-0031): every governed run must emit exactly one `agent.run` span carrying the agent

@@ -4,9 +4,9 @@
 
 package com.openbank.libs.idempotency
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 
 class RequestFingerprintsTest {
@@ -45,6 +45,14 @@ class RequestFingerprintsTest {
             .isEqualTo(RequestFingerprints.canonical(mapper, """{"a":1}"""))
         assertThat(RequestFingerprints.canonical(mapper, Payment(BigDecimal.ONE, "CZK", null)))
             .isEqualTo("""{"amount":1,"currency":"CZK"}""")
+    }
+
+    @Test
+    fun `the Quarkus base ObjectMapper type preserves DTO serialisation`() {
+        val baseMapper = tools.jackson.databind.ObjectMapper()
+
+        assertThat(RequestFingerprints.canonical(baseMapper, Payment(BigDecimal("10.00"), "CZK")))
+            .isEqualTo("""{"amount":10,"currency":"CZK"}""")
     }
 
     @Test

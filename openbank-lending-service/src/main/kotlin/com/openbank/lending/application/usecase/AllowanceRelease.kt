@@ -39,7 +39,7 @@ internal fun LoanEventEmitter.queueAllowance(
             eventType = "lending.allowance.posting",
             payload = """{"reference":"$reference","partyId":"${loan.partyId}","loanId":"${loan.id.value}",""" +
                 """"amount":${amount.amount.toPlainString()},"currency":"${amount.currency.code}",""" +
-                """"accountingDate":"$asOf","eventPayload":${com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
+                """"accountingDate":"$asOf","eventPayload":${tools.jackson.databind.ObjectMapper().writeValueAsString(
                     eventPayload,
                 )}}""",
         ),

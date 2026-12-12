@@ -4,7 +4,6 @@
 
 package com.openbank.standingorder.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.clients.transaction.TransactionCompletionUncertainException
 import com.openbank.clients.transaction.TransactionHttpException
 import com.openbank.standingorder.application.port.`in`.StandingOrderUseCase
@@ -31,6 +30,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

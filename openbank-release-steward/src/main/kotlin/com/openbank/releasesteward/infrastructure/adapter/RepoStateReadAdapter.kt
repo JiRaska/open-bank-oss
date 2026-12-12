@@ -5,12 +5,12 @@
 
 package com.openbank.releasesteward.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.releasesteward.application.port.out.RepoStateReadPort
 import com.openbank.releasesteward.domain.model.RepoStateSnapshot
 import com.openbank.releasesteward.infrastructure.config.ReleaseStewardConfig
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
@@ -56,7 +56,7 @@ class RepoStateReadAdapter(private val config: ReleaseStewardConfig, private val
         val file = root.resolve("release-please-config.json")
         if (!file.exists()) return emptySet()
         return runCatching {
-            objectMapper.readTree(file.toFile()).get("packages")?.fieldNames()?.asSequence()?.toSet()
+            objectMapper.readTree(file.toFile()).get("packages")?.properties()?.map { it.key }?.toSet()
                 ?: emptySet()
         }.getOrElse { e ->
             log.warnf(e, "Failed to parse %s", file)
@@ -68,7 +68,7 @@ class RepoStateReadAdapter(private val config: ReleaseStewardConfig, private val
         val file = root.resolve(".release-please-manifest.json")
         if (!file.exists()) return emptySet()
         return runCatching {
-            objectMapper.readTree(file.toFile()).fieldNames().asSequence().toSet()
+            objectMapper.readTree(file.toFile()).properties().map { it.key }.asSequence().toSet()
         }.getOrElse { e ->
             log.warnf(e, "Failed to parse %s", file)
             emptySet()

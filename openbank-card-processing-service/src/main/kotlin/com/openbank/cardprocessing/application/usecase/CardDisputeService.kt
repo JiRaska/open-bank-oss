@@ -4,7 +4,6 @@
 
 package com.openbank.cardprocessing.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.cardprocessing.application.port.`in`.CardDisputeUseCase
 import com.openbank.cardprocessing.application.port.`in`.OpenDisputeCommand
 import com.openbank.cardprocessing.application.port.`in`.RefreshDisputeCommand
@@ -43,6 +42,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

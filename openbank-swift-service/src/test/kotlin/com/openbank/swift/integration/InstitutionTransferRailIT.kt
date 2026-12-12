@@ -4,7 +4,6 @@
 
 package com.openbank.swift.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.iso20022.Iso20022ValidationResult
 import com.openbank.libs.iso20022.Iso20022Validator
 import com.openbank.libs.iso20022.Pacs009Builder
@@ -23,13 +22,15 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import io.smallrye.reactive.messaging.memory.TestingConnector
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
-import jakarta.enterprise.inject.Any
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
+import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
@@ -112,8 +113,8 @@ class InstitutionTransferRailIT {
     }
 
     @Inject
-    @Any
-    lateinit var connector: InMemoryConnector
+    @Connector("smallrye-testing")
+    lateinit var connector: TestingConnector
 
     @Inject
     lateinit var dataSource: DataSource
@@ -146,7 +147,7 @@ class InstitutionTransferRailIT {
         // Mirror the Kafka connector's delivery on a duplicated Vert.x context — the in-memory
         // source otherwise delivers on the root context and reactive Panache refuses it.
         source.runOnVertxContext(true)
-        source.send(message)
+        source.deliver(message)
         return outcome.get(WAIT_SECONDS, TimeUnit.SECONDS)
     }
 

@@ -4,7 +4,6 @@
 
 package com.openbank.libs.warmup
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.AuthzQuery
 import com.openbank.libs.authz.PolicyDecisionPoint
 import com.openbank.libs.authz.Principal
@@ -12,6 +11,7 @@ import io.quarkus.arc.Arc
 import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
 

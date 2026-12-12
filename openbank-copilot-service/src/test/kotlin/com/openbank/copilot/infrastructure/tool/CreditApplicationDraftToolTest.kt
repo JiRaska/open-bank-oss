@@ -3,10 +3,10 @@
 // A commercial licence is available from the maintainers as an alternative to the AGPL-3.0.
 package com.openbank.copilot.infrastructure.tool
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.copilot.domain.ActionKind
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * ADR-0269 rule 5, L2. The agent may prepare and never commit, so these tests are mostly about what

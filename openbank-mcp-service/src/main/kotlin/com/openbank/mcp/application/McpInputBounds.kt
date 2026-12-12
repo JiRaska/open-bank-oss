@@ -4,8 +4,8 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.application
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.domain.account.Iban
+import tools.jackson.databind.JsonNode
 
 /**
  * Input bounds for the JSON-RPC surface (#16628). Every caller-supplied string that is reflected
@@ -37,7 +37,7 @@ object McpInputBounds {
     fun logSafe(value: String): String = echo(value).map { if (it.isISOControl()) '?' else it }.joinToString("")
 
     fun auditKeys(arguments: JsonNode): List<String> {
-        val keys = arguments.fieldNames().asSequence().map(::echo).sorted().toList()
+        val keys = arguments.properties().map { it.key }.asSequence().map(::echo).sorted().toList()
         return if (keys.size <= MAX_AUDIT_KEYS) keys else keys.take(MAX_AUDIT_KEYS) + TRUNCATED
     }
 
@@ -47,8 +47,8 @@ object McpInputBounds {
         while (stack.isNotEmpty()) {
             val n = stack.removeLast()
             if (n.isTextual && hasNul(n.textValue())) return true
-            if (n.isObject && n.fieldNames().asSequence().any(::hasNul)) return true
-            if (n.isContainerNode) n.forEach(stack::add)
+            if (n.isObject && n.properties().map { it.key }.asSequence().any(::hasNul)) return true
+            if (n.isContainer) n.forEach(stack::add)
         }
         return false
     }

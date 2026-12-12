@@ -4,11 +4,11 @@
 
 package com.openbank.customeredge.contract
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 class BusinessPaymentBatchOpenApiTest {
     private val spec: JsonNode = ObjectMapper(YAMLFactory())
@@ -25,7 +25,7 @@ class BusinessPaymentBatchOpenApiTest {
         operations.forEach { (path, method) ->
             val security = spec.path("paths").path(path).path(method).path("security")
             assertThat(security.size()).isEqualTo(1)
-            assertThat(security[0].fieldNames().asSequence().toList()).containsExactly("customerOidc")
+            assertThat(security[0].properties().map { it.key }.asSequence().toList()).containsExactly("customerOidc")
             assertThat(security[0].path("customerOidc").isArray).isTrue()
             assertThat(security[0].path("customerOidc").size()).isZero()
         }
@@ -64,17 +64,17 @@ class BusinessPaymentBatchOpenApiTest {
     fun `draft schemas declare the returned fields and item pagination`() {
         val schemas = spec.path("components").path("schemas")
         val draft = schemas.path("BusinessPaymentBatchDraft")
-        assertThat(draft.path("properties").fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
+        assertThat(draft.path("properties").properties().map { it.key }.asSequence().toSet()).containsExactlyInAnyOrder(
             "id", "state", "debtorAccountId", "itemCount", "totalAmountMinor", "currency",
             "revision", "createdAt", "updatedAt", "items",
         )
-        assertThat(draft.path("required").map { it.asText() }).containsAll(
+        assertThat(draft.path("required").values().map { it.asText() }).containsAll(
             listOf("id", "state", "debtorAccountId", "itemCount", "totalAmountMinor", "revision"),
         )
         assertThat(draft.path("properties").path("items").path("items").path("\$ref").asText())
             .isEqualTo("#/components/schemas/BusinessPaymentBatchDraftItem")
         val page = schemas.path("BusinessPaymentBatchDraftPage")
-        assertThat(page.path("properties").fieldNames().asSequence().toSet())
+        assertThat(page.path("properties").properties().map { it.key }.asSequence().toSet())
             .containsExactlyInAnyOrder("data", "page", "size")
         assertThat(page.path("properties").path("data").path("items").path("\$ref").asText())
             .isEqualTo("#/components/schemas/BusinessPaymentBatchDraft")

@@ -5,9 +5,6 @@
 package com.openbank.domestic.contract
 
 import au.com.dius.pact.provider.MessageAndMetadata
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.domestic.domain.event.toFinalizedAbsentEvent
 import com.openbank.domestic.domain.model.DelegatedSpendBinding
 import com.openbank.domestic.domain.model.DelegatedSpendBindingState
@@ -15,6 +12,8 @@ import com.openbank.domestic.domain.model.DelegatedSpendReservationSnapshot
 import com.openbank.domestic.domain.model.DelegatedSpendReservationState
 import com.openbank.domestic.infrastructure.persistence.repository.DelegatedSpendBindingRepositoryImpl
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -29,9 +28,7 @@ object DelegatedSpendFinalizedAbsentPactFixture {
     const val INTERACTION = "a delegated spend reservation finalized absent event"
 
     private val finalizedAt = Instant.parse("2026-09-01T12:10:00Z")
-    private val mapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val mapper = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
 
     fun payload(): String = mapper.writeValueAsString(binding().toFinalizedAbsentEvent())
 

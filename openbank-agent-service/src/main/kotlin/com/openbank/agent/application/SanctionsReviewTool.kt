@@ -5,12 +5,12 @@
 
 package com.openbank.agent.application
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.SanctionsReviewPort
 import com.openbank.agent.domain.ToolDefinition
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * `sanctions_review_check` (capability `sanctions.review.maker`): the agent submits a sanctions
@@ -51,7 +51,7 @@ class SanctionsReviewTool {
             .put("checkId", checkId)
             .put("newStatus", newStatus)
             .put("httpStatus", outcome.status)
-        outcome.body?.let { result.set<JsonNode>("upstream", it) }
+        outcome.body?.let { result.set("upstream", it) }
         return when {
             outcome.status == HTTP_ACCEPTED ->
                 result

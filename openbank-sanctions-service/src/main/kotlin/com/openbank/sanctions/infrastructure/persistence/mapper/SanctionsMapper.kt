@@ -4,13 +4,13 @@
 
 package com.openbank.sanctions.infrastructure.persistence.mapper
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.sanctions.domain.model.SanctionsCheck
 import com.openbank.sanctions.domain.model.SanctionsListType
 import com.openbank.sanctions.domain.model.SanctionsMatch
 import com.openbank.sanctions.infrastructure.json.omitAbsentScreeningProfileFields
 import com.openbank.sanctions.infrastructure.persistence.entity.SanctionsCheckEntity
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 
 private val mapper = jacksonObjectMapper().omitAbsentScreeningProfileFields()
 

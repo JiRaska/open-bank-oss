@@ -4,22 +4,20 @@
 
 package com.openbank.kyc.infrastructure.persistence
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.KotlinModule
 import com.openbank.kyc.domain.model.CheckStatus
 import com.openbank.kyc.domain.model.CheckType
 import com.openbank.kyc.domain.model.KycCheck
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.KotlinModule
 import java.time.Instant
 import java.util.UUID
 
 class KycRepositoryAnonymizeTest {
 
-    private val objectMapper = ObjectMapper()
-        .registerModule(JavaTimeModule())
-        .registerModule(KotlinModule.Builder().build())
+    private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().addModule(
+        KotlinModule.Builder().build(),
+    ).build()
 
     @Test
     fun `anonymizeChecksJson nulls result while preserving non-PII check metadata`() {

@@ -4,8 +4,6 @@
 
 package com.openbank.pension.infrastructure.persistence.funding
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.pension.application.port.out.ClaimBatchRepository
 import com.openbank.pension.application.port.out.ContractFundingDirectory
 import com.openbank.pension.application.port.out.ContractFundingView
@@ -38,6 +36,8 @@ import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.SqlClient
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Singleton
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate

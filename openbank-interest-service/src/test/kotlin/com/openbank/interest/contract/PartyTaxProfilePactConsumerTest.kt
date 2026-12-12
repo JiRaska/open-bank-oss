@@ -12,14 +12,13 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.interest.infrastructure.client.PartyAmlProfileClientResponse
 import com.openbank.interest.infrastructure.client.PartyDetailClientResponse
 import com.openbank.interest.infrastructure.client.PartyServiceClient
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -43,7 +42,7 @@ import jakarta.ws.rs.Path as JaxrsPath
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-party-service", pactVersion = PactSpecVersion.V3)
 class PartyTaxProfilePactConsumerTest {
-    private val mapper = ObjectMapper().findAndRegisterModules().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
 
     // Only what the consumer deserializes is pinned: PartyTaxProfileProvider reads partyType (and
     // nothing else) off the party record — pinning derived facts (fatcaStatus/crsStatus) here would

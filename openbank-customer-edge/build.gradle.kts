@@ -31,8 +31,7 @@ dependencies {
     // 404 -> TargetDown. Adding this wires /q/metrics on the management port like
     // the rest of the fleet (ADR-0077 / ADR-0079).
     implementation(libs.quarkus.smallrye.kafka)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
     // Redis: pending-onboarding store for four-eyes auto-resume (ADR-0072), keyed by caseId;
     // also backs the WebAuthn RP challenge/credential store (ADR-0066 F2) on the same instance.
     implementation(libs.quarkus.redis.client)
@@ -65,6 +64,7 @@ dependencies {
     // only that the edge agrees with itself (#2269). Replayed by
     // account-service's AccountPactFolderProviderVerificationTest on every PR.
     testImplementation(libs.pact.consumer)
+    testImplementation("tools.jackson.dataformat:jackson-dataformat-yaml")
     // Synthesizes the customer JWT (party_id claim) @TestSecurity alone cannot set for a
     // quarkus-oidc-backed resource server — same mechanism openbank-mcp-service already uses.
     testImplementation(libs.quarkus.test.security.oidc)

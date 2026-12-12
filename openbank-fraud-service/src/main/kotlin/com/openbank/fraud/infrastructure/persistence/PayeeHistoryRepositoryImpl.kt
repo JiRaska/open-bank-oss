@@ -8,7 +8,7 @@ import com.openbank.fraud.application.port.out.FraudMetricsPort
 import com.openbank.fraud.application.port.out.PayeeHistoryRepository
 import com.openbank.fraud.domain.model.PayeeHistory
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -23,7 +23,7 @@ import java.util.UUID
  */
 @ApplicationScoped
 class PayeeHistoryRepositoryImpl(
-    private val pool: PgPool,
+    private val pool: Pool,
     private val metrics: FraudMetricsPort,
     @ConfigProperty(name = "openbank.fraud.applied-signal-window", defaultValue = "100")
     private val appliedSignalWindow: Int,

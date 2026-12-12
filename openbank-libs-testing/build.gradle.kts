@@ -42,19 +42,20 @@ dependencies {
     // Trace-contract kit exposes SpanData/SpanExporter in its public test API. Keep the
     // SDK version aligned with the fleet's Quarkus OpenTelemetry line rather than making
     // every consumer reinvent an in-memory exporter and ad-hoc span assertions.
-    api("io.opentelemetry:opentelemetry-sdk:1.62.0")
+    api("io.opentelemetry:opentelemetry-sdk:1.67.0")
 
     // AuditEventTime parses a producer's real outbox payload with the same Jackson the audit
     // consumer uses. jsr310 (not bare databind) because it carries jackson-databind/core
     // transitively at the catalog's pinned `jackson` version, and this module has no Quarkus BOM
     // to align them — the same reason the direct pins further down are spelled out.
-    api(libs.jackson.datatype.jsr310)
+    api(libs.jackson.databind)
+    api(libs.jackson3.module.kotlin)
 
     // JAX-RS + CDI security annotation types the authz conformance kit reflects over
     // (jakarta.ws.rs.GET/POST/.../jakarta.annotation.security.PermitAll/RolesAllowed).
     // No Quarkus BOM here (this module isn't a Quarkus service), so pinned directly —
     // same coordinates openbank-libs-runtime already uses for the identical types.
-    api("jakarta.ws.rs:jakarta.ws.rs-api:3.1.0")
+    api("jakarta.ws.rs:jakarta.ws.rs-api:4.0.0")
     api("jakarta.annotation:jakarta.annotation-api:3.0.0")
 
     // Money test-data builders + outbox dispatch conformance kit (issue #467) — Money/
@@ -83,10 +84,10 @@ dependencies {
     api("io.quarkus:quarkus-messaging-kafka:${libs.versions.quarkus.asProvider().get()}")
     // Bridges a Kotlin suspend block into the Uni VertxContextSupport.subscribeAndAwait expects
     // (io.smallrye.mutiny.coroutines.uni), matching LedgerOutboxDispatchIT's own pattern.
-    api("io.smallrye.reactive:mutiny-kotlin:3.1.1")
+    api("io.smallrye.reactive:mutiny-kotlin:3.3.1")
     // Same version-pin situation as quarkus-vertx/quarkus-messaging-kafka above — this catalog
     // alias also has no version.ref (every other consumer relies on the Quarkus BOM).
-    api("io.smallrye.reactive:smallrye-reactive-messaging-in-memory:4.33.0")
+    api("io.smallrye.reactive:smallrye-reactive-messaging-testing:5.0.0-RC2")
 
     // Testcontainers resource kit — QuarkusTestResourceLifecycleManager (from quarkus-junit5,
     // which transitively brings quarkus-test-common) + the container types the canonical
@@ -120,7 +121,7 @@ dependencies {
     // Declared version matches the same patched line openbank.dependency-vulnerability-pins
     // forces fleet-wide (issue #461, now applied to this module too — see the plugins block
     // above) purely for readability; force() would win over any version requested here anyway.
-    testImplementation("org.postgresql:postgresql:42.7.12")
+    testImplementation("org.postgresql:postgresql:42.7.14")
 
     // Listener-auth parity kit (#12511): QuarkusTestProfile and the SmallRye YAML source that reads
     // the service's own %prod keys. compileOnly — every consuming service already carries

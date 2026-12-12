@@ -30,7 +30,7 @@ Katalog je **poskytovatel referenčních dat**. Nemá downstream volání ani ú
 
 ```mermaid
 graph TB
-  subgraph "openbank-product-catalog (Quarkus 3.33, JDK 25)"
+  subgraph "openbank-product-catalog (Quarkus 4.0.1, JDK 25)"
     direction TB
     rest[REST adaptéry<br/>ProductCatalogResource<br/>FeesResource]
     app[Aplikace<br/>ProductCatalogService<br/>ProductRequest / FeeScheduleItem]
@@ -71,6 +71,8 @@ com.openbank.productcatalog/
         ├── ProductCatalogResource   /api/v1/products
         └── FeesResource             /api/v1/fees
 ```
+
+V Quarkus 4 konfiguruje `CatalogObjectMapperCustomizer` immutable Jackson 3 `JsonMapper.Builder`. Před vstupem katalogového JSON do framework-free doménového jádra zůstávají povinná čísla s libovolnou přesností a striktní detekce duplicit.
 
 `ProductRepository` je odchozí perzistenční port. Registrace reflexe pro native image žije v infrastruktuře, takže doména nemá frameworkové importy (ADR-0002). Pokrývá i typy manifestu katalogového balíčku (`RevisionApprovalPolicy`, `ApprovalRoleSpec`), které `CatalogPackSeeder` deserializuje při startu; bez nich native image nenastartuje.
 

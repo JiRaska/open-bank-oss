@@ -4,14 +4,14 @@
 
 package com.openbank.campaign.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.campaign.application.port.out.CampaignIncentiveOutcomeEvent
 import com.openbank.campaign.application.port.out.CampaignIncentiveOutcomeStatus
 import com.openbank.campaign.application.usecase.CampaignIncentiveOutcomeProjector
 import com.openbank.campaign.domain.model.IncentiveOfferRef
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 

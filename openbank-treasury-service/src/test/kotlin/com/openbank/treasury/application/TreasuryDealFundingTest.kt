@@ -4,9 +4,6 @@
 
 package com.openbank.treasury.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.treasury.application.port.`in`.DraftDealCommand
 import com.openbank.treasury.application.port.out.CounterpartyRepository
 import com.openbank.treasury.application.port.out.FundingExceededException
@@ -21,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
@@ -52,7 +50,7 @@ class TreasuryDealFundingTest {
         override suspend fun findById(id: String) = bank.takeIf { it.id == id }
         override suspend fun list() = listOf(bank)
     }
-    private val mapper = LegWireJackson.register(ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule()))
+    private val mapper = LegWireJackson.register(jacksonObjectMapper())
 
     /** What the ledger's balance route answers for the contra account. */
     private var balance = BigDecimal("1000000.00")

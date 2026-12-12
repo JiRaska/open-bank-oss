@@ -3,8 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.delegation.domain.event.DelegationRevoked
 import com.openbank.delegation.domain.event.DelegationSpendReservationStateChanged
 import com.openbank.libs.persistence.outbox.OutboxEntry
@@ -19,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -46,7 +45,7 @@ import java.util.UUID
  */
 class KafkaDelegationOutboxEventPublisherTest {
 
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
+    private val mapper = ObjectMapper()
 
     private fun realEventPayload(): String = mapper.writeValueAsString(
         DelegationRevoked(
@@ -123,7 +122,7 @@ class KafkaDelegationOutboxEventPublisherTest {
 
         val before = mapper.readTree(payload)
         val after = mapper.readTree(captured.captured.payload)
-        before.fieldNames().forEach { field ->
+        before.propertyNames().forEach { field ->
             assertThat(after.get(field)).describedAs("field %s survived stamping", field).isEqualTo(before.get(field))
         }
     }

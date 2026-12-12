@@ -4,9 +4,6 @@
 
 package com.openbank.fx.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.kotlinModule
 import com.openbank.fx.application.port.`in`.ConvertCommand
 import com.openbank.fx.application.port.`in`.GetRateHistoryQuery
 import com.openbank.fx.application.port.`in`.GetRateQuery
@@ -46,6 +43,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.kotlinModule
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -56,9 +55,10 @@ class FxServiceTest {
 
     private lateinit var rateRepo: FxRateRepository
     private lateinit var convRepo: FxConversionRepository
-    private val objectMapper: ObjectMapper = ObjectMapper()
-        .registerModule(kotlinModule())
-        .registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = tools.jackson.databind.json.JsonMapper.builder().addModule(
+        kotlinModule(),
+    ).build()
+
     private lateinit var screeningPort: SanctionsScreeningPort
     private lateinit var amlCasePort: AmlCasePort
     private lateinit var metrics: DomainMetrics

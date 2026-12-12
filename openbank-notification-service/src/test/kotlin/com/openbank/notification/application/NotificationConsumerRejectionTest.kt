@@ -4,8 +4,6 @@
 
 package com.openbank.notification.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.notification.infrastructure.client.PartyMergeResolver
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +11,7 @@ import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 
 /**
@@ -29,7 +28,7 @@ class NotificationConsumerRejectionTest {
     private val mergeResolver = mockk<PartyMergeResolver>()
 
     private val consumer = NotificationConsumer(mailerMocked = false, pushFallbackEnabled = false).also {
-        it.objectMapper = ObjectMapper().registerKotlinModule()
+        it.objectMapper = jacksonObjectMapper()
         it.partyMergeResolver = mergeResolver
     }
 

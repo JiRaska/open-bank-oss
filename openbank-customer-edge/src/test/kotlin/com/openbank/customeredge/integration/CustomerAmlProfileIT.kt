@@ -3,7 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.customeredge.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.contract.StubUpstreamResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -18,6 +17,7 @@ import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 private const val AML_HUMAN = "7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
 private const val AML_COMPANY = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"

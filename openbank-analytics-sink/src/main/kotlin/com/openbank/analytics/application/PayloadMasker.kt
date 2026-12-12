@@ -4,11 +4,11 @@
 
 package com.openbank.analytics.application
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.security.MaskStrategy
 import com.openbank.libs.security.PiiMask
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
 
 /**
  * Masks PII in an inbound event body *before* it is written to the analytics bronze layer.
@@ -61,7 +61,7 @@ object PayloadMasker {
 
     private fun convertObject(obj: ObjectNode): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>(obj.size())
-        obj.fieldNames().forEach { field ->
+        obj.properties().map { it.key }.forEach { field ->
             val strategy = PII_KEYS[field.lowercase()]
             val child = obj.get(field)
             out[field] = when {
@@ -76,7 +76,9 @@ object PayloadMasker {
     private fun convertValue(node: JsonNode): Any? = when {
         node.isNull -> null
         node.isObject -> convertObject(node as ObjectNode)
-        node.isArray -> (node as ArrayNode).map { convertValue(it) }
+        node.isArray -> ArrayList<Any?>(node.size()).also { out ->
+            (node as ArrayNode).forEach { child -> out.add(convertValue(child)) }
+        }
         node.isBoolean -> node.asBoolean()
         node.isInt || node.isLong -> node.asLong()
         node.isFloatingPointNumber -> node.asDouble()

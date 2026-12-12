@@ -39,7 +39,7 @@ graph LR
 
 ```mermaid
 graph TB
-  subgraph "openbank-account-service (Quarkus 3.33.2)"
+  subgraph "openbank-account-service (Quarkus 4.0.1)"
     direction TB
     rest[REST<br/>AccountResource<br/>AuthorizationResource]
     uc[Application<br/>AccountService<br/>AuthorizationService]
@@ -86,6 +86,8 @@ com.openbank.account/
 ```
 
 **Dependency rule:** `domain` ← `application` ← `infrastructure`. Domain code never sees JPA, Kafka, or REST DTOs.
+
+The Quarkus 4 container injects Jackson 3 (`tools.jackson.databind.ObjectMapper`) into REST and delegation-event adapters. Their JSON wire contracts are unchanged; isolated test fixtures that still exercise Jackson 2 clients retain Jackson 2 explicitly.
 
 ## Outbox flow
 
@@ -249,3 +251,7 @@ receipts and outbox evidence. The shared type is framework-free; SQL immutabilit
 ## IBAN generation (#16748)
 
 Generated IBANs take their ISO 7064 check digits from the shared libs-domain `IbanCheckDigits.build`, which also re-validates the result through `Iban`. Output is unchanged; a spec fix in libs-domain now reaches every account opened.
+
+## Jackson mapper boundary
+
+CDI-injected mappers in the account repositories, passport adapter, Kafka publishers and party consumer use Jackson 3 (`tools.jackson.databind.ObjectMapper`), as required by Quarkus 4. Isolated Pact clients retain their explicit Jackson 2 mapper and Kotlin module; payload shapes and event contracts are unchanged.

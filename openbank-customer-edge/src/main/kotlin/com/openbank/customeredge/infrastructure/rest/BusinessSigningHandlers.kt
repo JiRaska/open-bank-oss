@@ -4,9 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.customeredge.application.port.out.BusinessSigningPort
 import com.openbank.customeredge.application.port.out.SigningReply
 import com.openbank.customeredge.infrastructure.audit.EdgeAuditPublisher
@@ -17,6 +14,9 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.util.UUID
 
 /**
@@ -64,7 +64,7 @@ class BusinessSigningHandlers(
         val reply = signing.policy(entity)
         val node = objectOrNull(reply) ?: return passThrough(reply)
         val lang = SigningPolicySummary.lang(acceptLanguage)
-        node.set<JsonNode>(
+        node.set(
             "summary",
             objectMapper.valueToTree(SigningPolicySummary.policyLines(node, lang)),
         )
@@ -173,7 +173,7 @@ class BusinessSigningHandlers(
         if (after.path("status").asText() == "APPROVED" && after.path("kind").asText() in RELEASABLE_KINDS) {
             val domestic = after.path("payload").path("rail").asText() == PaymentRail.DOMESTIC.name
             approvals.release(entity, approvalId, domestic)?.let { release ->
-                out.set<JsonNode>("release", objectMapper.valueToTree(release))
+                out.set("release", objectMapper.valueToTree(release))
             }
         }
         return ok(out)
@@ -218,7 +218,7 @@ class BusinessSigningHandlers(
     private fun refuseSigner(approval: JsonNode, human: UUID): Response? {
         val me = human.toString()
         val isInitiator = approval.path("initiatorPartyId").asText() == me
-        val signed = me in approval.path("signatures").map { it.path("partyId").asText() }
+        val signed = me in approval.path("signatures").values().map { it.path("partyId").asText() }
         return when (approval.path("status").asText()) {
             AWAITING_INITIATOR -> if (isInitiator && !signed) {
                 null
@@ -247,10 +247,10 @@ class BusinessSigningHandlers(
     }
 
     private fun detail(node: JsonNode, human: UUID, lang: SigningPolicySummary.Lang): ObjectNode {
-        val out = (node.deepCopy<JsonNode>() as ObjectNode).also(::projectDomesticReleaseStatus)
+        val out = (node.deepCopy() as ObjectNode).also(::projectDomesticReleaseStatus)
         val me = human.toString()
         val signedBy = node.path("signatures").associate { it.path("partyId").asText() to it.path("at").asText(null) }
-        val eligible = node.path("eligibleSignerIds").map { it.asText() }
+        val eligible = node.path("eligibleSignerIds").values().map { it.asText() }
         val signers = (eligible + signedBy.keys).distinct().map { id ->
             mapOf(
                 "partyId" to id,
@@ -267,7 +267,7 @@ class BusinessSigningHandlers(
             PENDING -> !isInitiator && me in eligible && me !in signedBy
             else -> false
         }
-        out.set<JsonNode>("signers", objectMapper.valueToTree(signers))
+        out.set("signers", objectMapper.valueToTree(signers))
         out.put("canSign", canSign)
         out.put("collected", signedBy.size)
         out.put("summaryText", SigningPolicySummary.approvalSummary(node, lang))

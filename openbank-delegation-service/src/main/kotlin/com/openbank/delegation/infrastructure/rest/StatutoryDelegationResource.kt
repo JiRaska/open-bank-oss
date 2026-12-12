@@ -4,7 +4,6 @@
 
 package com.openbank.delegation.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.usecase.StatutoryDelegationActor
 import com.openbank.delegation.application.usecase.StatutoryDelegationService
 import com.openbank.delegation.application.usecase.StatutoryDelegationTerms
@@ -29,6 +28,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 data class StatutoryIssueRequest(val draft: PreviewDelegationRequest?, val note: String?)

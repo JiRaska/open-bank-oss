@@ -9,13 +9,13 @@ import com.openbank.sanctions.domain.model.JurisdictionMeasure
 import com.openbank.sanctions.domain.model.SanctionsJurisdiction
 import com.openbank.sanctions.domain.model.SanctionsListType
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 
-/** PgPool read of `sanctions_jurisdictions`; the table is written only by reviewed migrations. */
+/** Pool read of `sanctions_jurisdictions`; the table is written only by reviewed migrations. */
 @ApplicationScoped
-class SanctionsJurisdictionRepositoryImpl(private val pool: PgPool) : SanctionsJurisdictionRepository {
+class SanctionsJurisdictionRepositoryImpl(private val pool: Pool) : SanctionsJurisdictionRepository {
 
     override suspend fun findActive(
         countryCodes: Set<String>,

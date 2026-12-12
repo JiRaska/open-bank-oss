@@ -3,9 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.ledger.integration
 
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.bootstrap.logging.InitialConfigurator
 import io.quarkus.test.common.QuarkusTestResource
@@ -20,6 +17,8 @@ import org.jboss.logmanager.Level
 import org.jboss.logmanager.handlers.ConsoleHandler
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.JsonNode
 import java.util.logging.Formatter
 import java.util.logging.Handler
 
@@ -74,7 +73,9 @@ class StructuredLogEncodingIT {
 
     // Rejects a document that repeats a key: a reader that keeps the LAST of two "level" keys
     // would otherwise see a different level than the one written first.
-    private val strict = ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+    private val strict = tools.jackson.databind.json.JsonMapper.builder().enable(
+        StreamReadFeature.STRICT_DUPLICATE_DETECTION,
+    ).build()
 
     @AfterEach
     fun clearMdc() {
@@ -125,7 +126,7 @@ class StructuredLogEncodingIT {
         assertThat(json["mdc"]["spanId"].asText()).isEqualTo("b7ad6b7169203331")
         assertThat(json["mdc"]["correlationId"].asText()).isEqualTo("corr-1")
         assertThat(json["mdc"]["requestId"].asText()).isEqualTo("req-1")
-        assertThat(json.fieldNames().asSequence().toList())
+        assertThat(json.properties().map { it.key }.asSequence().toList())
             .doesNotContain("loggerName", "sequence", "loggerClassName", "hostName", "processName", "processId", "ndc")
     }
 
@@ -144,10 +145,11 @@ class StructuredLogEncodingIT {
 }
 
 /**
- * `quarkus.log.console.json=false` — the switch dev mode and the opt-out services use — must
- * still turn the encoder OFF now that the extension is present, leaving the readable text
+ * `quarkus.log.console.json.enabled=false` — the switch dev mode and the opt-out services use —
+ * must still turn the encoder OFF now that the extension is present, leaving the readable text
  * pattern. Without this the `%dev` override could stop meaning anything and nobody would see it
- * outside a developer's terminal.
+ * outside a developer's terminal. Quarkus 4 made `json` a group: the old scalar
+ * `quarkus.log.console.json=false` is silently ignored and leaves the encoder on.
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
@@ -155,7 +157,7 @@ class StructuredLogEncodingIT {
 class StructuredLogOptOutIT {
 
     class JsonOff : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf("quarkus.log.console.json" to "false")
+        override fun getConfigOverrides(): Map<String, String> = mapOf("quarkus.log.console.json.enabled" to "false")
     }
 
     @Test

@@ -4,9 +4,6 @@
 
 package com.openbank.party.infrastructure.gdpr
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.transaction.model.TransactionPage
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.openbank.party.application.port.out.GdprAggregationAuthException
@@ -25,6 +22,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -210,9 +209,7 @@ class PortabilityAggregationAdapterTest {
 
         // Bound the way the REAL client binds: Quarkus' mapper ignores unknown properties (the
         // provider also sends `pagination.limit`) and carries the java.time module.
-        val page = jacksonObjectMapper()
-            .registerModule(JavaTimeModule())
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+        val page = jacksonMapperBuilder().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false).build()
             .readValue(providerJson, TransactionPage::class.java)
         val item = page.data!!.single()
 

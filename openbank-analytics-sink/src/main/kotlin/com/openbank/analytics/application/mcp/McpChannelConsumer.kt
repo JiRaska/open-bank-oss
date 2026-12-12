@@ -4,8 +4,6 @@
 
 package com.openbank.analytics.application.mcp
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.AnalyticsConsumer
 import com.openbank.analytics.application.EventAddress
 import com.openbank.analytics.application.port.out.AnalyticsSink
@@ -21,6 +19,8 @@ import jakarta.inject.Inject
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant

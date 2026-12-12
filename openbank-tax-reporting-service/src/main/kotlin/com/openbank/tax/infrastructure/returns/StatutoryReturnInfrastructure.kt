@@ -4,8 +4,6 @@
 
 package com.openbank.tax.infrastructure.returns
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.tax.application.port.out.ReturnCatalogueSource
@@ -32,6 +30,8 @@ import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.LocalDate
 import java.util.Optional
@@ -64,7 +64,7 @@ object CatalogueParser {
             version = root.required("version").asInt(),
             jurisdiction = root.text("jurisdiction"),
             wireFormatVerified = root.required("wireFormatVerified").asBoolean(),
-            returns = root.required("returns").map { it.toDefinition() },
+            returns = root.required("returns").asSequence().map { it.toDefinition() }.toList(),
         )
     }
 
@@ -74,21 +74,26 @@ object CatalogueParser {
         scope = ReturnScope.valueOf(text("scope")),
         periodicity = Periodicity.valueOf(text("periodicity")),
         deadlineDaysAfterPeriodEnd = required("deadlineDaysAfterPeriodEnd").asInt(),
-        datapoints = required("datapoints").map { it.asText() },
-        rules = (get("rules") ?: emptyList<JsonNode>()).map { it.toRule() },
+        datapoints = required("datapoints").asSequence().map { it.asText() }.toList(),
+        rules = (get("rules")?.asSequence() ?: emptySequence()).map { it.toRule() }.toList(),
         legalBasis = text("legalBasis"),
-        lineSchema = (get("lineSchema") ?: emptyList<JsonNode>()).map { it.asText() },
+        lineSchema = (get("lineSchema")?.asSequence() ?: emptySequence()).map { it.asText() }.toList(),
         deadlineBasis = get("deadlineBasis")?.let { DeadlineBasis.valueOf(it.asText()) } ?: DeadlineBasis.CALENDAR_DAYS,
         onDemand = get("onDemand")?.asBoolean() ?: false,
         filingObligation = get("filingObligation")?.asBoolean() ?: true,
     )
 
     private fun JsonNode.toRule(): ValidationRule = when (val type = text("type")) {
-        "NON_NEGATIVE" -> ValidationRule.NonNegative(text("id"), required("datapoints").map { it.asText() })
+        "NON_NEGATIVE" -> ValidationRule.NonNegative(
+            text("id"),
+            required("datapoints").asSequence().map { it.asText() }.toList(),
+        )
         "SUM_EQUALS" -> ValidationRule.SumEquals(
             text("id"),
             text("target"),
-            required("terms").map { SignedTerm(it.text("datapoint"), it.required("sign").asInt()) },
+            required("terms").asSequence()
+                .map { SignedTerm(it.text("datapoint"), it.required("sign").asInt()) }
+                .toList(),
         )
         else -> error("Unknown validation rule type '$type'")
     }

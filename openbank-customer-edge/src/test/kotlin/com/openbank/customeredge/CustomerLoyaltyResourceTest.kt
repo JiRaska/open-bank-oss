@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerLoyaltyResource
 import com.openbank.customeredge.infrastructure.rest.CustomerPartyResolver
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
@@ -16,6 +14,8 @@ import io.mockk.verify
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.Optional
 import java.util.UUID
 
@@ -63,7 +63,7 @@ class CustomerLoyaltyResourceTest {
 
     private fun json(response: Response): JsonNode = mapper.readTree(response.entity as String)
 
-    private fun JsonNode.keys(): Set<String> = fieldNames().asSequence().toSet()
+    private fun JsonNode.keys(): Set<String> = propertyNames().asSequence().toSet()
 
     @Test
     fun `summary is scoped to the resolved party and drops operator-only fields`() {

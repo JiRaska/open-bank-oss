@@ -4,7 +4,6 @@
 
 package com.openbank.notification.infrastructure.kafka
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.notification.application.NotificationConsumer
 import com.openbank.notification.domain.model.NotificationRequest
@@ -16,6 +15,7 @@ import io.smallrye.mutiny.Uni
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.UUID
 

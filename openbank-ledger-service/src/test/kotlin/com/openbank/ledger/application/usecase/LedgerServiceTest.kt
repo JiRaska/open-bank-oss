@@ -4,9 +4,6 @@
 
 package com.openbank.ledger.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.ledger.application.port.`in`.GetJournalQuery
 import com.openbank.ledger.application.port.`in`.GetJournalsByTransactionQuery
 import com.openbank.ledger.application.port.`in`.GetSubLedgerBalancesQuery
@@ -47,6 +44,7 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -73,13 +71,11 @@ class LedgerServiceTest {
     private val debitAccountId = UUID.fromString("a0000000-0000-0000-0000-000000000001")
     private val creditAccountId = UUID.fromString("a0000000-0000-0000-0000-000000000002")
 
-    // Mirrors Quarkus's managed ObjectMapper (JavaTimeModule + dates-as-ISO-strings, not arrays) so the
+    // Mirrors Quarkus's managed ObjectMapper (dates-as-ISO-strings, not arrays) so the
     // serialized payloads match what the service emits in production and what balance-service's consumer
     // parses. Used both for the service under test and to read back captured outbox payloads — pinning
     // the AccountBookedChanged JSON field names (ADR-0039 contract).
     private val jsonMapper = ObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
     private fun glAccount(id: UUID, code: String, type: GlAccountType, currency: String) = GlAccount(
         id = id,
@@ -421,15 +417,15 @@ class LedgerServiceTest {
                 assertThat(booked.aggregateId).isEqualTo(subAccount)
                 // The serialized payload must carry EXACTLY the field names balance-service reads.
                 val node = jsonMapper.readTree(booked.payload)
-                assertThat(node["eventType"].asText()).isEqualTo("AccountBookedChanged")
-                assertThat(node["aggregateType"].asText()).isEqualTo("Account")
-                assertThat(node["aggregateId"].asText()).isEqualTo(subAccount.toString())
-                assertThat(node["currency"].asText()).isEqualTo("CZK")
-                assertThat(BigDecimal(node["delta"].asText())).isEqualByComparingTo("1000.00")
-                assertThat(node["journalEntryId"].asText()).isEqualTo(result.id.toString())
-                assertThat(node["transactionId"].asText()).isEqualTo(command.transactionId.toString())
-                assertThat(node["entryDate"].asText()).isEqualTo("2026-01-15")
-                assertThat(node["version"].asLong()).isEqualTo(0L)
+                assertThat(node.path("eventType").asText()).isEqualTo("AccountBookedChanged")
+                assertThat(node.path("aggregateType").asText()).isEqualTo("Account")
+                assertThat(node.path("aggregateId").asText()).isEqualTo(subAccount.toString())
+                assertThat(node.path("currency").asText()).isEqualTo("CZK")
+                assertThat(BigDecimal(node.path("delta").asText())).isEqualByComparingTo("1000.00")
+                assertThat(node.path("journalEntryId").asText()).isEqualTo(result.id.toString())
+                assertThat(node.path("transactionId").asText()).isEqualTo(command.transactionId.toString())
+                assertThat(node.path("entryDate").asText()).isEqualTo("2026-01-15")
+                assertThat(node.path("version").asLong()).isEqualTo(0L)
             }
     }
 
@@ -531,10 +527,10 @@ class LedgerServiceTest {
 
                 val reversedEvent = outbox.captured.single { it.eventType == "JournalReversed" }
                 val node = jsonMapper.readTree(reversedEvent.payload)
-                assertThat(node["originalJournalId"].asText()).isEqualTo(original.id.toString())
-                assertThat(node["originalJournalId"].asText()).isNotEqualTo(reversedEvent.aggregateId.toString())
-                assertThat(node["reason"].asText()).isEqualTo("Duplicate charge correction")
-                assertThat(node["transactionId"].asText()).isEqualTo(original.transactionId.toString())
+                assertThat(node.path("originalJournalId").asText()).isEqualTo(original.id.toString())
+                assertThat(node.path("originalJournalId").asText()).isNotEqualTo(reversedEvent.aggregateId.toString())
+                assertThat(node.path("reason").asText()).isEqualTo("Duplicate charge correction")
+                assertThat(node.path("transactionId").asText()).isEqualTo(original.transactionId.toString())
             }
 
         @Test
@@ -655,11 +651,11 @@ class LedgerServiceTest {
 
             val booked = messages.single { it.eventType == "AccountBookedChanged" }
             val node = jsonMapper.readTree(booked.payload)
-            assertThat(node["aggregateId"].asText()).isEqualTo(subAccount.toString())
-            assertThat(BigDecimal(node["delta"].asText())).isEqualByComparingTo("-1000.00")
-            assertThat(node["transactionId"].asText()).isEqualTo(original.transactionId.toString())
+            assertThat(node.path("aggregateId").asText()).isEqualTo(subAccount.toString())
+            assertThat(BigDecimal(node.path("delta").asText())).isEqualByComparingTo("-1000.00")
+            assertThat(node.path("transactionId").asText()).isEqualTo(original.transactionId.toString())
             // The reversal is its own journal entry, so its booked movement dedups under a new id.
-            assertThat(node["journalEntryId"].asText()).isNotEqualTo(original.id.toString())
+            assertThat(node.path("journalEntryId").asText()).isNotEqualTo(original.id.toString())
         }
     }
 

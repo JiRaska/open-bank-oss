@@ -4,10 +4,10 @@
 
 package com.openbank.customeredge.contract
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 
 class CustomerPensionProviderOpenApiTest {
     private val spec = ObjectMapper(YAMLFactory())
@@ -37,7 +37,7 @@ class CustomerPensionProviderOpenApiTest {
         listOf("/pension/applications", "/pension/transfers-in").forEach { path ->
             val security = spec.path("paths").path(path).path("post").path("security")
             assertThat(security.size()).describedAs("$path must not permit anonymous access").isEqualTo(1)
-            assertThat(security[0].path("customerOidc").map { it.asText() }).containsExactly("pension:write")
+            assertThat(security[0].path("customerOidc").values().map { it.asText() }).containsExactly("pension:write")
         }
     }
 
@@ -47,9 +47,9 @@ class CustomerPensionProviderOpenApiTest {
         val content = response.path("content").path("application/json")
         val schema = content.path("schema")
         assertThat(schema.path("type").asText()).isEqualTo("object")
-        assertThat(schema.path("required").map { it.asText() }).containsExactlyInAnyOrder("error", "code")
+        assertThat(schema.path("required").values().map { it.asText() }).containsExactlyInAnyOrder("error", "code")
         assertThat(schema.path("properties").path("error").path("type").asText()).isEqualTo("string")
-        assertThat(schema.path("properties").path("code").path("enum").map { it.asText() })
+        assertThat(schema.path("properties").path("code").path("enum").values().map { it.asText() })
             .containsExactly("PENSION_PROVIDER_NOT_CONFIGURED")
         assertThat(content.path("example").path("code").asText()).isEqualTo("PENSION_PROVIDER_NOT_CONFIGURED")
         assertThat(content.path("example").path("error").asText()).isNotBlank()

@@ -11,7 +11,7 @@ import com.openbank.fraud.domain.model.VelocityWindow
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
@@ -27,7 +27,7 @@ import java.util.UUID
 /**
  * Real-Postgres acceptance test for the #5716 redelivery guard on `velocity_aggregates`
  * (V5__velocity_aggregates_redelivery_dedup.sql + [VelocityAggregateRepositoryImpl]). The sibling
- * [VelocityAggregateRepositoryImplTest] mocks `PgPool` and can only assert that a query was issued —
+ * [VelocityAggregateRepositoryImplTest] mocks `Pool` and can only assert that a query was issued —
  * it cannot tell an upsert that double-counts from one that does not. Only the real upsert SQL
  * against a real database can, which is why this class exists alongside it (same reason
  * [PayeeHistoryRepositoryImplIT] exists for the V3 guard).
@@ -43,7 +43,7 @@ class VelocityAggregateRepositoryImplIT {
     lateinit var repository: VelocityAggregateRepository
 
     @Inject
-    lateinit var pool: PgPool
+    lateinit var pool: Pool
 
     /**
      * The business time carried by every signal a test records, fixed once per test instance (JUnit
@@ -108,7 +108,7 @@ class VelocityAggregateRepositoryImplIT {
      * The per-window partial-failure case — the half of #5716 that the guard alone does not settle.
      * `recordTransaction` writes one row per window and the three are deliberately NOT one
      * transaction, so a crash between them leaves some windows applied and others not. That state is
-     * built here directly through [PgPool] (the port cannot express "apply to one window only"):
+     * built here directly through [Pool] (the port cannot express "apply to one window only"):
      * only the H1 row is written, carrying the signal's id, as if the process died before reaching
      * H24 and D7. The retry then re-runs the full loop and must converge — H1 skipped because it
      * already applied this id, H24 and D7 applied for the first time — leaving exactly one

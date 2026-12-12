@@ -4,9 +4,6 @@
 
 package com.openbank.wealth.application
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.wealth.application.port.`in`.DeclareHoldingCommand
 import com.openbank.wealth.application.port.`in`.RevalueHoldingCommand
 import com.openbank.wealth.application.port.out.DeclaredHoldingRepository
@@ -27,6 +24,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -39,7 +38,7 @@ class DeclaredHoldingServiceTest {
     private val fixedNow: Instant = Instant.parse("2026-09-12T10:00:00Z")
     private val clock: Clock = Clock.fixed(fixedNow, ZoneOffset.UTC)
     private val repository = mockk<DeclaredHoldingRepository>()
-    private val objectMapper: ObjectMapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = jacksonObjectMapper()
     private val service = DeclaredHoldingService(repository, objectMapper, clock)
 
     private val party = UUID.randomUUID()

@@ -4,12 +4,12 @@
 
 package com.openbank.dispute.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.dispute.domain.model.Complaint
 import com.openbank.dispute.domain.model.ComplaintCategory
 import com.openbank.dispute.domain.model.ComplaintChannel
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.OffsetDateTime
 
@@ -29,8 +29,8 @@ class ComplaintRevisionContractTest {
             aggregateRevision = 7,
         )
 
-        val response = ObjectMapper().findAndRegisterModules()
-            .valueToTree<com.fasterxml.jackson.databind.JsonNode>(complaint)
+        val response = ObjectMapper()
+            .valueToTree<tools.jackson.databind.JsonNode>(complaint)
         assertThat(response.path("aggregateRevision").asLong())
             .isEqualTo(7L)
         val contract = checkNotNull(javaClass.getResource("/openapi.yaml")).readText()

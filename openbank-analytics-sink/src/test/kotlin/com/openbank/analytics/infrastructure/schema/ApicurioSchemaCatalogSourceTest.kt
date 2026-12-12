@@ -4,10 +4,10 @@
 
 package com.openbank.analytics.infrastructure.schema
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.analytics.SchemaKey
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Plain-JUnit tests for the Apicurio-backed schema catalogue source. The HTTP seam ([httpGet]) is

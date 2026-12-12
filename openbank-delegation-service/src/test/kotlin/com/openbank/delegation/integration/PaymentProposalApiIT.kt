@@ -626,7 +626,7 @@ class PaymentProposalApiIT {
         val mismatched = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
             wrongKey,
             lifecycleOutbox,
-            com.fasterxml.jackson.databind.ObjectMapper(),
+            tools.jackson.databind.ObjectMapper(),
         )
         org.assertj.core.api.Assertions.assertThatThrownBy { onEventLoop { mismatched.sign(id) } }
             .hasMessageStartingWith("signature_mismatch")
@@ -870,7 +870,7 @@ class PaymentProposalApiIT {
         val unreachable = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
             com.openbank.delegation.infrastructure.receipt.KmsReceiptSigner(kms, "alias/test"),
             lifecycleOutbox,
-            com.fasterxml.jackson.databind.ObjectMapper(),
+            tools.jackson.databind.ObjectMapper(),
         )
         val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(unreachable, true)
 
@@ -901,7 +901,7 @@ class PaymentProposalApiIT {
         val unconfigured = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
             com.openbank.delegation.infrastructure.receipt.UnconfiguredReceiptSigner,
             lifecycleOutbox,
-            com.fasterxml.jackson.databind.ObjectMapper(),
+            tools.jackson.databind.ObjectMapper(),
         )
         val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(unconfigured, true)
 
@@ -1070,7 +1070,7 @@ class PaymentProposalApiIT {
             .containsEntry("resourceId", id.toString())
         @Suppress("UNCHECKED_CAST")
         assertThat(envelope["payload"] as Map<String, Any?>).containsEntry("payloadSha256", hash)
-        val raw = com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(envelope)
+        val raw = tools.jackson.databind.ObjectMapper().writeValueAsString(envelope)
         listOf(IBAN, "Elektrárna", "1250.50").forEach { assertThat(raw).doesNotContain(it) }
         assertActor(id, "payment-proposal.approved", "HUMAN", party.toString())
 
@@ -2402,7 +2402,7 @@ class PaymentProposalApiIT {
         val chain = com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter.AGGREGATE_ID
         val sql = "select payload from delegation_outbox where aggregate_id = '$chain'"
         c.createStatement().executeQuery(sql).use { rs ->
-            val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+            val mapper = tools.jackson.databind.ObjectMapper()
             buildList {
                 while (rs.next()) {
                     @Suppress("UNCHECKED_CAST")

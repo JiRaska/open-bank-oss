@@ -5,7 +5,6 @@
 
 package com.openbank.liveness.infrastructure.adapter
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.liveness.domain.model.ControlMechanism
 import com.openbank.liveness.domain.model.FindingSeverity
 import com.openbank.liveness.domain.model.LivenessFinding
@@ -17,6 +16,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.spi.ConfigProviderResolver
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.Instant
 

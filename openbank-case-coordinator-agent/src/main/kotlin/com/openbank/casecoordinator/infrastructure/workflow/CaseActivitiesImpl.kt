@@ -5,7 +5,6 @@
 
 package com.openbank.casecoordinator.infrastructure.workflow
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.casecoordinator.application.port.out.CaseCoordinatorLlmPort
 import com.openbank.casecoordinator.application.workflow.CasePersistenceActivity
 import com.openbank.casecoordinator.application.workflow.CaseProposalActivity
@@ -19,6 +18,7 @@ import com.openbank.casecoordinator.infrastructure.observability.CaseCoordinator
 import com.openbank.libs.persistence.outbox.OutboxStatus
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.runBlocking
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.sql.Timestamp
 import java.time.Clock

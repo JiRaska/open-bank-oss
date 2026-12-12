@@ -4,7 +4,6 @@
 
 package com.openbank.pension.infrastructure.notification
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pension.application.exit.ParticipantNotificationPort
 import com.openbank.pension.application.port.out.NotificationDispatch
 import com.openbank.pension.application.port.out.ParticipantNotification
@@ -23,6 +22,7 @@ import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList

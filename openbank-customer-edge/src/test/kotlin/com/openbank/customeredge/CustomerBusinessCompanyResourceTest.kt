@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.CustomerBusinessCompanyResource
 import com.openbank.customeredge.infrastructure.rest.PartyMergeResolver
@@ -18,6 +16,8 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.dataformat.yaml.YAMLFactory
 import java.time.Clock
 import java.util.UUID
 
@@ -130,14 +130,18 @@ class CustomerBusinessCompanyResourceTest {
             .path("components").path("schemas").path("BusinessCompany").path("properties")
         val b = body(resource(upstream()).company(company.toString()))
 
-        assertThat(b.keys).isEqualTo(schema.fieldNames().asSequence().toSet())
+        assertThat(b.keys).isEqualTo(schema.properties().map { it.key }.asSequence().toSet())
         @Suppress("UNCHECKED_CAST")
         val rep = (b["representatives"] as List<Map<String, Any?>>).first()
         val repSchema = schema.path("representatives").path("items").path("properties")
-        assertThat(rep.keys).isEqualTo(repSchema.fieldNames().asSequence().toSet())
+        assertThat(rep.keys).isEqualTo(repSchema.properties().map { it.key }.asSequence().toSet())
         @Suppress("UNCHECKED_CAST")
         val seat = b["seat"] as Map<String, Any?>
-        assertThat(seat.keys).isEqualTo(schema.path("seat").path("properties").fieldNames().asSequence().toSet())
+        assertThat(seat.keys).isEqualTo(
+            schema.path("seat").path("properties").properties().map {
+                it.key
+            }.asSequence().toSet(),
+        )
     }
 
     @Test

@@ -4,8 +4,6 @@
 
 package com.openbank.balance.application.usecase
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.`in`.CreditAccountCommand
 import com.openbank.balance.application.port.`in`.DebitAccountCommand
 import com.openbank.balance.application.port.`in`.InitializeBalanceCommand
@@ -27,6 +25,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -376,7 +376,7 @@ class BalanceServiceTest {
     @Test
     fun `the serialised event puts the actor on the wire under the key AuditConsumer reads`() {
         // findAndRegisterModules mirrors the Quarkus-configured mapper the real publisher uses.
-        val mapper = ObjectMapper().findAndRegisterModules()
+        val mapper = ObjectMapper()
         val json: JsonNode = mapper.readTree(
             mapper.writeValueAsString(
                 BalanceEvent(

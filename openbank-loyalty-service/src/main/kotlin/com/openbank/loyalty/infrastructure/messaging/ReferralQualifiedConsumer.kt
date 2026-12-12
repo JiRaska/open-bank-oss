@@ -4,8 +4,6 @@
 
 package com.openbank.loyalty.infrastructure.messaging
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.loyalty.application.usecase.EarnLeavesUseCase
 import com.openbank.loyalty.domain.EarnOutcome
@@ -13,6 +11,8 @@ import com.openbank.loyalty.domain.LeafEarnSource
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**

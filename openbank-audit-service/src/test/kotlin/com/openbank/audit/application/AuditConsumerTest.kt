@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0\n// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.\n// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.\n
 package com.openbank.audit.application
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.audit.domain.model.AttributionSource
 import com.openbank.audit.domain.model.OccurredAtSource
 import com.openbank.audit.infrastructure.persistence.AuditRepository
@@ -14,6 +13,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -31,7 +31,7 @@ class AuditConsumerTest {
     fun setUp() {
         consumer = AuditConsumer().also {
             it.repo = repo
-            it.objectMapper = jacksonObjectMapper().findAndRegisterModules()
+            it.objectMapper = jacksonObjectMapper()
             // ADR-0100: recordedAt is stamped via Instant.now(clock); fix it for determinism.
             it.clock = Clock.fixed(INGEST_TIME, ZoneOffset.UTC)
             it.meterRegistry = registry
@@ -358,7 +358,7 @@ class AuditConsumerTest {
     fun `body-only replay propagates malformed payloads without persisting`() {
         assertThatThrownBy {
             runBlocking { consumer.consume("{bad-json") }
-        }.isInstanceOf(com.fasterxml.jackson.core.JsonProcessingException::class.java)
+        }.isInstanceOf(tools.jackson.core.JacksonException::class.java)
 
         coVerify(exactly = 0) { repo.save(any()) }
     }

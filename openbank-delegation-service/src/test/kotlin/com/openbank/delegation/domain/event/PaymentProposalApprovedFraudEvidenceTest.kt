@@ -4,9 +4,6 @@
 
 package com.openbank.delegation.domain.event
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.delegation.domain.model.ProposalFraudEvidence
@@ -14,6 +11,8 @@ import com.openbank.delegation.infrastructure.messaging.PaymentProposalEventJack
 import com.openbank.libs.fincrime.FraudVerdict
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -21,9 +20,10 @@ import java.util.UUID
 
 class PaymentProposalApprovedFraudEvidenceTest {
 
-    private val mapper = ObjectMapper().registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .also(PaymentProposalEventJackson::register)
+    private val mapper = JsonMapper.builder()
+        .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+        .also(PaymentProposalEventJackson::customize)
+        .build()
 
     private fun event(evidence: ProposalFraudEvidence?) = PaymentProposalEvents.forStatus(
         status = PaymentProposalStatus.APPROVED,
@@ -60,7 +60,7 @@ class PaymentProposalApprovedFraudEvidenceTest {
         assertThat(wire["fraudEvidence"]["verdict"].asText()).isEqualTo("ALLOW")
         assertThat(wire["fraudEvidence"]["ruleVersion"].asText()).isEqualTo("v4")
         assertThat(wire["fraudEvidence"]["shadowVerdict"].asText()).isEqualTo("CHALLENGE")
-        assertThat(wire["fraudEvidence"]["shadowReasons"].map { it.asText() })
+        assertThat(wire["fraudEvidence"]["shadowReasons"].values().map { it.asText() })
             .containsExactly("NEW_PAYEE", "PROPOSAL_BURST")
         assertThat(wire["fraudEvidence"].has("partyId")).isFalse()
         assertThat(wire["fraudEvidence"].has("amount")).isFalse()

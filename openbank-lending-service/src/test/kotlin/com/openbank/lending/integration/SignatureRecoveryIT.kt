@@ -4,7 +4,6 @@
 
 package com.openbank.lending.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.CatalogLoanProfile
 import com.openbank.lending.application.port.out.FosAction
 import com.openbank.lending.application.port.out.FosCommitmentRefused
@@ -37,6 +36,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.sql.ResultSet
 import java.sql.SQLException

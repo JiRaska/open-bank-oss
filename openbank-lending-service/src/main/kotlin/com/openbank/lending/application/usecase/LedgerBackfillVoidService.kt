@@ -4,7 +4,6 @@
 
 package com.openbank.lending.application.usecase
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.LedgerBackfillRequestRepository
 import com.openbank.lending.application.port.out.LedgerBackfillVoidRequestRepository
 import com.openbank.lending.application.port.out.LedgerPostResult
@@ -28,6 +27,7 @@ import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -104,7 +104,7 @@ class LedgerBackfillVoidService(
     private val clock: Clock,
 ) {
     private val log = Logger.getLogger(LedgerBackfillVoidService::class.java)
-    private val json = ObjectMapper().findAndRegisterModules()
+    private val json = ObjectMapper()
 
     /** Pure read: every leg that would be offset, for the loans of [sourceRequestId] still ACTIVE. */
     fun dryRun(sourceRequestId: UUID): Uni<BackfillPlan> = backfills.findById(sourceRequestId).flatMap { source ->

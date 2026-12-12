@@ -139,7 +139,7 @@ class UpstreamClient {
             Regex("^https?://(?:[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.svc|127\\.0\\.0\\.1|localhost)(?::\\d+)?(?:/.*)?$")
         private val SAFE_UPSTREAM_BASE_URL =
             Regex("^https?://(?:[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.svc|127\\.0\\.0\\.1|localhost)(?::\\d+)?/?$")
-        private val JSON = com.fasterxml.jackson.databind.ObjectMapper()
+        private val JSON = tools.jackson.databind.ObjectMapper()
     }
 
     // Force HTTP/1.1. The JDK HttpClient defaults to HTTP/2, which over cleartext

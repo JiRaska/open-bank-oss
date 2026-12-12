@@ -9,7 +9,7 @@ import com.openbank.fraud.application.port.out.VelocityAggregateRepository
 import com.openbank.fraud.domain.model.VelocityAggregate
 import com.openbank.fraud.domain.model.VelocityWindow
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -23,7 +23,7 @@ import java.util.UUID
 
 @ApplicationScoped
 class VelocityAggregateRepositoryImpl(
-    private val pool: PgPool,
+    private val pool: Pool,
     private val clock: Clock,
     private val metrics: FraudMetricsPort,
     @ConfigProperty(name = "openbank.fraud.applied-signal-window", defaultValue = "100")

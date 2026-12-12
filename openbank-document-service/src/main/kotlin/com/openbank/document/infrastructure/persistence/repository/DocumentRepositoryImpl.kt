@@ -4,7 +4,6 @@
 
 package com.openbank.document.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.out.DocumentRepositoryPort
 import com.openbank.document.application.port.out.DuplicateDocumentException
 import com.openbank.document.domain.model.Document
@@ -19,6 +18,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 @ApplicationScoped

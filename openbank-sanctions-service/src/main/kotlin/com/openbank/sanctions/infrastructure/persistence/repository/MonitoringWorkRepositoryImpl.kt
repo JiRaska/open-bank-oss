@@ -4,8 +4,6 @@
 
 package com.openbank.sanctions.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.sanctions.application.port.out.ListedEntry
 import com.openbank.sanctions.application.port.out.MonitoringWorkRepository
@@ -16,22 +14,24 @@ import com.openbank.sanctions.domain.model.SanctionsListType
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.time.Duration
 import java.util.UUID
 
 /**
  * Persistence of the monitoring delta queue and of findings (ADR-0376).
  *
- * [raise] is the one write that goes through Hibernate rather than PgPool, because the outbox
+ * [raise] is the one write that goes through Hibernate rather than Pool, because the outbox
  * row has to commit in the same transaction as the finding and the outbox is a Panache
  * repository.
  */
 @ApplicationScoped
 class MonitoringWorkRepositoryImpl(
-    private val pool: PgPool,
+    private val pool: Pool,
     private val outbox: SanctionsOutboxRepository,
     private val mapper: ObjectMapper,
 ) : MonitoringWorkRepository {

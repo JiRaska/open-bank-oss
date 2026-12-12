@@ -34,8 +34,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.reactive)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.jackson.datatype.jsr310)
+    implementation(libs.jackson3.module.kotlin)
 
     // Onboarding/transfer (S2) and exit (S5) workflows: shared TemporalConfig + client producer (ADR-0209 D1).
     implementation(project(":openbank-libs-temporal"))
@@ -55,6 +54,8 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(project(":openbank-libs-testing"))
+    // Temporal payload conversion remains on Jackson 2.
+    testImplementation(libs.jackson2.module.kotlin)
     // Consumer pacts for the sca/party/account identity checks (#12377), written to pacts/.
     // #12379: consumer pact for the document-service render call (ADR-0063 P2).
     testImplementation(libs.pact.consumer)

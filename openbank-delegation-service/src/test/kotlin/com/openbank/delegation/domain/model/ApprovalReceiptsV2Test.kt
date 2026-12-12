@@ -3,11 +3,11 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.domain.model
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.io.File
 import java.math.BigInteger
 import java.security.AlgorithmParameters
@@ -30,7 +30,7 @@ import java.util.UUID
 /** ADR-0403 D2/D3 step 1: the in-house verify path for receipt v2 (ES256 + ML-DSA-87). */
 class ApprovalReceiptsV2Test {
     private val dir = File("../openbank-contracts/openbank-delegation-service/receipt-test-vector-v2")
-    private val mapper = ObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
     private val b64 = Base64.getUrlDecoder()
 
     private fun json(name: String): Map<String, Any> = mapper.readValue(File(dir, name))

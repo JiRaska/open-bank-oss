@@ -4,8 +4,6 @@
 
 package com.openbank.kyc.integration
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.kyc.application.port.out.CustomerScreeningPort
 import com.openbank.kyc.application.port.out.CustomerScreeningRequest
 import com.openbank.kyc.application.port.out.CustomerScreeningResult
@@ -31,6 +29,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap

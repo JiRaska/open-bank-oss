@@ -3,8 +3,8 @@
 
 package com.openbank.ledger.fixtures
 
-import com.fasterxml.jackson.databind.JsonNode
 import org.w3c.dom.Element
+import tools.jackson.databind.JsonNode
 import java.net.URI
 
 /** Acceptance boundary shared by the actual publisher and controlled negative evidence tests. */

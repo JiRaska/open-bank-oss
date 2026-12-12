@@ -5,8 +5,6 @@
 package com.openbank.domestic.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonAnySetter
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.domestic.application.usecase.CzechDomesticIban
 import com.openbank.domestic.infrastructure.persistence.entity.BusinessPaymentBatchDraftEntity
 import com.openbank.libs.domain.identifiers.Ids
@@ -31,6 +29,8 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.jwt.JsonWebToken
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
@@ -210,8 +210,8 @@ class BusinessPaymentBatchDraftResource(
 
     private fun canonical(node: JsonNode): JsonNode = when {
         node.isObject -> mapper.createObjectNode().apply {
-            node.fieldNames().asSequence().sorted().forEach { name ->
-                set<JsonNode>(name, canonical(node.get(name)))
+            node.propertyNames().asSequence().sorted().forEach { name ->
+                set(name, canonical(node.get(name)))
             }
         }
         node.isArray -> mapper.createArrayNode().apply {

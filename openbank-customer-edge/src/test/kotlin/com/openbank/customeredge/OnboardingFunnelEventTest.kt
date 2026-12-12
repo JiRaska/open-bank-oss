@@ -4,7 +4,6 @@
 
 package com.openbank.customeredge
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.onboarding.OnboardingFunnelPublisher
 import com.openbank.customeredge.infrastructure.rest.OnboardingResource
 import com.openbank.customeredge.infrastructure.webauthn.EnrollmentTicketService
@@ -12,6 +11,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Unit tests for [OnboardingResource.recordFunnelEvent] (ADR-0069 Phase 2 funnel telemetry).

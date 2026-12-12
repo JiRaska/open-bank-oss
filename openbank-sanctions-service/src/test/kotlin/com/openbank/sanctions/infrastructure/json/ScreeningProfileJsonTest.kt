@@ -4,7 +4,6 @@
 
 package com.openbank.sanctions.infrastructure.json
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.sanctions.domain.model.EntityType
 import com.openbank.sanctions.domain.model.MatchKind
 import com.openbank.sanctions.domain.model.MatchType
@@ -15,6 +14,7 @@ import com.openbank.sanctions.domain.model.SanctionsMatch
 import com.openbank.sanctions.domain.model.ScreeningProfile
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.util.UUID
 
@@ -24,7 +24,7 @@ import java.util.UUID
  */
 class ScreeningProfileJsonTest {
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules().omitAbsentScreeningProfileFields()
+    private val mapper = jacksonObjectMapper().omitAbsentScreeningProfileFields()
 
     private val match =
         SanctionsMatch(SanctionsListType.OFAC_SDN, MatchType.EXACT, 0.97, "Synthetic", "x-1", null, emptyList())

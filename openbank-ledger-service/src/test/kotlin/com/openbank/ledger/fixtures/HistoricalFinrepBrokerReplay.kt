@@ -10,11 +10,10 @@ import au.com.dius.pact.core.support.UnwrapException
 import au.com.dius.pact.core.support.json.JsonException
 import au.com.dius.pact.core.support.json.JsonParser
 import au.com.dius.pact.core.support.json.JsonValue
-import com.fasterxml.jackson.core.JsonParser.Feature
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.core.JacksonException
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ObjectNode
 import java.net.URI
 
 /** Broker response lineage, independently compared with the pinned consumer artifact before replay. */
@@ -87,7 +86,9 @@ internal class HistoricalFinrepBrokerReplay private constructor(
 
     companion object {
         private val COMMIT = Regex("[0-9a-f]{40}")
-        private val mapper = ObjectMapper().enable(Feature.STRICT_DUPLICATE_DETECTION)
+        private val mapper = tools.jackson.databind.json.JsonMapper.builder().enable(
+            StreamReadFeature.STRICT_DUPLICATE_DETECTION,
+        ).build()
 
         fun fetch(
             origin: URI,
@@ -141,7 +142,7 @@ internal class HistoricalFinrepBrokerReplay private constructor(
 
         private fun readJson(bytes: ByteArray): JsonNode = try {
             requireNotNull(mapper.readTree(bytes)) { "Broker JSON document is empty" }
-        } catch (_: JsonProcessingException) {
+        } catch (_: JacksonException) {
             throw IllegalArgumentException("Broker JSON document is invalid")
         }
 

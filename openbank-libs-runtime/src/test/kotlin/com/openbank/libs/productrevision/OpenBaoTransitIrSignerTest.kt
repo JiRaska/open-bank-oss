@@ -4,7 +4,6 @@
 
 package com.openbank.libs.productrevision
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.OpenBaoTokenSource
 import com.openbank.libs.security.OpenBaoTransport
 import com.sun.net.httpserver.HttpExchange
@@ -14,6 +13,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.net.URI
 import java.time.Duration
@@ -28,6 +28,7 @@ class OpenBaoTransitIrSignerTest {
     private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val forbidden = AtomicInteger(0)
     private var status = 200
+    private var forcedBody: String? = null
     private var delayMs = 0L
     private val requests = mutableListOf<String>()
 
@@ -50,6 +51,7 @@ class OpenBaoTransitIrSignerTest {
             return reply(ex, 403, """{"errors":["permission denied"]}""")
         }
         if (status != 200) return reply(ex, status, """{"errors":["boom"]}""")
+        forcedBody?.let { return reply(ex, 200, it) }
         val input = body["input"].asText()
         when {
             path.endsWith("/sign/product-ir") -> reply(ex, 200, """{"data":{"signature":"vault:v1:$input"}}""")
@@ -85,6 +87,16 @@ class OpenBaoTransitIrSignerTest {
 
     private fun signer(tokens: OpenBaoTokenSource = Tokens(GOOD_TOKEN), timeout: Duration = Duration.ofSeconds(5)) =
         OpenBaoTransitIrSigner(transport(timeout), "product-ir", tokens)
+
+    @Test
+    fun `a malformed JSON response fails as an IrSigningException, not a raw parser exception`() {
+        // Jackson 3 parse errors are unchecked and no longer IOExceptions; the signer must keep
+        // mapping a malformed Transit reply to its own exception type.
+        forcedBody = "{not json"
+        assertThatThrownBy { signer().sign(ID) }
+            .isInstanceOf(IrSigningException::class.java)
+            .hasMessageContaining("malformed JSON")
+    }
 
     @Test
     fun `sign produces a transit signature over the identity envelope and verify accepts it`() {

@@ -5,8 +5,6 @@
 
 package com.openbank.copilot.infrastructure.model
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.copilot.domain.model.ChatMessage
 import com.openbank.copilot.domain.model.ChatRole
 import com.openbank.copilot.domain.model.ModelDescriptor
@@ -15,10 +13,11 @@ import com.openbank.copilot.domain.model.StopReason
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class OpenAiCompatibleModelProviderTest {
 
-    private val mapper = ObjectMapper().registerKotlinModule()
+    private val mapper = jacksonObjectMapper()
     private val provider = OpenAiCompatibleModelProvider().also { it.objectMapper = mapper }
 
     @Test

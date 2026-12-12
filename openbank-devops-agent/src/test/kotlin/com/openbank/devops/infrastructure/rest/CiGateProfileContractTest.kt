@@ -2,12 +2,6 @@
 
 package com.openbank.devops.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.networknt.schema.InputFormat
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
@@ -16,9 +10,13 @@ import com.openbank.devops.domain.model.DeliveryEvidenceState
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class CiGateProfileContractTest {
-    private val mapper = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+    private val mapper = jacksonObjectMapper()
 
     @Test
     fun `unavailable evidence round trips without inventing zero cost or provenance`() {
@@ -39,15 +37,15 @@ class CiGateProfileContractTest {
     fun `trigger contract exposes optional typed profile without changing its route`() {
         val stream = checkNotNull(javaClass.getResourceAsStream("/openapi.yaml"))
         val document = stream.use { Yaml().load<Map<String, Any>>(it) }
-        val tree = mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(document)
+        val tree = mapper.valueToTree<tools.jackson.databind.JsonNode>(document)
         assertThat(tree.at("/info/version").asText()).isEqualTo("1.3.0")
         val report = tree.at("/components/schemas/DevOpsRunReport/properties/ciGateProfile")
         assertThat(report.at("/\$ref").asText())
             .isEqualTo("#/components/schemas/CiGateProfileEvidence")
         val evidence = tree.at("/components/schemas/CiGateProfileEvidence")
-        assertThat(evidence["required"].map { it.asText() })
+        assertThat(evidence["required"].values().map { it.asText() })
             .contains("repository", "observedAt", "state", "gates")
-        assertThat(evidence.at("/properties/state/enum").map { it.asText() })
+        assertThat(evidence.at("/properties/state/enum").values().map { it.asText() })
             .containsExactly("COMPLETE", "PARTIAL", "UNAVAILABLE")
         assertThat(tree.at("/paths/~1api~1v1~1devops~1analysis~1trigger/post/responses/200").isMissingNode)
             .isFalse()
@@ -63,8 +61,8 @@ class CiGateProfileContractTest {
             "/paths/~1api~1v1~1devops~1analysis~1trigger/post/responses/200/content/application~1json/schema",
         )
         val root = mapper.createObjectNode()
-        root.set<JsonNode>("components", nullableTypes(spec["components"]))
-        root.set<JsonNode>("allOf", mapper.createArrayNode().add(response))
+        root.set("components", nullableTypes(spec["components"]))
+        root.set("allOf", mapper.createArrayNode().add(response))
         val schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
             .getSchema(mapper.writeValueAsString(root), InputFormat.JSON)
         for (body in listOf(
@@ -82,11 +80,11 @@ class CiGateProfileContractTest {
     private fun nullableTypes(node: JsonNode): JsonNode {
         when (node) {
             is ObjectNode -> {
-                node.fieldNames().asSequence().toList().forEach { key ->
-                    node.set<JsonNode>(key, nullableTypes(node[key]))
+                node.properties().map { it.key }.asSequence().toList().forEach { key ->
+                    node.set(key, nullableTypes(node[key]))
                 }
                 if (node.path("nullable").asBoolean() && node.path("type").isTextual) {
-                    node.set<JsonNode>("type", mapper.createArrayNode().add(node["type"].asText()).add("null"))
+                    node.set("type", mapper.createArrayNode().add(node["type"].asText()).add("null"))
                 }
             }
             is ArrayNode -> for (i in 0 until node.size()) node.set(i, nullableTypes(node[i]))

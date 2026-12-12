@@ -5,7 +5,6 @@
 
 package com.openbank.fetchbroker
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.AuthzDecision
 import com.openbank.libs.authz.AuthzQuery
 import com.openbank.libs.authz.PolicyDecisionPoint
@@ -20,6 +19,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 /** Stands in for the OPA sidecar: allows everyone except `agent:opa-denied`. */
 @ApplicationScoped

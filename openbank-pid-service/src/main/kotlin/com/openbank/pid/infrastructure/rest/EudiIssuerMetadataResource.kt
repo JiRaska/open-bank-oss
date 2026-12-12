@@ -4,7 +4,6 @@
 
 package com.openbank.pid.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.pid.infrastructure.openid4vci.CredentialIssuerService
 import jakarta.annotation.security.PermitAll
 import jakarta.ws.rs.GET
@@ -14,6 +13,7 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import tools.jackson.databind.ObjectMapper
 
 /**
  * OpenID4VCI issuer metadata (eIDAS 2.0, ADR-0094). Served at the spec-mandated well-known root path
@@ -33,19 +33,19 @@ class EudiIssuerMetadataResource(private val issuer: CredentialIssuerService, pr
             put("credential_issuer", issuer.issuerId)
             put("credential_endpoint", issuer.issuerId + "/api/v1/parties/eudi/credential")
             put("token_endpoint", issuer.issuerId + "/api/v1/parties/eudi/token")
-            set<com.fasterxml.jackson.databind.JsonNode>("jwks", objectMapper.readTree(issuer.publicJwksJson()))
-            set<com.fasterxml.jackson.databind.JsonNode>(
+            set("jwks", objectMapper.readTree(issuer.publicJwksJson()))
+            set(
                 "credential_configurations_supported",
                 objectMapper.createObjectNode().set(
                     PID_CONFIG_ID,
                     objectMapper.createObjectNode().apply {
                         put("format", "vc+sd-jwt")
                         put("vct", PID_CONFIG_ID)
-                        set<com.fasterxml.jackson.databind.JsonNode>(
+                        set(
                             "cryptographic_binding_methods_supported",
                             objectMapper.createArrayNode().add("jwk"),
                         )
-                        set<com.fasterxml.jackson.databind.JsonNode>(
+                        set(
                             "proof_types_supported",
                             objectMapper.createObjectNode().set(
                                 "jwt",

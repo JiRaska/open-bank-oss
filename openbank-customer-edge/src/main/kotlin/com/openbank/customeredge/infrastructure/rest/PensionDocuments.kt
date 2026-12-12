@@ -4,9 +4,9 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
 import jakarta.ws.rs.core.Response
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -170,7 +170,7 @@ internal object PensionFailure {
                     item.text("code")?.takeIf(TOKEN::matches)?.let { c ->
                         mapOf(
                             "code" to c,
-                            "questions" to item.path("questions").mapNotNull { q ->
+                            "questions" to item.path("questions").values().mapNotNull { q ->
                                 q.takeIf { it.isTextual }?.textValue()?.takeIf(QUESTION::matches)
                             },
                         )

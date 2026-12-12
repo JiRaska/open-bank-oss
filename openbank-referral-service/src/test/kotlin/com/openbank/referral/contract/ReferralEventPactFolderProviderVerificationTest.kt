@@ -12,13 +12,12 @@ import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.referral.domain.ReferralEvent
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestTemplate
 import org.junit.jupiter.api.extension.ExtendWith
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import java.time.Instant
 import java.util.UUID
 
@@ -57,9 +56,7 @@ class ReferralEventPactFolderProviderVerificationTest {
     // Quarkus' runtime ObjectMapper renders dates as ISO-8601 strings (it disables
     // WRITE_DATES_AS_TIMESTAMPS fleet-wide); a stock jacksonObjectMapper() would emit Instant as a
     // numeric epoch and the contract would verify a wire shape the real producer never sends.
-    private val objectMapper = jacksonObjectMapper()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    private val objectMapper = jacksonMapperBuilder().disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build()
 
     @BeforeEach
     fun setTarget(context: PactVerificationContext?) {

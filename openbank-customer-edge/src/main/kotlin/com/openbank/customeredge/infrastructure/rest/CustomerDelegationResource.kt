@@ -4,8 +4,6 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.authz.Authorize
 import io.smallrye.common.annotation.Blocking
 import jakarta.annotation.security.RolesAllowed
@@ -25,6 +23,8 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.UUID
@@ -259,10 +259,10 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
         }
         val command = json.createObjectNode().apply {
             requested.get(FIELD_PORTFOLIO_NAME)?.let {
-                set<com.fasterxml.jackson.databind.JsonNode>(FIELD_PORTFOLIO_NAME, it)
+                set(FIELD_PORTFOLIO_NAME, it)
             }
             requested.get(FIELD_PORTFOLIO_ACCOUNTS)?.let {
-                set<com.fasterxml.jackson.databind.JsonNode>(FIELD_PORTFOLIO_ACCOUNTS, it)
+                set(FIELD_PORTFOLIO_ACCOUNTS, it)
             }
         }
         command.put(FIELD_PORTFOLIO_OWNER, partyId)

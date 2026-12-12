@@ -3,8 +3,6 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.sanctions.it
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.sanctions.domain.model.SanctionsCheckStatus
 import com.openbank.sanctions.domain.model.SanctionsListType
@@ -29,6 +27,8 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.flywaydb.core.api.configuration.FluentConfiguration
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.sql.Connection
 import java.sql.SQLException
 import java.util.UUID
@@ -64,7 +64,7 @@ class SanctionsJsonbPayloadIT {
 
     // Same mix-ins as the production mappers: a match without a kind is stored without the key,
     // i.e. in exactly the shape it had before the screening-profile fields existed.
-    private val mapper = jacksonObjectMapper().findAndRegisterModules().omitAbsentScreeningProfileFields()
+    private val mapper = jacksonObjectMapper().omitAbsentScreeningProfileFields()
     private val id = UUID.fromString("a1313131-1313-4131-8131-131313131313")
     private val columns = listOf("aliases", "identifiers", "matches", "checked_lists")
     private val payloads = listOf(

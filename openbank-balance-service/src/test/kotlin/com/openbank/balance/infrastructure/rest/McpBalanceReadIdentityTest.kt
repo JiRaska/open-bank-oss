@@ -4,8 +4,6 @@
 
 package com.openbank.balance.infrastructure.rest
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.balance.application.port.`in`.BalanceUseCase
 import com.openbank.balance.infrastructure.client.AccountServiceClient
 import com.openbank.balance.infrastructure.client.McpBalanceGrantClient
@@ -23,6 +21,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.Base64

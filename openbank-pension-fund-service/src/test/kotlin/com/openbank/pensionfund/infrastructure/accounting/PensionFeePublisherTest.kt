@@ -3,8 +3,6 @@
 
 package com.openbank.pensionfund.infrastructure.accounting
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxStatus
 import com.openbank.pensionfund.domain.model.ManagementFeeAccrual
@@ -18,6 +16,9 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.net.URI
 import java.time.Instant
@@ -33,8 +34,8 @@ class PensionFeePublisherTest {
     private val companyClient = mockk<PensionBookClient>()
 
     // Match Quarkus's default additive DTO compatibility, including the computed source key.
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
-        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    private val mapper = (jacksonObjectMapper() as JsonMapper).rebuild()
+        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
     private val publisher = PensionFeePublisher(config, receipts, mapper, clients)
     private val fundId = UUID.fromString("00000000-0000-0000-0000-000000000101")
     private val companyId = UUID.fromString("00000000-0000-0000-0000-000000000201")

@@ -5,7 +5,6 @@
 package com.openbank.billing.infrastructure.outbox
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
 import com.openbank.billing.infrastructure.persistence.entity.BillingOutboxEntity
 import com.openbank.libs.persistence.outbox.OutboxEntry
@@ -21,6 +20,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -45,7 +45,7 @@ class BillingOutboxRepositoryImpl(private val assessments: BillingAssessmentRepo
     // only after the durable issuance migration in #12311 is merged and deployed (#12187).
     override val sentRetentionExempt: Boolean = true
 
-    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val mapper = jacksonObjectMapper()
 
     override suspend fun listProcessable(limit: Int): List<OutboxEntry> = Panache.withSession {
         find(

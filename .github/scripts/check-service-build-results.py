@@ -120,7 +120,8 @@ def main():
     args = parser.parse_args()
     try:
         if args.select_renderer:
-            selected = renderer_selected(os.environ['FILES'].splitlines(), os.environ['GITHUB_EVENT_NAME'])
+            paths = os.environ['FILES'].splitlines() if 'FILES' in os.environ else sys.stdin.read().splitlines()
+            selected = renderer_selected(paths, os.environ['GITHUB_EVENT_NAME'])
             print('renderer-changed=' + str(selected).lower())
             return 0
         services = json.loads(os.environ['SERVICES_JSON'], object_pairs_hook=unique_object)

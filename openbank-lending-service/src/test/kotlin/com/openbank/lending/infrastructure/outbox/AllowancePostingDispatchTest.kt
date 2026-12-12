@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.lending.infrastructure.outbox
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.PostingKind
@@ -16,6 +15,7 @@ import io.smallrye.reactive.messaging.MutinyEmitter
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -26,7 +26,7 @@ class AllowancePostingDispatchTest {
     private val publisher = KafkaLendingOutboxEventPublisher(
         emitter,
         ledger,
-        jacksonObjectMapper().findAndRegisterModules(),
+        jacksonObjectMapper(),
     )
     private val loanId = UUID.fromString("77777777-7777-7777-7777-777777777777")
     private val partyId = UUID.fromString("88888888-8888-8888-8888-888888888888")
@@ -101,7 +101,7 @@ class AllowancePostingDispatchTest {
             order += "event"
             Uni.createFrom().voidItem()
         }
-        val tree = jacksonObjectMapper().readTree(command().payload) as com.fasterxml.jackson.databind.node.ObjectNode
+        val tree = jacksonObjectMapper().readTree(command().payload) as tools.jackson.databind.node.ObjectNode
         tree.put("eventPayload", "{\"eventType\":\"loan.provisioned\"}")
         publisher.publish(command().copy(payload = tree.toString()))
         assertThat(order).containsExactly("ledger", "event")

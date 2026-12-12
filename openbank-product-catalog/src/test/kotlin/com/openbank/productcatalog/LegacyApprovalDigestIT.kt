@@ -4,8 +4,6 @@
 
 package com.openbank.productcatalog
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import com.openbank.productcatalog.infrastructure.security.CatalogScopeIdentityAugmentor
@@ -30,6 +28,8 @@ import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.Timestamp
@@ -335,7 +335,7 @@ class LegacyApprovalDigestIT {
                         put("schemaVersion", result.getInt("schema_version"))
                         put("effectiveFrom", result.getTimestamp("effective_from")?.toInstant()?.toString())
                         put("effectiveTo", result.getTimestamp("effective_to")?.toInstant()?.toString())
-                        set<JsonNode>("content", mapper.readTree(result.getString("content")))
+                        set("content", mapper.readTree(result.getString("content")))
                     },
                 )
             }

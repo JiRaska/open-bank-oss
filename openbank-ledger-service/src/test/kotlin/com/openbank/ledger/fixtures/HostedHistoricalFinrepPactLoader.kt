@@ -6,7 +6,7 @@ package com.openbank.ledger.fixtures
 import au.com.dius.pact.core.model.Pact
 import au.com.dius.pact.core.model.PactSource
 import au.com.dius.pact.provider.junitsupport.loader.PactLoader
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path

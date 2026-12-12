@@ -4,8 +4,6 @@
 
 package com.openbank.pension.integration
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.pension.it.PostgresTestResource
 import com.openbank.pension.testsupport.ProviderFixtures
 import io.quarkus.test.common.QuarkusTestResource
@@ -20,6 +18,8 @@ import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Path
 import java.util.Base64
 import java.util.UUID
@@ -83,7 +83,7 @@ class DipPublishedCatalogJourneyIT {
                 201,
             )
                 .path<String>("id")
-            val attributes = dip["attributes"].deepCopy<ObjectNode>().apply {
+            val attributes = (dip["attributes"].deepCopy() as ObjectNode).apply {
                 put("fundStrategy", strategy)
                 put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
                 putArray("instrumentClasses").add("BOND_FUNDS").add("EQUITY_FUNDS")
@@ -146,7 +146,7 @@ class DipPublishedCatalogJourneyIT {
         val before = assessDipNovice()
         assertThat(before.warnings).contains("PRODUCT_NOT_APPROPRIATE")
         val changedOffering = revisions[strategies.indexOf(before.recommended)].first
-        val bondOnly = dip["attributes"].deepCopy<ObjectNode>().apply {
+        val bondOnly = (dip["attributes"].deepCopy() as ObjectNode).apply {
             put("fundStrategy", before.recommended)
             put("reviewStatus", "LEGAL_AND_COMMERCIAL_REVIEWED")
             putArray("instrumentClasses").add("BOND_FUNDS")

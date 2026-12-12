@@ -4,8 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.application
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.application.port.out.AccountReadPort
 import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.application.port.out.MarketsReadPort
@@ -16,6 +14,8 @@ import com.openbank.mcp.infrastructure.read.StubMarketingReachPort
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * U7 step 2: the read-only `markets.*` tools. One test per tool proves the call reaches the port with
@@ -99,7 +99,7 @@ class McpMarketsToolTest {
         val result = registry.call("markets.simulate_admission", args, ctx)
         assertThat(result.isError).isFalse()
         val sent = calls.single().second as JsonNode
-        assertThat(sent.fieldNames().asSequence().toSet()).isEqualTo(
+        assertThat(sent.properties().map { it.key }.asSequence().toSet()).isEqualTo(
             setOf("bankId", "establishmentId", "hostCountry", "mode", "revisionId", "channel", "customerSegment"),
         )
         assertThat(result.content.single().text).contains("\"wouldAdmit\":true", "\"matchingGrantIds\":[\"$GRANT\"]")

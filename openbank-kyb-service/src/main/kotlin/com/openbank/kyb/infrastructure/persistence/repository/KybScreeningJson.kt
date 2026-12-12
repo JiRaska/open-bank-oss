@@ -4,13 +4,13 @@
 
 package com.openbank.kyb.infrastructure.persistence.repository
 
-import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.kyb.domain.model.CaseScreening
 import com.openbank.kyb.domain.model.FindingDisposition
 import com.openbank.kyb.domain.model.ScreeningSubject
 import com.openbank.kyb.domain.model.ScreeningSubjectKind
 import com.openbank.kyb.domain.model.ScreeningVerdict
 import com.openbank.kyb.domain.model.UboSource
+import tools.jackson.module.kotlin.readValue
 import java.time.Instant
 
 /** The persisted JSON shape of `kyb_cases.screening_json`. Separate from [KybJson] only for its size. */

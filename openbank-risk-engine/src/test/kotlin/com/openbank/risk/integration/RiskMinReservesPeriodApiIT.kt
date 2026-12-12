@@ -4,9 +4,6 @@
 
 package com.openbank.risk.integration
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.risk.domain.Fixtures
 import com.openbank.risk.domain.Fixtures.sl
@@ -24,6 +21,8 @@ import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import java.math.BigDecimal
 
 /**
@@ -46,7 +45,9 @@ class RiskMinReservesPeriodApiIT {
     @Inject
     lateinit var ledger: FakeLedgerPort
 
-    private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val json = tools.jackson.databind.json.JsonMapper.builder().enable(
+        DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS,
+    ).build()
 
     @BeforeEach
     fun facts() = TestDb.seedReserveFacts()
@@ -92,7 +93,7 @@ class RiskMinReservesPeriodApiIT {
         assertThat(full["daysWithData"].asInt()).isEqualTo(3)
         assertThat(full["coverage"].decimalValue()).isEqualByComparingTo("1")
         assertThat(full["averageHoldings"].decimalValue()).isEqualByComparingTo("100.00")
-        assertThat(full["days"].map { it["holdings"].decimalValue() })
+        assertThat(full["days"].values().map { it["holdings"].decimalValue() })
             .usingElementComparator(Comparator.naturalOrder()).containsExactly(
                 BigDecimal("100"),
                 BigDecimal("50"),
@@ -109,7 +110,7 @@ class RiskMinReservesPeriodApiIT {
         // a day with no snapshot: coverage drops, the average stays over the 3 days, no proposal
         val gappy = period("2026-12-04")
         assertThat(gappy["coverage"].decimalValue()).isEqualByComparingTo("0.75")
-        assertThat(gappy["missingDays"].map { it.asText() }).containsExactly("2026-12-04")
+        assertThat(gappy["missingDays"].values().map { it.asText() }).containsExactly("2026-12-04")
         assertThat(gappy["averageHoldings"].decimalValue()).isEqualByComparingTo("100.00")
         assertThat(gappy["proposal"].isNull).isTrue()
         assertThat(gappy["proposalNotStated"].asText()).contains("partial sum")
