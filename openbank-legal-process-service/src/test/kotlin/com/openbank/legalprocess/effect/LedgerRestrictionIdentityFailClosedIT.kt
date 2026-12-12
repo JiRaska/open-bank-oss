@@ -15,12 +15,12 @@ import com.openbank.legalprocess.reply.ReplySettings
 import com.openbank.legalprocess.reply.sha256Hex
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.restriction.RestrictionDisposition
-import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -55,16 +55,13 @@ class LedgerRestrictionIdentityFailClosedIT {
     lateinit var relay: RestrictionOutboxRelay
 
     @Inject
-    lateinit var registry: MeterRegistry
+    lateinit var identity: LedgerRestrictionIdentity
 
     @Test
     fun `without its own credential the ledger lane fails closed and stays effect pending`() {
-        assertTrue(
-            0.0 in
-                registry.find("openbank.legal.process.ledger.restriction.identity.configured").gauges().map {
-                    it.value()
-                },
-        )
+        // Gauge VALUES are proven in LedgerRestrictionIdentityTest: Micrometer keeps the first gauge
+        // per id for the JVM, so here it may belong to an earlier Quarkus app in this test run.
+        assertFalse(identity.configured)
         settings.evidence.put("evidence/closed.zfo", BYTES, LocalDate.now().plusYears(1))
         val case = cases.create(
             MAKER,
@@ -107,14 +104,7 @@ class LedgerRestrictionIdentityFailClosedIT {
         assertTrue(view.effectPending)
         val ledger = view.deliveries.single { it.target == OutboxTarget.LEDGER }
         assertEquals(0, ledger.attempts, "not even attempted")
-        assertTrue(
-            1.0 in
-                registry.find(
-                    "openbank.legal.process.restriction.outbox.pending",
-                ).tag("target", "ledger").gauges().map {
-                    it.value()
-                },
-        )
+        assertEquals(1L, effects.backlog()[OutboxTarget.LEDGER]?.first, "exactly one ledger row is waiting")
     }
 
     private companion object {
