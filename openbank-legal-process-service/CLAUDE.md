@@ -47,7 +47,8 @@ Reply config: `legal.reply.send.enabled` (default false), `legal.reply.default-d
 
 `CourtNotificationConsumer` reads `openbank.accounts.account.created` (channel
 `court-notification-events-in`, DLQ `openbank.dlq.legal-process.court-notification-events-in`) and
-records one obligation per court for `ProtectedAccountEstablished` / `...DuplicateDetected`.
+records one obligation per court for the account-service protected-account established and
+duplicate-detected events.
 
 - **Courts = verified, attested court notices for the debtor** younger than
   `notice-max-age-days`, one obligation per distinct verified sender box (newest notice pins it).
