@@ -44,12 +44,8 @@ import sys
 
 import gatelib
 
-# control-liveness-sentinel's client is fixed by #18608. When that PR lands this key no longer
-# occurs and the check reports it STALE: delete the entry in the same change (or the next one).
-BASELINE: set[str] = {
-    "openbank-control-liveness-sentinel|PrometheusRestClient|queryInstant",
-    "openbank-control-liveness-sentinel|PrometheusRestClient|queryRange",
-}
+# Empty: control-liveness-sentinel's client was the last offender, fixed by #18608.
+BASELINE: set[str] = set()
 
 VERB_RE = re.compile(r"@(?:jakarta\.ws\.rs\.)?(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b")
 REGISTER_RE = re.compile(r"@(?:org\.eclipse\.microprofile\.rest\.client\.inject\.)?RegisterRestClient\b")
