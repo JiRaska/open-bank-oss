@@ -176,6 +176,119 @@ class LegacyApprovalDigestIT {
         }
     }
 
+    @Test
+    @Order(7)
+    @TestSecurity(user = "widget-maker", roles = ["ROLE_OPERATOR"])
+    fun `split recovery - an unchanged rewrite keeps the split`() {
+        put(split, WIDGET_NAME, "\"1\"")
+    }
+
+    @Test
+    @Order(8)
+    @TestSecurity(
+        user = "safety-officer",
+        roles = ["ROLE_OPERATOR", "ROLE_WIDGET_SAFETY"],
+        augmentors = [CatalogScopeIdentityAugmentor::class],
+    )
+    @OidcSecurity(
+        claims = [
+            Claim(key = "scope", value = "widget:safety-approve catalog:read"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "iss", value = ISSUER),
+            Claim(key = "sub", value = "safety-officer"),
+        ],
+    )
+    fun `split recovery - still refused after the unchanged rewrite`() {
+        approve(split, 409, "\"2\"", "split across digest bindings")
+        approve(split, 409, "\"2\"", "SAFETY_OFFICER")
+    }
+
+    @Test
+    @Order(9)
+    @TestSecurity(user = "widget-maker", roles = ["ROLE_OPERATOR"])
+    fun `split recovery - new content clears the split, then a revert to approved content restores it`() {
+        put(split, "Widget, interim", "\"2\"")
+    }
+
+    @Test
+    @Order(10)
+    @TestSecurity(
+        user = "safety-officer",
+        roles = ["ROLE_OPERATOR", "ROLE_WIDGET_SAFETY"],
+        augmentors = [CatalogScopeIdentityAugmentor::class],
+    )
+    @OidcSecurity(
+        claims = [
+            Claim(key = "scope", value = "widget:safety-approve catalog:read"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "iss", value = ISSUER),
+            Claim(key = "sub", value = "safety-officer"),
+        ],
+    )
+    fun `split recovery - new content leaves no approval standing`() {
+        assertThat(approvals(split)).isEmpty()
+    }
+
+    @Test
+    @Order(11)
+    @TestSecurity(user = "widget-maker", roles = ["ROLE_OPERATOR"])
+    fun `split recovery - the maker reverts to the content both approvals bound`() {
+        put(split, WIDGET_NAME, "\"3\"")
+    }
+
+    @Test
+    @Order(12)
+    @TestSecurity(
+        user = "safety-officer",
+        roles = ["ROLE_OPERATOR", "ROLE_WIDGET_SAFETY"],
+        augmentors = [CatalogScopeIdentityAugmentor::class],
+    )
+    @OidcSecurity(
+        claims = [
+            Claim(key = "scope", value = "widget:safety-approve catalog:read"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "iss", value = ISSUER),
+            Claim(key = "sub", value = "safety-officer"),
+        ],
+    )
+    fun `split recovery - the revert brings the split back`() {
+        approve(split, 409, "\"4\"", "split across digest bindings")
+    }
+
+    @Test
+    @Order(13)
+    @TestSecurity(user = "widget-maker", roles = ["ROLE_OPERATOR"])
+    fun `split recovery - the maker moves to content never approved on this draft`() {
+        put(split, "Widget, final", "\"4\"")
+    }
+
+    @Test
+    @Order(14)
+    @TestSecurity(
+        user = "safety-officer",
+        roles = ["ROLE_OPERATOR", "ROLE_WIDGET_SAFETY"],
+        augmentors = [CatalogScopeIdentityAugmentor::class],
+    )
+    @OidcSecurity(
+        claims = [
+            Claim(key = "scope", value = "widget:safety-approve catalog:read"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "iss", value = ISSUER),
+            Claim(key = "sub", value = "safety-officer"),
+        ],
+    )
+    fun `split recovery - the draft is approvable again`() {
+        assertThat(approvals(split)).isEmpty()
+        approve(split, 201, "\"5\"")
+    }
+
+    @Test
+    @Order(15)
+    @TestSecurity(user = "widget-checker", roles = ["ROLE_OPERATOR"])
+    fun `split recovery - and publishes`() {
+        assertThat(frozen(publish(split, 200, "\"5\""))).isNotBlank()
+    }
+
     /** Publication assigned an effective interval the draft did not have; the frozen digest predates it. */
     private fun frozen(published: JsonNode): String {
         assertThat(published.get("state").asText()).isEqualTo("PUBLISHED")

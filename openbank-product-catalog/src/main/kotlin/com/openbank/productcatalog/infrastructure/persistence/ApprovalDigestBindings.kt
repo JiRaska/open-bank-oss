@@ -20,16 +20,6 @@ import java.util.UUID
 data class ApprovalBinding(val digest: String, val legacyLock: Long?, val others: List<String> = emptyList()) {
     val split: Boolean get() = others.isNotEmpty()
     val allDigests: List<String> get() = listOf(digest) + others
-
-    /** Approving and publishing a split draft is refused: no single binding covers all its approvals. */
-    fun requireNotSplit() {
-        if (split) {
-            throw CatalogConflictException(
-                "approvals on this draft are split across digest bindings (#18049); " +
-                    "change the draft content to invalidate them, then re-approve",
-            )
-        }
-    }
 }
 
 /** Which digest a draft's role approvals bind, current or legacy (#18049). */
@@ -123,5 +113,31 @@ class ApprovalDigestBindings(private val catalogJson: CatalogJson) {
             "FROM RevisionRoleApprovalEntity WHERE revisionId = :id AND digest IN :digests ORDER BY approvedAt, role",
             RevisionRoleApprovalEntity::class.java,
         ).setParameter("id", revisionId).setParameter("digests", digests).resultList
+    }
+
+    /**
+     * [forDraft], refusing a split draft (409). An unchanged rewrite keeps the split (every binding still verifies),
+     * and so does restoring content any of them approved, so the only way out is content never approved on this
+     * draft. The detail names the roles holding approvals under each digest.
+     */
+    fun forUnsplitDraft(session: Mutiny.Session, revision: ProductRevision): Uni<ApprovalBinding> =
+        forDraft(session, revision).flatMap { binding ->
+            if (!binding.split) {
+                Uni.createFrom().item(binding)
+            } else {
+                approvals(session, revision.id, binding.allDigests).map { rows ->
+                    val detail = rows.groupBy { it.digest }.entries.joinToString("; ") { (digest, held) ->
+                        "${digest.take(DIGEST_PREFIX)}: ${held.map { it.role }.sorted().joinToString(", ")}"
+                    }
+                    throw CatalogConflictException(
+                        "approvals on this draft are split across digest bindings (#18049) [$detail]; " +
+                            "change the draft content to a value never approved on this draft, then re-approve",
+                    )
+                }
+            }
+        }
+
+    private companion object {
+        const val DIGEST_PREFIX = 12
     }
 }

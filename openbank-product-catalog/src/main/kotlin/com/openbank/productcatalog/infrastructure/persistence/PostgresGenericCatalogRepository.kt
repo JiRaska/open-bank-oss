@@ -312,13 +312,12 @@ class PostgresGenericCatalogRepository(
                     }
                 }
                 .flatMap { draft ->
-                    approvalBindings.forDraft(session, draft.toDomain()).flatMap { binding ->
+                    approvalBindings.forUnsplitDraft(session, draft.toDomain()).flatMap { binding ->
                         approvalBindings.approvals(session, revisionId, listOf(binding.digest)).map { binding to it }
                     }
                 }
                 .flatMap { (binding, existing) ->
                     run {
-                        binding.requireNotSplit()
                         if (existing.any { it.role == role }) {
                             throw CatalogConflictException("this role already approved the current revision")
                         }
@@ -366,11 +365,11 @@ class PostgresGenericCatalogRepository(
         draft: CatalogRevisionEntity,
         policy: RevisionApprovalPolicy?,
     ): Uni<String?> {
-        if (policy == null) return Uni.createFrom().nullItem()
         val revision = draft.toDomain()
+        // A split draft never publishes, whether or not its schema declares an approval policy.
+        if (policy == null) return approvalBindings.forUnsplitDraft(session, revision).replaceWith(null as String?)
         policy.requireApprovable(revision)
-        return approvalBindings.forDraft(session, revision).flatMap { binding ->
-            binding.requireNotSplit()
+        return approvalBindings.forUnsplitDraft(session, revision).flatMap { binding ->
             approvalBindings.approvals(session, draft.id, listOf(binding.digest)).map { rows ->
                 val byRole = policy.roles.map { spec -> rows.singleOrNull { it.role == spec.code } }
                 val complete = byRole.all { it != null }
