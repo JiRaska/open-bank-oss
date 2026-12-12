@@ -264,11 +264,22 @@ jobs:
           ADMISSION_SOURCE_SHA: ${{ needs.deploy-source.outputs.source_sha }}
         run: bash .github/scripts/check-admin-ui-deploy-admission.sh "$ADMISSION_SOURCE_SHA" "$EVENT_NAME"
 
+      - name: Validate APP_REPO before checkout
+        if: ${{ steps.build_admission.outputs.proceed == 'true' && env.APP_RO_TOKEN != '' }}
+        env:
+          APP_REPO: ${{ vars.APP_REPO }}
+        run: |
+          re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+          if [[ ! "${APP_REPO}" =~ $re ]]; then
+            echo "::error::repository variable APP_REPO is empty or not <owner>/<name>; refusing to check out"
+            exit 1
+          fi
+
       - name: Checkout mobile RUM capability metadata
         if: ${{ steps.build_admission.outputs.proceed == 'true' && env.APP_RO_TOKEN != '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: JiRaska/openbank-app
+          repository: ${{ vars.APP_REPO }}
           token: ${{ secrets.OPENBANK_APP_RO_TOKEN }}
           path: .app-src
           persist-credentials: false
@@ -599,7 +610,7 @@ jobs:
         if: ${{ steps.build_admission.outputs.proceed == 'true' && env.APP_RO_TOKEN != '' }}
         env:
           GH_TOKEN: ${{ secrets.OPENBANK_APP_RO_TOKEN }}
-          APP_REPO: JiRaska/openbank-app
+          APP_REPO: ${{ vars.APP_REPO }}
         run: |
           set -u
           eval "$(python3 .github/scripts/admin_ui_trace_ipc.py begin --stage customer_ti)" || true

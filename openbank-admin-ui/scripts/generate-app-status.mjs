@@ -33,7 +33,7 @@
 // call `partial` even when a single signal reads `live`. See ADR-0074 follow-up
 // (2026-07-05) for which capabilities are derivable vs stay curatorial.
 //
-// Cross-repo by design: the customer app is a SEPARATE repo (JiRaska/openbank-app).
+// Cross-repo by design: the customer app is a SEPARATE, private repo.
 // This is a new integration, not the in-repo monorepo walk that generate-catalog
 // does — the app source path is an explicit --app-repo arg, never a baked sibling
 // path. In CI both repos provide it via an actions/checkout of the app source
@@ -311,12 +311,14 @@ function main() {
     schema: 'openbank.appstatus/v1',
     // generatedAt is intentionally omitted to keep the artefact diff-stable in CI
     // (the content check in ADR-0074 diffs the derived block, not a timestamp).
-    app: declared?.app ?? { name: 'openbank-app' },
+    // The app's own `repo` field names a PRIVATE repository; this artefact is
+    // committed to a PUBLIC one, so it is dropped and appRepo is a neutral id.
+    app: (({ repo: _privateRepo, ...meta }) => meta)(declared?.app ?? { name: 'openbank-app' }),
     asOf: declared?.asOf ?? null,
     // Stable repo identifier (not a local filesystem path) — keeps the artefact
     // byte-identical regardless of WHERE the app source is checked out in CI, so the
     // content check diffs source-derived facts, not the runner's directory layout.
-    appRepo: declared?.app?.repo ?? 'JiRaska/openbank-app',
+    appRepo: 'customer-app',
     derived,
     capabilities,
     summary: {
@@ -365,6 +367,18 @@ function main() {
     }
   }
 
+  // Fail CLOSED: an artefact this check cannot read is one it cannot vouch for, and a leak guard
+  // that skips on unreadable input is green about exactly the case it cannot see.
+  function committedTopLevel(file) {
+    try {
+      const d = JSON.parse(readFileSync(file, 'utf8'))
+      return { app: d.app, appRepo: d.appRepo }
+    } catch (e) {
+      console.log(`::error title=app-status top-level check::cannot read ${path.relative(process.cwd(), file)} as JSON (${e.code ?? e.name}); refusing to pass an artefact it cannot inspect`)
+      process.exit(1)
+    }
+  }
+
   // Field-by-field diff of two `derived` objects — the README-vs-code drift this
   // check exists to catch surfaces here (e.g. useFakeData: false → true).
   function diffDerived(committed, fresh) {
@@ -382,6 +396,30 @@ function main() {
   if (CHECK) {
     console.log(`app-status check (advisory${ENFORCE ? '→ENFORCE' : ''}) against ${path.relative(process.cwd(), AGAINST)}`)
     summarize()
+
+    // Top-level identity (#18687). This artefact is committed to a PUBLIC repository and the app's
+    // own repo is PRIVATE, so `app.repo` must never be present and `appRepo` must be the neutral
+    // id the generator emits. Decidable without the app source, so it runs before the skip below,
+    // and it fails regardless of --enforce: it is a leak guard, not freshness.
+    const committedTop = committedTopLevel(AGAINST)
+    {
+      const topDrift = []
+      if (committedTop.app && Object.prototype.hasOwnProperty.call(committedTop.app, 'repo')) {
+        topDrift.push('    app.repo: present in the committed artefact; the generator never emits it (value not echoed)')
+      }
+      if (committedTop.appRepo !== out.appRepo) {
+        topDrift.push(`    appRepo: committed value differs from the generator's ${JSON.stringify(out.appRepo)} (value not echoed)`)
+      }
+      if (derived.sourceAvailable && JSON.stringify(committedTop.app ?? null) !== JSON.stringify(out.app)) {
+        topDrift.push('    app: committed metadata differs from what the generator derives from app-status.yaml')
+      }
+      if (topDrift.length) {
+        console.log(`::error title=app-status top-level drift::the committed app-status.json top-level app/appRepo is not what the generator emits (${topDrift.length} field(s)). Regenerate; never hand-edit.`)
+        for (const l of topDrift) console.log(l)
+        process.exit(1)
+      }
+      console.log('  ✓ top-level app/appRepo match the generator')
+    }
 
     if (!derived.sourceAvailable) {
       // No app checkout ⇒ nothing to compare. Degrade to a skip, never a failure:

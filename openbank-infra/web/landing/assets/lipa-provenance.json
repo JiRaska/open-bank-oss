@@ -1,6 +1,6 @@
 {
   "identity": "Approved Lípa vector identity, 2026-10-13; client release build 180",
-  "source_repository": "https://github.com/JiRaska/openbank-app",
+  "source_repository": "OpenBank customer-app repository (private)",
   "vector_source": "design-system/brand/lipa",
   "app_preview": {
     "source": "Authentic HomeScreen and CardsScreen rendered by the app with existing synthetic demo fixtures; no customer login or live account data.",

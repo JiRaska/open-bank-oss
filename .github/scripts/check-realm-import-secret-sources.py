@@ -23,6 +23,12 @@
 #   * no two clients name the same OpenBao path (a shared path means one mapping is wrong);
 #   * `unrecorded` is a closed set: it may only shrink. A NEW unrecorded entry is a finding —
 #     a new client always knows where its secret is, because someone just created it.
+#   * no string anywhere in any realm JSON (keys included) is a LITERAL carrying a repository-namespace token
+#     (`repo_<slug>__<hash>`) outside PUBLIC_NAMESPACE_TOKENS. This repository is public; a
+#     namespace names a repository, and a private one belongs behind a `__PLACEHOLDER__` filled
+#     from the import artifact. A developer-memory mapper once shipped a private repository's
+#     namespace as a literal (#18683). Only the token shape is decided, so a non-namespace literal
+#     (e.g. an agent `sub`) is never judged.
 #
 # WHAT IT DOES NOT DO
 #   It cannot see OpenBao, so it cannot prove the artifact was updated; the nightly drift job
@@ -44,6 +50,21 @@ TEMPLATES = {
 SOURCES = "openbank-libs/governance/keycloak-realm-import-secret-sources.yaml"
 PLACEHOLDER = re.compile(r"^__[A-Z0-9_]+__$")
 OPENBAO = re.compile(r"^keycloak/[a-z0-9][a-z0-9-]*$")
+NAMESPACE_TOKEN = re.compile(r"repo_[a-z0-9_-]+?__[0-9a-f]+", re.IGNORECASE)
+
+# Every realm JSON in the tree. The namespace check covers all of them; the secret-source
+# checks above stay on TEMPLATES (the local/CI realms carry literal dev secrets by design).
+NAMESPACE_SCAN = [
+    *TEMPLATES.values(),
+    ".github/workflows/keycloak/openbank-realm.json",
+    "openbank-infra/docker/keycloak/realm/openbank-realm.json",
+]
+
+# Repository namespaces that may appear literally in a claim: each names a PUBLIC repository.
+# Adding one here is a statement that the repository it names is public — check before you add.
+PUBLIC_NAMESPACE_TOKENS = {
+    "repo_open_bank_oss__1532c66e0fd1dea5",  # this repository
+}
 
 # Clients whose secret source was never recorded when this gate was introduced (2026-11-15).
 # This set may only shrink: record the source and delete the name here.
@@ -74,6 +95,33 @@ def confidential_without_placeholder(template: dict) -> list:
         s = c.get("secret")
         if not (isinstance(s, str) and PLACEHOLDER.match(s)):
             out.append(c["clientId"])
+    return out
+
+
+def _walk(node, path="$"):
+    """Yield (json-path, string) for EVERY key and every string value in the document."""
+    if isinstance(node, str):
+        yield path, node
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            yield f"{path}.{k}", k
+            yield from _walk(v, f"{path}.{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from _walk(v, f"{path}[{i}]")
+
+
+def literal_namespace_claims(doc: dict) -> list:
+    """(json-path, token) for every non-allowlisted repository-namespace token in ANY string of the
+    realm — keys included, so a client attribute, a component, a role, a mapper config key name or
+    anything a future export adds is covered. A whole-value `__PLACEHOLDER__` carries no content."""
+    allowed = {t.lower() for t in PUBLIC_NAMESPACE_TOKENS}
+    out = []
+    for where, v in _walk(doc):
+        if PLACEHOLDER.match(v):
+            continue
+        for tok in sorted({t.lower() for t in NAMESPACE_TOKEN.findall(v)} - allowed):
+            out.append((where, tok))
     return out
 
 
@@ -163,6 +211,10 @@ def check(templates: dict, sources: dict, baseline: dict) -> list:
     return findings
 
 
+def _ns_tpl(value: str) -> dict:
+    return {"clients": [{"clientId": "m", "protocolMappers": [{"name": "ns", "config": {"claim.value": value}}]}]}
+
+
 def self_test() -> int:
     tpl = {"openbank": {"clients": [{"clientId": "a", "secret": "__A__"}, {"clientId": "old", "secret": "__OLD__"},
                                     {"clientId": "pub", "secret": "plain"}]}}
@@ -194,6 +246,36 @@ def self_test() -> int:
          len(confidential_without_placeholder({"clients": [{"clientId": "c", "secret": "s3cret"}]})), 1),
         ("public client is ignored",
          len(confidential_without_placeholder({"clients": [{"clientId": "p", "publicClient": True}]})), 0),
+        ("literal private namespace in a claim is flagged",
+         len(literal_namespace_claims(_ns_tpl('["repo_example_private_app__0123456789abcdef"]'))), 1),
+        ("private namespace next to a public one is still flagged",
+         len(literal_namespace_claims(_ns_tpl('["repo_open_bank_oss__1532c66e0fd1dea5","repo_x__abcdef12"]'))), 1),
+        ("allowlisted public namespace passes",
+         len(literal_namespace_claims(_ns_tpl('["repo_open_bank_oss__1532c66e0fd1dea5"]'))), 0),
+        ("placeholder claim value passes", len(literal_namespace_claims(_ns_tpl("__DEV_NS__"))), 0),
+        ("uppercase REPO_ prefix is flagged", len(literal_namespace_claims(_ns_tpl('["REPO_Private_App__ABCDEF12"]'))), 1),
+        ("hyphenated slug is flagged", len(literal_namespace_claims(_ns_tpl('["repo_private-app__0a1b2c3d"]'))), 1),
+        ("one-character hash is flagged", len(literal_namespace_claims(_ns_tpl('["repo_private_app__a"]'))), 1),
+        ("allowlisted namespace in upper case passes",
+         len(literal_namespace_claims(_ns_tpl('["REPO_OPEN_BANK_OSS__1532C66E0FD1DEA5"]'))), 0),
+        ("namespace in a non-claim.value config key is flagged",
+         len(literal_namespace_claims({"clients": [{"clientId": "m", "protocolMappers": [
+             {"name": "ns", "config": {"some.other.key": "repo_private_app__abc123"}}]}]})), 1),
+        ("namespace in a clientScopes mapper is flagged",
+         len(literal_namespace_claims({"clientScopes": [{"name": "s", "protocolMappers": [
+             {"name": "ns", "config": {"claim.value": "repo_private_app__abc123"}}]}]})), 1),
+        ("namespace in a client attribute is flagged",
+         len(literal_namespace_claims({"clients": [{"clientId": "c", "attributes": {"note": "repo_private_app__abc1"}}]})), 1),
+        ("namespace in a realm component is flagged",
+         len(literal_namespace_claims({"components": {"org.keycloak.keys.KeyProvider": [
+             {"name": "k", "config": {"x": ["repo_private_app__abc1"]}}]}})), 1),
+        ("namespace in a role is flagged",
+         len(literal_namespace_claims({"roles": {"realm": [{"name": "repo_private_app__abc1"}]}})), 1),
+        ("namespace as a mapper config KEY name is flagged",
+         len(literal_namespace_claims({"clients": [{"clientId": "m", "protocolMappers": [
+             {"name": "ns", "config": {"repo_private_app__abc1": "true"}}]}]})), 1),
+        ("non-namespace literal is not judged",
+         len(literal_namespace_claims(_ns_tpl("agent:regulatory-obligations-watcher"))), 0),
     ):
         passed = got == want
         print(f"self-test {'ok  ' if passed else 'FAIL'} {name} ({got})")
@@ -216,6 +298,11 @@ def main() -> int:
         ids = [c["clientId"] for c in t.get("clients", [])]
         for cid in sorted({i for i in ids if ids.count(i) > 1}):
             findings.append(f"[{realm}] clientId `{cid}` is declared more than once in the template")
+    for path in NAMESPACE_SCAN:
+        for where, _tok in literal_namespace_claims(json.loads(Path(path).read_text())):
+            findings.append(f"{path}: `{where}` carries a literal repository namespace that is "
+                            "not in PUBLIC_NAMESPACE_TOKENS (value not echoed: it may name a private repository). "
+                            "This tree is public: put a private namespace behind a `__PLACEHOLDER__`")
     n = sum(len(placeholder_clients(t)) for t in templates.values())
     print(f"SUBJECTS={n}")
     for f in findings:

@@ -7748,6 +7748,26 @@ gates:
     run: |
       python3 .github/scripts/check-realm-import-secret-sources.py
 
+  # This repository is public and the customer-app repository is private. Its owner/name had
+  # spread to 33 places across 19 tracked files before #18687 moved the functional uses behind
+  # the `APP_REPO` repository variable. The forbidden literal is read from that variable (ci.yml
+  # sets APP_REPO on the gate shards), so the gate never carries the name it forbids, and it
+  # prints file and count only. Without the variable it skips with a ::warning. Falsified on the
+  # real tree: against origin/main before #18687 it reports 19 files; on the branch, 0.
+  - id: private-repo-literal
+    name: "No tracked file names the private customer-app repository (enforced)"
+    group: security
+    mode: enforced
+    budget_seconds: 15
+    rationale: "A private repository's owner/name reached 19 tracked files of this public repository, and nothing knew to look because no file may contain the name it would look for."
+    review_after: "2027-03-12"
+    min_subjects: 10000   # tracked files scanned; ~17.3k on 2026-12-12 (UNRESOLVED when the variable is absent)
+    selftest: python3 .github/scripts/check-private-repo-literal.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-private-repo-literal.py"]
+    run: |
+      python3 .github/scripts/check-private-repo-literal.py
+
   # A bank-owned canary customer (ADR-0331) is safe in exactly one shape: a confidential
   # customers-realm client with no browser/password/implicit flow, a party_id mapper, and a
   # service-account user holding only ROLE_CUSTOMER plus one SYNTHETIC party_id. And the
