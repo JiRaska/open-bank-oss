@@ -59,6 +59,29 @@ revision and lets a consumer load it only after verification.
   CA, `OpenBaoTransport.pemTrustSslContext(caFile)` builds an `SSLContext` that
   trusts only the CA certificates in that PEM file; hostname verification stays
   on. Each service passes it through its optional `...openbao.ca-file` setting.
+- ML-DSA-87 half (ADR-0403 D5). `MlDsaIrSignature(keyId, signature)` is an
+  additive second signature over the same envelope. The signature is base64 of
+  the raw 4627-byte pure ML-DSA-87 signature with an empty context.
+  `OpenBaoTransitMlDsaIrSigner` signs with an OpenBao Transit `mldsa-87` key
+  (OpenBao 2.7.0+). It sends no `hash_algorithm` and uses no prehash. Before
+  returning a half, it checks that the half is exactly 4627 bytes and that it
+  verifies under the public key from configuration. `bootProbe()` signs a
+  domain-separated probe the same way, which proves the key type with a
+  sign-only policy. `IrMlDsa87.publicKey` accepts the raw 2592-byte key that
+  Transit reports, or an SPKI. It refuses any key that is not ML-DSA-87.
+  `LocalMlDsaIrSigner` holds an in-memory key pair, for dev and test only.
+- `DualIrSignatureVerifier` checks the classical half as before. If an ML-DSA
+  half is present, it must verify under a key from the configured trusted set,
+  even when the classical half is valid. A missing half is broken in two cases.
+  The first is when the classical key is in the dual-required set (the key
+  marker). The second is when an earlier revision of the same product is dual
+  (`IrMlDsaCutover`, the data-derived cutover). Revisions signed before the
+  cutover still verify. A revision with no signature at all is
+  `BROKEN_UNSIGNED`. Every verdict is its own `DualIrVerdict` value.
+  `ObservedIrMlDsaCutover` is in memory and empty on every boot, so the key
+  marker from configuration is the mandatory control; a consumer with a store
+  should derive the cutover from it. No consumer calls this verifier yet:
+  billing, interest and simulation verify the classical half only (#18533).
 - `HmacIrSigner` (HMAC-SHA256) is for development and tests only. A shared
   secret cannot show who signed, so a deployment must use the Transit signer.
 - `PinnedRevisionLoader.load(pin)` loads a revision by its full
