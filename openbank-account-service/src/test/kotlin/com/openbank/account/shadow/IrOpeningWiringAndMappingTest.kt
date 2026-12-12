@@ -41,7 +41,11 @@ class IrOpeningWiringAndMappingTest {
 
     private fun produce(decision: String, verification: String, caFile: String? = null) =
         ProductIrDecisionWiring(decision, shadowWiring(verification, caFile))
-            .productIrOpeningDecision(mockk<RevisionIrCopyPort>(), mockk<CatalogRevisionIrPort>(), SimpleMeterRegistry())
+            .productIrOpeningDecision(
+                mockk<RevisionIrCopyPort>(),
+                mockk<CatalogRevisionIrPort>(),
+                SimpleMeterRegistry(),
+            )
 
     @Test
     fun `ir with a verifier that cannot be built does not produce a decider`() {

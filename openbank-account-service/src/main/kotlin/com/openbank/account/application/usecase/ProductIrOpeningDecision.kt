@@ -11,6 +11,10 @@ import com.openbank.account.application.port.out.CatalogRevisionUnavailableExcep
 import com.openbank.account.application.port.out.RevisionIrCopyPort
 import com.openbank.account.application.port.out.StoredRevisionIr
 import com.openbank.account.domain.model.ShadowLegacyOpening
+import com.openbank.libs.domain.error.DomainException
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.libs.domain.error.ErrorCode
+import com.openbank.libs.domain.error.RuleViolation
 import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.PinnedRevisionLoader
@@ -18,10 +22,6 @@ import com.openbank.libs.productrevision.PinnedRevisionUnavailableException
 import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.productrevision.RevisionLoadOutcome
 import com.openbank.libs.productrevision.SignedRevisionCopy
-import com.openbank.libs.domain.error.DomainException
-import com.openbank.libs.domain.error.ErrorCategory
-import com.openbank.libs.domain.error.ErrorCode
-import com.openbank.libs.domain.error.RuleViolation
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.CancellationException
@@ -260,4 +260,5 @@ class ProductIrOpeningRefusedException(val reason: IrOpeningRefusal) :
         internalDetail = "product IR could not decide the opening: ${reason.code}",
     )
 
-private val RETRY_AFTER: Duration = Duration.ofSeconds(30)
+private const val RETRY_AFTER_SECONDS = 30L
+private val RETRY_AFTER: Duration = Duration.ofSeconds(RETRY_AFTER_SECONDS)
