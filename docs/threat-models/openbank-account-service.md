@@ -1412,8 +1412,8 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 ## 2026-12-11 — ADR-0352 product-IR onOpen shadow
 
 Account openings are re-decided, after the fact, by the `onOpen` hook of the product IR of the revision
-the account was pinned to (ADR-0341 pin). Shadow only: `AccountService.openAccount` keeps deciding, and
-`openbank.account.product-ir.decision-mode` refuses any value but `shadow` at boot.
+the account was pinned to (ADR-0341 pin). Shadow only: `AccountService.openAccount` keeps deciding. (The
+`decision-mode: ir` path, built later and off by default, is the 2026-12-12 section below.)
 
 | Threat | Control |
 |---|---|
@@ -1431,3 +1431,25 @@ Residual: only allowed openings are observable (a refusal writes nothing), and I
 `prePosting` only, so a verified revision cannot yet express an onOpen refusal; the comparator handles it
 so a later IR version cannot diverge unobserved. OpenBao `verify` role for account is not provisioned by
 this change.
+
+## 2026-12-12 — ADR-0352 product-IR onOpen `decision-mode: ir` (built, not enabled)
+
+`openbank.account.product-ir.decision-mode` now accepts `ir` (default stays `shadow`; no environment sets
+`ir` in this change). In `ir`, `AccountService.openAccount` asks `IrOpeningDecider` for the verified
+`onOpen` verdict of the revision being pinned, BEFORE the passport is staged or anything is written. The
+shadow keeps running alongside.
+
+| Threat | Control |
+|---|---|
+| An unsigned or substituted IR decides an opening (tampering, spoofing) | Same trust path as the shadow: `PinnedRevisionLoader` verifies the publish-path signature, and the copy must equal the account's pin. Any failure refuses the opening (`PRODUCT_IR_VERIFICATION_FAILED`, `PRODUCT_IR_PIN_MISMATCH`); an unverified copy is never stored. The `ir` verifier is built strictly: a misconfiguration fails instead of degrading to "compare nothing". |
+| `ir` enabled without verification (spoofing, availability) | `ProductIrModeGuard` (`@Startup`) refuses the boot for `ir` with `verification.mode=disabled`, an unknown mode, or `hmac` outside dev/test, mirroring billing. |
+| The IR cannot decide and the legacy path silently decides instead (integrity) | No fallback. No IR on the pin, an unsupported fact (an attribute or posting predicate, another currency), an evaluation fault, an unavailable catalog or verifier each refuse with their own `IrOpeningRefusal` (`PRODUCT_IR_<reason>`): 503 + `Retry-After` when transient, otherwise 422. Nothing is written. |
+| A skipped decision reads as success (repudiation of evidence) | Verdicts are distinct enum values: `ALLOWED`, `NO_ONOPEN_RULES`, `REJECTED`, `REFUSED`. `openbank_product_ir_opening_decision_total{outcome}` and `openbank_product_ir_opening_refused_total{reason}` are registered at 0 on boot in every mode. |
+| An IR reject is overridden (integrity) | A rejecting rule raises `ProductIrOpeningRejectedException`, 422 `PRODUCT_IR_REJECTED`; the body names no rule or customer detail. |
+
+No new inbound API, topic, schema or credential; in `ir` the existing product-catalog revision read moves
+onto the opening path (bounded by the same client and circuit breaker). Residual: in `ir` a catalog or
+OpenBao outage blocks openings (fail-closed, 503); IR v1 admits `REJECT` on `prePosting` only, so a
+verified revision cannot yet reject an opening; a recovered passport opening is not re-decided (it was
+decided when first submitted). ADR-0352 §9 permits `ir` in an environment only after the shadow shows zero
+divergence there; the flip is a separate gitops change.

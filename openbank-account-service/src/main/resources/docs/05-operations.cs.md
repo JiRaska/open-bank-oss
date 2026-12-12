@@ -118,7 +118,16 @@ Rozhoduje původní cesta otevření; shadow pouze porovnává. `ProductShadowSc
 publikačního podpisu (`openbank.account.product-shadow.verification.mode`: výchozí `disabled`,
 `openbao`, `hmac` jen dev/test). Nikdy neběží uvnitř otevření, takže ho nemůže zablokovat, zdržet ani
 shodit. Odmítnuté otevření nezapíše řádek, porovnávají se tedy jen povolená otevření.
-`openbank.account.product-ir.decision-mode` přijímá jen `shadow`; jiná hodnota zastaví start.
+`openbank.account.product-ir.decision-mode` je výchozí `shadow`; neznámá hodnota zastaví start.
+
+`decision-mode: ir` (hotové, nikde zapnuté): ověřený hook `onOpen` rozhodne otevření dříve, než se cokoli
+zapíše, a odmítne, kde rozhodnout nedokáže; původní cesta nikdy nerozhoduje místo něj. Start selže pro `ir`
+s `verification.mode=disabled`. Odmítnutí vrací `PRODUCT_IR_<reason>` (503 + `Retry-After` pro
+`REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE`, `RESOLUTION_FAILED`; jinak 422), odmítající pravidlo vrací
+422 `PRODUCT_IR_REJECTED`. Série (registrované na 0 v každém režimu):
+`openbank_product_ir_opening_decision_total{outcome=ALLOWED|NO_ONOPEN_RULES|REJECTED|REFUSED}` a
+`openbank_product_ir_opening_refused_total{reason}`. Před nastavením `ir` v prostředí: nulová divergence
+shadow tam a funkční ověření `openbao`. Rollback: `ACCOUNT_PRODUCT_IR_DECISION_MODE=shadow`.
 
 Série (`consumer="account"`): `openbank_product_shadow_inputs_total`,
 `openbank_product_shadow_compared_total{product,rule_id}`, `openbank_product_shadow_diverged_total{product,rule_id}`,
