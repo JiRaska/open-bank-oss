@@ -63,7 +63,7 @@ spec:
         # branch_class=main (threat model T1). Fires until the first push after arming.
         - alert: CiMetricsAbsent
           expr: |
-            absent_over_time({__name__=~"ci_(tests_executed|gate_outcome|run_wallclock_seconds)", repo="JiRaska/openbank-app", branch_class="main"}[26h])
+            absent_over_time({__name__=~"ci_(tests_executed|gate_outcome|run_wallclock_seconds)", repo=~".+/openbank-app", branch_class="main"}[26h])
           for: 30m
           labels:
             severity: warning

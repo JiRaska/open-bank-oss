@@ -8,7 +8,7 @@ WHY THIS EXISTS
 Measured 2026-09-13: the security.txt that https://open-bank.tech actually serves (byte-identical
 to openbank-infra/web/landing/.well-known/security.txt) and the admin-ui copy both said
 
-    Policy: https://github.com/JiRaska/openbank-app/blob/main/docs/VULNERABILITY-DISCLOSURE.md
+    Policy: https://github.com/<owner>/<private-app-repo>/blob/main/docs/VULNERABILITY-DISCLOSURE.md
 
 and that repository is PRIVATE — the URL answers 404 to anyone who is not its owner, which is
 every external security researcher. The developer-portal copy's Policy pointed at the

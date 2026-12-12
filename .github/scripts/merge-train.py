@@ -370,6 +370,9 @@ TRAIN_TURN_DEPTH = 6
 # 2 x the ~61 min median and above the 91 min longest measured run. Older, the carrier no longer holds
 # the strict lane (it may still merge if it goes green first).
 CARRIER_PRIORITY_S = 120 * 60
+# A fleet-wide train member deferred by a scoped majority still wins the class once it has been armed
+# this long, so a lone libs PR is never starved by a steady stream of scoped ones (ADR-0343, 2026-12-12).
+FLEET_SPLIT_STARVATION_S = 90 * 60
 # Fast lane's turn (ADR-0360): the train's turn above protects carriers, never the FAST lane, whose PRs
 # are not train candidates. With strict PRs queued, every reservation end was followed in the very next
 # tick by the next strict update-branch, so the fast lane was held for whole reservations back to back.
@@ -2761,6 +2764,9 @@ class TrainBuilder:
         self.separate_gate_code = True
         # Fleet-wide and scoped members never share a train (FLEET_WIDE_RE); the other class is DEFERRED.
         self.separate_fleet_wide = env_knob("MERGE_TRAIN_FLEET_SPLIT") == 1
+        # Mixed-class tie-break inputs: armed time per PR (gh.armed_since, set by mode_build) and a clock.
+        self.armed_since = None
+        self.now: float | None = None
         self.deferred: list[int] = []
         self.sizes: dict[int, int | None] = {}   # live `bisect size N` per candidate (batch_cap)
         self.default_size: int | None = None      # batch size; None = no cap (direct builds in tests)
@@ -2801,18 +2807,45 @@ class TrainBuilder:
                     f"no member is named for this train's regeneration (derived-artefact-autoheal repairs main)")
         return tip, applied, dropped
 
+    def _fleet_split_choice(self, members: list[Member], fleet: set[int], applied: list[int]) -> tuple[bool, str]:
+        """(keep_fleet, reason) for a mixed fleet-wide/scoped train (#18681 follow-up). The oldest-member
+        rule let one libs PR ride alone for 2+ h while 6-8 green scoped PRs waited (run 48974107176)."""
+        n_fleet = sum(1 for n in applied if n in fleet)
+        n_scoped = len(applied) - n_fleet
+        if n_fleet >= n_scoped:
+            return True, f"fleet-wide majority {n_fleet} >= scoped {n_scoped}"
+        now = time.time() if self.now is None else self.now
+        by_num = {m.number: m for m in members}
+        waits = []
+        for n in applied:
+            if n not in fleet:
+                continue
+            # Armed time where readable (the aging notion); PR creation time is the fallback upper bound.
+            at = self.armed_since(n) if self.armed_since is not None else None
+            if at is None:
+                at = iso_epoch(by_num[n].created_at)
+            if at is not None:
+                waits.append((now - at, n))
+        if waits:
+            waited, n = max(waits)
+            if waited > FLEET_SPLIT_STARVATION_S:
+                return True, (f"fleet-wide #{n} waited {int(waited) // 60} min > "
+                              f"{FLEET_SPLIT_STARVATION_S // 60} min starvation cap")
+        return False, f"scoped majority {n_scoped} > fleet-wide {n_fleet}"
+
     def _build_split(self, base: str, members: list[Member]) -> tuple[str, list[int], list[int]]:
         tip, applied, dropped, regen, gate = self._build(base, members)
         held: list[int] = []
         if self.separate_fleet_wide:
             fleet = {m.number for m in members if fleet_wide(m.files)}
             if fleet & set(applied) and set(applied) - fleet:
-                # Keep the class of the OLDEST applied member, as the gate-code split below does, so neither
-                # class starves: a dropped oldest candidate never decides, only one that actually applies.
-                keep_fleet = applied[0] in fleet
+                # MAJORITY of the APPLIED members decides (a dropped candidate never counts), ties to the
+                # fleet-wide class; a fleet-wide member armed longer than FLEET_SPLIT_STARVATION_S wins
+                # regardless, so a lone libs PR cannot be deferred forever by a stream of scoped ones.
+                keep_fleet, why = self._fleet_split_choice(members, fleet, applied)
                 held = [m.number for m in members if (m.number in fleet) != keep_fleet]
                 log(f"build: fleet-wide member(s) {sorted(fleet)} and scoped members never share a train — "
-                    f"keeping the {'fleet-wide' if keep_fleet else 'scoped'} member(s), deferring {held}")
+                    f"keeping the {'fleet-wide' if keep_fleet else 'scoped'} member(s) ({why}), deferring {held}")
                 members = [m for m in members if m.number not in held]
                 tip, applied, dropped, regen, gate = self._build(base, members)
         if not (self.separate_gate_code and regen and gate):
@@ -4862,6 +4895,7 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
                 batch = [m for m in train if m.number == expedite][:1]
                 log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
     builder.sizes, builder.default_size = sizes, batch_size
+    builder.armed_since = gh.armed_since
     capped = sorted({sizes[m.number] for m in batch if sizes.get(m.number)})
     if capped:
         log(f"build: bisect size(s) {capped} on candidates — the cap counts only members that apply")
@@ -11849,9 +11883,11 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
 
         class _SplitBuilder(TrainBuilder):
             """build()'s class split over a stub _build: `drop` members fail to apply, the rest apply."""
-            def __init__(self, drop=(), split=True):   # noqa: no super(): no workdir, no git
+            def __init__(self, drop=(), split=True, armed=None, now=None):   # noqa: no super(): no workdir, no git
                 self.drop, self.calls, self.deferred = set(drop), [], []
                 self.separate_gate_code, self.separate_fleet_wide = True, split
+                self.armed_since = (armed or {}).get
+                self.now = now
 
             def _build(self, base, members):
                 nums = [m.number for m in members]
@@ -11870,9 +11906,23 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
         check("fleet split: an older fleet-wide member keeps the fleet-wide class (no starvation either way)",
               ap == [1, 3] and sb.deferred == [2], f"{ap} {sb.deferred}")
         sb = _SplitBuilder(drop=(1,))
-        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False), fm(3, True)])
-        check("fleet split: a DROPPED oldest candidate never decides the class — the first member that applies does",
-              ap == [2] and sb.deferred == [1, 3], f"{ap} {sb.deferred}")
+        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False), fm(3, False), fm(4, True)])
+        check("fleet split: a DROPPED candidate never counts — only members that apply decide the class",
+              ap == [2, 3] and sb.deferred == [1, 4], f"{ap} {sb.deferred}")
+        # Majority tie-break (run 48974107176: one libs PR [18648] rode alone, 7 scoped PRs deferred).
+        t_split = iso_epoch("2026-12-12T12:00:00Z")
+        sb = _SplitBuilder(armed={1: t_split - 600}, now=t_split)
+        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False), fm(3, False), fm(4, False)])
+        check("fleet split: a scoped MAJORITY wins over an older, not-yet-starved fleet-wide member",
+              ap == [2, 3, 4] and sb.deferred == [1], f"{ap} {sb.deferred}")
+        sb = _SplitBuilder(armed={2: t_split - 600, 3: t_split - 600}, now=t_split)
+        _t, ap, _d = sb.build("b", [fm(1, False), fm(2, True), fm(3, True)])
+        check("fleet split: a fleet-wide MAJORITY wins over an older scoped member",
+              ap == [2, 3] and sb.deferred == [1], f"{ap} {sb.deferred}")
+        sb = _SplitBuilder(armed={4: t_split - FLEET_SPLIT_STARVATION_S - 60}, now=t_split)
+        _t, ap, _d = sb.build("b", [fm(1, False), fm(2, False), fm(3, False), fm(4, True)])
+        check("fleet split: a fleet-wide member armed past FLEET_SPLIT_STARVATION_S wins despite a scoped majority",
+              ap == [4] and sb.deferred == [1, 2, 3], f"{ap} {sb.deferred}")
         sb = _SplitBuilder()
         _t, ap, _d = sb.build("b", [fm(1, False), fm(2, False)])
         check("fleet split: a single-class train builds once and defers nothing",
