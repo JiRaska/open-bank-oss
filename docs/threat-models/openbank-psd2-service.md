@@ -202,7 +202,7 @@ Corrected 2026-12-12 against measurements; the first version of this section ass
 without evidence.
 
 - **Contract replay.** 2 pact classes, 6 interactions, 0 failed, 0 skipped (skips are broker-sourced classes that run only with a broker URL).
-- **Served OpenAPI (owner decision pending).** `POST /v1/payments/{paymentProduct}` takes its body as `JsonNode`; the served `/q/openapi` listed the JsonNode class's getters, which changed between Jackson 2 and 3. The fleet `JsonNode` schema mapping documents it as a free-form object. Remaining `oasdiff` against `main`: removal of the Jackson 2 getter properties from that request body. The wire format is unchanged.
+- **Served OpenAPI.** `POST /v1/payments/{paymentProduct}` takes its body as `JsonNode`. Jackson 3 changed the getters SmallRye OpenAPI introspects, which would change that operation's served `/q/openapi`. The shared libs-runtime config pins the `JsonNode` and `JsonNodeType` components to main's served literals. Measured: the generated document parses equal to `main` (99d8295b) once the `servers` entries are removed; `oasdiff` shows 0 changed operations and 0 breaking changes. No residue.
 - **Suite.** 199 tests, 0 failed, 0 skipped, 33 classes.
 - **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
 - **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
