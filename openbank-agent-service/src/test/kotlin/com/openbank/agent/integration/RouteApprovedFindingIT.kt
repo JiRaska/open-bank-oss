@@ -6,6 +6,8 @@
 package com.openbank.agent.integration
 
 import com.openbank.agent.application.ProposalService
+import com.openbank.agent.application.port.`in`.RouteApprovedFindingUseCase
+import com.openbank.agent.domain.proposal.RouteOutcome
 import com.openbank.agent.domain.proposal.RoutedFinding
 import com.openbank.agent.infrastructure.client.GithubRepositoryDispatchAdapter
 import com.openbank.libs.testing.containers.PostgresTestResource
@@ -25,7 +27,13 @@ import org.hamcrest.Matchers.anyOf
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.`is`
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.sql.DataSource
 
 /**
  * Drives POST /api/v1/redteam-findings/{id}/route over real HTTP (ADR-0404 hand-off). The outbound
@@ -45,6 +53,12 @@ class RouteApprovedFindingIT {
     @Inject
     lateinit var service: ProposalService
 
+    @Inject
+    lateinit var router: RouteApprovedFindingUseCase
+
+    @Inject
+    lateinit var dataSource: DataSource
+
     private fun securityFinding(): UUID {
         val p = service.create(
             title = "finding to route",
@@ -61,6 +75,35 @@ class RouteApprovedFindingIT {
             ),
         )
         return p.id
+    }
+
+    private fun runConcurrently(id: UUID, callers: Int): List<RouteOutcome> {
+        val pool = Executors.newFixedThreadPool(callers)
+        try {
+            val start = CountDownLatch(1)
+            val futures = (1..callers).map {
+                pool.submit<RouteOutcome> {
+                    start.await()
+                    router.route(id)
+                }
+            }
+            start.countDown()
+            return futures.map { it.get(TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun plantClaim(id: UUID, at: Instant) {
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                "UPDATE agent_proposal SET metadata = metadata || jsonb_build_object('routing_claimed_at', ?::text) WHERE id = ?",
+            ).use { ps ->
+                ps.setString(1, at.toString())
+                ps.setObject(2, id)
+                ps.executeUpdate()
+            }
+        }
     }
 
     private fun approve(id: UUID) {
@@ -93,6 +136,105 @@ class RouteApprovedFindingIT {
         assertThat(captured.isCaptured).isTrue()
         assertThat(captured.captured.findingId).isEqualTo("F-route-1")
         assertThat(captured.captured.proposalId).isEqualTo(id.toString())
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `a repeat route call is 409 and does not dispatch twice`() {
+        val dispatches = AtomicInteger()
+        val mock = mockk<GithubRepositoryDispatchAdapter>()
+        every { mock.dispatch(any()) } answers {
+            dispatches.incrementAndGet()
+            true
+        }
+        QuarkusMock.installMockForType(mock, GithubRepositoryDispatchAdapter::class.java)
+        val id = securityFinding()
+        approve(id)
+
+        given().`when`().post("/api/v1/redteam-findings/$id/route").then().statusCode(200)
+        given().`when`().post("/api/v1/redteam-findings/$id/route").then().statusCode(409)
+
+        assertThat(dispatches.get()).isEqualTo(1)
+        assertThat(service.get(id)!!.metadata).containsKey("routed_at")
+        // The marker merge must not clobber the metadata the router reads.
+        assertThat(service.get(id)!!.metadata).containsEntry("finding_id", "F-route-1")
+    }
+
+    @Test
+    fun `two concurrent route calls dispatch exactly once`() {
+        val dispatches = AtomicInteger()
+        val mock = mockk<GithubRepositoryDispatchAdapter>()
+        every { mock.dispatch(any()) } answers {
+            dispatches.incrementAndGet()
+            Thread.sleep(DISPATCH_MILLIS) // widen the window in which both callers are in flight
+            true
+        }
+        QuarkusMock.installMockForType(mock, GithubRepositoryDispatchAdapter::class.java)
+        val id = securityFinding()
+        approve(id)
+
+        val outcomes = runConcurrently(id, callers = 2)
+
+        assertThat(dispatches.get()).isEqualTo(1)
+        assertThat(outcomes).containsExactlyInAnyOrder(RouteOutcome.ROUTED, RouteOutcome.ALREADY_ROUTED)
+        assertThat(service.get(id)!!.metadata).containsKey("routed_at")
+    }
+
+    @Test
+    fun `a stale routing claim from a crashed caller is reclaimable`() {
+        val dispatches = AtomicInteger()
+        val mock = mockk<GithubRepositoryDispatchAdapter>()
+        every { mock.dispatch(any()) } answers {
+            dispatches.incrementAndGet()
+            true
+        }
+        QuarkusMock.installMockForType(mock, GithubRepositoryDispatchAdapter::class.java)
+        val id = securityFinding()
+        approve(id)
+
+        plantClaim(id, Instant.now().minusSeconds(3600)) // dead claim, long past the stale window
+        assertThat(router.route(id)).isEqualTo(RouteOutcome.ROUTED)
+        assertThat(dispatches.get()).isEqualTo(1)
+
+        val fresh = securityFinding()
+        approve(fresh)
+        plantClaim(fresh, Instant.now()) // live claim: another caller is mid-dispatch
+        assertThat(router.route(fresh)).isEqualTo(RouteOutcome.ALREADY_ROUTED)
+        assertThat(dispatches.get()).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `a failed dispatch leaves the finding retryable`() {
+        val outcomes = ArrayDeque(listOf(false, true))
+        val mock = mockk<GithubRepositoryDispatchAdapter>()
+        every { mock.dispatch(any()) } answers { outcomes.removeFirst() }
+        QuarkusMock.installMockForType(mock, GithubRepositoryDispatchAdapter::class.java)
+        val id = securityFinding()
+        approve(id)
+
+        given().`when`().post("/api/v1/redteam-findings/$id/route").then().statusCode(503)
+        assertThat(service.get(id)!!.metadata).doesNotContainKey("routed_at")
+        given().`when`().post("/api/v1/redteam-findings/$id/route").then().statusCode(200)
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `an operator who emits a finding cannot approve it`() {
+        val id = given()
+            .contentType("application/json")
+            .body(mapOf("findingId" to "F-sod-1", "title" to "t", "rationale" to "r", "exposure" to "exploitable"))
+            .`when`().post("/api/v1/redteam-findings")
+            .then().statusCode(201)
+            .extract().path<String>("proposalId")
+        assertThat(service.get(UUID.fromString(id))!!.metadata).containsEntry("emitted_by", "operator")
+
+        given()
+            .contentType("application/json")
+            .body(mapOf("approve" to true))
+            .`when`().post("/api/v1/proposals/$id/decision")
+            .then().statusCode(409)
+        assertThat(service.get(UUID.fromString(id))!!.state.name).isEqualTo("PROPOSED")
     }
 
     @Test
@@ -149,5 +291,10 @@ class RouteApprovedFindingIT {
             .`when`().post("/api/v1/redteam-findings/${UUID.randomUUID()}/route")
             .then()
             .statusCode(anyOf(equalTo(401), equalTo(403)))
+    }
+
+    private companion object {
+        const val DISPATCH_MILLIS = 400L
+        const val TIMEOUT_SECONDS = 30L
     }
 }
