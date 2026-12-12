@@ -4526,8 +4526,8 @@ product_ir_formal_properties:
     - "purity: the compiled com.openbank.libs.product and com.openbank.libs.finance.deposit packages reference no ambient clock, I/O, randomness, logging or metrics"
     - "v1 rounding is HALF_UP, pinned by golden accrual and capitalisation values that sit exactly on a half"
   gate: product-ir-formal-properties
-  enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144
+  enforced: enforce
+  enforced_since: "2026-12-11"
   ci_producer: ".github/scripts/check-product-ir-formal-properties.py"
 
 product_ir_version_lifecycle:
@@ -4538,8 +4538,8 @@ product_ir_version_lifecycle:
     - "every supported version has product-ir/v<N>.schema.json"
     - "removing a supported version carries a breaking-change marker (`!:` title or BREAKING CHANGE body)"
   gate: product-ir-version-lifecycle
-  enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144
+  enforced: enforce
+  enforced_since: "2026-12-11"
   ci_producer: ".github/scripts/check-product-ir-version-lifecycle.py"
 
 pack_hash_stability:
