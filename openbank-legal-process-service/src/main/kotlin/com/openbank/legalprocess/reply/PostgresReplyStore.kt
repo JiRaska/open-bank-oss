@@ -101,9 +101,6 @@ internal class PostgresReplyStore(
         statutory: StatutoryDraft? = null,
     ): ReplyView {
         ReplyRules.validateDraft(input)
-        require(statutory == null || (override == null && input.dueDate == null)) {
-            "a statutory draft takes neither a recipient override nor a requested due date"
-        }
         return transaction { db -> create(db, receiptId, actor, input, override, statutory) }
     }
 
@@ -116,6 +113,11 @@ internal class PostgresReplyStore(
         override: RecipientOverride?,
         statutory: StatutoryDraft?,
     ): ReplyView {
+        // Every entry point validates here, not only the HTTP path (attachment, field and scope limits).
+        ReplyRules.validateDraft(input)
+        if (statutory != null && (override != null || input.dueDate != null)) {
+            throw ReplyRefused(ReplyRefusal.FIELD_INVALID)
+        }
         return run {
             val receipt = db.query(RECEIPT, mailboxes(db, actor), receiptId) {
                 if (!next()) throw ReplyMissing()

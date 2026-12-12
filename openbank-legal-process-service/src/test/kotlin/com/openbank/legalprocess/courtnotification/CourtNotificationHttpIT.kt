@@ -30,7 +30,6 @@ import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.enterprise.inject.Any
 import jakarta.inject.Inject
 import org.apache.kafka.clients.consumer.ConsumerRecord
-import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -93,7 +92,7 @@ class CourtNotificationHttpIT {
             headers().add(OutboxKafkaHeaders.HEADER_EVENT_TYPE, "ProtectedAccountEstablished".toByteArray())
             headers().add(OutboxKafkaHeaders.HEADER_EVENT_ID, eventId.toString().toByteArray())
         }
-        connector.source<ConsumerRecord<String, String>>("court-notification-events-in").send(Message.of(record))
+        connector.source<ConsumerRecord<String, String>>("court-notification-events-in").send(record)
         val id = awaitObligation(eventId)
 
         val list = send("GET", "/legal-court-notifications", null, "listOpenCourtNotifications")
@@ -103,12 +102,26 @@ class CourtNotificationHttpIT {
         assertEquals(notice.toString(), item["receiptId"].asText())
         assertEquals("OPEN", item["status"].asText())
         assertEquals(200, send("GET", "/legal-court-notifications/$id", null, "readCourtNotification").status)
-        assertEquals(404, send("GET", "/legal-court-notifications/${UUID.randomUUID()}", null, "readCourtNotification").status)
+        assertEquals(
+            404,
+            send("GET", "/legal-court-notifications/${UUID.randomUUID()}", null, "readCourtNotification").status,
+        )
 
         // The body may not choose the recipient or the deadline.
         val override = body(""","recipientOverride":{"databoxId":"zzz9999","reason":"x"}""")
-        assertEquals(400, send("POST", "/legal-court-notifications/$id/notice", override, "draftCourtNotificationNotice").status)
-        assertEquals(400, send("POST", "/legal-court-notifications/$id/notice", body(""","dueDate":"2027-01-31""""), "draftCourtNotificationNotice").status)
+        assertEquals(
+            400,
+            send("POST", "/legal-court-notifications/$id/notice", override, "draftCourtNotificationNotice").status,
+        )
+        assertEquals(
+            400,
+            send(
+                "POST",
+                "/legal-court-notifications/$id/notice",
+                body(""","dueDate":"2027-01-31""""),
+                "draftCourtNotificationNotice",
+            ).status,
+        )
 
         val created = send("POST", "/legal-court-notifications/$id/notice", body(), "draftCourtNotificationNotice")
         assertEquals(201, created.status)
@@ -126,7 +139,12 @@ class CourtNotificationHttpIT {
         assertEquals(403, send("GET", "/legal-court-notifications", null, "listOpenCourtNotifications").status)
         assertEquals(
             403,
-            send("POST", "/legal-court-notifications/${UUID.randomUUID()}/notice", body(), "draftCourtNotificationNotice").status,
+            send(
+                "POST",
+                "/legal-court-notifications/${UUID.randomUUID()}/notice",
+                body(),
+                "draftCourtNotificationNotice",
+            ).status,
         )
     }
 
@@ -151,7 +169,10 @@ class CourtNotificationHttpIT {
     private fun send(method: String, path: String, payload: String?, operationId: String): Answer {
         val request = HttpRequest.newBuilder(URI.create(api.toString() + path))
         if (payload != null) {
-            request.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(payload))
+            request.header(
+                "Content-Type",
+                "application/json",
+            ).method(method, HttpRequest.BodyPublishers.ofString(payload))
         } else {
             request.method(method, HttpRequest.BodyPublishers.noBody())
         }
@@ -218,11 +239,14 @@ class CourtNotificationHttpIT {
         val CONTRACT: Map<String, Set<String>> = (SPEC["paths"] as Map<String, Map<String, kotlin.Any>>).values
             .flatMap { item -> item.filterKeys { it in setOf("get", "post") }.values }
             .map { it as Map<String, kotlin.Any> }
-            .associate { op -> op["operationId"] as String to (op["responses"] as Map<String, kotlin.Any>).keys.toSet() }
+            .associate { op ->
+                op["operationId"] as String to (op["responses"] as Map<String, kotlin.Any>).keys.toSet()
+            }
 
         @Suppress("UNCHECKED_CAST")
         val SCHEMA_REQUIRED: Set<String> =
-            (((SPEC["components"] as Map<String, kotlin.Any>)["schemas"] as Map<String, kotlin.Any>)["CourtNotification"] as Map<String, kotlin.Any>)
+            ((SPEC["components"] as Map<String, kotlin.Any>)["schemas"] as Map<String, kotlin.Any>)
+                .let { it["CourtNotification"] as Map<String, kotlin.Any> }
                 .let { (it["required"] as List<String>).toSet() }
     }
 }

@@ -19,10 +19,12 @@ import com.openbank.legalprocess.reply.LegalBasis
 import com.openbank.legalprocess.reply.PostgresReplyStore
 import com.openbank.legalprocess.reply.RecipientSource
 import com.openbank.legalprocess.reply.ReplyActor
+import com.openbank.legalprocess.reply.ReplyAttachment
 import com.openbank.legalprocess.reply.ReplyDraftInput
 import com.openbank.legalprocess.reply.ReplyMissing
 import com.openbank.legalprocess.reply.ReplyRefusal
 import com.openbank.legalprocess.reply.ReplyRefused
+import com.openbank.legalprocess.reply.ReplyRules
 import com.openbank.legalprocess.reply.ReplyRulesTest
 import com.openbank.legalprocess.reply.ReplySettings
 import com.openbank.legalprocess.reply.ReplyStatus
@@ -114,7 +116,13 @@ class CourtNotificationWorkflowTest {
         consumer.consume(established(eventId, request, party, LocalDate.parse("2026-12-10")))
         consumer.consume(established(UUID.randomUUID(), request, party, LocalDate.parse("2026-12-10")))
         assertEquals(2, obligationsFor(eventId).size)
-        assertEquals(2L, count("SELECT count(*) FROM legal_court_notification n JOIN legal_court_notification_trigger t USING (event_id) WHERE t.request_id = ?", request))
+        assertEquals(
+            2L,
+            count(
+                "SELECT count(*) FROM legal_court_notification n JOIN legal_court_notification_trigger t USING (event_id) WHERE t.request_id = ?",
+                request,
+            ),
+        )
         assertEquals(2.0, counter("duplicate"))
     }
 
@@ -134,7 +142,9 @@ class CourtNotificationWorkflowTest {
 
         // ADR-0252: a synthetic event never notifies a real court.
         val synthetic = UUID.randomUUID()
-        consumer.consume(established(synthetic, UUID.randomUUID(), party, LocalDate.parse("2026-12-10"), tainted = true))
+        consumer.consume(
+            established(synthetic, UUID.randomUUID(), party, LocalDate.parse("2026-12-10"), tainted = true),
+        )
         assertEquals(0, obligationsFor(synthetic).size)
         assertEquals(1.0, counter("synthetic"))
 
@@ -160,6 +170,26 @@ class CourtNotificationWorkflowTest {
         val id = obligationsFor(event).single().first
 
         refused(ReplyRefusal.BASIS_NOT_ALLOWED) { store.draft(id, officer, input(LegalBasis.TAX_ADMINISTRATION)) }
+        // The store path validates too, not only HTTP: a non-PDF/A, an oversized set, a scope
+        // breach and a requested due date are all refused before anything is written.
+        refused(ReplyRefusal.ATTACHMENT_INVALID) {
+            store.draft(
+                id,
+                officer,
+                input(
+                    attachments = listOf(ReplyAttachment("x.pdf", "application/pdf", "%PDF-1.7 plain".toByteArray())),
+                ),
+            )
+        }
+        refused(ReplyRefusal.ATTACHMENTS_TOO_LARGE) {
+            val big = ReplyRulesTest.pdfA("velky.pdf").content + ByteArray(ReplyRules.MAX_TOTAL_BYTES)
+            store.draft(id, officer, input(attachments = listOf(ReplyAttachment("velky.pdf", "application/pdf", big))))
+        }
+        refused(ReplyRefusal.SCOPE_EXCEEDED) {
+            store.draft(id, officer, input(fields = setOf(DisclosureField.SAFE_DEPOSIT_BOX)))
+        }
+        refused(ReplyRefusal.FIELD_INVALID) { store.draft(id, officer, input(dueDate = LocalDate.parse("2027-01-31"))) }
+        assertEquals(0L, count("SELECT count(*) FROM legal_court_notification_reply WHERE notification_id = ?", id))
         val draft = store.draft(id, officer, input())
         assertEquals(notice, draft.receiptId)
         assertEquals("ggg7777", draft.recipientBox)
@@ -252,7 +282,8 @@ class CourtNotificationWorkflowTest {
     @Test
     fun `the database keeps obligations immutable and evidence undeletable`() {
         val party = UUID.randomUUID()
-        val other = courtNotice(party, senderBox = "lll3434")
+        courtNotice(party, senderBox = "lll3434")
+        val other = courtNotice(UUID.randomUUID(), senderBox = "mmm5656")
         val event = UUID.randomUUID()
         consumer.consume(established(event, UUID.randomUUID(), party, LocalDate.parse("2026-12-10")))
         val id = obligationsFor(event).single().first
@@ -264,7 +295,10 @@ class CourtNotificationWorkflowTest {
         // Due 2026-12-17 against "today" 2026-12-20: the sweep escalates it, and escalated_at is set-once.
         store.escalateOverdue()
         assertTrue(store.detail(id, officer).escalatedAt != null)
-        sqlRefused("UPDATE legal_court_notification SET escalated_at = now() + interval '1 day' WHERE notification_id = ?", id)
+        sqlRefused(
+            "UPDATE legal_court_notification SET escalated_at = now() + interval '1 day' WHERE notification_id = ?",
+            id,
+        )
     }
 
     // ----------------------------------------------------------------------------------------
@@ -275,7 +309,11 @@ class CourtNotificationWorkflowTest {
     private fun duplicate(eventId: UUID, request: UUID, party: UUID, notifyBy: LocalDate) = record(
         "ProtectedAccountDuplicateDetected",
         eventId,
-        payload(request, party, "\"otherProtectedAccountId\":\"${UUID.randomUUID()}\",\"courtsNotifyBy\":\"$notifyBy\""),
+        payload(
+            request,
+            party,
+            "\"otherProtectedAccountId\":\"${UUID.randomUUID()}\",\"courtsNotifyBy\":\"$notifyBy\"",
+        ),
     )
 
     private fun payload(request: UUID, party: UUID, extra: String) =
@@ -307,7 +345,12 @@ class CourtNotificationWorkflowTest {
                 TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
             }
         }
-        val outcome = IsdsImport(MAILBOX, downloads, PostgresLegalDeliveryInbox(db.dataSource), verifier).importMessage(id)
+        val outcome = IsdsImport(
+            MAILBOX,
+            downloads,
+            PostgresLegalDeliveryInbox(db.dataSource),
+            verifier,
+        ).importMessage(id)
         val receiptId = (outcome as LegalDeliveryOutcome.Received).receiptId
         val bases = if (restricted) setOf(LegalBasis.COURT_EXECUTOR, LegalBasis.CRIMINAL_PROCEEDINGS) else COURT
         replies.classify(receiptId, triage, restricted, bases, "court notice §304d(3)")
@@ -360,23 +403,30 @@ class CourtNotificationWorkflowTest {
     }
 
     private fun markDelivered(replyId: UUID) = db.dataSource.connection.use { c ->
-        c.prepareStatement("UPDATE legal_reply SET delivery_basis = 'ACCEPTED', delivery_final = true WHERE reply_id = ?")
+        c.prepareStatement(
+            "UPDATE legal_reply SET delivery_basis = 'ACCEPTED', delivery_final = true WHERE reply_id = ?",
+        )
             .use {
                 it.setObject(1, replyId)
                 check(it.executeUpdate() == 1)
             }
     }
 
-    private fun input(basis: LegalBasis = LegalBasis.COURT_EXECUTOR) = ReplyDraftInput(
+    private fun input(
+        basis: LegalBasis = LegalBasis.COURT_EXECUTOR,
+        fields: Set<DisclosureField> = setOf(DisclosureField.ACCOUNT_EXISTENCE),
+        attachments: List<ReplyAttachment> = listOf(ReplyRulesTest.pdfA("oznameni.pdf")),
+        dueDate: LocalDate? = null,
+    ) = ReplyDraftInput(
         basis,
-        setOf(DisclosureField.ACCOUNT_EXISTENCE),
+        fields,
         false,
         "Oznámení o zřízení chráněného účtu (§304c o.s.ř.)",
         null,
         null,
         null,
-        listOf(ReplyRulesTest.pdfA("oznameni.pdf")),
-        null,
+        attachments,
+        dueDate,
     )
 
     private fun actor(subject: String, cleared: Boolean = false) =
@@ -384,7 +434,15 @@ class CourtNotificationWorkflowTest {
 
     private val triage = ReplyActor(InboxOperator("intake-subject", listOf("isds:$MAILBOX")), false, true)
 
-    private fun counter(outcome: String): Double =
+    private val baseline = mutableMapOf<String, Double>()
+
+    /** Increase since the start of the current test (tests share one registry). */
+    private fun counter(outcome: String): Double = raw(outcome) - baseline.getOrDefault(outcome, 0.0)
+
+    @org.junit.jupiter.api.BeforeEach
+    fun snapshot() = CourtNotificationMetrics.OUTCOMES.forEach { baseline[it] = raw(it) }
+
+    private fun raw(outcome: String): Double =
         registry.find(CourtNotificationMetrics.CONSUMED).tag("outcome", outcome).counter()!!.count()
 
     private fun refused(expected: ReplyRefusal, block: () -> Unit) =
@@ -404,7 +462,9 @@ class CourtNotificationWorkflowTest {
     private fun count(sql: String, vararg p: Any): Long = db.scalar<Long>(sql, *p)!!
 
     private fun audit(id: UUID): List<String> = db.dataSource.connection.use { c ->
-        c.prepareStatement("SELECT action FROM legal_court_notification_audit WHERE notification_id = ? ORDER BY id").use {
+        c.prepareStatement(
+            "SELECT action FROM legal_court_notification_audit WHERE notification_id = ? ORDER BY id",
+        ).use {
             it.setObject(1, id)
             it.executeQuery().use { r -> buildList { while (r.next()) add(r.getString(1)) } }
         }
@@ -416,16 +476,17 @@ class CourtNotificationWorkflowTest {
         val COURT = setOf(LegalBasis.COURT_EXECUTOR, LegalBasis.COURT_CIVIL_PROCEEDINGS)
 
         @Suppress("UNCHECKED_CAST")
-        fun instance(registry: io.micrometer.core.instrument.MeterRegistry): Instance<io.micrometer.core.instrument.MeterRegistry> =
-            java.lang.reflect.Proxy.newProxyInstance(
-                Instance::class.java.classLoader,
-                arrayOf(Instance::class.java),
-            ) { _, method, _ ->
-                when (method.name) {
-                    "isResolvable" -> true
-                    "get" -> registry
-                    else -> throw UnsupportedOperationException(method.name)
-                }
-            } as Instance<io.micrometer.core.instrument.MeterRegistry>
+        fun instance(
+            registry: io.micrometer.core.instrument.MeterRegistry,
+        ): Instance<io.micrometer.core.instrument.MeterRegistry> = java.lang.reflect.Proxy.newProxyInstance(
+            Instance::class.java.classLoader,
+            arrayOf(Instance::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "isResolvable" -> true
+                "get" -> registry
+                else -> throw UnsupportedOperationException(method.name)
+            }
+        } as Instance<io.micrometer.core.instrument.MeterRegistry>
     }
 }

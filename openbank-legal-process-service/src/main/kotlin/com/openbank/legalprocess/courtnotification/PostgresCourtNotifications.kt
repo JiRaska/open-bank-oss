@@ -155,7 +155,11 @@ internal class PostgresCourtNotifications(
     fun draft(notificationId: UUID, actor: ReplyActor, input: ReplyDraftInput): ReplyView = transaction { db ->
         val obligation = visible(db, notificationId, actor, lock = true)
         if (input.legalBasis !in COURT_BASES) throw ReplyRefused(ReplyRefusal.BASIS_NOT_ALLOWED)
-        if (obligation.status != CourtNotificationStatus.OPEN) throw ReplyRefused(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED)
+        if (obligation.status !=
+            CourtNotificationStatus.OPEN
+        ) {
+            throw ReplyRefused(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED)
+        }
         val reply = replies.create(
             db,
             obligation.receiptId,

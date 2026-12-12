@@ -46,7 +46,12 @@ object CourtNotificationEvents {
      *   The statute fixes seven days only for the duplicate notice; this is an engineering default
      *   awaiting counsel (see the service CLAUDE.md open questions).
      */
-    fun decode(eventType: String?, eventId: String?, payload: JsonNode, establishedDays: Long): CourtNotificationTrigger? {
+    fun decode(
+        eventType: String?,
+        eventId: String?,
+        payload: JsonNode,
+        establishedDays: Long,
+    ): CourtNotificationTrigger? {
         if (eventType !in TYPES) return null
         return try {
             val id = UUID.fromString(requireNotNull(eventId))

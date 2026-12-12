@@ -44,7 +44,12 @@ internal class CourtNotificationResource(private val store: PostgresCourtNotific
     fun open(@QueryParam("offset") @DefaultValue("0") offset: Int): Response = http.handle {
         if (offset < 0) throw BadRequestException()
         val rows = store.open(http.actor(REPLY_READ), offset)
-        Response.ok(CourtNotificationPage(rows.take(PostgresCourtNotifications.PAGE_SIZE), rows.size > PostgresCourtNotifications.PAGE_SIZE))
+        Response.ok(
+            CourtNotificationPage(
+                rows.take(PostgresCourtNotifications.PAGE_SIZE),
+                rows.size > PostgresCourtNotifications.PAGE_SIZE,
+            ),
+        )
     }
 
     @GET

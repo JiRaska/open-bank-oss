@@ -44,7 +44,12 @@ internal class CourtNotificationConsumer(
         if (type !in CourtNotificationEvents.TYPES) return
         val trigger = try {
             val payload = objectMapper.readTree(record.value() ?: throw MalformedCourtNotificationEvent())
-            CourtNotificationEvents.decode(type, header(record, OutboxKafkaHeaders.HEADER_EVENT_ID), payload, establishedDays)
+            CourtNotificationEvents.decode(
+                type,
+                header(record, OutboxKafkaHeaders.HEADER_EVENT_ID),
+                payload,
+                establishedDays,
+            )
         } catch (_: JacksonException) {
             null
         } catch (_: IllegalArgumentException) {
