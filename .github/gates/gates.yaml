@@ -1011,9 +1011,9 @@ gates:
   - id: openbao-tls-only
     name: "OpenBao is reached over TLS only — no http:// in-cluster client, no TLS-disabled listener (#18710)"
     group: gitops
-    budget_seconds: 10
+    budget_seconds: 30
     mode: enforced
-    min_subjects: 1000   # 8436 in-scope tracked files measured 2026-12-12
+    min_subjects: 1000   # 9791 in-scope tracked files measured 2026-12-12
     rationale: "A plaintext OpenBao leg carries Kubernetes-auth JWTs, client tokens and every secret it returns. The ASVS V9.1 gate only reads Deployment env values, so a ClusterSecretStore server:, a CronJob shell default or a Kotlin @ConfigProperty default could reintroduce http:// with every other gate green; and nothing at all looked at the server listener's tls_disable."
     review_after: "2027-06-12"
     selftest: python3 .github/scripts/check-openbao-tls-only.py --self-test
@@ -1021,8 +1021,9 @@ gates:
     selftest_inputs: [".github/scripts/check-openbao-tls-only.py"]
     run: |
       # Falsified: 16 client findings / exit 1 on origin/main before #18710 phase 1, 0 after.
-      # The 8200 listener is DECLARED debt (KNOWN_PLAINTEXT_LISTENERS); emptying that set without
-      # removing tls_disable fails, and so does keeping it after the listener is TLS. 14 self-test cases.
+      # Scope: openbank-infra/ (k8s/, scripts/, *.tf), .github/, scripts/, every src/main, admin-ui src/.
+      # Also a scheme-less vault-namespace host on port 8200, and a NetworkPolicy admitting 8200 to vault/openbao pods.
+      # Declared debt (8200 listener; legacy k8s/base netpol) is checked both ways. 26 self-test cases.
       python3 .github/scripts/check-openbao-tls-only.py --enforce
 
   - id: tofu-image-pull-through

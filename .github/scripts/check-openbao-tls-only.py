@@ -28,22 +28,40 @@ import sys
 from pathlib import Path
 
 CLIENT_RE = re.compile(r"http://(?:openbao(?:-active|-standby|-internal)?|vault)\.vault\.svc\b")
+# A `vault`-namespace Service on the API port with no scheme, or with any scheme but https
+# (`openbao.vault.svc:8200` in an egress allow-list, a bare host:port env, a tofu address).
+BARE_RE = re.compile(r"[\w./:-]*\.vault\.svc(?:\.cluster\.local)?:8200\b")
+# A NetworkPolicy rule admitting the plaintext API port to the OpenBao/Vault pods.
+NETPOL_SELECTOR_RE = re.compile(r"app\.kubernetes\.io/name:\s*[\"']?(?:vault|openbao)[\"']?\s*$")
+NETPOL_PORT_RE = re.compile(r"^\s*port:\s*[\"']?8200[\"']?\s*$")
+NETPOL_WINDOW = 8
 LISTENER_RES = (
     re.compile(r"^\s*tls_disable\s*=\s*(?:1|true|\"(?:1|true)\")\s*(?:#.*)?$", re.IGNORECASE),
     re.compile(r"^\s*tlsDisable:\s*(?:true|\"true\")\s*(?:#.*)?$"),
 )
-SCOPE_PREFIXES = ("openbank-infra/gitops/",)
+SCOPE_PREFIXES = ("openbank-infra/", ".github/", "scripts/")
 SCOPE_SUBSTRINGS = ("/src/main/",)
 ADMIN_UI_SRC = "openbank-admin-ui/src/"
-SKIP_SUFFIXES = (".md", ".png", ".jpg", ".svg", ".lock", ".json")
+SKIP_SUFFIXES = (".md", ".png", ".jpg", ".svg", ".lock", ".json", ".lock.hcl")
+# This gate quotes the patterns it rejects in its own self-test.
+SKIP_PATHS = {".github/scripts/check-openbao-tls-only.py"}
 
-# Declared debt (#18710 phase 2 removes it): the plaintext 8200 listener stays until every client
-# has been deployed onto the TLS listener 8203.
-KNOWN_PLAINTEXT_LISTENERS: set[str] = {"openbank-infra/gitops/apps/openbao.yaml"}
+# Declared debt, path -> reason. Both sets are checked in BOTH directions (a stale entry fails).
+# The plaintext 8200 listener stays until every client is deployed onto TLS 8203 (#18710 phase 2).
+KNOWN_PLAINTEXT_LISTENERS: dict[str, str] = {
+    "openbank-infra/gitops/apps/openbao.yaml": "#18710 phase 2 turns 8200 into a TLS listener",
+}
+# NetworkPolicies admitting 8200 to the OpenBao/Vault pods.
+KNOWN_PLAINTEXT_NETPOLS: dict[str, str] = {
+    "openbank-infra/k8s/base/network-policies.yaml": (
+        "legacy pre-GitOps kustomize tree, referenced by no ArgoCD Application or workflow; "
+        "deleted or rewritten with the k8s/base retirement"
+    ),
+}
 
 
 def in_scope(path: str) -> bool:
-    if path.endswith(SKIP_SUFFIXES):
+    if path.endswith(SKIP_SUFFIXES) or path in SKIP_PATHS:
         return False
     return (
         path.startswith(SCOPE_PREFIXES)
@@ -52,28 +70,46 @@ def in_scope(path: str) -> bool:
     )
 
 
-def scan(files: dict[str, str]) -> tuple[list[str], set[str]]:
-    """Returns (client findings, files whose listener disables TLS)."""
+def scan(files: dict[str, str]) -> tuple[list[str], set[str], set[str]]:
+    """Returns (client findings, files whose listener disables TLS, files whose netpol admits 8200)."""
     client: list[str] = []
     listeners: set[str] = set()
+    netpols: set[str] = set()
     for path, text in sorted(files.items()):
         if not in_scope(path):
             continue
-        for n, line in enumerate(text.splitlines(), 1):
-            if CLIENT_RE.search(line):
+        lines = text.splitlines()
+        for n, line in enumerate(lines, 1):
+            plaintext = bool(CLIENT_RE.search(line)) or any(
+                not m.group().startswith("https://") for m in BARE_RE.finditer(line)
+            )
+            if plaintext:
                 client.append(f"{path}:{n}: plaintext OpenBao address: {line.strip()}")
             if any(r.match(line) for r in LISTENER_RES):
                 listeners.add(path)
-    return client, listeners
+            if NETPOL_SELECTOR_RE.search(line) and any(
+                NETPOL_PORT_RE.match(nxt) for nxt in lines[n : n + NETPOL_WINDOW]
+            ):
+                netpols.add(path)
+    return client, listeners, netpols
 
 
-def evaluate(files: dict[str, str], known: set[str]) -> list[str]:
-    client, listeners = scan(files)
+def evaluate(
+    files: dict[str, str],
+    known: set[str] | dict[str, str],
+    known_netpols: set[str] | dict[str, str] = frozenset(),
+) -> list[str]:
+    client, listeners, netpols = scan(files)
+    known, known_netpols = set(known), set(known_netpols)
     errors = list(client)
     errors += [f"{p}: OpenBao listener with TLS disabled (not declared in KNOWN_PLAINTEXT_LISTENERS)"
                for p in sorted(listeners - known)]
     errors += [f"{p}: STALE KNOWN_PLAINTEXT_LISTENERS entry — the listener no longer disables TLS; delete it"
                for p in sorted(known - listeners)]
+    errors += [f"{p}: NetworkPolicy admits plaintext 8200 to OpenBao (not declared in KNOWN_PLAINTEXT_NETPOLS)"
+               for p in sorted(netpols - known_netpols)]
+    errors += [f"{p}: STALE KNOWN_PLAINTEXT_NETPOLS entry — no 8200 rule to OpenBao any more; delete it"
+               for p in sorted(known_netpols - netpols)]
     return errors
 
 
@@ -109,14 +145,31 @@ def self_test() -> int:
         ("declared but paid off", {bao: '  tls_min_version = "tls13"\n'}, {bao}, 1),
         ("tls_disable = 0 is fine", {bao: "  tls_disable = 0\n  tlsDisable: false\n"}, set(), 0),
         ("comment mentioning it", {bao: "# never set tls_disable = 1 here\n"}, set(), 0),
+        ("bare host:port, no scheme", {"openbank-infra/gitops/c/a.yaml": "egress: openbao.vault.svc:8200;http\n"}, set(), 1),
+        ("bare fqdn host:port", {"openbank-infra/k8s/x.yaml": "addr: openbao.vault.svc.cluster.local:8200\n"}, set(), 1),
+        ("https on 8200 is TLS", {"openbank-infra/gitops/c/a.yaml": "x: https://openbao.vault.svc:8200\n"}, set(), 0),
+        ("tofu file in scope", {"openbank-infra/aws/envs/x/variables.tf": 'default = "http://openbao.vault.svc:8200"\n'}, set(), 1),
+        ("workflow in scope", {".github/workflows/x.yml": "BAO_ADDR: http://openbao.vault.svc:8200\n"}, set(), 1),
+        ("top-level script in scope", {"scripts/x.sh": "BAO_ADDR=openbao.vault.svc:8200\n"}, set(), 1),
+        ("port-forward localhost out of scope", {"openbank-infra/scripts/x.sh": "BAO_ADDR=http://127.0.0.1:8200\n"}, set(), 0),
+        ("8203 bare is fine", {"openbank-infra/gitops/c/a.yaml": "openbao.vault.svc:8203\n"}, set(), 0),
+    ]
+    netpol = "openbank-infra/k8s/base/network-policies.yaml"
+    np_text = "    - to:\n        - podSelector:\n            matchLabels:\n              app.kubernetes.io/name: vault\n      ports:\n        - protocol: TCP\n          port: 8200\n"
+    netpol_cases = [
+        ("netpol 8200 undeclared", {netpol: np_text}, set(), 1),
+        ("netpol 8200 declared", {netpol: np_text}, {netpol}, 0),
+        ("netpol declared but paid off", {netpol: np_text.replace("8200", "8203")}, {netpol}, 1),
+        ("netpol 8200 to another app", {netpol: np_text.replace("name: vault", "name: redis")}, set(), 0),
     ]
     failed = 0
-    for name, files, known, want in cases:
-        got = len(evaluate(files, known))
+    runs = [(n, f, k, set(), w) for n, f, k, w in cases] + [(n, f, set(), k, w) for n, f, k, w in netpol_cases]
+    for name, files, known, known_np, want in runs:
+        got = len(evaluate(files, known, known_np))
         ok = got == want
         failed += not ok
         print(f"{'ok  ' if ok else 'FAIL'} {name}: {got} error(s), expected {want}")
-    print(f"self-test: {len(cases) - failed}/{len(cases)} passed")
+    print(f"self-test: {len(runs) - failed}/{len(runs)} passed")
     return 1 if failed else 0
 
 
@@ -130,9 +183,10 @@ def main() -> int:
         return self_test()
     files = tracked_files(Path(args.root))
     print(f"SUBJECTS={len(files)}")
-    errors = evaluate(files, KNOWN_PLAINTEXT_LISTENERS)
+    errors = evaluate(files, KNOWN_PLAINTEXT_LISTENERS, KNOWN_PLAINTEXT_NETPOLS)
     print(f"openbao-tls-only: scanned {len(files)} file(s), {len(errors)} finding(s), "
-          f"{len(KNOWN_PLAINTEXT_LISTENERS)} declared plaintext listener(s)")
+          f"{len(KNOWN_PLAINTEXT_LISTENERS)} declared plaintext listener(s), "
+          f"{len(KNOWN_PLAINTEXT_NETPOLS)} declared legacy netpol(s)")
     for e in errors:
         print(f"::error::{e}")
     return 1 if (errors and args.enforce) else 0
