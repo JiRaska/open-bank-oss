@@ -28,7 +28,7 @@ that is balance-service).
 [Kafka party events] --in--> [account-service PartyEventConsumer] --activate--> [account-service]
                                                                 |
                                                                 +--M2M client_credentials (ROLE_OPERATOR)--> [transaction-service POST /api/v1/transactions]   (welcome bonus, sandbox-only)
-[Legal operations] --publish--> [Kafka openbank.restriction.snapshots]
+[legal-process-service (four-eyes confirmed, outbox relay)] --publish--> [Kafka openbank.restriction.snapshots]
                                                                 |
                                                                 v
                                       [account-service AccountRestrictionConsumer]
@@ -1407,3 +1407,12 @@ crediting rule; fee exemption in billing; the enforcement-side exclusion in libs
 Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For account-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied account references.
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
+## 2026-12-12 — in-tree producer for `openbank.restriction.snapshots` (ADR-0397 D2, #16324)
+
+The topic's publisher is now legal-process-service (KafkaUser `legal-process-service`, Write +
+Describe only), relaying four-eyes confirmed LEGAL restriction revisions and RELEASE tombstones
+from its transactional outbox, keyed by `restrictionId`, schema v1 exactly as
+`AccountRestrictionSnapshotRequest` declares (no reason code). The consumer-first allowlist entry
+in `rules.yaml` is removed. Nothing changes in account-service: the payload remains untrusted
+input to the same fail-closed consumer, barrier and DLQ.

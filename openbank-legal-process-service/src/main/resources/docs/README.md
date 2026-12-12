@@ -1,9 +1,11 @@
 # openbank-legal-process-service
 
 Intake of legal-process documents delivered to the bank's Czech data box (ISDS), an operator
-review queue, and four-eyes **replies** to the authorities that asked (cooperation duty: courts,
-executors, police, tax and customs administrations, insolvency administrators). It publishes no
-legal effect on accounts: no freeze and no posting.
+review queue, four-eyes **replies** to the authorities that asked (cooperation duty: courts,
+executors, police, tax and customs administrations, insolvency administrators), and four-eyes
+**restriction effects** of enforcement and insolvency instruments, projected into the ledger
+restriction fence and the shared restriction snapshot topic (ADR-0397 D2/D5). It never freezes an
+account and never posts.
 
 ## Flow
 
@@ -146,3 +148,52 @@ making those fixtures public.
 
 Runbook: `docs/runbooks/legal-process-alerts.md`. Configuration and invariants: the service's
 `CLAUDE.md`.
+
+## Restriction effects (ADR-0397 D2/D5)
+
+An ENFORCEMENT or INSOLVENCY instrument can drive one or more account restrictions. An information
+request never does.
+
+```mermaid
+flowchart LR
+  maker["Officer or supervisor"] -->|"propose terms"| rev[("legal_restriction_revision")]
+  checker["Approver or supervisor, not the maker"] -->|"confirm revision + contentSha256"| rev
+  rev -->|"same transaction"| outbox[("legal_restriction_outbox: LEDGER, TOPIC")]
+  outbox --> relay["RestrictionOutboxRelay (every 5s)"]
+  relay -->|"PUT /api/v1/ledger/restrictions/{id} as openbank-legal-process"| ledger["ledger-service fence"]
+  relay -->|"openbank.restriction.snapshots, key = restrictionId"| account["account-service standing projection"]
+```
+
+| Operation | Endpoint | Roles |
+|---|---|---|
+| List restrictions and projection status | `GET /api/v1/legal-cases/{caseId}/restrictions` | officer, approver, counsel, supervisor |
+| Propose a HOLD (new or amended) or a RELEASE | `POST /api/v1/legal-cases/{caseId}/restrictions` | officer, supervisor |
+| Confirm the proposed revision | `POST /api/v1/legal-cases/{caseId}/restrictions/{restrictionId}/confirmation` | approver, supervisor |
+
+- **Four eyes.** The confirmer restates the revision and the `contentSha256` they reviewed, which
+  covers every effect-driving field (scope, extent, disposition, legal kind, tipping-off class and
+  the instrument revision). The proposer, or any `service-account-*`, cannot confirm (403); the
+  table refuses it too. A proposal resting on an instrument revised since is refused (409).
+- **Revisions.** Monotonic per restriction; a RELEASE is a tombstone revision and is final. The
+  shared `RevisionGuard` runs at confirmation, and both receivers apply only a higher revision.
+- **What leaves the service.** Schema v1 snapshot built from the shared `Restriction` type:
+  `restrictionId`, `revision`, `source` (LEGAL), `legalKind`, `scope`, `disposition`, `amount`,
+  `tippingOff`, `contentSha256` and, on the topic only, `watermark`. Never a reason code, case or
+  authority reference, or party data. A restricted case forces `tippingOff = RESTRICTED`.
+- **Effect pending.** `effectPending` stays true until the confirmed revision was delivered to both
+  targets. Transient failures retry with backoff up to 15 minutes; a 4xx from the ledger (409
+  CONFLICT) is terminal and alerts.
+- **Identity.** Ledger calls use the dedicated Keycloak client `openbank-legal-process` (ROLE_API
+  only; secret `OIDC_M2M_CLIENT_SECRET` from KV `keycloak/legal-process-service`). Without it the
+  service boots, `openbank_legal_process_ledger_restriction_identity_configured` is 0 and the
+  ledger lane is not attempted (fail closed).
+- **No enforcement yet.** The ledger's `openbank.ledger.restriction.legal-enforcement-enabled` stays
+  `false` until Balance-funded permits exist (S2b), so an enrolled LEGAL restriction blocks nothing
+  at the ledger today.
+
+Metrics: `openbank_legal_process_restriction_outbox_pending{target}`,
+`openbank_legal_process_restriction_outbox_oldest_age_seconds{target}`,
+`openbank_legal_process_restriction_outbox_failed`, `..._delivered_total{target,outcome}`,
+`..._retried_total{target}`. Alerts: `LegalRestrictionEffectPending`,
+`LegalRestrictionProjectionRefused`, `LegalRestrictionIdentityMissing`.
+Config: `legal.restriction.relay.enabled` (default true), `legal.restriction.relay.every` (5s).

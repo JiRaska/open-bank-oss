@@ -19,6 +19,24 @@ quarkus:
       principal-claim: preferred_username
     roles:
       role-claim-path: realm_access/roles
+  # ADR-0397 D5 (#16324): the ONLY machine identity the ledger admits to ledger.restriction.apply.
+  # ONLY LedgerRestrictionClient selects it (@OidcClientFilter("ledger-restriction")). The secret is
+  # empty when unset: the deployed ref is optional, and LedgerRestrictionIdentity then keeps every
+  # confirmed revision effect-pending (fail closed) while the rest of the service serves.
+  # Local dev against the docker realm: export OIDC_M2M_CLIENT_SECRET=CHANGE_ME_LOCAL_DEV_ONLY.
+  oidc-client:
+    ledger-restriction:
+      auth-server-url: ${QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-legal-process
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:}
+      grant:
+        type: client
+  rest-client:
+    ledger-service:
+      url: ${LEDGER_SERVICE_URL:http://localhost:8101}
+      connect-timeout: 3000
+      read-timeout: 10000
   datasource:
     db-kind: postgresql
     username: ${POSTGRES_USER:openbank}
@@ -74,6 +92,38 @@ legal:
     backend: ${LEGAL_WORM_BACKEND:POSTGRES}
     # legal.worm.s3.bucket / legal.worm.s3.region (optional): required only for S3_OBJECT_LOCK.
 
+  # ADR-0397 D2: projection of four-eyes confirmed restriction effects (ledger fence + topic).
+  # Disabling stops every outbound projection; confirmed revisions stay in the outbox.
+  restriction:
+    relay:
+      enabled: ${LEGAL_RESTRICTION_RELAY_ENABLED:true}
+      every: ${LEGAL_RESTRICTION_RELAY_EVERY:5s}
+
+mp:
+  messaging:
+    # mTLS to Strimzi (ADR-0137). Defaults keep local dev on PLAINTEXT; gitops sets KAFKA_* env.
+    connector:
+      smallrye-kafka:
+        security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+        ssl.keystore.location: ${KAFKA_SSL_KEYSTORE_LOCATION:}
+        ssl.keystore.type: ${KAFKA_SSL_KEYSTORE_TYPE:PKCS12}
+        ssl.keystore.password: ${KAFKA_SSL_KEYSTORE_PASSWORD:}
+        ssl.truststore.location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
+        ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
+        ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+    outgoing:
+      # Stripped restriction snapshots (schema v1), keyed by restrictionId; account-service reads.
+      restriction-snapshots-out:
+        connector: smallrye-kafka
+        topic: openbank.restriction.snapshots
+        acks: all
+        enable:
+          idempotence: true
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+
 # OPA sidecar (ADR-0034). Advisory until the legal-inbox policy has run its shadow window.
 opa:
   url: ${OPA_URL:http://localhost:8181}
@@ -88,7 +138,15 @@ openbank:
       enabled: true
 
 "%test":
+  mp:
+    messaging:
+      outgoing:
+        restriction-snapshots-out:
+          connector: smallrye-in-memory
   quarkus:
+    kafka:
+      devservices:
+        enabled: false
     oidc:
       enabled: false
     management:

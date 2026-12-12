@@ -1,8 +1,8 @@
 # openbank-legal-process-service — agent notes
 
 Intake of legal-process documents from the bank's Czech data box (ISDS), an operator review
-queue, and four-eyes replies to the requesting authority over ISDS CreateMessage. Port **8191**. Blocking JDBC (Agroal) + Flyway; no reactive Panache. **Publishes no legal
-effect** — it records, verifies and routes for human review only.
+queue, and four-eyes replies to the requesting authority over ISDS CreateMessage. Port **8191**. Blocking JDBC (Agroal) + Flyway; no reactive Panache. It never freezes and never
+posts; the only effect it projects is a **four-eyes confirmed restriction** (ADR-0397 D2/D5).
 
 ## Invariants (do not weaken)
 
@@ -18,6 +18,17 @@ effect** — it records, verifies and routes for human review only.
   window is halved and the run's window narrowed. Never reintroduce a "saturated → throw forever".
 - **Every read is audited** in the same transaction as the read.
 - Logs: mailbox key, run id, failure kind only.
+
+## Restriction-effect invariants (do not weaken)
+
+- **Nothing leaves before a second human confirms the digest.** Maker ≠ checker and no
+  `service-account-*` confirmer in the domain AND as table CHECKs; terms frozen by trigger.
+- **The outbox row is written in the confirming transaction**, relayed without a JDBC connection
+  across the call. Do not "fix" a stuck projection by editing outbox rows: both receivers are
+  idempotent per `(restrictionId, revision)`; propose and confirm a new revision instead.
+- **The wire snapshot is built from `Restriction`, never from the case** — no reason code, case,
+  authority or party data. Ledger calls use ONLY the named oidc-client `ledger-restriction`
+  (`openbank-legal-process`); absent credential ⇒ the ledger lane is not attempted.
 
 ## Reply invariants (do not weaken)
 

@@ -75,3 +75,28 @@ evidence, not a missing disclosure.
 A sent reply has had no verified signed copy for six hours. Follow-up runs every 15 minutes and
 retries; see the alert above for verification failures, or the failure counters for `AUTH` /
 `TRANSPORT`. ISDS deletes messages 90 days after delivery: the copy must be secured before then.
+
+## LegalRestrictionEffectPending
+
+A four-eyes confirmed legal restriction revision has not reached its target (`ledger` = the
+posting fence PUT, `topic` = `openbank.restriction.snapshots`) for over 15 minutes. The case is
+decided but the effect is not projected.
+
+1. `ledger`: check `LegalRestrictionIdentityMissing` first, then ledger-service health and its
+   OPA decision log for `ledger.restriction.apply` (only `service-account-openbank-legal-process`
+   is admitted).
+2. `topic`: check the legal-process KafkaUser and the keystore ExternalSecret.
+3. The relay retries with backoff on its own. Never insert, edit or delete outbox rows by hand:
+   both receivers are idempotent per `(restrictionId, revision)`.
+
+## LegalRestrictionProjectionRefused
+
+The receiver answered a terminal refusal (`last_failure` such as `HTTP_409`) for a revision.
+A 409 means the ledger already holds a different snapshot at the same revision: investigate,
+then propose and confirm a NEW revision under four eyes. Do not reset the failed row.
+
+## LegalRestrictionIdentityMissing
+
+The KV entry `keycloak/legal-process-service` (`client_secret` of Keycloak client
+`openbank-legal-process`) is not seeded. Seed it (runbook 0009, "Per-service M2M client"); the
+pod picks it up after the ExternalSecret refresh and a restart.

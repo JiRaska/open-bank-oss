@@ -611,3 +611,43 @@ test_ai_agent_cannot_touch_cases if {
 		not allow with input as legal_req(agent, action)
 	}
 }
+
+# --- Restriction effects (ADR-0397 D2/D5) ---
+
+restriction_actions := {"legal.restriction.inspect", "legal.restriction.propose", "legal.restriction.confirm"}
+
+test_officer_may_propose_but_not_confirm_a_restriction if {
+	allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_OFFICER"]}), "action": "legal.restriction.propose"}
+	not allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_OFFICER"]}), "action": "legal.restriction.confirm"}
+}
+
+test_approver_may_confirm_but_not_propose_a_restriction if {
+	allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_APPROVER"]}), "action": "legal.restriction.confirm"}
+	not allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_APPROVER"]}), "action": "legal.restriction.propose"}
+}
+
+test_counsel_reads_but_never_moves_a_restriction if {
+	p := object.union(human, {"roles": ["ROLE_LEGAL_COUNSEL"]})
+	allow with input as {"principal": p, "action": "legal.restriction.inspect"}
+	not allow with input as {"principal": p, "action": "legal.restriction.propose"}
+	not allow with input as {"principal": p, "action": "legal.restriction.confirm"}
+}
+
+# ADR-0397 D5: no service account may emit, release or confirm a legal restriction, whatever roles
+# its client carries. The legal-process identity itself included.
+test_no_machine_reaches_a_restriction_action if {
+	lp := {"type": "HUMAN", "id": "service-account-openbank-legal-process", "service_account": true, "client_id": "openbank-legal-process", "roles": ["ROLE_API", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_SUPERVISOR"]}
+	every p in [case_machine, lp] {
+		every action in restriction_actions {
+			not allow with input as {"principal": p, "action": action}
+		}
+	}
+}
+
+test_generic_staff_cannot_touch_restrictions if {
+	every role in ["ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_LEGAL_INTAKE"] {
+		every action in restriction_actions {
+			not allow with input as legal_req(staff([role]), action)
+		}
+	}
+}

@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "b47e1bb76da902c7"
+        openbank.tech/policy-checksum: "6b0f788d78db0e24"
       labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
     spec:
       securityContext:
@@ -54,6 +54,32 @@ spec:
             - {name: LEGAL_ISDS_POLL_ENABLED, value: "false"}
             - {name: LEGAL_REPLY_SEND_ENABLED, value: "false"}
             - {name: LEGAL_WORM_BACKEND, value: POSTGRES}
+            # ADR-0397 D2/D5 (#16324): four-eyes confirmed restriction effects are projected into
+            # the ledger fence as legal-process's OWN Keycloak client (openbank-legal-process,
+            # ROLE_API only). optional: true so a sync before the KV entry is seeded never
+            # crash-loops the service; LedgerRestrictionIdentity (@Startup) then WARNs, exports
+            # openbank_legal_process_ledger_restriction_identity_configured=0 and every confirmed
+            # revision stays effect-pending (fail closed). The ledger blocks nothing on LEGAL
+            # restrictions until its legal-enforcement flag is switched on (S2b).
+            - {name: LEDGER_SERVICE_URL, value: "http://ledger-service.ledger.svc:8101"}
+            - {name: QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL, value: http://keycloak.iam.svc:8080/realms/openbank}
+            - name: OIDC_M2M_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: legal-process-service-m2m-oidc
+                  key: OIDC_M2M_CLIENT_SECRET
+                  optional: true
+            # Kafka → Strimzi tls:9093 (mTLS, ADR-0137): openbank.restriction.snapshots producer.
+            - {name: KAFKA_BOOTSTRAP_SERVERS, value: "openbank-cluster-kafka-bootstrap.messaging.svc:9093"}
+            - {name: KAFKA_SECURITY_PROTOCOL, value: SSL}
+            - {name: KAFKA_SSL_KEYSTORE_LOCATION, value: /mnt/kafka/keystore/user.p12}
+            - {name: KAFKA_SSL_KEYSTORE_TYPE, value: PKCS12}
+            - name: KAFKA_SSL_KEYSTORE_PASSWORD
+              valueFrom: {secretKeyRef: {name: legal-process-service-kafka-keystore, key: user.password}}
+            - {name: KAFKA_SSL_TRUSTSTORE_LOCATION, value: /mnt/kafka/truststore/ca.p12}
+            - {name: KAFKA_SSL_TRUSTSTORE_TYPE, value: PKCS12}
+            - name: KAFKA_SSL_TRUSTSTORE_PASSWORD
+              valueFrom: {secretKeyRef: {name: kafka-cluster-ca-truststore, key: ca.password}}
             # Tracing stays disabled until Tempo exposes a TLS endpoint; statutory metadata never uses plaintext.
             - {name: QUARKUS_OTEL_SDK_DISABLED, value: "true"}
             # The declaration is inert while the SDK is disabled and fails closed if enabled without TLS.
@@ -75,6 +101,8 @@ spec:
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             - {name: internal-tls, mountPath: /mnt/internal-tls, readOnly: true}
+            - {name: kafka-keystore, mountPath: /mnt/kafka/keystore, readOnly: true}
+            - {name: kafka-truststore, mountPath: /mnt/kafka/truststore, readOnly: true}
         - name: opa
           image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
           args: [run, --server, --addr=0.0.0.0:8181, --log-level=info, --bundle, /bundle]
@@ -107,6 +135,10 @@ spec:
           secret: {secretName: legal-process-internal-tls, optional: false}
         - name: opa-bundle
           configMap: {name: legal-process-opa-bundle}
+        - name: kafka-keystore
+          secret: {secretName: legal-process-service-kafka-keystore}
+        - name: kafka-truststore
+          secret: {secretName: kafka-cluster-ca-truststore}
 ---
 apiVersion: v1
 kind: Service

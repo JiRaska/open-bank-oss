@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.6.0
+  version: 1.7.0
 security:
   - operatorToken: []
 paths:
@@ -518,6 +518,68 @@ paths:
         "401": {description: Authentication required}
         "403": {description: Legal read permission missing}
         "404": {description: Case absent or unavailable without restricted clearance}
+  /api/v1/legal-cases/{caseId}/restrictions:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      operationId: listLegalRestrictions
+      summary: Restriction effects of a case with their revisions and projection status (audited read)
+      responses:
+        "200":
+          description: Restrictions of the case; effectPending is true until the confirmed revision reached the ledger and the topic
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/LegalRestriction'}
+        "401": {description: Authentication required}
+        "403": {description: Legal read permission missing}
+        "404": {description: Case absent or unavailable without restricted clearance}
+    post:
+      operationId: proposeLegalRestriction
+      summary: Maker step. Propose a HOLD (new restriction or amendment) or a RELEASE; nothing is projected until confirmed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProposeLegalRestrictionRequest'}
+      responses:
+        "201":
+          description: Revision proposed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalRestriction'}
+        "400": {description: Invalid terms, an information request, or a strict-request violation}
+        "401": {description: Authentication required}
+        "403": {description: Human legal officer or supervisor required}
+        "404": {description: Case or instrument absent or unavailable without restricted clearance}
+        "409": {description: Stale expected revision, unconfirmed previous revision, or released restriction}
+  /api/v1/legal-cases/{caseId}/restrictions/{restrictionId}/confirmation:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - name: restrictionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: confirmLegalRestriction
+      summary: Checker step. A different human confirms the digest of the proposed revision; the outbox is written in the same transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfirmLegalRestrictionRequest'}
+      responses:
+        "200":
+          description: Revision confirmed and queued for projection
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalRestriction'}
+        "400": {description: Invalid strict request}
+        "401": {description: Authentication required}
+        "403": {description: Approver or supervisor required, or the confirmer proposed this revision}
+        "404": {description: Case or restriction absent or unavailable without restricted clearance}
+        "409": {description: Digest differs, nothing to confirm, instrument revised since the proposal, or revision guard refused}
 components:
   securitySchemes:
     operatorToken:
@@ -556,6 +618,82 @@ components:
             properties:
               status: {const: ok}
   schemas:
+    LegalRestrictionScope:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: {type: string, enum: [PARTY, ACCOUNT, POCKET]}
+        id: {type: string, format: uuid}
+        currency: {type: string, pattern: '^[A-Z]{3}$', description: Required for POCKET only}
+    LegalRestrictionExtent:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: {type: string, enum: [FULL, LIMITED]}
+        value: {type: number, exclusiveMinimum: 0, description: LIMITED only, at most 4 decimals}
+        currency: {type: string, pattern: '^[A-Z]{3}$', description: LIMITED only, equal to the pocket currency}
+    ProposeLegalRestrictionRequest:
+      type: object
+      additionalProperties: false
+      required: [instrumentId, expectedRevision, disposition]
+      properties:
+        instrumentId: {type: string, format: uuid}
+        restrictionId: {type: string, format: uuid, description: Absent for a new restriction}
+        expectedRevision: {type: integer, format: int64, minimum: 0}
+        scope: {$ref: '#/components/schemas/LegalRestrictionScope'}
+        disposition: {type: string, enum: [HOLD, RELEASE]}
+        extent: {$ref: '#/components/schemas/LegalRestrictionExtent'}
+    ConfirmLegalRestrictionRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, contentSha256]
+      properties:
+        revision: {type: integer, format: int64, minimum: 1}
+        contentSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    LegalRestriction:
+      type: object
+      required: [restrictionId, caseId, instrumentId, legalKind, scopeType, scopeId, tippingOff, currentRevision, effectPending, revisions, deliveries]
+      properties:
+        restrictionId: {type: string, format: uuid}
+        caseId: {type: string, format: uuid}
+        instrumentId: {type: string, format: uuid}
+        legalKind: {type: string, enum: [ENFORCEMENT, INSOLVENCY, ESTATE, CRIMINAL_SEIZURE]}
+        scopeType: {type: string, enum: [PARTY, ACCOUNT, POCKET]}
+        scopeId: {type: string, format: uuid}
+        scopeCurrency: {type: [string, "null"]}
+        tippingOff: {type: string, enum: [NONE, RESTRICTED]}
+        currentRevision: {type: integer, format: int64}
+        confirmedRevision: {type: [integer, "null"], format: int64}
+        effectPending: {type: boolean}
+        revisions:
+          type: array
+          items:
+            type: object
+            properties:
+              revision: {type: integer, format: int64}
+              disposition: {type: string, enum: [PENDING, HOLD, RELEASE]}
+              extentType: {type: [string, "null"]}
+              extentValue: {type: [number, "null"]}
+              extentCurrency: {type: [string, "null"]}
+              instrumentRevision: {type: integer}
+              contentSha256: {type: string}
+              proposedBy: {type: string}
+              proposedAt: {type: string, format: date-time}
+              confirmedBy: {type: [string, "null"]}
+              confirmedAt: {type: [string, "null"], format: date-time}
+        deliveries:
+          type: array
+          items:
+            type: object
+            properties:
+              revision: {type: integer, format: int64}
+              target: {type: string, enum: [TOPIC, LEDGER]}
+              attempts: {type: integer}
+              delivered: {type: boolean}
+              outcome: {type: [string, "null"]}
+              failed: {type: boolean}
     LegalInstrumentKind:
       type: string
       enum: [ENFORCEMENT, INFO_REQUEST, INSOLVENCY]
@@ -664,7 +802,7 @@ components:
         id: {type: integer, format: int64, minimum: 1}
         caseId: {type: [string, "null"], format: uuid}
         actorSubject: {type: string}
-        action: {type: string, enum: [CREATE, LIST, READ_DETAIL, ASSIGN, REVISE_INSTRUMENT, READ_TIMELINE]}
+        action: {type: string, enum: [CREATE, LIST, READ_DETAIL, ASSIGN, REVISE_INSTRUMENT, READ_TIMELINE, PROPOSE_RESTRICTION, CONFIRM_RESTRICTION, READ_RESTRICTIONS]}
         objectRevision: {type: [integer, "null"], minimum: 1}
         resultCount: {type: integer, minimum: 0}
         recordedAt: {type: string, format: date-time}

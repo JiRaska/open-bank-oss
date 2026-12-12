@@ -163,7 +163,7 @@ LEGAL_ROLE_CLIENTS = {"openbank-admin-ui"}
 # human's roles on a login client; a service account logs nobody in, so mapping roles it does not
 # hold only widens what the client's tokens could carry if the account were ever granted more.
 # A role added to the service account without the mapping (or the reverse) is flagged.
-SA_SCOPED_M2M_CLIENTS = {"openbank-balance"}
+SA_SCOPED_M2M_CLIENTS = {"openbank-balance", "openbank-legal-process"}
 
 
 class DuplicateKey(ValueError):

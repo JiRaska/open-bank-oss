@@ -230,3 +230,76 @@ spec:
             summary: "Legal reply metrics are missing: reply alerts are blind"
             description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+
+    # ADR-0397 D2/D5 (#16324): projection of four-eyes confirmed restriction effects.
+    # t=0 on a cold pod, re-derived:
+    #   * openbank_legal_process_restriction_outbox_pending / _oldest_age_seconds are registered per
+    #     target at boot and read 0 until the first relay tick measures the outbox (a measurement,
+    #     not a sentinel): a fresh pod never reports an aged backlog.
+    #   * openbank_legal_process_ledger_restriction_identity_configured is 0 or 1 from boot.
+    - name: openbank.legal_process.restriction
+      interval: 1m
+      rules:
+        # A confirmed legal restriction has not reached the ledger fence or the snapshot topic.
+        # The case stays "effect pending": the order is decided but not projected.
+        - alert: LegalRestrictionEffectPending
+          expr: max by (target) (openbank_legal_process_restriction_outbox_oldest_age_seconds) > 900
+          for: 5m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalRestrictionMetricsAbsent"
+            summary: "A confirmed legal restriction is not projected to {{ $labels.target }}"
+            description: >-
+              The oldest confirmed restriction revision undelivered to {{ $labels.target }} is
+              {{ $value | humanizeDuration }} old. Check the ledger-restriction identity, ledger
+              availability or Kafka, in that order.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalrestrictioneffectpending"
+
+        # The ledger (or broker) refused a revision terminally (e.g. 409 CONFLICT). Never retried.
+        - alert: LegalRestrictionProjectionRefused
+          expr: max(openbank_legal_process_restriction_outbox_failed) > 0
+          for: 1m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalRestrictionMetricsAbsent"
+            summary: "A legal restriction revision was refused by its receiver"
+            description: >-
+              {{ $value }} restriction outbox row(s) were refused terminally. The effect is NOT in
+              the ledger fence. Inspect legal_restriction_outbox.last_failure; do not re-insert rows.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalrestrictionprojectionrefused"
+
+        # The service's own Keycloak credential is absent: every ledger projection is withheld.
+        - alert: LegalRestrictionIdentityMissing
+          expr: max(openbank_legal_process_ledger_restriction_identity_configured) == 0
+          for: 15m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            absence: "covered-by:LegalRestrictionMetricsAbsent"
+            summary: "legal-process has no ledger-restriction credential"
+            description: >-
+              OIDC_M2M_CLIENT_SECRET (KV keycloak/legal-process-service) is not seeded, so confirmed
+              legal restrictions stay effect-pending and are not projected into the ledger fence.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalrestrictionidentitymissing"
+
+        - alert: LegalRestrictionMetricsAbsent
+          expr: |
+            (
+              absent(openbank_legal_process_ledger_restriction_identity_configured)
+              or absent(openbank_legal_process_restriction_outbox_oldest_age_seconds)
+              or absent(openbank_legal_process_restriction_outbox_failed)
+            )
+            and on() (count(up{namespace="legal-process"} == 1) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Legal restriction projection metrics are missing: its alerts are blind"
+            description: "legal-process is up but a restriction projection gauge is missing, so LegalRestrictionEffectPending, LegalRestrictionProjectionRefused or LegalRestrictionIdentityMissing cannot fire. Check LedgerRestrictionIdentity and RestrictionOutboxRelay wiring."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"

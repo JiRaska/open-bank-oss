@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+# Kafka mTLS identity + cert projection for legal-process-service (ADR-0137, ADR-0397 D2).
+#
+# legal-process-service topics:
+#   Produces: openbank.restriction.snapshots (restriction-snapshots-out) — stripped, four-eyes
+#             confirmed LEGAL restriction snapshots and RELEASE tombstones, keyed by restrictionId,
+#             relayed from the transactional outbox (legal_restriction_outbox).
+#   Consumes: nothing. No consumer group, no DLQ: a producer has no failure-strategy; delivery
+#             failures stay in the outbox row (attempt count, next attempt) and raise an alert.
+# Readers of the topic (threat model): account-service only (Read ACL in kafka-account-mtls.yaml).
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  name: legal-process-service
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  authentication:
+    type: tls
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: openbank.restriction.snapshots
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  name: legal-process-service-kafka-keystore
+  namespace: legal-process
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kafka-messaging-certs
+  target:
+    name: legal-process-service-kafka-keystore
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  dataFrom:
+    - extract:
+        key: legal-process-service
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  name: kafka-cluster-ca-truststore
+  namespace: legal-process
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kafka-messaging-certs
+  target:
+    name: kafka-cluster-ca-truststore
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  dataFrom:
+    - extract:
+        key: openbank-cluster-cluster-ca-cert
