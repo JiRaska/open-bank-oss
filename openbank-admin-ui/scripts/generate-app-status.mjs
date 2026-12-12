@@ -367,6 +367,15 @@ function main() {
     }
   }
 
+  function committedTopLevel(file) {
+    try {
+      const d = JSON.parse(readFileSync(file, 'utf8'))
+      return { app: d.app, appRepo: d.appRepo }
+    } catch {
+      return null
+    }
+  }
+
   // Field-by-field diff of two `derived` objects — the README-vs-code drift this
   // check exists to catch surfaces here (e.g. useFakeData: false → true).
   function diffDerived(committed, fresh) {
@@ -384,6 +393,30 @@ function main() {
   if (CHECK) {
     console.log(`app-status check (advisory${ENFORCE ? '→ENFORCE' : ''}) against ${path.relative(process.cwd(), AGAINST)}`)
     summarize()
+
+    // Top-level identity (#18687). This artefact is committed to a PUBLIC repository and the app's
+    // own repo is PRIVATE, so `app.repo` must never be present and `appRepo` must be the neutral
+    // id the generator emits. Decidable without the app source, so it runs before the skip below,
+    // and it fails regardless of --enforce: it is a leak guard, not freshness.
+    const committedTop = committedTopLevel(AGAINST)
+    if (committedTop !== null) {
+      const topDrift = []
+      if (committedTop.app && Object.prototype.hasOwnProperty.call(committedTop.app, 'repo')) {
+        topDrift.push('    app.repo: present in the committed artefact; the generator never emits it (value not echoed)')
+      }
+      if (committedTop.appRepo !== out.appRepo) {
+        topDrift.push(`    appRepo: committed value differs from the generator's ${JSON.stringify(out.appRepo)} (value not echoed)`)
+      }
+      if (derived.sourceAvailable && JSON.stringify(committedTop.app ?? null) !== JSON.stringify(out.app)) {
+        topDrift.push('    app: committed metadata differs from what the generator derives from app-status.yaml')
+      }
+      if (topDrift.length) {
+        console.log(`::error title=app-status top-level drift::the committed app-status.json top-level app/appRepo is not what the generator emits (${topDrift.length} field(s)). Regenerate; never hand-edit.`)
+        for (const l of topDrift) console.log(l)
+        process.exit(1)
+      }
+      console.log('  ✓ top-level app/appRepo match the generator')
+    }
 
     if (!derived.sourceAvailable) {
       // No app checkout ⇒ nothing to compare. Degrade to a skip, never a failure:

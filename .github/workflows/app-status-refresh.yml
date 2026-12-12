@@ -64,6 +64,16 @@ jobs:
             exit 1
           fi
 
+      - name: Validate APP_REPO before checkout
+        env:
+          APP_REPO: ${{ vars.APP_REPO }}
+        run: |
+          re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+          if [[ ! "${APP_REPO}" =~ $re ]]; then
+            echo "::error::repository variable APP_REPO is empty or not <owner>/<name>; refusing to check out"
+            exit 1
+          fi
+
       - name: Checkout customer-app source (read-only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

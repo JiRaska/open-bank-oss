@@ -58,6 +58,12 @@ jobs:
         env:
           APP_REPO: ${{ vars.APP_REPO }}
         run: |
+          # Validate BEFORE minting: an empty `repositories:` input mints an installation-wide token.
+          re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+          if [[ ! "${APP_REPO}" =~ $re ]]; then
+            echo "::error::repository variable APP_REPO is empty or not <owner>/<name>; refusing to mint a token"
+            exit 1
+          fi
           echo "owner=${APP_REPO%%/*}" >> "$GITHUB_OUTPUT"
           echo "name=${APP_REPO#*/}" >> "$GITHUB_OUTPUT"
 

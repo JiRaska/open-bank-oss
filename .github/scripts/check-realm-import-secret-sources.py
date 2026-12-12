@@ -50,7 +50,15 @@ TEMPLATES = {
 SOURCES = "openbank-libs/governance/keycloak-realm-import-secret-sources.yaml"
 PLACEHOLDER = re.compile(r"^__[A-Z0-9_]+__$")
 OPENBAO = re.compile(r"^keycloak/[a-z0-9][a-z0-9-]*$")
-NAMESPACE_TOKEN = re.compile(r"repo_[A-Za-z0-9_]+?__[0-9a-fA-F]{6,}")
+NAMESPACE_TOKEN = re.compile(r"repo_[a-z0-9_-]+?__[0-9a-f]+", re.IGNORECASE)
+
+# Every realm JSON in the tree. The namespace check covers all of them; the secret-source
+# checks above stay on TEMPLATES (the local/CI realms carry literal dev secrets by design).
+NAMESPACE_SCAN = [
+    *TEMPLATES.values(),
+    ".github/workflows/keycloak/openbank-realm.json",
+    "openbank-infra/docker/keycloak/realm/openbank-realm.json",
+]
 
 # Repository namespaces that may appear literally in a claim: each names a PUBLIC repository.
 # Adding one here is a statement that the repository it names is public — check before you add.
@@ -90,17 +98,44 @@ def confidential_without_placeholder(template: dict) -> list:
     return out
 
 
+def _strings(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for v in node.values():
+            yield from _strings(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _strings(v)
+
+
+def _mapper_owners(node, owner="?"):
+    """Yield (owner, mapper) for every protocolMappers entry anywhere in the realm — clients,
+    clientScopes, or any nesting a future Keycloak export adds."""
+    if isinstance(node, dict):
+        here = node.get("clientId") or node.get("name") or owner
+        for m in node.get("protocolMappers") or []:
+            if isinstance(m, dict):
+                yield here, m
+        for k, v in node.items():
+            if k != "protocolMappers":
+                yield from _mapper_owners(v, here)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _mapper_owners(v, owner)
+
+
 def literal_namespace_claims(template: dict) -> list:
-    """(clientId, mapper, token) for every literal claim.value carrying a non-allowlisted
-    repository-namespace token. A `__PLACEHOLDER__` value is never judged: its content is not here."""
+    """(owner, mapper, token) for every non-allowlisted repository-namespace token in ANY string
+    of ANY protocol mapper. A whole-value `__PLACEHOLDER__` carries no content and never matches."""
+    allowed = {t.lower() for t in PUBLIC_NAMESPACE_TOKENS}
     out = []
-    for c in template.get("clients", []):
-        for m in c.get("protocolMappers") or []:
-            v = (m.get("config") or {}).get("claim.value")
-            if not isinstance(v, str) or PLACEHOLDER.match(v):
+    for owner, m in _mapper_owners(template):
+        for v in _strings(m):
+            if PLACEHOLDER.match(v):
                 continue
-            for tok in sorted(set(NAMESPACE_TOKEN.findall(v)) - PUBLIC_NAMESPACE_TOKENS):
-                out.append((c.get("clientId"), m.get("name"), tok))
+            for tok in sorted({t.lower() for t in NAMESPACE_TOKEN.findall(v)} - allowed):
+                out.append((owner, m.get("name"), tok))
     return out
 
 
@@ -232,6 +267,17 @@ def self_test() -> int:
         ("allowlisted public namespace passes",
          len(literal_namespace_claims(_ns_tpl('["repo_open_bank_oss__1532c66e0fd1dea5"]'))), 0),
         ("placeholder claim value passes", len(literal_namespace_claims(_ns_tpl("__DEV_NS__"))), 0),
+        ("uppercase REPO_ prefix is flagged", len(literal_namespace_claims(_ns_tpl('["REPO_Private_App__ABCDEF12"]'))), 1),
+        ("hyphenated slug is flagged", len(literal_namespace_claims(_ns_tpl('["repo_private-app__0a1b2c3d"]'))), 1),
+        ("one-character hash is flagged", len(literal_namespace_claims(_ns_tpl('["repo_private_app__a"]'))), 1),
+        ("allowlisted namespace in upper case passes",
+         len(literal_namespace_claims(_ns_tpl('["REPO_OPEN_BANK_OSS__1532C66E0FD1DEA5"]'))), 0),
+        ("namespace in a non-claim.value config key is flagged",
+         len(literal_namespace_claims({"clients": [{"clientId": "m", "protocolMappers": [
+             {"name": "ns", "config": {"some.other.key": "repo_private_app__abc123"}}]}]})), 1),
+        ("namespace in a clientScopes mapper is flagged",
+         len(literal_namespace_claims({"clientScopes": [{"name": "s", "protocolMappers": [
+             {"name": "ns", "config": {"claim.value": "repo_private_app__abc123"}}]}]})), 1),
         ("non-namespace literal is not judged",
          len(literal_namespace_claims(_ns_tpl("agent:regulatory-obligations-watcher"))), 0),
     ):
@@ -253,13 +299,14 @@ def main() -> int:
         for cid in confidential_without_placeholder(t):
             findings.append(f"[{realm}] confidential client `{cid}` has no `__PLACEHOLDER__` secret: give it one "
                             "(the import artifact carries the real value) so its source can be recorded here")
-        for cid, mapper, _tok in literal_namespace_claims(t):
-            findings.append(f"[{realm}] client `{cid}` mapper `{mapper}` carries a literal repository namespace "
-                            "that is not in PUBLIC_NAMESPACE_TOKENS (value not echoed: it may name a private repository): this template is public, so put a "
-                            "private namespace behind a `__PLACEHOLDER__` supplied by the import artifact")
         ids = [c["clientId"] for c in t.get("clients", [])]
         for cid in sorted({i for i in ids if ids.count(i) > 1}):
             findings.append(f"[{realm}] clientId `{cid}` is declared more than once in the template")
+    for path in NAMESPACE_SCAN:
+        for owner, mapper, _tok in literal_namespace_claims(json.loads(Path(path).read_text())):
+            findings.append(f"{path}: `{owner}` mapper `{mapper}` carries a literal repository namespace that is "
+                            "not in PUBLIC_NAMESPACE_TOKENS (value not echoed: it may name a private repository). "
+                            "This tree is public: put a private namespace behind a `__PLACEHOLDER__`")
     n = sum(len(placeholder_clients(t)) for t in templates.values())
     print(f"SUBJECTS={n}")
     for f in findings:
