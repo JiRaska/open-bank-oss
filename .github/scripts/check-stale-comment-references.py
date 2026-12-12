@@ -42,7 +42,7 @@
 #               is scoped to this repository, so a PRIVATE repo answers 404 exactly as a
 #               deleted one does, and GitHub offers no way to separate them. The first
 #               version did claim it, passed locally (owner credentials see everything) and
-#               went red in CI on `JiRaska/openbank-app`, which is private and alive. See
+#               went red in CI on a private companion app repository, which is private and alive. See
 #               resolve_repo — and validate any network probe with the credential its GATE
 #               will use, not the one on your laptop.
 #
@@ -303,7 +303,7 @@ def resolve_repo(slug: str) -> tuple[str, str]:
     as a stale reference, which is correct against a token that can see everything and
     WRONG against the one CI actually has: a job's GITHUB_TOKEN is scoped to this
     repository, so a PRIVATE repo in the same account answers 404 exactly as a deleted one
-    does. `JiRaska/openbank-app` is private and alive, and the gate went red on it in CI
+    does. A private companion app repository is private and alive, and the gate went red on it in CI
     while passing locally, where `gh` is authenticated as the owner. GitHub offers no way
     to tell the two apart, so the "repo was deleted" half of this rule is UNDECIDABLE from
     CI and is deliberately not claimed. What survives is `archived`, which needs read
@@ -562,13 +562,13 @@ _REPO_NO_FLAG = {
     "live repo": ("a.yml", "# see JiRaska/open-bank-oss\n", {"open-bank-oss": ("ok", "")}),
     "unresolved never fails": ("a.yml", "# see JiRaska/open-bank\n",
                                {"open-bank": ("unknown", "no network")}),
-    # THE CI REGRESSION, pinned. `JiRaska/openbank-app` is private and alive; a job's
+    # THE CI REGRESSION, pinned. A private companion app repository is private and alive; a job's
     # repo-scoped GITHUB_TOKEN sees it as 404, identically to a deleted repo. Flagging
     # `invisible` fails every PR forever on a correct reference — measured on run
     # 30768813716, where this gate went red locally-green. Whoever is tempted to "also
     # catch deleted repos" has to delete this case first.
     "404 is not a claim — private repo looks deleted to a CI token": (
-        "a.yml", "# the app lives in JiRaska/openbank-app\n",
+        "a.yml", "# the app lives in ExampleOrg/private-app\n",
         {"openbank-app": ("invisible", "404 — deleted, or private and out of scope")}),
     "waived": ("a.yml", "# JiRaska/open-bank\n# stale-ref-ok: cited as history\n",
                {"open-bank": ("archived", "x")}),

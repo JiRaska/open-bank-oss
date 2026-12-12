@@ -17,13 +17,17 @@ import org.jboss.logging.Logger
 import java.net.URI
 import java.time.Instant
 
+/**
+ * Return types are `CompletionStage`, never `CompletableFuture`: the Quarkus reactive REST client
+ * recognises only `CompletionStage`/`Uni`/`Multi` (by type name) as async, so a `CompletableFuture`
+ * method is invoked BLOCKING and throws `BlockingNotAllowedException` on the Vert.x event loop the
+ * collect activities run on. Enforced by `check-rest-client-async-return-type.py`.
+ */
 @Path("/api/v1")
 interface PrometheusRestClient {
     @GET
     @Path("/query")
-    fun queryInstant(
-        @QueryParam("query") query: String,
-    ): java.util.concurrent.CompletableFuture<PrometheusInstantResult>
+    fun queryInstant(@QueryParam("query") query: String): java.util.concurrent.CompletionStage<PrometheusInstantResult>
 
     @GET
     @Path("/query_range")
@@ -32,7 +36,7 @@ interface PrometheusRestClient {
         @QueryParam("start") start: String,
         @QueryParam("end") end: String,
         @QueryParam("step") step: String,
-    ): java.util.concurrent.CompletableFuture<PrometheusRangeResult>
+    ): java.util.concurrent.CompletionStage<PrometheusRangeResult>
 }
 
 data class PrometheusInstantResult(val status: String, val data: PrometheusInstantData)
