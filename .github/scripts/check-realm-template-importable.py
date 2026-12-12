@@ -46,6 +46,8 @@
 #         client-jwt` — it authenticates with its pinned key set and presents no secret. Any
 #         other client-jwt client still needs a placeholder secret. The dedicated, disabled
 #         MCP read delegation client in the customers realm uses client-x509 and no secret.
+#         A bearer-only resource client with every token-minting flow off presents no secret
+#         either: it only names an audience and a role container.
 #     R4  a `secret` or `credentials[].value` that is NOT a `__PLACEHOLDER__` token. This repo is
 #         PUBLIC; a literal secret in a realm template is a disclosure, not a style problem.
 #     R5  a login-capable user missing `firstName`/`lastName`/`email` — Keycloak 26 answers
@@ -231,6 +233,9 @@ def check_realm(name, realm):
             elif ("secret" not in c and name == "openbank-customers" and cid == "openbank-mcp-read-delegation"
                   and c.get("clientAuthenticatorType") == "client-x509" and c.get("enabled") is False):
                 pass  # R3 carve-out: the dormant MCP workload must authenticate with a TLS certificate
+            elif ("secret" not in c and c.get("bearerOnly") is True and c.get("serviceAccountsEnabled") is not True
+                  and c.get("standardFlowEnabled") is not True and c.get("directAccessGrantsEnabled") is not True):
+                pass  # R3 carve-out: a bearer-only resource client never obtains a token, so no secret is presented
             elif "secret" not in c:
                 findings.append(
                     f"[{name}] confidential client `{cid}` declares no `secret` (R3) — Keycloak "
@@ -480,6 +485,19 @@ def self_test():
     del d["clients"][1]["secret"]
     f, _ = check_realm("t", d)
     cases.append(("R3 secret-less confidential client flagged", any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=False, standardFlowEnabled=False,
+                           directAccessGrantsEnabled=False)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 secret-less bearer-only resource client NOT flagged", not any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=True)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 bearer-only client that can still mint tokens is flagged", any("declares no" in x for x in f), f))
 
     d = _clean()
     del d["clients"][1]["secret"]

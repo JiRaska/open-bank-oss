@@ -1614,19 +1614,194 @@
       "clientId": "developer-memory",
       "name": "OpenBank Developer Memory (resource)",
       "enabled": true,
-      "publicClient": true,
+      "publicClient": false,
       "bearerOnly": true,
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "protocol": "openid-connect",
       "defaultClientScopes": [
         "profile",
         "roles"
       ],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "developer-memory-console",
+      "name": "OpenBank Developer Memory Console",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": true,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "redirectUris": [
+        "https://memory.open-bank.tech/console/callback"
+      ],
+      "webOrigins": [
+        "https://memory.open-bank.tech"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "profile",
+        "roles",
+        "basic"
+      ],
+      "optionalClientScopes": [],
+      "secret": "__DEVELOPER_MEMORY_CONSOLE_CLIENT_SECRET__"
+    },
+    {
+      "clientId": "developer-memory-claude",
+      "name": "OpenBank Developer Memory · claude",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "defaultClientScopes": [
+        "service_account",
+        "profile",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "developer-memory-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "developer-memory",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "developer-memory-namespaces",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "memory_namespaces",
+            "claim.value": "[\"repo_open_bank_oss__1532c66e0fd1dea5\", \"repo_openbank_app__cc0298a5e13562ce\"]",
+            "jsonType.label": "json",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
+      "secret": "__DEVELOPER_MEMORY_CLAUDE_CLIENT_SECRET__"
+    },
+    {
+      "clientId": "developer-memory-codex",
+      "name": "OpenBank Developer Memory · codex",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "defaultClientScopes": [
+        "service_account",
+        "profile",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "developer-memory-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "developer-memory",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "developer-memory-namespaces",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "memory_namespaces",
+            "claim.value": "[\"repo_open_bank_oss__1532c66e0fd1dea5\"]",
+            "jsonType.label": "json",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ],
+      "secret": "__DEVELOPER_MEMORY_CODEX_CLIENT_SECRET__"
+    },
+    {
+      "clientId": "developer-memory-kimi",
+      "name": "OpenBank Developer Memory · kimi",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "protocol": "openid-connect",
+      "clientAuthenticatorType": "client-secret",
+      "defaultClientScopes": [
+        "service_account",
+        "profile",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "developer-memory-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "developer-memory",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "developer-memory-namespaces",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "memory_namespaces",
+            "claim.value": "[\"repo_open_bank_oss__1532c66e0fd1dea5\"]",
+            "jsonType.label": "json",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ],
+      "secret": "__DEVELOPER_MEMORY_KIMI_CLIENT_SECRET__"
     },
     {
       "clientId": "openbank-regulatory-obligations-watcher",
@@ -2621,16 +2796,45 @@
       "lastName": "Operator Canary",
       "enabled": true,
       "emailVerified": false,
-      "credentials": [
-        {
-          "type": "password",
-          "value": "__SYNTHETIC_OPERATOR_PASSWORD__",
-          "temporary": false
-        }
-      ],
       "realmRoles": [
         "ROLE_OPERATOR"
       ]
+    },
+    {
+      "username": "service-account-developer-memory-claude",
+      "enabled": true,
+      "serviceAccountClientId": "developer-memory-claude",
+      "realmRoles": [],
+      "clientRoles": {
+        "developer-memory": [
+          "memory:read",
+          "memory:write"
+        ]
+      }
+    },
+    {
+      "username": "service-account-developer-memory-codex",
+      "enabled": true,
+      "serviceAccountClientId": "developer-memory-codex",
+      "realmRoles": [],
+      "clientRoles": {
+        "developer-memory": [
+          "memory:read",
+          "memory:write"
+        ]
+      }
+    },
+    {
+      "username": "service-account-developer-memory-kimi",
+      "enabled": true,
+      "serviceAccountClientId": "developer-memory-kimi",
+      "realmRoles": [],
+      "clientRoles": {
+        "developer-memory": [
+          "memory:read",
+          "memory:write"
+        ]
+      }
     },
     {
       "username": "service-account-openbank-balance",
