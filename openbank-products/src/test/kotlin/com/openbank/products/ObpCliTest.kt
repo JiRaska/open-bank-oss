@@ -129,7 +129,7 @@ class ObpCliTest {
     }
 
     @Test
-    fun `diff --behavioural reports per-rule posting deltas over a portfolio and nothing for identical revisions`(
+    fun `diff --behavioural prints the canonical behavioural diff and identical for identical revisions`(
         @TempDir dir: Path,
     ) {
         val a = dir.resolve("a.json")
@@ -142,19 +142,18 @@ class ObpCliTest {
                 a,
             ).replace("\"amount\":\"2.0000\"", "\"amount\":\"4.0000\"").replace("0.0250000000", "0.0350000000"),
         )
-        val portfolio = Path.of("portfolios", "savings-sample.json").toString()
+        val portfolio = Path.of("portfolios", "savings-diff.json").toString()
 
         val (code, out, err) = run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", portfolio)
         assertThat(code).isEqualTo(Obp.EXIT_OK)
         val report = json(out)
-        assertThat(report["accounts"].toString()).isEqualTo("3")
-        assertThat(report["changedRules"].toString()).isNotEqualTo("0")
-        // The fee doubles (-2.00 per charge) and the capitalised interest grows; the accrual itself never touches
-        // the customer deposit, so interest.base is NOT a changed rule even though its amounts differ.
-        assertThat(out).contains("\"ruleId\":\"scheduled.fee\"", "\"customerDepositDelta\":\"-2.000000000000\"")
-        assertThat(out).contains("\"ruleId\":\"scheduled.capitalise\"")
-        assertThat(out).doesNotContain("\"ruleId\":\"interest.base\"")
-        assertThat(err).contains("post differently")
+        // The canonical ProductBehaviourDiff, printed unchanged.
+        assertThat(report["schema"]).isEqualTo("openbank.product-behaviour-diff.v1")
+        assertThat(report["valid"]).isEqualTo(true)
+        assertThat(report["identical"]).isEqualTo(false)
+        assertThat(report["changedAccounts"].toString()).isNotEqualTo("0")
+        assertThat(out).contains("\"ruleId\":\"scheduled.fee\"")
+        assertThat(err).contains("behave differently")
 
         val (same, sameOut, sameErr) = run(
             "diff",
@@ -165,8 +164,32 @@ class ObpCliTest {
             portfolio,
         )
         assertThat(same).isEqualTo(Obp.EXIT_OK)
-        assertThat(json(sameOut)["changedRules"].toString()).isEqualTo("0")
+        assertThat(json(sameOut)["identical"]).isEqualTo(true)
         assertThat(sameErr).isEmpty()
+
+        // The simulate fixture is not a diff document: a strict parse names the field, exit 65.
+        val (badCode, _, badErr) = run(
+            "diff",
+            a.toString(),
+            b.toString(),
+            "--behavioural",
+            "--portfolio",
+            Path.of("portfolios", "savings-sample.json").toString(),
+        )
+        assertThat(badCode).isEqualTo(Obp.EXIT_INPUT)
+        assertThat(badErr).contains("\"inputError\":\"portfolio: unknown member(s)")
+        // One character over the shared bound: the parser's message, the same one MCP gives.
+        val over = dir.resolve("over.json").also { Files.writeString(it, " ".repeat(262_145)) }
+        val (overCode, _, overErr) =
+            run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", over.toString())
+        assertThat(overCode).isEqualTo(Obp.EXIT_INPUT)
+        assertThat(overErr).contains("262145 characters exceeds MAX_DOCUMENT_CHARS 262144")
+        // Past the byte safety ceiling (4 bytes per char): refused before the file is read whole.
+        val huge = dir.resolve("huge.json").also { Files.writeString(it, " ".repeat(4 * 262_144 + 1)) }
+        val (hugeCode, _, hugeErr) =
+            run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", huge.toString())
+        assertThat(hugeCode).isEqualTo(Obp.EXIT_INPUT)
+        assertThat(hugeErr).contains("over the 1048576-byte ceiling")
 
         assertThat(run("diff", a.toString(), b.toString()).first).isEqualTo(Obp.EXIT_USAGE)
         assertThat(run("diff", a.toString(), "--behavioural", "--portfolio", portfolio).first).isEqualTo(Obp.EXIT_USAGE)

@@ -5085,6 +5085,54 @@ public final class com/openbank/libs/product/replay/ReplayResult {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/openbank/libs/product/toolkit/BehaviouralDiffInput {
+	public static final field INSTANCE Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput;
+	public static final field MAX_ACCOUNT_DAYS J
+	public static final field MAX_DOCUMENT_CEILING I
+	public static final field MAX_DOCUMENT_CHARS I
+	public static final field MAX_INTEGER_DIGITS I
+	public static final field MAX_POSTINGS_PER_ACCOUNT I
+	public static final field MAX_RANGE_DAYS J
+	public static final field MAX_SCALE I
+	public final fun parse (Ljava/lang/String;)Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Parsed;
+	public final fun run (Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/ir/ProductRevisionIr;Ljava/lang/String;Lcom/openbank/libs/product/ir/ProductArithmetic;Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Engine;)Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Rendered;
+	public static synthetic fun run$default (Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput;Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/ir/ProductRevisionIr;Ljava/lang/String;Lcom/openbank/libs/product/ir/ProductArithmetic;Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Engine;ILjava/lang/Object;)Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Rendered;
+}
+
+public abstract interface class com/openbank/libs/product/toolkit/BehaviouralDiffInput$Engine {
+	public abstract fun diff (Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Parsed;)Ljava/util/Map;
+}
+
+public final class com/openbank/libs/product/toolkit/BehaviouralDiffInput$Parsed {
+	public fun <init> (Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;Lcom/openbank/libs/product/replay/DiffOptions;)V
+	public final fun component1 ()Lcom/openbank/libs/product/replay/ReplayPortfolio;
+	public final fun component2 ()Lcom/openbank/libs/product/replay/ReplayRange;
+	public final fun component3 ()Lcom/openbank/libs/product/replay/DiffOptions;
+	public final fun copy (Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;Lcom/openbank/libs/product/replay/DiffOptions;)Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Parsed;
+	public static synthetic fun copy$default (Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Parsed;Lcom/openbank/libs/product/replay/ReplayPortfolio;Lcom/openbank/libs/product/replay/ReplayRange;Lcom/openbank/libs/product/replay/DiffOptions;ILjava/lang/Object;)Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Parsed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOptions ()Lcom/openbank/libs/product/replay/DiffOptions;
+	public final fun getPortfolio ()Lcom/openbank/libs/product/replay/ReplayPortfolio;
+	public final fun getRange ()Lcom/openbank/libs/product/replay/ReplayRange;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/product/toolkit/BehaviouralDiffInput$Rendered {
+	public fun <init> (ZLjava/lang/String;Ljava/util/Map;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/Map;
+	public final fun copy (ZLjava/lang/String;Ljava/util/Map;)Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Rendered;
+	public static synthetic fun copy$default (Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Rendered;ZLjava/lang/String;Ljava/util/Map;ILjava/lang/Object;)Lcom/openbank/libs/product/toolkit/BehaviouralDiffInput$Rendered;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOk ()Z
+	public final fun getText ()Ljava/lang/String;
+	public final fun getTree ()Ljava/util/Map;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/openbank/libs/product/toolkit/ProductInputException : java/lang/IllegalArgumentException {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
