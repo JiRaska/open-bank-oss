@@ -271,6 +271,42 @@ class DisputeServiceTest {
     }
 
     @Test
+    fun `evidence stamped from a nanosecond clock still verifies after the database rounds it`() {
+        // Linux clocks carry nanoseconds. The reactive Postgres client (vertx-pg-client 5) ROUNDS a
+        // sub-microsecond timestamp to the nearest microsecond on write, while the hash input is the
+        // instant TRUNCATED to microseconds. Measured on the Quarkus 4 stack: stamped .123456789,
+        // stored .123457, so the stored row no longer recomputed and verify reported a broken chain.
+        val nanoClock = Clock.fixed(Instant.parse("2025-01-15T10:00:00.123456789Z"), ZoneOffset.UTC)
+        val nanoService = DisputeService(
+            disputeRepo,
+            evidenceRepo,
+            timelineRepo,
+            resolutionSlaDays = 45L,
+            chargebackWindowDays = 120L,
+            clock = nanoClock,
+        )
+        val disputeId = UUID.randomUUID()
+        val submitted = DisputeEvidence(disputeId = disputeId, submittedBy = "customer", evidenceType = "STATEMENT")
+
+        every { evidenceRepo.findLatestByDisputeId(disputeId) } returns Uni.createFrom().item(null as DisputeEvidence?)
+        every { evidenceRepo.save(any()) } answers {
+            val item = firstArg<DisputeEvidence>()
+            Uni.createFrom().item(item.copy(submittedAt = item.submittedAt?.let(::roundToMicrosLikePostgres)))
+        }
+        every { timelineRepo.save(any()) } answers { Uni.createFrom().item(firstArg<DisputeTimelineEvent>()) }
+
+        val stored = nanoService.addEvidence(disputeId, submitted).await().indefinitely()
+
+        assertThat(EvidenceChain.verify(disputeId, listOf(stored)).intact).isTrue()
+    }
+
+    private fun roundToMicrosLikePostgres(t: OffsetDateTime): OffsetDateTime {
+        val nanosBelowMicro = t.nano % 1_000
+        val truncated = t.minusNanos(nanosBelowMicro.toLong())
+        return if (nanosBelowMicro >= 500) truncated.plusNanos(1_000) else truncated
+    }
+
+    @Test
     fun `addEvidence chains a second item from the stored tail`() {
         val disputeId = UUID.randomUUID()
         val previous = EvidenceChain.append(

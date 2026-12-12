@@ -32,6 +32,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @ApplicationScoped
@@ -158,7 +159,12 @@ class DisputeService(
      */
     override fun addEvidence(disputeId: UUID, evidence: DisputeEvidence): Uni<DisputeEvidence> =
         evidenceRepo.findLatestByDisputeId(disputeId).flatMap { previous ->
-            val stamped = evidence.copy(disputeId = disputeId, submittedAt = OffsetDateTime.now(clock))
+            // Stamp a microsecond-exact instant. TIMESTAMPTZ holds microseconds, and the reactive
+            // Postgres client ROUNDS extra nanoseconds on write (vertx-pg-client 5; 4.x truncated),
+            // while EvidenceChain hashes the instant truncated to microseconds. A nanosecond stamp
+            // (Linux clocks) would therefore be stored as a different instant than the one hashed.
+            val submittedAt = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS)
+            val stamped = evidence.copy(disputeId = disputeId, submittedAt = submittedAt)
             val chained = EvidenceChain.append(stamped, previous)
             evidenceRepo.save(chained).flatMap { saved ->
                 val event = DisputeTimelineEvent(
