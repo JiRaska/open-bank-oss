@@ -33,6 +33,8 @@ dependencies {
     implementation(libs.quarkus.scheduler)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
+    // Product-IR onOpen shadow (ADR-0352 §9): the interpreter's arithmetic lives in libs-finance.
+    implementation(project(":openbank-libs-finance"))
     // ADR-0319: transaction-service client GENERATED from its openapi.yaml.
     implementation(project(":openbank-client-transaction"))
 

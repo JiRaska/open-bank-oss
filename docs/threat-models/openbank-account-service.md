@@ -1407,3 +1407,27 @@ crediting rule; fee exemption in billing; the enforcement-side exclusion in libs
 Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For account-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied account references.
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
+
+## 2026-12-11 — ADR-0352 product-IR onOpen shadow
+
+Account openings are re-decided, after the fact, by the `onOpen` hook of the product IR of the revision
+the account was pinned to (ADR-0341 pin). Shadow only: `AccountService.openAccount` keeps deciding, and
+`openbank.account.product-ir.decision-mode` refuses any value but `shadow` at boot.
+
+| Threat | Control |
+|---|---|
+| The shadow blocks, delays or fails an opening (availability) | Nothing runs in the opening transaction. A `suspend` scheduler enqueues committed, pinned `accounts` rows into `account_product_shadow_input` (V43) afterwards; each item's failure is that item's outcome, never the batch's or the opening's. |
+| A tampered or substituted IR is trusted (integrity) | The IR is used only after `PinnedRevisionLoader` recomputes its canonical hash and verifies the publish-path signature; the copy must match the ACCOUNT's pin (revision id, number, IR version, IR hash, content hash). A catalog answer for another revision is never stored. Local copies are insert-only, enforced by a trigger. |
+| Verification switched off reads as agreement (repudiation of evidence) | `verification.mode=disabled` (default) compares nothing and is counted as `not_comparable{reason="verification_disabled"}`; an empty hook is `NOTHING_COMPARED`; rules gated on attributes the opening state lacks are `rule_unmapped`. None is agreement. |
+| Dev signing secret accepted in production (spoofing) | `hmac` verification is refused outside dev/test launch modes: the verifier is not built, the shadow compares nothing, and `openbank_product_shadow_verifier_config_failed_total` rises. A verification misconfiguration deliberately does not fail the boot, so it cannot take openings down. |
+| A poison or transient queue row wedges the shadow or inflates evidence | Only an IR evaluation defect is recorded as a verdict; database or network failures are retried and exhausted after 12 attempts. A stale claim counts as an attempt. Metrics are emitted only after the queue row was written, and every finished row is counted once by outcome. |
+| Blocking verifier on the event loop (availability) | Only the pure `loader.load` call runs, on `Dispatchers.IO`. |
+| Shadow stops silently | Workflow liveness `account-product-shadow` (ADR-0237), registered at boot when enabled. |
+
+No new inbound API, Kafka topic, event schema or credential. One new outbound read on the existing
+product-catalog client and M2M identity (`GET /api/v2/revisions/{id}`), from the scheduler only.
+Residual: only allowed openings are observable (a refusal writes nothing), and IR v1 admits `REJECT` on
+`prePosting` only, so a verified revision cannot yet express an onOpen refusal; the comparator handles it
+so a later IR version cannot diverge unobserved. OpenBao `verify` role for account is not provisioned by
+this change.

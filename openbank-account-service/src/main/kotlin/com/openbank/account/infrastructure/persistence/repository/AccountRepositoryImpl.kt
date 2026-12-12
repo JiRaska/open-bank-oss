@@ -338,7 +338,7 @@ private fun AccountEntity.toDomain() = Account(
 )
 
 // Whole or absent, as chk_accounts_product_revision_pin_whole guarantees for the row.
-private fun AccountEntity.productRevisionPinOrNull(): ProductRevisionPin? {
+internal fun AccountEntity.productRevisionPinOrNull(): ProductRevisionPin? {
     val revisionId = productRevisionId ?: return null
     return ProductRevisionPin(
         offeringId = checkNotNull(productOfferingId) { "pinned account $id has no offering id" },

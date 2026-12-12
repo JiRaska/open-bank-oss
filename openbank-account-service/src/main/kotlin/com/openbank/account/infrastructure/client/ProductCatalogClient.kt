@@ -57,6 +57,14 @@ interface ProductCatalogRevisionClient {
         @PathParam("productId") productId: String,
         @QueryParam("effectiveAt") effectiveAt: String,
     ): Uni<CatalogRevisionResponse>
+
+    /**
+     * One revision as raw JSON, for the product-IR onOpen shadow only (ADR-0352 §9): its `behaviour` and
+     * `irSignature` are read by [RestCatalogRevisionIrPort], never on the opening path.
+     */
+    @GET
+    @Path("/revisions/{id}")
+    fun revisionJson(@PathParam("id") id: String): Uni<String>
 }
 
 /** The subset of a catalog `ProductRevision` an account pins. */
