@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: pension-service
     app.kubernetes.io/part-of: pension
   annotations:
-    openbank.tech/policy-checksum: "db97ee68b43d56b8"
+    openbank.tech/policy-checksum: "20524326bda7e283"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1600,6 +1600,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1691,6 +1692,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

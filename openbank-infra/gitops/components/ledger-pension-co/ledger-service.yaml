@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-ledger-pension-co-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "70a9e70ef32a00e6"
+        openbank.tech/policy-checksum: "2a44e9218a21d9f0"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -45,7 +45,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ledger-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-800169d7@sha256:9eac427fd55ec50bac2c9bec0457333f69a5ded7d38080de39fe4b775f190545
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-29edf13c@sha256:089ae98b1dc72b2ee26de1930f2127ac5e3430c31b542cffeacc51ebc6650aff
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
