@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.productcatalog.application
+
+import com.openbank.libs.product.ir.ProductArithmetic
+import com.openbank.libs.product.ir.ProductInterpreter
+import com.openbank.libs.product.ir.ProductIrValidationException
+import com.openbank.libs.product.ir.ProductRevisionIr
+import com.openbank.libs.product.replay.DiffOptions
+import com.openbank.libs.product.replay.ProductBehaviourDiff
+import com.openbank.libs.product.replay.ReplayListener
+import com.openbank.libs.product.toolkit.RecordedPortfolio
+import com.openbank.productcatalog.domain.catalog.ProductRevision
+import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withContext
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+/** One backtest request, already decoded from the wire; [portfolioJson] is the recorded-history fixture text. */
+data class BacktestCommand(
+    val offeringId: UUID,
+    val revisionId: UUID,
+    val baselineRevisionId: UUID?,
+    val from: LocalDate,
+    val to: LocalDate,
+    val materialityThreshold: BigDecimal?,
+    val portfolioJson: String,
+)
+
+/** Every backtest permit is in use; the caller retries later (429 + Retry-After). */
+class BacktestBusyException : RuntimeException("backtest capacity exhausted")
+
+/**
+ * The repricing backtest (ADR-0352 §11.4, phase 4): replays a recorded portfolio under the baseline
+ * revision (A — by default the offering's published revision effective now) and under the candidate revision
+ * (B — normally the draft awaiting approval) and returns the canonical `behaviour-diff.v1` tree, the
+ * same bytes `obp diff --behavioural` prints for the same inputs.
+ *
+ * Read-only: it stores, signs and publishes nothing, and the only account data it sees is what the
+ * caller sends. The replay is CPU-bound, so it runs off the event loop, after both revisions are loaded.
+ */
+@ApplicationScoped
+class RevisionBacktestService(
+    private val catalog: GenericCatalogService,
+    private val clock: Clock,
+    arithmetic: ProductArithmetic,
+) {
+
+    private val diff = ProductBehaviourDiff(ProductInterpreter(arithmetic))
+
+    /** At most [MAX_CONCURRENT] replays at once per replica; a request beyond that is refused, never queued. */
+    private val permits = Semaphore(MAX_CONCURRENT)
+
+    /** The replay itself. A seam for tests that must hold a permit; production never replaces it. */
+    fun interface Engine {
+        fun run(
+            irA: ProductRevisionIr,
+            irB: ProductRevisionIr,
+            input: RecordedPortfolio.Parsed,
+            options: DiffOptions,
+            listener: ReplayListener,
+        ): String
+    }
+
+    internal var engine: Engine = Engine { a, b, input, options, listener ->
+        diff.diff(a, b, input.portfolio, input.range, options, listener).canonicalJson
+    }
+
+    /** Free permits right now; for tests asserting that a failed run gave its permit back. */
+    internal val availablePermits: Int get() = permits.availablePermits
+
+    /** Throws [BacktestBusyException] when every permit is in use. */
+    suspend fun backtest(command: BacktestCommand): String {
+        val candidate = revisionOf(command.offeringId, command.revisionId)
+        val baseline = command.baselineRevisionId
+            ?.let { revisionOf(command.offeringId, it) }
+            ?: catalog.findPublished(command.offeringId, Instant.now(clock))
+        val irA = irOf(baseline, "baseline")
+        val irB = irOf(candidate, "candidate")
+        val options = command.materialityThreshold?.let(::DiffOptions) ?: DiffOptions()
+        if (!permits.tryAcquire()) throw BacktestBusyException()
+        try {
+            return withContext(Dispatchers.Default) {
+                // Parse and replay both run here, off the event loop: each is proportional to the input.
+                val parsed = RecordedPortfolio.parse(command.portfolioJson, command.from, command.to, LIMITS)
+                val job = coroutineContext.job
+                val checkpoint = object : ReplayListener {
+                    override fun onDayEnd(on: LocalDate) = job.ensureActive()
+                }
+                engine.run(irA, irB, parsed, options, checkpoint)
+            }
+        } finally {
+            permits.release()
+        }
+    }
+
+    private suspend fun revisionOf(offeringId: UUID, revisionId: UUID): ProductRevision {
+        val revision = catalog.findRevision(revisionId)
+        // Another offering's revision is reported exactly like a missing one: no cross-offering probe.
+        if (revision.offeringId != offeringId) {
+            throw CatalogNotFoundException("revision $revisionId not found")
+        }
+        return revision
+    }
+
+    /**
+     * A stored revision's IR was validated on write, so failing to parse it now is a catalog-side
+     * state problem (409), never a fault in the caller's request (400).
+     */
+    private fun irOf(revision: ProductRevision, role: String): ProductRevisionIr {
+        val ir = try {
+            catalog.parseBehaviour(revision.content)
+        } catch (e: ProductIrValidationException) {
+            throw CatalogConflictException("$role revision ${revision.id} carries IR that no longer parses", e)
+        }
+        return ir ?: throw CatalogConflictException("$role revision ${revision.id} carries no product IR to replay")
+    }
+
+    companion object {
+        /**
+         * Request budget. Same order as the agent-side diff tool: ten years of days, and a total of
+         * account-days that keeps one request to seconds of CPU on one core.
+         */
+        const val MAX_CONCURRENT: Int = 2
+
+        val LIMITS = RecordedPortfolio.Limits(
+            maxAccounts = 1_000,
+            maxRangeDays = 3_660,
+            maxAccountDays = 200_000,
+            maxPostingsPerAccount = 1_000,
+        )
+    }
+}

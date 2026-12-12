@@ -19,7 +19,10 @@ info:
   # 2.20.0 -> 2.21.0 (ADR-0380 D2, admin-UI U2): additive read-only GET /api/v2/passport-grants,
   # GET /api/v2/passport-grants/{grantId} and the side-effect-free POST /api/v2/passport-grants/simulate.
   # 2.21.0 -> 2.21.1 (#668): document stable file-defined deposit product identities.
-  version: 2.21.1
+  # 2.21.1 -> 2.22.0 (ADR-0352 §11.4 phase 4): additive POST .../revisions/{revisionId}/backtest, the
+  # repricing backtest: canonical behaviour-diff.v1 of a revision against the published one over a
+  # caller-supplied recorded portfolio. Read-only (action catalog.author); stores nothing.
+  version: 2.22.0
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -51,6 +54,8 @@ tags:
     description: Durable pull cursor for standalone change delivery
   - name: Catalog V2
     description: Generated runtime contract for the governed generic catalog
+  - name: Revision Backtest
+    description: Read-only behavioural diff of a revision against the published one over recorded history (ADR-0352 §11.4)
   - name: Revision Approvals
     description: Independent role-qualified approval evidence for schemas whose pack declares an approval policy
   - name: Pension Approvals
@@ -710,6 +715,49 @@ paths:
         '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/CatalogValidation' }
         '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest:
+    post:
+      tags: [Revision Backtest]
+      summary: Backtest a revision against the published one over a recorded portfolio (ADR-0352 §11.4)
+      description: >-
+        Replays the caller's recorded portfolio under the baseline revision (A: `baselineRevisionId`,
+        or the offering's currently effective published revision: the highest-numbered published
+        revision whose effective interval contains now) and under this revision (B, normally the draft
+        awaiting approval) through the pure product interpreter, and returns the canonical
+        `openbank.product-behaviour-diff.v1` document (schema product-ir/behaviour-diff.v1.schema.json),
+        byte-identical to `obp diff --behavioural` for the same inputs. Maker-side and read-only
+        (action catalog.author): nothing is stored, signed or published, and the only account data
+        it sees is the portfolio in the request. A diff whose `valid` is false reports an
+        interpreter defect and must be shown as an error, never as a result. Budget: portfolio
+        <= 262144 characters, 1..1000 accounts, range <= 3660 days, accounts x days <= 200000,
+        <= 1000 steps per account. Each step is exactly {at, hook: prePosting, posting: {kind,
+        direction, amount}} with a strictly positive amount and a customer-movement kind (DEPOSIT,
+        WITHDRAWAL, CARD_PAYMENT, TRANSFER_OUT, TRANSFER_IN); unknown request members are refused.
+        At most two backtests run at once per replica; beyond that the answer is 429 with Retry-After.
+      operationId: backtestOfferingRevisionV2
+      parameters:
+        - { name: offeringId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: revisionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BacktestRequest' }
+      responses:
+        '200':
+          description: Canonical behavioural diff (keys sorted, amounts as scale-12 decimal strings)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BehaviourDiff' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/CatalogNotFound' }
+        '409': { $ref: '#/components/responses/CatalogConflict' }
+        '429':
+          description: Backtest capacity of this replica exhausted (two concurrent per replica); retry after the Retry-After seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v2/offerings/{offeringId}/revisions/{revisionId}/approvals:
@@ -1498,6 +1546,38 @@ components:
       properties:
         attributes: { type: object, additionalProperties: true }
       required: [attributes]
+    BacktestRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        portfolio:
+          type: object
+          additionalProperties: true
+          description: >-
+            Recorded history in the portfolio-fixture grammar: `{"zone", "accounts": [{"id", "state",
+            "steps"}]}`. Every step is a `prePosting` step with a `posting` dated inside [from, to];
+            the replay fires onOpen and every schedule itself. Account ids are opaque caller strings.
+        from: { type: string, format: date, description: First replayed day (inclusive). }
+        to: { type: string, format: date, description: Last replayed day (inclusive). }
+        baselineRevisionId:
+          type: string
+          format: uuid
+          description: Revision A of the same offering; default is the currently effective published revision.
+        materialityThreshold:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]+)?$'
+          description: Outcome move at which an account is listed as crossing it; default 1.00.
+      required: [portfolio, from, to]
+    BehaviourDiff:
+      type: object
+      additionalProperties: true
+      description: The canonical `openbank.product-behaviour-diff.v1` document; its own JSON Schema is normative.
+      properties:
+        schema: { type: string, const: openbank.product-behaviour-diff.v1 }
+        valid: { type: boolean }
+        identical: { type: boolean }
+        changedAccounts: { type: integer, minimum: 0 }
+      required: [schema, valid, identical, changedAccounts]
     LintProductIrRequest:
       type: object
       additionalProperties: false

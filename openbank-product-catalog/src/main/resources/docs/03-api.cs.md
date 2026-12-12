@@ -170,6 +170,24 @@ neprojde pod připnutím jiné, ani když dvě revize nesou shodné IR. Čtení 
 odmítne (409) a `publish-ir` odmítne revizi bez něj, takže revize s IR nikdy není publikována bez
 podpisu. Autor a schvalovatel se musí lišit jako u každé publikace.
 
+Zpětný test přecenění (ADR-0352 §11.4):
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest` přehraje volajícím dodané
+zaznamenané portfolio (gramatika fixture `obp simulate`; každý krok je přesně
+`{at, hook: "prePosting", posting: {kind, direction, amount}}` uvnitř rozsahu `from`..`to`, částka
+je kladná a druh je pohyb klienta `DEPOSIT`, `WITHDRAWAL`, `CARD_PAYMENT`, `TRANSFER_OUT` nebo
+`TRANSFER_IN`; `INTEREST`, `FEE` a `PENALTY` účtuje sama přehrávaná revize, takže jsou odmítnuty;
+jakýkoli jiný člen kroku, posting nebo těla požadavku je odmítnut) pod výchozí revizí (standardně
+publikovanou revizí s nejvyšším číslem, jejíž interval účinnosti zahrnuje současnost, nebo
+`baselineRevisionId`) a pod touto revizí a vrátí kanonický dokument
+`openbank.product-behaviour-diff.v1`, bajtově shodný s `obp diff --behavioural`. Je to akce
+`catalog.author`, ne `catalog.read`, protože diff odhaluje chování nepublikovaného draftu; volat smí jen
+ověřený člověk z řad zaměstnanců a strojovou identitu odmítne s 403 sama služba. Nic neukládá, nepodepisuje ani
+nepublikuje. Rozpočet: portfolio do 262 144 znaků, 1 až 1 000 účtů, rozsah do 3 660 dní, účty × dny
+do 200 000, do 1 000 kroků na účet; překročení je 400. Revize bez IR je 409, revize jiné nabídky nebo
+nabídka bez publikované revize 404. Současně běží nejvýše dva zpětné testy na repliku (limit je v procesu, ne v celém clusteru), třetí na téže replice dostane 429 s `Retry-After`. Uložená revize, jejíž IR
+už nejde načíst, je 409. Diff s `valid` = `false` je chyba interpretu a musí se zobrazit
+jako chyba.
+
 Podepisovatel se volí přes `openbank.catalog.ir-signing.mode`: `disabled` (výchozí; `publish-ir`
 vrací 409 a nic se nepodepisuje), `openbao` (OpenBao Transit `sign` na vyhrazeném klíči; jediná
 nasazovaná podoba) nebo `hmac` (adaptér se sdíleným tajemstvím přijímaný jen v režimech dev a
