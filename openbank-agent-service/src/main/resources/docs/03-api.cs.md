@@ -177,6 +177,7 @@ identické bajty (gate `product-ir-authoring-parity`). Žádný z nich nevolá j
 | `product_lint` | `product.lint` | read | `ir` | schéma, limity běhu, jedinečnost `ruleId`; pro neplatný dokument `{ok:false, problems}` |
 | `product_compile` | `product.compile` | read | `ir` | kanonické IR a `revisionHash` |
 | `product_simulate` | `product.simulate` | read | `ir`, `portfolio`, `from?`, `to?` | přehraje fixture portfolia čistým interpretem; nic neúčtuje |
+| `product_diff` | `product.diff` | read | `irA`, `irB`, `portfolio` | kanonický JSON `ProductBehaviourDiff`, který tiskne `obp diff --behavioural`, pro jeden vstupní dokument (rozsah, účty, pohyby); diff, který nezachoval peníze, je chyba; nic neúčtuje |
 | `product_explain` | `product.explain` | read | `ir`, `ruleId` nebo `instruction` | JSON pointer pravidla v kanonickém IR |
 | `product_propose` | `product.propose` | write_proposal | `ir`, `offeringId`, `schemaId`, `schemaVersion`, `rationale` | zapíše plán DRAFT revize jako HITL návrh; do katalogu nic nezapisuje |
 
@@ -199,3 +200,14 @@ Omezený běh modelu nenabízí žádné nástroje a na stávající hranici vol
 Vysvětlení omezených metadat testu je interpretace. Nenahrazuje zaznamenaný výsledek ani schválení vydání. Starší server schopnost neoznamuje; přísný klient ponechá důkazy dostupné a označí vysvětlení za nedostupné.
 
 Operátorský chat bez nástrojů má prostor nejvýše 2 048 výstupních tokenů včetně uvažování modelu. Odpověď zastavená výstupním limitem nebo prázdná odpověď se audituje jako nedostupná a vrací HTTP 503; neúplné vysvětlení se nevrací jako úspěšná odpověď. Běžný chat zachovává stávající limit 512 tokenů.
+
+## Směrování přijatého nálezu red teamu (idempotentní)
+
+`POST /api/v1/redteam-findings/{proposalId}/route` předá SCHVÁLENÝ návrh `security-finding` routeru z ADR-0404. Směrování je idempotentní a bezpečné i při souběžných voláních. Volání nejprve nález zamkne jednou podmíněnou aktualizací (`metadata.routing_claimed_at`), pak odešle a nakonec zaznamená výsledek:
+
+- Úspěšné odeslání nastaví `metadata.routed_at` a zámek ponechá. Každé další volání vrátí **`409`** („finding already routed") a nic neodešle.
+- Volající, který zámek prohraje se souběžným voláním, rovněž dostane `409`; odeslání proběhne právě jednou.
+- Neúspěšné nebo nenakonfigurované odeslání (`503`) zámek odstraní, takže volání lze zopakovat.
+- Zámek starší než 10 minut se považuje za opuštěný a lze jej převzít (viz Provoz).
+
+`409` se vrací také tehdy, když návrh není SCHVÁLENÝ nebo není `security-finding`. Autentizovaný subjekt, který nález vložil (`POST /api/v1/redteam-findings`), se ukládá jako `metadata.emitted_by`; tentýž subjekt nemůže návrh schválit ani zamítnout na `/api/v1/proposals/{id}/decision` (`409`, oddělení povinností).

@@ -243,6 +243,9 @@ class PolicyEvidenceTests(unittest.TestCase):
     def test_reviewed_c6a4c6ae_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('c6a4c6aefc62443843cde7631e37bd7e928d9daf')
 
+    def test_reviewed_615c64b6_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('615c64b690c0eaa22c88d01d3c94c7987759a96c')
+
     def assert_reviewed_source_chain(self, identity):
         # Complete public controller source is inert data; never import or execute it.
         raw = gzip.decompress(Path(__file__).with_name('fixtures').joinpath(
