@@ -18,9 +18,7 @@ import java.util.concurrent.TimeUnit
  * acknowledges it. Only [RestrictionOutboxRelay] calls this, outside any JDBC transaction.
  */
 @ApplicationScoped
-class RestrictionSnapshotPublisher(
-    @Channel("restriction-snapshots-out") private val emitter: Emitter<String>,
-) {
+class RestrictionSnapshotPublisher(@Channel("restriction-snapshots-out") private val emitter: Emitter<String>) {
     fun publish(restrictionId: UUID, payload: String, timeoutSeconds: Long) {
         val ack = CompletableFuture<Void?>()
         val message = Message.of(payload)

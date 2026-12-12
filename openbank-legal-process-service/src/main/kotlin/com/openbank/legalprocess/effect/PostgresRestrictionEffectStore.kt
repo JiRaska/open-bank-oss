@@ -53,7 +53,9 @@ internal data class OutboxDelivery(
  * machine identity can never confirm: the domain refuses `service-account-*` and the table CHECKs.
  */
 @ApplicationScoped
-@Suppress("TooManyFunctions")
+// Same shape as PostgresLegalCaseStore: SQL column indexes, one rollback for every failure, and the
+// four-eyes refusals as distinct, explicit throws in one transaction.
+@Suppress("TooManyFunctions", "MagicNumber", "ThrowsCount", "LongMethod", "TooGenericExceptionCaught")
 internal class PostgresRestrictionEffectStore(private val dataSource: DataSource) {
     fun propose(actor: LegalCaseActor, command: ProposeRestriction): RestrictionEffectView {
         requireHuman(actor)
@@ -64,7 +66,9 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
             val tippingOff = if (case.restricted) TippingOffClass.RESTRICTED else TippingOffClass.NONE
             val existing = command.restrictionId?.let { lockRestriction(db, it, command.caseId) }
             val terms = if (existing == null) {
-                require(command.restrictionId == null && command.expectedRevision == 0L) { "A new restriction starts at revision 0" }
+                require(command.restrictionId == null && command.expectedRevision == 0L) {
+                    "A new restriction starts at revision 0"
+                }
                 require(command.disposition == RestrictionDisposition.HOLD) { "A new restriction is a HOLD" }
                 val scope = requireNotNull(command.scope) { "scope is required" }
                 if (scope.type == EffectScopeType.PARTY) {
@@ -75,7 +79,11 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
                     command.caseId, command.instrumentId, instrument.revision,
                 )
             } else {
-                if (existing.currentRevision != command.expectedRevision) throw RestrictionEffectConflict("stale revision")
+                if (existing.currentRevision !=
+                    command.expectedRevision
+                ) {
+                    throw RestrictionEffectConflict("stale revision")
+                }
                 if (existing.confirmedRevision != existing.currentRevision) {
                     throw RestrictionEffectConflict("the previous revision is not confirmed yet")
                 }
@@ -145,9 +153,18 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
             }
             db.update(CONFIRM_REVISION, actor.subject, restrictionId, revision)
             db.update(UPDATE_CONFIRMED, revision, restrictionId)
-            db.update(INSERT_OUTBOX, restrictionId, revision, OutboxTarget.LEDGER.name, json(RestrictionWire.ledgerBody(incoming)))
             db.update(
-                INSERT_OUTBOX, restrictionId, revision, OutboxTarget.TOPIC.name,
+                INSERT_OUTBOX,
+                restrictionId,
+                revision,
+                OutboxTarget.LEDGER.name,
+                json(RestrictionWire.ledgerBody(incoming)),
+            )
+            db.update(
+                INSERT_OUTBOX,
+                restrictionId,
+                revision,
+                OutboxTarget.TOPIC.name,
                 json(RestrictionWire.topicRecord(incoming, watermark)),
             )
             audit(db, caseId, actor, "CONFIRM_RESTRICTION", revision)
@@ -157,7 +174,10 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
 
     fun list(actor: LegalCaseActor, caseId: UUID): List<RestrictionEffectView> = transaction { db ->
         visibleCase(db, caseId, actor)
-        val ids = db.query("SELECT restriction_id FROM legal_restriction WHERE case_id = ? ORDER BY created_at, restriction_id", caseId) {
+        val ids = db.query(
+            "SELECT restriction_id FROM legal_restriction WHERE case_id = ? ORDER BY created_at, restriction_id",
+            caseId,
+        ) {
             buildList { while (next()) add(getObject(1, UUID::class.java)) }
         }
         audit(db, caseId, actor, "READ_RESTRICTIONS", null)
@@ -171,8 +191,12 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
                 while (next()) {
                     add(
                         OutboxDelivery(
-                            getLong("id"), getObject("restriction_id", UUID::class.java), getLong("revision"),
-                            target, getString("payload"), getInt("attempt_count"),
+                            getLong("id"),
+                            getObject("restriction_id", UUID::class.java),
+                            getLong("revision"),
+                            target,
+                            getString("payload"),
+                            getInt("attempt_count"),
                         ),
                     )
                 }
@@ -196,7 +220,10 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
     }
 
     fun failedCount(): Long = transaction { db ->
-        db.query("SELECT count(*) FROM legal_restriction_outbox WHERE failed_at IS NOT NULL") { next(); getLong(1) }
+        db.query("SELECT count(*) FROM legal_restriction_outbox WHERE failed_at IS NOT NULL") {
+            next()
+            getLong(1)
+        }
     }
 
     private fun view(db: Connection, restrictionId: UUID): RestrictionEffectView {
@@ -220,8 +247,12 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
                 while (next()) {
                     add(
                         RestrictionDeliveryView(
-                            getLong("revision"), OutboxTarget.valueOf(getString("target")), getInt("attempt_count"),
-                            getObject("delivered_at") != null, getString("outcome"), getObject("failed_at") != null,
+                            getLong("revision"),
+                            OutboxTarget.valueOf(getString("target")),
+                            getInt("attempt_count"),
+                            getObject("delivered_at") != null,
+                            getString("outcome"),
+                            getObject("failed_at") != null,
                         ),
                     )
                 }
@@ -258,11 +289,14 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
     )
 
     /** Restricted cases behave as absent without clearance, exactly like the case endpoints. */
-    private fun visibleCase(db: Connection, caseId: UUID, actor: LegalCaseActor): CaseRow =
-        db.query("SELECT restricted FROM legal_case WHERE case_id = ? AND (? OR NOT restricted) FOR SHARE", caseId, actor.restrictedClearance) {
-            if (!next()) throw RestrictionEffectMissing()
-            CaseRow(getBoolean(1))
-        }
+    private fun visibleCase(db: Connection, caseId: UUID, actor: LegalCaseActor): CaseRow = db.query(
+        "SELECT restricted FROM legal_case WHERE case_id = ? AND (? OR NOT restricted) FOR SHARE",
+        caseId,
+        actor.restrictedClearance,
+    ) {
+        if (!next()) throw RestrictionEffectMissing()
+        CaseRow(getBoolean(1))
+    }
 
     private fun currentInstrument(db: Connection, caseId: UUID, instrumentId: UUID): InstrumentRow = db.query(
         """
@@ -291,45 +325,51 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
     ) {
         if (!next()) return@query null
         RestrictionRow(
-            restrictionId, getObject("instrument_id", UUID::class.java), LegalKind.valueOf(getString("legal_kind")),
+            restrictionId,
+            getObject("instrument_id", UUID::class.java),
+            LegalKind.valueOf(getString("legal_kind")),
             EffectScope(
-                EffectScopeType.valueOf(getString("scope_type")), getObject("scope_id", UUID::class.java),
+                EffectScopeType.valueOf(getString("scope_type")),
+                getObject("scope_id", UUID::class.java),
                 getString("scope_currency")?.let(CurrencyCode::of),
             ),
-            TippingOffClass.valueOf(getString("tipping_off")), getLong("current_revision"),
-            getLong("confirmed_revision").takeUnless { wasNull() }, getBoolean("released"),
+            TippingOffClass.valueOf(getString("tipping_off")),
+            getLong("current_revision"),
+            getLong("confirmed_revision").takeUnless { wasNull() },
+            getBoolean("released"),
         )
     }
 
     /** Rebuild the stored terms of one revision; returns them with their proposer. */
-    private fun terms(db: Connection, state: RestrictionRow, revision: Long): Pair<RestrictionTerms, String> =
-        db.query(
-            "SELECT * FROM legal_restriction_revision v JOIN legal_restriction r USING (restriction_id) " +
-                "WHERE v.restriction_id = ? AND v.revision = ?",
-            state.restrictionId,
-            revision,
-        ) {
-            check(next())
-            val extent = when (getString("extent_type")) {
-                null -> null
-                "FULL" -> EffectExtent.Full
-                else -> EffectExtent.Limited(getBigDecimal("extent_value"), CurrencyCode.of(getString("extent_currency")))
-            }
-            RestrictionTerms(
-                state.restrictionId, revision, state.legalKind, state.scope,
-                RestrictionDisposition.valueOf(getString("disposition")), extent, state.tippingOff,
-                getObject("case_id", UUID::class.java), state.instrumentId, getInt("instrument_revision"),
-            ) to getString("proposed_by")
+    private fun terms(db: Connection, state: RestrictionRow, revision: Long): Pair<RestrictionTerms, String> = db.query(
+        "SELECT * FROM legal_restriction_revision v JOIN legal_restriction r USING (restriction_id) " +
+            "WHERE v.restriction_id = ? AND v.revision = ?",
+        state.restrictionId,
+        revision,
+    ) {
+        check(next())
+        val extent = when (getString("extent_type")) {
+            null -> null
+            "FULL" -> EffectExtent.Full
+            else -> EffectExtent.Limited(
+                getBigDecimal("extent_value"),
+                CurrencyCode.of(getString("extent_currency")),
+            )
         }
+        RestrictionTerms(
+            state.restrictionId, revision, state.legalKind, state.scope,
+            RestrictionDisposition.valueOf(getString("disposition")), extent, state.tippingOff,
+            getObject("case_id", UUID::class.java), state.instrumentId, getInt("instrument_revision"),
+        ) to getString("proposed_by")
+    }
 
-    private fun audit(db: Connection, caseId: UUID, actor: LegalCaseActor, action: String, revision: Long?) =
-        db.update(
-            "INSERT INTO legal_case_audit (case_id, actor_subject, action, object_revision) VALUES (?, ?, ?, ?)",
-            caseId,
-            actor.subject,
-            action,
-            revision?.toInt(),
-        )
+    private fun audit(db: Connection, caseId: UUID, actor: LegalCaseActor, action: String, revision: Long?) = db.update(
+        "INSERT INTO legal_case_audit (case_id, actor_subject, action, object_revision) VALUES (?, ?, ?, ?)",
+        caseId,
+        actor.subject,
+        action,
+        revision?.toInt(),
+    )
 
     private fun requireHuman(actor: LegalCaseActor) {
         require(actor.subject.isNotBlank() && actor.subject.length <= MAX_ACTOR) { "Invalid actor" }

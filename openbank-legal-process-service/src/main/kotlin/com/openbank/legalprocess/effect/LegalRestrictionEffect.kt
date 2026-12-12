@@ -160,7 +160,11 @@ internal object RestrictionWire {
     private fun scope(s: RestrictionScope): Map<String, Any?> = when (s) {
         is RestrictionScope.Party -> mapOf("type" to "PARTY", "id" to s.partyId.toString())
         is RestrictionScope.Account -> mapOf("type" to "ACCOUNT", "id" to s.accountId.toString())
-        is RestrictionScope.Pocket -> mapOf("type" to "POCKET", "id" to s.accountId.toString(), "currency" to s.currency.code)
+        is RestrictionScope.Pocket -> mapOf(
+            "type" to "POCKET",
+            "id" to s.accountId.toString(),
+            "currency" to s.currency.code,
+        )
     }
 
     private fun amount(a: RestrictionAmount): Map<String, Any?> = when (a) {

@@ -85,7 +85,12 @@ class RestrictionOutboxRelay internal constructor(
                 if (status in 400..499 && status != 408 && status != 429) {
                     store.failed(row.id, "HTTP_$status")
                     registry.counter(DELIVERED, "target", "ledger", "outcome", "refused").increment()
-                    LOG.errorf("Ledger refused restriction %s revision %d with HTTP %d; terminal", row.restrictionId, row.revision, status)
+                    LOG.errorf(
+                        "Ledger refused restriction %s revision %d with HTTP %d; terminal",
+                        row.restrictionId,
+                        row.revision,
+                        status,
+                    )
                 } else {
                     retry(row, "HTTP_$status")
                 }
@@ -109,10 +114,23 @@ class RestrictionOutboxRelay internal constructor(
     }
 
     private fun retry(row: OutboxDelivery, failure: String) {
-        val backoff = (BASE_BACKOFF_SECONDS shl (row.attempt - 1).coerceIn(0, MAX_SHIFT)).coerceAtMost(MAX_BACKOFF_SECONDS)
+        val backoff = (
+            BASE_BACKOFF_SECONDS shl (row.attempt - 1).coerceIn(
+                0,
+                MAX_SHIFT,
+            )
+            ).coerceAtMost(MAX_BACKOFF_SECONDS)
         store.retry(row.id, failure, backoff)
         registry.counter(RETRIED, "target", row.target.name.lowercase()).increment()
-        LOG.warnf("Restriction %s revision %d to %s failed (%s), attempt %d; retry in %ds", row.restrictionId, row.revision, row.target, failure, row.attempt, backoff)
+        LOG.warnf(
+            "Restriction %s revision %d to %s failed (%s), attempt %d; retry in %ds",
+            row.restrictionId,
+            row.revision,
+            row.target,
+            failure,
+            row.attempt,
+            backoff,
+        )
     }
 
     private companion object {

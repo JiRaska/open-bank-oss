@@ -37,11 +37,7 @@ import javax.sql.DataSource
     restrictToAnnotatedClass = true,
     initArgs = [ResourceArg(name = "db", value = "openbank_legal_process")],
 )
-@QuarkusTestResource(
-    value = LedgerWireMockResource::class,
-    restrictToAnnotatedClass = true,
-    initArgs = [ResourceArg(name = "secret", value = "absent")],
-)
+@QuarkusTestResource(value = LedgerWireMockNoSecretResource::class, restrictToAnnotatedClass = true)
 class LedgerRestrictionIdentityFailClosedIT {
     @Inject
     lateinit var dataSource: DataSource
@@ -63,12 +59,18 @@ class LedgerRestrictionIdentityFailClosedIT {
 
     @Test
     fun `without its own credential the ledger lane fails closed and stays effect pending`() {
-        assertEquals(0.0, registry.get("openbank.legal.process.ledger.restriction.identity.configured").gauge().value())
+        assertTrue(
+            0.0 in
+                registry.find("openbank.legal.process.ledger.restriction.identity.configured").gauges().map {
+                    it.value()
+                },
+        )
         settings.evidence.put("evidence/closed.zfo", BYTES, LocalDate.now().plusYears(1))
         val case = cases.create(
             MAKER,
             CreateLegalCase(
-                "CLOSED-${Ids.randomId()}", false,
+                "CLOSED-${Ids.randomId()}",
+                false,
                 LegalInstrumentSnapshot(
                     LegalInstrumentKind.ENFORCEMENT, "CZ", Ids.randomId(), Instant.parse("2026-12-01T08:00:00Z"),
                     Instant.parse("2026-12-02T09:00:00Z"), null, Instant.parse("2026-12-02T09:00:00Z"),
@@ -80,15 +82,24 @@ class LedgerRestrictionIdentityFailClosedIT {
         val proposed = effects.propose(
             MAKER,
             ProposeRestriction(
-                case.caseId, case.instruments.single().instrumentId, null, 0,
-                EffectScope(EffectScopeType.ACCOUNT, Ids.randomId(), null), RestrictionDisposition.HOLD, EffectExtent.Full,
+                case.caseId,
+                case.instruments.single().instrumentId,
+                null,
+                0,
+                EffectScope(EffectScopeType.ACCOUNT, Ids.randomId(), null),
+                RestrictionDisposition.HOLD,
+                EffectExtent.Full,
             ),
         )
         effects.confirm(
-            LegalCaseActor("legal-checker", false), case.caseId, proposed.restrictionId, 1,
-            proposed.revisions.single().contentSha256, Instant.now(),
+            LegalCaseActor("legal-checker", false),
+            case.caseId,
+            proposed.restrictionId,
+            1,
+            proposed.revisions.single().contentSha256,
+            Instant.now(),
         )
-        val wiremock = checkNotNull(LedgerWireMockResource.SERVER)
+        val wiremock = checkNotNull(LedgerWireMockResource.server)
         wiremock.resetRequests()
         relay.tick()
         assertTrue(wiremock.findAll(anyRequestedFor(anyUrl())).isEmpty(), "no token request, no ledger call")
@@ -96,7 +107,14 @@ class LedgerRestrictionIdentityFailClosedIT {
         assertTrue(view.effectPending)
         val ledger = view.deliveries.single { it.target == OutboxTarget.LEDGER }
         assertEquals(0, ledger.attempts, "not even attempted")
-        assertEquals(1.0, registry.get("openbank.legal.process.restriction.outbox.pending").tag("target", "ledger").gauge().value())
+        assertTrue(
+            1.0 in
+                registry.find(
+                    "openbank.legal.process.restriction.outbox.pending",
+                ).tag("target", "ledger").gauges().map {
+                    it.value()
+                },
+        )
     }
 
     private companion object {

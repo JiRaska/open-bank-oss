@@ -32,4 +32,8 @@ interface LedgerRestrictionClient {
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class LedgerProjectionResponse(val restrictionId: UUID? = null, val outcome: String? = null, val accountRevision: Long? = null)
+data class LedgerProjectionResponse(
+    val restrictionId: UUID? = null,
+    val outcome: String? = null,
+    val accountRevision: Long? = null,
+)

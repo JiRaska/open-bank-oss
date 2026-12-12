@@ -85,6 +85,9 @@ class LegalRestrictionEffectIT {
     lateinit var registry: MeterRegistry
 
     @Inject
+    lateinit var identity: LedgerRestrictionIdentity
+
+    @Inject
     @field:Any
     lateinit var connector: InMemoryConnector
 
@@ -93,7 +96,7 @@ class LegalRestrictionEffectIT {
 
     private val client = HttpClient.newHttpClient()
     private val json = jacksonObjectMapper()
-    private val wiremock get() = checkNotNull(LedgerWireMockResource.SERVER)
+    private val wiremock get() = checkNotNull(LedgerWireMockResource.server)
 
     @BeforeEach
     fun reset() {
@@ -109,16 +112,26 @@ class LegalRestrictionEffectIT {
 
     @Test
     @TestSecurity(user = CHECKER, roles = [LEGAL_APPROVER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "client_id", value = "openbank-admin-ui")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "client_id", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "subject-checker"), Claim(key = "preferred_username", value = CHECKER),
+        ],
+    )
+    @Suppress("LongMethod") // one end-to-end story: hold, both targets, release, finality
     fun `confirmed hold and release reach the ledger as its own identity and the topic stripped`() {
         val (caseId, instrumentId, _) = newCase()
         val accountId = Ids.randomId()
         val proposed = effects.propose(
             MAKER_ACTOR,
             ProposeRestriction(
-                caseId, instrumentId, null, 0,
+                caseId,
+                instrumentId,
+                null,
+                0,
                 EffectScope(EffectScopeType.POCKET, accountId, CurrencyCode.of("CZK")),
-                RestrictionDisposition.HOLD, EffectExtent.Limited(BigDecimal("1500.00"), CurrencyCode.of("CZK")),
+                RestrictionDisposition.HOLD,
+                EffectExtent.Limited(BigDecimal("1500.00"), CurrencyCode.of("CZK")),
             ),
         )
         val id = proposed.restrictionId
@@ -176,7 +189,13 @@ class LegalRestrictionEffectIT {
             effects.propose(
                 MAKER_ACTOR,
                 ProposeRestriction(
-                    caseId, instrumentId, id, 2, null, RestrictionDisposition.HOLD, EffectExtent.Full,
+                    caseId,
+                    instrumentId,
+                    id,
+                    2,
+                    null,
+                    RestrictionDisposition.HOLD,
+                    EffectExtent.Full,
                 ),
             )
         }
@@ -184,7 +203,12 @@ class LegalRestrictionEffectIT {
 
     @Test
     @TestSecurity(user = MAKER, roles = [LEGAL_APPROVER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "client_id", value = "openbank-admin-ui")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "client_id", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "subject-maker"), Claim(key = "preferred_username", value = MAKER),
+        ],
+    )
     fun `the proposer cannot confirm their own proposal and nothing is emitted`() {
         val (caseId, instrumentId, _) = newCase()
         val proposed = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
@@ -197,7 +221,12 @@ class LegalRestrictionEffectIT {
 
     @Test
     @TestSecurity(user = CHECKER, roles = [LEGAL_APPROVER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "client_id", value = "openbank-admin-ui")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "client_id", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "subject-checker"), Claim(key = "preferred_username", value = CHECKER),
+        ],
+    )
     fun `a confirmation of a different digest or a revised instrument is refused`() {
         val (caseId, instrumentId, snapshot) = newCase()
         val proposed = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
@@ -212,17 +241,25 @@ class LegalRestrictionEffectIT {
     fun `a machine identity can neither propose nor confirm and the table refuses it too`() {
         val (caseId, instrumentId, _) = newCase()
         assertThrows(FourEyesViolation::class.java) {
-            effects.propose(LegalCaseActor("service-account-openbank-legal-process", false), accountHold(caseId, instrumentId))
+            effects.propose(
+                LegalCaseActor("service-account-openbank-legal-process", false),
+                accountHold(caseId, instrumentId),
+            )
         }
         val proposed = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
         assertThrows(FourEyesViolation::class.java) {
             effects.confirm(
-                LegalCaseActor("service-account-openbank-legal-process", false), caseId, proposed.restrictionId, 1,
-                proposed.revisions.single().contentSha256, Instant.now(),
+                LegalCaseActor("service-account-openbank-legal-process", false),
+                caseId,
+                proposed.restrictionId,
+                1,
+                proposed.revisions.single().contentSha256,
+                Instant.now(),
             )
         }
         // The CHECKs hold even for a writer that bypasses the domain.
-        val sql = "UPDATE legal_restriction_revision SET confirmed_by = ?, confirmed_at = now() WHERE restriction_id = ?"
+        val sql = "UPDATE legal_restriction_revision SET confirmed_by = ?, confirmed_at = now() " +
+            "WHERE restriction_id = ?"
         listOf(MAKER, "service-account-openbank-legal-process").forEach { who ->
             assertThrows(java.sql.SQLException::class.java) {
                 dataSource.connection.use { db ->
@@ -239,31 +276,46 @@ class LegalRestrictionEffectIT {
     @Test
     fun `an information request produces no restriction`() {
         val (caseId, instrumentId, _) = newCase(kind = LegalInstrumentKind.INFO_REQUEST)
-        assertThrows(IllegalArgumentException::class.java) { effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId)) }
+        assertThrows(IllegalArgumentException::class.java) {
+            effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
+        }
     }
 
     @Test
     @TestSecurity(user = CHECKER, roles = [LEGAL_APPROVER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "client_id", value = "openbank-admin-ui")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "client_id", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "subject-checker"), Claim(key = "preferred_username", value = CHECKER),
+        ],
+    )
     fun `ledger outage retries and a ledger conflict is terminal and alerted`() {
         val (caseId, instrumentId, _) = newCase()
         val first = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
         assertEquals(200, confirm(caseId, first.restrictionId, 1, first.revisions.single().contentSha256).statusCode())
         wiremock.stubFor(
-            put(urlEqualTo("/api/v1/ledger/restrictions/${first.restrictionId}")).willReturn(aResponse().withStatus(503)),
+            put(
+                urlEqualTo("/api/v1/ledger/restrictions/${first.restrictionId}"),
+            ).willReturn(aResponse().withStatus(503)),
         )
         relay.tick()
         val retried = ledgerRow(first.restrictionId)
         assertEquals(listOf(1, 0, 0), retried, "attempted once, not delivered, not failed")
 
         val second = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
-        assertEquals(200, confirm(caseId, second.restrictionId, 1, second.revisions.single().contentSha256).statusCode())
+        assertEquals(
+            200,
+            confirm(caseId, second.restrictionId, 1, second.revisions.single().contentSha256).statusCode(),
+        )
         wiremock.stubFor(
-            put(urlEqualTo("/api/v1/ledger/restrictions/${second.restrictionId}")).willReturn(aResponse().withStatus(409)),
+            put(
+                urlEqualTo("/api/v1/ledger/restrictions/${second.restrictionId}"),
+            ).willReturn(aResponse().withStatus(409)),
         )
         relay.tick()
         assertEquals(listOf(1, 0, 1), ledgerRow(second.restrictionId), "a 409 is never retried blindly")
-        assertTrue(registry.get("openbank.legal.process.restriction.outbox.failed").gauge().value() >= 1.0)
+        assertTrue(effects.failedCount() >= 1)
+        assertTrue(gaugeValues("openbank.legal.process.restriction.outbox.failed").isNotEmpty())
         assertTrue(effects.list(MAKER_ACTOR, caseId).all { it.effectPending })
     }
 
@@ -273,15 +325,28 @@ class LegalRestrictionEffectIT {
         // Balance-funded permits (S2b) exist. This PR must not change that.
         val ledgerConfig = Files.readString(Path.of(System.getProperty("openbank.test.ledger-config")))
         assertTrue(Regex("""(?m)^\s*legal-enforcement-enabled:\s*false\s*$""").containsMatchIn(ledgerConfig))
-        assertEquals(1.0, registry.get("openbank.legal.process.ledger.restriction.identity.configured").gauge().value())
+        assertTrue(identity.configured)
+        assertTrue(gaugeValues("openbank.legal.process.ledger.restriction.identity.configured").isNotEmpty())
     }
 
+    // Micrometer keeps the FIRST gauge registered under an id for the JVM, so after another Quarkus
+    // app in this test JVM (LedgerRestrictionIdentityFailClosedIT) the gauge reads that app's bean.
+    // Values are asserted on the live bean/store here and on the gauge in that first-running class.
+    private fun gaugeValues(name: String): List<Double> = registry.find(name).gauges().map { it.value() }
+
     private fun accountHold(caseId: UUID, instrumentId: UUID) = ProposeRestriction(
-        caseId, instrumentId, null, 0, EffectScope(EffectScopeType.ACCOUNT, Ids.randomId(), null),
-        RestrictionDisposition.HOLD, EffectExtent.Full,
+        caseId,
+        instrumentId,
+        null,
+        0,
+        EffectScope(EffectScopeType.ACCOUNT, Ids.randomId(), null),
+        RestrictionDisposition.HOLD,
+        EffectExtent.Full,
     )
 
-    private fun newCase(kind: LegalInstrumentKind = LegalInstrumentKind.ENFORCEMENT): Triple<UUID, UUID, LegalInstrumentSnapshot> {
+    private fun newCase(
+        kind: LegalInstrumentKind = LegalInstrumentKind.ENFORCEMENT,
+    ): Triple<UUID, UUID, LegalInstrumentSnapshot> {
         val snapshot = LegalInstrumentSnapshot(
             kind = kind,
             jurisdiction = "CZ",
