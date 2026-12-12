@@ -11,6 +11,7 @@ import com.openbank.agent.domain.proposal.FindingExposure
 import com.openbank.agent.domain.proposal.FindingSeverity
 import com.openbank.agent.domain.proposal.RouteOutcome
 import com.openbank.agent.domain.proposal.SecurityFinding
+import io.quarkus.security.identity.SecurityIdentity
 import io.smallrye.common.annotation.Blocking
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
@@ -42,6 +43,8 @@ class RedteamFindingResource {
 
     @Inject lateinit var emitter: EmitSecurityFindingUseCase
 
+    @Inject lateinit var identity: SecurityIdentity
+
     @Inject lateinit var routing: RouteApprovedFindingUseCase
 
     /**
@@ -62,6 +65,10 @@ class RedteamFindingResource {
     @POST
     @Blocking
     fun emit(body: EmitRequest): Response = try {
+        // The authenticated emitter is recorded so it cannot later approve its own finding.
+        val emittedBy = identity.principal?.name?.takeIf { it.isNotBlank() }
+            ?: return Response.status(Response.Status.FORBIDDEN)
+                .entity(mapOf("error" to "authenticated principal required")).build()
         val finding = SecurityFinding(
             findingId = body.findingId,
             title = body.title,
@@ -70,7 +77,7 @@ class RedteamFindingResource {
             severity = FindingSeverity.parse(body.severity),
             reproducingTest = body.reproducingTest,
         )
-        val proposal = emitter.emit(finding, MDC.get("correlationId"))
+        val proposal = emitter.emit(finding, MDC.get("correlationId"), emittedBy)
         Response.status(Response.Status.CREATED)
             .entity(
                 EmitResponse(
@@ -100,6 +107,9 @@ class RedteamFindingResource {
         return when (routing.route(uuid)) {
             RouteOutcome.ROUTED ->
                 Response.ok(mapOf("status" to "routed")).build()
+            RouteOutcome.ALREADY_ROUTED ->
+                Response.status(Response.Status.CONFLICT)
+                    .entity(mapOf("error" to "finding already routed")).build()
             RouteOutcome.NOT_FOUND ->
                 Response.status(Response.Status.NOT_FOUND).entity(mapOf("error" to "proposal not found")).build()
             RouteOutcome.NOT_A_FINDING ->

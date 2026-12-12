@@ -113,7 +113,8 @@ class ProposalService(
     override fun decide(id: UUID, approve: Boolean, decidedBy: String, reason: String?): AgentProposal? {
         val current = repository.findById(id) ?: return null
         require(current.state == ProposalState.PROPOSED) { "Proposal already ${current.state}" }
-        require(decidedBy.isNotBlank() && decidedBy != current.proposedBy) {
+        val emitter = current.metadata[SecurityFindingEmitter.EMITTED_BY]
+        require(decidedBy.isNotBlank() && decidedBy != current.proposedBy && decidedBy != emitter) {
             "Segregation of duties: the approver must differ from the author"
         }
         val newState = if (approve) ProposalState.APPROVED else ProposalState.REJECTED
