@@ -34,8 +34,17 @@ import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gatelib import hermetic_git_env, subjects, subjects_unresolved  # noqa: E402
 
 VALID = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def tracked_count(cwd: str = ".") -> int:
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=cwd, capture_output=True, check=True)
+    return len([p for p in out.stdout.split(b"\0") if p])
 
 
 def findings(literal: str, cwd: str = ".") -> list:
@@ -54,9 +63,10 @@ def findings(literal: str, cwd: str = ".") -> list:
 def self_test() -> int:
     fake = "ExampleOrg/private-app-fixture"
     bad = 0
+    genv = hermetic_git_env()
     with tempfile.TemporaryDirectory() as d:
         def git(*a):
-            subprocess.run(["git", *a], cwd=d, check=True, capture_output=True)
+            subprocess.run(["git", *a], cwd=d, check=True, capture_output=True, env=genv)
         git("init", "-q")
         with open(os.path.join(d, "clean.md"), "w") as f:
             f.write("the private customer-app repository\nopenbank client id only\n")
@@ -79,7 +89,7 @@ def self_test() -> int:
             bad += not ok
     # The real main() paths, run as a subprocess with a controlled environment.
     script = os.path.abspath(__file__)
-    base = {k: v for k, v in os.environ.items()
+    base = {k: v for k, v in genv.items()
             if k not in ("APP_REPO", "GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH")}
 
     def run(env, cwd):
@@ -87,10 +97,10 @@ def self_test() -> int:
                               capture_output=True, text=True, check=False)
 
     with tempfile.TemporaryDirectory() as d:
-        subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+        subprocess.run(["git", "init", "-q"], cwd=d, check=True, env=genv)
         with open(os.path.join(d, "a.md"), "w") as f:
             f.write("see " + fake.lower() + "\n")
-        subprocess.run(["git", "add", "a.md"], cwd=d, check=True)
+        subprocess.run(["git", "add", "a.md"], cwd=d, check=True, env=genv)
 
         def event(head, base_repo):
             path = os.path.join(d, f"ev-{head.replace('/', '_')}.json")
@@ -115,7 +125,7 @@ def self_test() -> int:
             ok = res.returncode == want_rc and want_text in res.stdout and fake.lower() not in res.stdout.lower()
             print(f"self-test {'ok  ' if ok else 'FAIL'} {name} (rc={res.returncode})")
             bad += not ok
-        subprocess.run(["git", "rm", "-q", "--cached", "a.md"], cwd=d, check=True)
+        subprocess.run(["git", "rm", "-q", "--cached", "a.md"], cwd=d, check=True, env=genv)
         res = run({"APP_REPO": fake, "GITHUB_ACTIONS": "true"}, d)
         ok = res.returncode == 0
         print(f"self-test {'ok  ' if ok else 'FAIL'} main: clean tree with APP_REPO set passes (rc={res.returncode})")
@@ -154,11 +164,13 @@ def main() -> int:
             return 1
         print("::warning::check-private-repo-literal: APP_REPO is not set (local run or fork PR) — "
               "SKIPPED, nothing was checked. CI sets it from vars.APP_REPO.")
+        subjects_unresolved("APP_REPO not available (local run or fork PR)")
         return 0
     if not VALID.match(literal):
         print("::error::check-private-repo-literal: APP_REPO is not <owner>/<name>; refusing to judge")
         return 1
     rows = findings(literal)
+    subjects(tracked_count())
     for path, n in rows:
         print(f"::error file={path}::{path} names the private app repository ({n} match(es)); "
               "use neutral wording, or `vars.APP_REPO` in a workflow (value not echoed)")
