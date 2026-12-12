@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.40.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.39.1...admin-ui-v4.40.0) (2026-12-12)
+
+
+### Features
+
+* **delegation:** approval receipt v2 dual ES256 + ML-DSA-87 verification (ADR-0403 D3 step 1) ([#18551](https://github.com/JiRaska/open-bank-oss/issues/18551)) ([f41ec98](https://github.com/JiRaska/open-bank-oss/commit/f41ec98898b47ced53159c19b93769cd10e836ef))
+* **libs:** enforce governed-artifact version overlap and payload-only references ([#18602](https://github.com/JiRaska/open-bank-oss/issues/18602)) ([237317d](https://github.com/JiRaska/open-bank-oss/commit/237317db3e3ad076702670145b41ba20572c5a9f))
+
+
+### Bug Fixes
+
+* **balance:** call ledger restriction permits as a dedicated machine identity ([#18598](https://github.com/JiRaska/open-bank-oss/issues/18598)) ([800169d](https://github.com/JiRaska/open-bank-oss/commit/800169d7416a48b1c7bfe0a7a947c6c1f6b74673))
+
 ## [4.39.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.39.0...admin-ui-v4.39.1) (2026-12-11)
 
 

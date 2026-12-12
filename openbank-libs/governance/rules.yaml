@@ -40,21 +40,6 @@ deploy_holds:
     # Migrated from deploy branches (issue #11503). Entries inherited from deploy PR #12948
     # recorded no reason and were released; money-path services carry a staged wave entry in
     # their place. Every entry with its own issue, reason or release condition is kept.
-    openbank-billing-service:
-      all_of:
-      - issue: '#11503'
-        reason: 'Staged release wave 2a after wave 1 healthy. Replaces the inherited #12948 hold, which recorded no reason; money-path images are released in waves of at most 12, matching one reconcile tick.'
-        release_condition: 'Wave 1 (non-money-path) has deployed and stayed healthy for 24h: Argo Synced/Healthy, no new restarts or 5xx alerts on the released services. Remove the wave 2a entries in one reviewed change.'
-      approved_image: 'openbank-billing-service:sandbox-9e765663@sha256:d8a10ecfe6a6a0574f115234014a529665edec79e25b5e65da760b9dce6d928d'
-    openbank-interest-service:
-      all_of:
-      - issue: "#13167"
-        reason: "Day-close participation V18 and its reporter require owner-controlled first image delivery."
-        release_condition: "The owner approves the exact interest image and deployment window, accepts V18 schema and historical-run evidence semantics without inferred backfill, and verifies ledger-interest participant API and authorization compatibility. Bank participation remains shadow and pension-company participation remains off; enforcement, replay and financial operations require separate approval. Preserve every separately required catalog-sync activation condition when holds are combined."
-      - issue: "#13173"
-        reason: "Default-on catalog rate sync and V19/V20 account revision pinning require an owner-approved first deployment."
-        release_condition: "The owner approves the exact interest image and deployment window after accepting V19/V20 backfill semantics, verifying catalog access, and defining rollback that preserves account revision pins."
-      approved_image: 'openbank-interest-service:sandbox-3b1311c5@sha256:27175d95e406371ea8f4a5e6ac8f3c9227502e654ead140943f4600cc44fe2fb'
     openbank-lending-service:
       all_of:
       - issue: '#11503'
@@ -4526,8 +4511,8 @@ product_ir_formal_properties:
     - "purity: the compiled com.openbank.libs.product and com.openbank.libs.finance.deposit packages reference no ambient clock, I/O, randomness, logging or metrics"
     - "v1 rounding is HALF_UP, pinned by golden accrual and capitalisation values that sit exactly on a half"
   gate: product-ir-formal-properties
-  enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144
+  enforced: enforce
+  enforced_since: "2026-12-11"
   ci_producer: ".github/scripts/check-product-ir-formal-properties.py"
 
 product_ir_version_lifecycle:
@@ -4538,8 +4523,8 @@ product_ir_version_lifecycle:
     - "every supported version has product-ir/v<N>.schema.json"
     - "removing a supported version carries a breaking-change marker (`!:` title or BREAKING CHANGE body)"
   gate: product-ir-version-lifecycle
-  enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144
+  enforced: enforce
+  enforced_since: "2026-12-11"
   ci_producer: ".github/scripts/check-product-ir-version-lifecycle.py"
 
 pack_hash_stability:
@@ -6138,3 +6123,26 @@ signing_algorithm_exceptions:
       reason: "Signs IR revisions only through HmacIrSigner (HMAC-SHA256, offline test secret); it never calls the OpenBao Transit signer, so there is no asymmetric signature to dual-sign."
       owner: platform-security
       issue: "#18533"
+
+# ---------------------------------------------------------------------------------------------
+# Red-team finding routing (ADR-0404). Single source read by BOTH the router workflow
+# (.github/workflows/redteam-finding-route.yml) and check-redteam-finding-routing.py. A
+# red-team finding is a proposal (kind `security-finding`) on the HITL inbox (ADR-0031/0227),
+# never a bespoke admin-UI store; on accept it is routed git-native. This repo is PUBLIC, so the
+# split is FAIL-CLOSED: anything not explicitly a mitigated class goes to a private advisory.
+redteam_finding_routing:
+  finding_kind: security-finding
+  producer_charter: redteam-router          # agents.yaml id; least-privilege, propose-only
+  public_channel: public_issue              # a labelled GitHub issue (ADR-0052)
+  private_channel: private_advisory         # a private GitHub Security Advisory (ADR-0278, CRA Art.14)
+  default_channel: private_advisory         # fail-closed: unclassified -> private
+  exposure_channel:
+    mitigated: public_issue                 # the ONLY exposure allowed to reach the public channel
+    exploitable: private_advisory
+  public_issue:
+    template: bug_report                    # .github/ISSUE_TEMPLATE
+    labels: [security]                      # + severity:<sev> at route time; labels-as-code
+  closure_requires:
+    reproducing_test: true                  # no close without a red->green adversarial test (ADR-0386/0235)
+    deploy_proof: true                      # live re-probe flips (ADR-0398 rollout-lag / ADR-0236 drift)
+  router_workflow: .github/workflows/redteam-finding-route.yml

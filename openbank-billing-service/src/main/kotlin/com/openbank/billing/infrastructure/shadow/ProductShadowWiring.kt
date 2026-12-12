@@ -8,7 +8,10 @@ import com.openbank.billing.application.port.out.CatalogRevisionIrPort
 import com.openbank.billing.application.port.out.ProductShadowQueuePort
 import com.openbank.billing.application.port.out.RevisionIrCopyPort
 import com.openbank.billing.application.usecase.FeeShadowComparator
+import com.openbank.billing.application.usecase.IrFeeDecider
+import com.openbank.billing.application.usecase.ProductIrFeeDecision
 import com.openbank.billing.application.usecase.ProductShadowService
+import com.openbank.billing.application.usecase.VerifiedRevisionResolver
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.productrevision.HmacIrSigner
@@ -80,6 +83,8 @@ class ProductShadowWiring(
     /** PEM of the private CA behind OpenBao's TLS listener; absent = the JVM default trust store. */
     @ConfigProperty(name = "openbank.billing.product-shadow.verification.openbao.ca-file")
     private val caFile: Optional<String>,
+    @ConfigProperty(name = ProductIrDecisionMode.PROPERTY, defaultValue = ProductIrDecisionMode.SHADOW)
+    private val decisionMode: String,
 ) {
     /** Null when verification is disabled: the service then compares nothing and says so. */
     fun verifier(): IrSignatureVerifierPort? = when (IrVerificationMode.parse(mode)) {
@@ -112,13 +117,29 @@ class ProductShadowWiring(
         meters: MeterRegistry,
     ): ProductShadowService = ProductShadowService(
         queue = queue,
-        copies = copies,
-        catalog = catalog,
-        verifier = verifier(),
+        resolver = VerifiedRevisionResolver(copies, catalog, verifier(), meters),
         comparator = FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
         recorder = ProductShadowRecorder(meters, CONSUMER),
         meters = meters,
     )
+
+    /**
+     * Which path decides a fee (ADR-0352 §9). `shadow`: the legacy waiver engine. `ir`: the verified
+     * product IR is the only decision path, refusing (never falling back) where it cannot decide.
+     */
+    @Produces
+    @Singleton
+    fun productIrFeeDecision(
+        copies: RevisionIrCopyPort,
+        catalog: CatalogRevisionIrPort,
+        meters: MeterRegistry,
+    ): ProductIrFeeDecision = when (ProductIrDecisionMode.parse(decisionMode)) {
+        ProductIrDecisionMode.IR -> IrFeeDecider(
+            VerifiedRevisionResolver(copies, catalog, verifier(), meters),
+            FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
+        )
+        else -> ProductIrFeeDecision.LegacyDecides
+    }
 
     companion object {
         const val CONSUMER = "billing"
@@ -126,20 +147,26 @@ class ProductShadowWiring(
 }
 
 /**
- * Which path DECIDES a fee (ADR-0352 §9: shadow, then switch). `shadow` (default, and the only value
- * accepted today): the legacy FeeAssessmentService decides and posts, the product IR is only compared.
- * `ir` is reserved for the switch and refused at boot until it is built, which ADR-0352 §9 allows only
- * after divergence has been zero across a full cadence of every fee rule.
+ * Which path DECIDES a fee (ADR-0352 §9: shadow, then switch). `shadow` (default): the legacy
+ * FeeAssessmentService waiver engine decides and posts, the product IR is only compared. `ir`: the
+ * signature-verified product IR is the only decision path ([com.openbank.billing.application.usecase.IrFeeDecider]).
+ * ADR-0352 §9 permits setting `ir` in an environment only after divergence has been zero across a full
+ * cadence of every fee rule there; the default never changes before that evidence exists.
  */
 object ProductIrDecisionMode {
     const val PROPERTY = "openbank.billing.product-ir.decision-mode"
     const val SHADOW = "shadow"
+    const val IR = "ir"
+    private val ALL = listOf(SHADOW, IR)
+
+    fun parse(value: String): String =
+        value.takeIf { it in ALL } ?: error("$PROPERTY must be one of $ALL, was '$value'")
 }
 
 /**
  * Boot-time validation (`@Startup`, because an `@ApplicationScoped` bean's `init` would otherwise run
  * on first use): an unknown verification mode, HMAC in a production launch, or any decision mode other
- * than `shadow` fails the boot instead of reaching a request.
+ * than `shadow`/`ir`, or `ir` without signature verification, fails the boot instead of reaching a request.
  */
 @Startup
 @ApplicationScoped
@@ -154,9 +181,12 @@ class ProductIrModeGuard(
         check(IrVerificationMode.permitted(parsed, LaunchMode.current())) {
             "${IrVerificationMode.PROPERTY}=hmac is refused in launch mode ${LaunchMode.current()} (ADR-0352 §4)"
         }
-        check(decision == ProductIrDecisionMode.SHADOW) {
-            "${ProductIrDecisionMode.PROPERTY}=$decision is not available: billing decides fees on the legacy path " +
-                "until the product-IR shadow shows zero divergence across a full cadence (ADR-0352 §9)"
+        // An IR that decides money must be the signed one: with verification disabled every assessment
+        // would be refused, so the misconfiguration is a boot failure rather than a month of skipped fees.
+        check(
+            ProductIrDecisionMode.parse(decision) != ProductIrDecisionMode.IR || parsed != IrVerificationMode.DISABLED,
+        ) {
+            "${ProductIrDecisionMode.PROPERTY}=ir needs ${IrVerificationMode.PROPERTY} other than disabled (ADR-0352 §4)"
         }
     }
 }
