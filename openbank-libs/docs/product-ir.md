@@ -397,14 +397,22 @@ Its golden fixtures are indexed by `product-golden/index.txt`.
 ## Known v1 language limitation: accrual is not guaranteed monotone
 
 IR v1 does not guarantee that a higher balance accrues at least as much
-interest. Three constructs are legal in v1 and can each make accrual *fall*
+interest. These constructs are legal in v1 and can each make accrual *fall*
 as the balance rises:
 
-- a tier whose rate is lower than the rate of the tier below it;
+- a `Reject` on the same hook as an accrual, gated by a predicate that can
+  switch on as the balance rises. A rejected evaluation emits the `Reject`
+  alone, so the accrual is discarded above the threshold;
 - a bonus gated by a balance-reading predicate that can turn false as the
   balance rises, such as `BALANCE LT x`, `not (BALANCE GTE x)`, an `EQ`/`NEQ`
   comparison, or `balanceMin(window) LT x`;
 - an accrue rule whose `when` gate has the same shape.
+
+A tier whose rate is lower than the rate of the tier below it is also
+flagged, conservatively, but it cannot make accrual fall. Tiered accrual is
+marginal: each band earns its own rate on the part of the balance inside it
+(`DepositInterest.tieredDailyAccrual`), so a lower higher-band rate only makes
+accrual grow more slowly.
 
 v1 semantics are frozen, so none of these is rejected. Instead,
 `ProductMonotonicity.findings(revision)` in `com.openbank.libs.product.ir`
@@ -420,7 +428,9 @@ IR v2 guarantees monotone accrual on the same condition as v1: a revision
 accrues at least as much on a higher balance when
 `ProductMonotonicity.findings(revision)` is empty. Without that, there is no
 guarantee. The v2 parser accepts every falling construct. The check is advice,
-not validation.
+not validation. As in v1, a falling tier rate cannot reduce accrual under
+marginal bands; it is flagged only conservatively. A balance-gated `Reject`
+on a `prePosting` hook that also accrues is flagged in every irVersion.
 
 v2 adds one construct the check must know about. A v2 accrual is computed on
 the snapshot balance plus whatever the same evaluation has already moved into
@@ -465,6 +475,9 @@ this on the production arithmetic. It generates v2 revisions with:
 - fees of any amount with a non-zero floor and an optional waiver.
 
 Gates are `and` / `or` / `not` trees over `BALANCE` (all six operators) and
-`balanceMin`. Balance pairs include each threshold's own edges. The test also
+`balanceMin`. A `prePosting` evaluation adds an optionally gated `Reject`.
+Balances range from overdrawn to positive (an overdrawn balance accrues
+nothing, so it is monotone trivially), and the pairs include each threshold's
+own edges. The test also
 requires the same generator to find falling revisions, and every one of them
 must be flagged, so the accrual property cannot pass vacuously.

@@ -96,6 +96,31 @@ class ProductIrV2MonotonicityTest {
     }
 
     @Test
+    fun `a Reject gated above a threshold discards the accrual of its evaluation, in v1 and v2, and is flagged`() {
+        val above40k = Predicate.Comparison(WaiveAttribute.BALANCE, WaiveOperator.GT, BigDecimal("40000.00"))
+        val pre = ProductEvent(
+            Hook.PRE_POSTING,
+            posting = Posting(EventKind.DEPOSIT, PostingDirection.CREDIT, BigDecimal("1.00")),
+        )
+        for (rev in listOf(savingsV2, IrFixtures.savings())) {
+            val gated = rev.copy(
+                hooks = rev.hooks + (
+                    Hook.PRE_POSTING to listOf(
+                        HookRule("pre.reject", null, above40k, Action.Reject("LIMIT")),
+                        HookRule("pre.accrue", null, null, Action.AccrueInterest),
+                    )
+                    ),
+            )
+            val lower = BigDecimal("40000.00")
+            val higher = BigDecimal("40000.01")
+            assertThat(accrual(gated, lower, pre)).describedAs("v${rev.irVersion}").isPositive()
+            assertThat(accrual(gated, higher, pre)).describedAs("v${rev.irVersion}").isZero()
+            assertThat(ProductMonotonicity.findings(gated)).extracting<String> { it.ruleId }
+                .containsExactly("pre.reject")
+        }
+    }
+
+    @Test
     fun `the v2 parser accepts a falling tier and a falling gate - the check is advice, not validation`() {
         val json = IrFixtures.resource("savings-v2.json")
             .replace("\"operator\": \"GTE\", \"amount\": \"1000.00\"", "\"operator\": \"LT\", \"amount\": \"1000.00\"")

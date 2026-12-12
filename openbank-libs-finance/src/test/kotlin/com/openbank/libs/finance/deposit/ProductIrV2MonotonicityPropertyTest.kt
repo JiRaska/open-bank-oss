@@ -11,11 +11,14 @@ import com.openbank.libs.product.ir.Action
 import com.openbank.libs.product.ir.BalanceSample
 import com.openbank.libs.product.ir.BonusRate
 import com.openbank.libs.product.ir.CapitalisationRounding
+import com.openbank.libs.product.ir.EventKind
 import com.openbank.libs.product.ir.FinalResidue
 import com.openbank.libs.product.ir.Hook
 import com.openbank.libs.product.ir.HookRule
 import com.openbank.libs.product.ir.Instruction
 import com.openbank.libs.product.ir.IrDayCount
+import com.openbank.libs.product.ir.Posting
+import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.Predicate
 import com.openbank.libs.product.ir.ProductClock
 import com.openbank.libs.product.ir.ProductEvent
@@ -144,19 +147,33 @@ class ProductIrV2MonotonicityPropertyTest {
         }
     }.flatMap { Arb.shuffle(it) }
 
+    /** One prePosting evaluation: ACCRUE always, an optionally gated REJECT optionally, any order. */
+    private val preRules = Arb.bind(Arb.boolean(), gate.orNull(0.2), gate.orNull(0.6)) { reject, rejectGate, accGate ->
+        buildList {
+            add(HookRule("pre.accrue", null, accGate, Action.AccrueInterest))
+            if (reject) add(HookRule("pre.reject", null, rejectGate, Action.Reject("LIMIT")))
+        }
+    }.flatMap { Arb.shuffle(it) }
+
+    /** The generated evaluation runs on `scheduled` RUN, or on `prePosting` where `Reject` is legal. */
+    private val evaluations = Arb.choice(
+        runRules.map { Hook.SCHEDULED to it },
+        preRules.map { Hook.PRE_POSTING to it },
+    )
+
     private val revisions: Arb<ProductRevisionIr> = Arb.bind(
         interest,
-        runRules,
+        evaluations,
         Arb.element(CapitalisationRounding.entries),
         Arb.element(FinalResidue.entries),
         Arb.long(1L..50_000L),
         Arb.long(0L..200_000L),
         gate.orNull(0.4),
-    ) { terms, rules, capRounding, residue, feeAmount, floor, waiver ->
+    ) { terms, (hook, rules), capRounding, residue, feeAmount, floor, waiver ->
         base.copy(
             interest = terms.copy(capitalisationRounding = capRounding, finalResidue = residue),
             fees = base.fees.map { it.copy(amount = cents(feeAmount), floor = cents(floor), waiver = waiver) },
-            hooks = base.hooks + (Hook.SCHEDULED to rules),
+            hooks = base.hooks + (hook to rules),
         )
     }
 
@@ -181,7 +198,7 @@ class ProductIrV2MonotonicityPropertyTest {
     /** A revision with a balance pair: random, or straddling / sitting on one of its own thresholds. */
     private val cases = revisions.flatMap { rev ->
         val ts = thresholds(rev)
-        val random = Arb.bind(Arb.long(0L..2_000_000L), Arb.long(0L..2_000_000L)) { a, b ->
+        val random = Arb.bind(Arb.long(-200_000L..2_000_000L), Arb.long(-200_000L..2_000_000L)) { a, b ->
             cents(minOf(a, b)) to cents(maxOf(a, b))
         }
         val pairs = if (ts.isEmpty()) {
@@ -189,7 +206,7 @@ class ProductIrV2MonotonicityPropertyTest {
         } else {
             Arb.choice(
                 random,
-                Arb.element(ts).map { (it - oneCent).max(BigDecimal.ZERO) to it },
+                Arb.element(ts).map { it - oneCent to it },
                 Arb.element(ts).map { it to it + oneCent },
                 Arb.element(ts).map { it to it },
             )
@@ -217,8 +234,16 @@ class ProductIrV2MonotonicityPropertyTest {
 
     private fun clock(today: LocalDate) = ProductClock(today.atTime(10, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
 
+    private val pre = ProductEvent(
+        Hook.PRE_POSTING,
+        posting = Posting(EventKind.DEPOSIT, PostingDirection.CREDIT, BigDecimal("1.00")),
+    )
+
+    private fun eventFor(rev: ProductRevisionIr) =
+        if (rev.hooks[Hook.PRE_POSTING].orEmpty().any { it.action == Action.AccrueInterest }) pre else run
+
     private fun accrual(c: Case, balance: BigDecimal): BigDecimal =
-        interpreter.evaluate(c.rev, state(balance, c.accrued, c.today), run, clock(c.today))
+        interpreter.evaluate(c.rev, state(balance, c.accrued, c.today), eventFor(c.rev), clock(c.today))
             .filterIsInstance<Instruction.Post>()
             .filter { it.narrative.endsWith("interest accrual") }
             .fold(BigDecimal.ZERO) { acc, p -> acc + p.lines.first().amount }
