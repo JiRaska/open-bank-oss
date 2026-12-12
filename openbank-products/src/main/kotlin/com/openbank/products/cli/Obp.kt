@@ -15,6 +15,7 @@ import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.ir.ProductRevisionIr
+import com.openbank.libs.product.toolkit.BehaviouralDiffInput
 import com.openbank.libs.product.toolkit.ProductInputException
 import com.openbank.libs.product.toolkit.ProductToolkit
 import com.openbank.libs.productrevision.HmacIrSigner
@@ -85,11 +86,27 @@ object Obp {
         exitProcess(run(args.toList(), System.out, System.err))
     }
 
-    /** Runs one invocation; the testable entry point. */
+    /**
+     * Runs one invocation; the testable entry point. [diffEngine] replaces the canonical behavioural
+     * diff for `diff --behavioural` only — the seam a test uses to force an invalid diff.
+     */
     @Suppress("ReturnCount")
-    fun run(args: List<String>, out: Appendable, err: Appendable): Int {
+    fun run(
+        args: List<String>,
+        out: Appendable,
+        err: Appendable,
+        diffEngine: BehaviouralDiffInput.Engine? = null,
+    ): Int {
         if (args.isEmpty()) return usage(err)
-        return runCatching { dispatch(args[0], args.drop(1), out, err) }.getOrElse { failure(it, err) }
+        return runCatching {
+            if (args[0] ==
+                "diff"
+            ) {
+                diff(args.drop(1), out, err, diffEngine)
+            } else {
+                dispatch(args[0], args.drop(1), out, err)
+            }
+        }.getOrElse { failure(it, err) }
     }
 
     /**
@@ -122,7 +139,6 @@ object Obp {
         "lint" -> lint(rest, out)
         "compile" -> compile(rest, out, err)
         "test" -> test(out)
-        "diff" -> diff(rest, out, err)
         "explain" -> explain(rest, out, err)
         "simulate" -> simulate(rest, out)
         "sign" -> sign(rest, out, err)
@@ -263,7 +279,7 @@ object Obp {
 
     // --- diff --behavioural --------------------------------------------------------------------
 
-    private fun diff(args: List<String>, out: Appendable, err: Appendable): Int {
+    private fun diff(args: List<String>, out: Appendable, err: Appendable, engine: BehaviouralDiffInput.Engine?): Int {
         val files = args.filterIndexed { i, a -> !a.startsWith("--") && args.getOrNull(i - 1) != "--portfolio" }
         val portfolio = option(args, "--portfolio")
         val problem = when {
@@ -275,13 +291,20 @@ object Obp {
         if (problem != null) usageError(problem)
         val a = loadRevision(files[0])
         val b = loadRevision(files[1])
-        val report = BehaviouralDiff.run(a, b, readInput(Path.of(portfolio!!), "portfolio"))
-        emit(out, report)
-        if (report["changedRules"] !=
-            0
-        ) {
-            err.appendLine("obp diff: ${report["changedRules"]} rule(s) post differently; see per-rule deltas")
+        val path = Path.of(portfolio!!)
+        // A safety ceiling only (a UTF-16 char is at most 4 UTF-8 bytes), so an oversized file is never
+        // read whole; the character bound itself is BehaviouralDiffInput.parse's, identical to MCP's.
+        val ceiling = BehaviouralDiffInput.MAX_DOCUMENT_CEILING.toLong()
+        val size = runCatching { Files.size(path) }.getOrDefault(0L)
+        if (size > ceiling) throw CliInputException("portfolio '$path' is $size bytes, over the $ceiling-byte ceiling")
+        val rendered = BehaviouralDiffInput.run(a, b, readInput(path, "portfolio"), FinanceProductArithmetic, engine)
+        // An unconserved replay is an interpreter defect: a failure on stderr, never a diff on stdout.
+        if (!rendered.ok) {
+            err.appendLine(rendered.text)
+            return EXIT_FAILURE
         }
+        out.appendLine(rendered.text)
+        if (rendered.tree["identical"] != true) err.appendLine("obp diff: the revisions behave differently")
         return EXIT_OK
     }
 

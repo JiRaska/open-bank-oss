@@ -188,6 +188,7 @@ tool_tiers:
     - product.lint                # Product IR lint, in-process ProductToolkit (openbank-agent-service, ADR-0352 §12)
     - product.compile             # canonical IR + revisionHash, in-process (ADR-0352 §12)
     - product.simulate            # portfolio replay through the pure interpreter; posts nothing (ADR-0352 §12)
+    - product.diff                # behavioural diff of two revisions over one portfolio; posts nothing (ADR-0352 §11.1, §12)
     - product.explain             # ruleId / instruction -> IR path (ADR-0352 §12)
     - markets.list_grants         # EU passport grants, product-catalog read (openbank-mcp-service, U7)
     - markets.get_grant           # one passport grant by id (openbank-mcp-service, U7)
@@ -347,14 +348,14 @@ agents:
   - id: product-author
     plane: control
     model: llama-3.3-70b-versatile
-    charter: "The AI Author of ADR-0352 §12. Drafts and checks Product IR with the same toolkit the obp CLI runs (lint, compile, simulate, explain) and proposes a DRAFT catalog revision for a human; it never signs, approves or publishes."
+    charter: "The AI Author of ADR-0352 §12. Drafts and checks Product IR with the same toolkit the obp CLI runs (lint, compile, simulate, diff, explain) and proposes a DRAFT catalog revision for a human; it never signs, approves or publishes."
     data_scope:
       read: [catalog]
       pii: none
     tools:
-      # Exactly the five MCP product tools. product.sign / product.publish are tool_tiers.deny for
+      # Exactly the six MCP product tools. product.sign / product.publish are tool_tiers.deny for
       # every agent; they are restated here so the charter reads complete on its own.
-      allow: [product.lint, product.compile, product.simulate, product.explain, product.propose]
+      allow: [product.lint, product.compile, product.simulate, product.diff, product.explain, product.propose]
       deny:  [product.publish, product.sign, "money.*", "gh.pr.*", "*.write", secrets.read.raw]
     requires_human:
       # product.propose lands in the admin-ui approval queue; publishing stays four-eyes in the catalog.
