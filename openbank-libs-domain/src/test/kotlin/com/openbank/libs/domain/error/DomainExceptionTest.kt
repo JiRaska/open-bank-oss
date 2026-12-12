@@ -84,6 +84,49 @@ class DomainExceptionTest {
     }
 
     @Test
+    fun `validation legacy compatibility is opt-in and leaves the typed primary constructor unchanged`() {
+        val typed = ValidationFailure("bad", listOf(Violation("amount", "must be positive")))
+        val legacy = ValidationFailure(clientMessage = "bad", legacyError = "legacy bad")
+        val legacyWithStrings = ValidationFailure(
+            clientMessage = "bad",
+            legacyError = "legacy bad",
+            legacyViolations = listOf("first", "second"),
+        )
+
+        assertThat(typed.violations).containsExactly(Violation("amount", "must be positive"))
+        assertThat(typed.legacyError).isNull()
+        assertThat(typed.legacyViolations).isNull()
+        assertThat(legacy.legacyError).isEqualTo("legacy bad")
+        assertThat(legacy.legacyViolations).isNull()
+        assertThat(legacy.violations).isEmpty()
+        assertThat(legacyWithStrings.legacyError).isEqualTo("legacy bad")
+        assertThat(legacyWithStrings.legacyViolations).containsExactly("first", "second")
+        assertThat(legacyWithStrings.violations).isEmpty()
+    }
+
+    @Test
+    fun `mixed typed and legacy violations are inconsistent without throwing during construction`() {
+        val mixed = object : DomainException(
+            category = ErrorCategory.VALIDATION,
+            errorCode = PlatformErrorCode.VALIDATION_ERROR,
+            clientMessage = "bad",
+            violations = listOf(Violation("amount", "must be positive")),
+        ) {
+            override val legacyViolations: List<String> = listOf("legacy")
+        }
+
+        assertThat(mixed.isConsistent).isFalse()
+        assertThat(ValidationFailure("bad", listOf(Violation("amount", "must be positive"))).isConsistent).isTrue()
+        assertThat(
+            ValidationFailure(
+                clientMessage = "bad",
+                legacyError = "legacy bad",
+                legacyViolations = listOf("legacy"),
+            ).isConsistent,
+        ).isTrue()
+    }
+
+    @Test
     fun `a domain code keeps its own spelling`() {
         val e = NotFound("Widget not found", WidgetErrorCode.WIDGET_NOT_FOUND)
 

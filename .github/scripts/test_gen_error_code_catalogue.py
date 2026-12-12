@@ -63,6 +63,10 @@ class GeneratorTest(unittest.TestCase):
         self.assertNotIn("error", schema["required"])
         self.assertIn("traceId", schema["required"])
         self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(
+            [{"$ref": "#/components/schemas/ProblemViolation"}, {"type": "string"}],
+            schema["properties"]["violations"]["items"]["oneOf"],
+        )
 
     def test_check_detects_missing_and_stale_outputs_and_regeneration_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

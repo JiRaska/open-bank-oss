@@ -74,7 +74,14 @@ def render_openapi(records: list[CodeRecord]) -> str:
             "code": {"type": "string", "enum": sorted({record.code for record in records})},
             "correlationId": string,
             "retryable": {"type": "boolean"},
-            "violations": {"type": "array", "items": {"$ref": "#/components/schemas/ProblemViolation"}},
+            "violations": {
+                "type": "array",
+                "description": (
+                    "Typed ProblemViolation objects; a legacy contract opted in through the kernel "
+                    "compatibility path renders plain strings instead (never mixed, ADR-0326)."
+                ),
+                "items": {"oneOf": [{"$ref": "#/components/schemas/ProblemViolation"}, {"type": "string"}]},
+            },
             "traceId": string,
             "message": string,
             "timestamp": {"type": "string", "format": "date-time"},
