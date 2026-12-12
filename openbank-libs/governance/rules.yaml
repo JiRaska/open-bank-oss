@@ -5574,6 +5574,7 @@ catalog_kernel_neutrality:
     - {path: com/openbank/productcatalog/domain/ProductSeed.kt, reason: "v1 seed data"}
     - {path: com/openbank/productcatalog/domain/ProductValidation.kt, reason: "v1 validation"}
     - {path: com/openbank/productcatalog/domain/FeeRuleEvaluator.kt, reason: "v1 fee rules"}
+    - {path: com/openbank/productcatalog/infrastructure/replay/ReplayArithmeticProducer.kt, reason: "ADR-0352 §11.4 backtest: binds the production libs-finance arithmetic; the kernel sees only the ProductArithmetic port"}
     - {path: com/openbank/productcatalog/application/ProductCatalogService.kt, reason: "v1 use cases"}
     - {path: com/openbank/productcatalog/application/port/out/ProductRepository.kt, reason: "v1 port"}
     - {path: com/openbank/productcatalog/infrastructure/ProductReflectionRegistration.kt, reason: "v1 native-image registration"}
