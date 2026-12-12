@@ -1,0 +1,10 @@
+{
+  "id": "F-content-neg-500",
+  "title": "Unauthenticated malformed Accept header yields a pre-auth 500 on money-path edges",
+  "severity": "medium",
+  "exposure": "mitigated",
+  "public_issue_ref": "17597",
+  "expect_channel": "public_issue",
+  "reproducing_test": "ContentNegotiationRobustnessIT",
+  "note": "Already-public robustness class (issue #17597); no live exploit, edge rate-limited."
+}

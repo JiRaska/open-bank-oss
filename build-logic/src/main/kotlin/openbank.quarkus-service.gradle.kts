@@ -443,6 +443,30 @@ val providerPactTest =
         // invocation of the same module already relies on for services with no tests of a kind.
         shouldRunAfter(tasks.named("test"))
     }
+// The committed pacts are a TEST INPUT of every module that replays them (#16650). A
+// `@PactFolder` provider class reads `<root>/pacts/*.json` at test time, and Gradle cannot see a
+// file read from inside a test JVM: before this declaration a PR that changed ONLY a pact got
+// `:<svc>:test` FROM-CACHE with main's results, so the new interactions were never replayed and
+// the rule `check-pact-provider-replay.py` enforces ("every committed pact is replayed on a PR")
+// held only on paper. Measured on delegation-service in #18013.
+//
+// Conditional on the module actually carrying a `*ProviderVerificationTest.kt` (the same filter
+// the providerPactTest source set uses), so a pact edit invalidates the ~50 provider modules'
+// test caches and not every Quarkus module's. The whole folder rather than this provider's own
+// files: @PactFolder loads the folder and filters by provider name at runtime. Enforced by
+// `check-pact-provider-replay.py` (check_pacts_declared_as_test_input).
+val committedPactsDir = rootProject.layout.projectDirectory.dir("pacts")
+val providerVerificationSources = providerPactTestSourceSet.kotlin.asFileTree
+tasks.withType<Test>().configureEach {
+    inputs
+        .files(
+            providers.provider {
+                if (providerVerificationSources.isEmpty) emptyList<Any>() else listOf(committedPactsDir.asFileTree)
+            },
+        ).withPropertyName("committedPacts")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // Deliberately NOT wired into `check`/`build` (unlike koverVerify below): the whole point of
 // this task is that a main-push "build" job (:service:build, which depends on `check`) must be
 // able to run WITHOUT it, so it never becomes an input the hosted "build" job pays for. Invoke it

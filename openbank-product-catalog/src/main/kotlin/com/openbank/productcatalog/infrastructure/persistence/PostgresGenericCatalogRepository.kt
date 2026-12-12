@@ -28,6 +28,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.json.JsonObject
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.persistence.LockModeType
 import org.hibernate.LockMode
 import org.hibernate.reactive.mutiny.Mutiny
 import tools.jackson.databind.ObjectMapper
@@ -43,6 +44,7 @@ class PostgresGenericCatalogRepository(
     private val catalogJson: CatalogJson,
     private val clock: Clock,
     private val bankCompatibility: BankV1CompatibilityProjector,
+    private val approvalBindings: ApprovalDigestBindings,
 ) : GenericCatalogRepository {
     override suspend fun registerSchema(schema: CatalogSchema) {
         sessions.withTransaction { session ->
@@ -202,7 +204,9 @@ class PostgresGenericCatalogRepository(
                 session.createQuery(
                     "FROM CatalogRevisionEntity WHERE id = :id AND revision = :revision",
                     CatalogRevisionEntity::class.java,
-                ).setParameter("id", revision.id).setParameter("revision", revision.revision).resultList
+                ).setParameter("id", revision.id).setParameter("revision", revision.revision)
+                    // Serialises with approveRevision, so no approval lands between recording and the lock move.
+                    .setLockMode(LockModeType.PESSIMISTIC_WRITE).resultList
                     .map {
                         it.firstOrNull()
                             ?: throw CatalogPreconditionFailedException("revision was modified concurrently")
@@ -211,8 +215,11 @@ class PostgresGenericCatalogRepository(
                         if (entity.state != RevisionState.DRAFT.name) {
                             throw CatalogConflictException("published revisions are immutable")
                         }
-                        entity.applyFrom(revision)
-                        session.flush()
+                        // Record unrecorded legacy approvals at the lock this write is about to move (#18049).
+                        approvalBindings.recordUnrecordedLegacy(session, entity.toDomain()).flatMap {
+                            entity.applyFrom(revision)
+                            session.flush()
+                        }
                             .flatMap { deleteRevisionChildren(session, revision.id) }
                             .flatMap { persistRevisionChildren(session, revision) }
                             .flatMap { recordChange(session, "REVISION", revision.id, "REVISION_UPDATED", actorId) }
@@ -249,12 +256,13 @@ class PostgresGenericCatalogRepository(
                             checkNotNull(offering) { "offering ${draft.offeringId} disappeared during publication" }
                             approvalPolicy(session, SchemaRef(draft.schemaId, draft.schemaVersion)).flatMap { policy ->
                                 policy?.requireVerifiedActor(checkerId, "checker")
-                                requireRoleApprovals(session, draft, policy).flatMap {
-                                    preparePublication(session, draft, at, checkerId)
-                                }.map { policy }
-                            }.flatMap { policy ->
-                                if (policy != null) {
-                                    draft.approvalDigest = catalogJson.approvalDigest(draft.toDomain())
+                                requireRoleApprovals(session, draft, policy).flatMap { approvedDigest ->
+                                    preparePublication(session, draft, at, checkerId).map { approvedDigest }
+                                }
+                            }.flatMap { approvedDigest ->
+                                if (approvedDigest != null) {
+                                    // Freeze the digest the approvals actually bound (current or legacy, #18049).
+                                    draft.approvalDigest = approvedDigest
                                     draft.approvedEffectiveTo = draft.effectiveTo
                                 }
                                 draft.state = RevisionState.PUBLISHED.name
@@ -304,8 +312,12 @@ class PostgresGenericCatalogRepository(
                     }
                 }
                 .flatMap { draft ->
-                    val digest = catalogJson.approvalDigest(draft.toDomain())
-                    currentApprovals(session, revisionId, digest).flatMap { existing ->
+                    approvalBindings.forUnsplitDraft(session, draft.toDomain()).flatMap { binding ->
+                        approvalBindings.approvals(session, revisionId, listOf(binding.digest)).map { binding to it }
+                    }
+                }
+                .flatMap { (binding, existing) ->
+                    run {
                         if (existing.any { it.role == role }) {
                             throw CatalogConflictException("this role already approved the current revision")
                         }
@@ -318,11 +330,13 @@ class PostgresGenericCatalogRepository(
                             this.role = role
                             this.issuer = issuer
                             this.subject = subject
-                            this.digest = digest
+                            this.digest = binding.digest
                             this.reason = reason
                             approvedAt = Instant.now(clock)
                         }
                         session.persist(approved).flatMap {
+                            approvalBindings.recordLegacyLock(session, approved.id, binding.legacyLock)
+                        }.flatMap {
                             recordChange(session, "REVISION", revisionId, "REVISION_ROLE_${role}_APPROVED", subject)
                         }.map { approved.toDomain() }
                     }
@@ -332,25 +346,15 @@ class PostgresGenericCatalogRepository(
 
     override suspend fun revisionApprovals(revisionId: UUID): List<RevisionApproval> = sessions.withSession { session ->
         session.find(CatalogRevisionEntity::class.java, revisionId).flatMap { revision ->
-            val digest = when {
-                revision == null -> null
-                revision.state == RevisionState.DRAFT.name -> catalogJson.approvalDigest(revision.toDomain())
-                else -> revision.approvalDigest
-            }
-            if (digest ==
-                null
-            ) {
-                Uni.createFrom().item(emptyList())
-            } else {
-                currentApprovals(session, revisionId, digest)
+            when {
+                revision == null -> Uni.createFrom().item(emptyList())
+                // A split draft lists every approval it holds, so none is invisible while approving is refused.
+                revision.state == RevisionState.DRAFT.name -> approvalBindings.forDraft(session, revision.toDomain())
+                    .flatMap { approvalBindings.approvals(session, revisionId, it.allDigests) }
+                else -> approvalBindings.approvals(session, revisionId, listOfNotNull(revision.approvalDigest))
             }
         }
     }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
-
-    private fun currentApprovals(session: Mutiny.Session, revisionId: UUID, digest: String) = session.createQuery(
-        "FROM RevisionRoleApprovalEntity WHERE revisionId = :id AND digest = :digest ORDER BY approvedAt, role",
-        RevisionRoleApprovalEntity::class.java,
-    ).setParameter("id", revisionId).setParameter("digest", digest).resultList
 
     /**
      * Publication gate for a schema whose pack declared an approval policy: every declared role has
@@ -360,25 +364,28 @@ class PostgresGenericCatalogRepository(
         session: Mutiny.Session,
         draft: CatalogRevisionEntity,
         policy: RevisionApprovalPolicy?,
-    ): Uni<Void> {
-        if (policy == null) return Uni.createFrom().voidItem()
+    ): Uni<String?> {
         val revision = draft.toDomain()
+        // A split draft never publishes, whether or not its schema declares an approval policy.
+        if (policy == null) return approvalBindings.forUnsplitDraft(session, revision).replaceWith(null as String?)
         policy.requireApprovable(revision)
-        val digest = catalogJson.approvalDigest(revision)
-        return currentApprovals(session, draft.id, digest).invoke { rows ->
-            val byRole = policy.roles.map { spec -> rows.singleOrNull { it.role == spec.code } }
-            val complete = byRole.all { it != null }
-            val principals = byRole.filterNotNull().map { it.issuer to it.subject }
-            val distinct = principals.toSet().size == principals.size
-            val makerExcluded = rows.none {
-                it.subject == draft.makerId || catalogPrincipalKey(it.issuer, it.subject) == draft.makerId
+        return approvalBindings.forUnsplitDraft(session, revision).flatMap { binding ->
+            approvalBindings.approvals(session, draft.id, listOf(binding.digest)).map { rows ->
+                val byRole = policy.roles.map { spec -> rows.singleOrNull { it.role == spec.code } }
+                val complete = byRole.all { it != null }
+                val principals = byRole.filterNotNull().map { it.issuer to it.subject }
+                val distinct = principals.toSet().size == principals.size
+                val makerExcluded = rows.none {
+                    it.subject == draft.makerId || catalogPrincipalKey(it.issuer, it.subject) == draft.makerId
+                }
+                if (!complete || !distinct || !makerExcluded) {
+                    throw CatalogConflictException(
+                        "revision requires independent approvals by ${policy.roles.joinToString { it.code }}",
+                    )
+                }
+                binding.digest
             }
-            if (!complete || !distinct || !makerExcluded) {
-                throw CatalogConflictException(
-                    "revision requires independent approvals by ${policy.roles.joinToString { it.code }}",
-                )
-            }
-        }.replaceWithVoid()
+        }
     }
 
     private fun RevisionRoleApprovalEntity.toDomain() = RevisionApproval(

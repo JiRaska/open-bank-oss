@@ -1,0 +1,109 @@
+{
+  "name": "v2-fee-floor-dormant-account",
+  "description": "IR v2 bounded fee (#14210, #14207): a 2.00 monthly fee with floor 0.00 on a dormant account holding 1.20 charges 1.20 and reports 0.80 uncollected; the next month, at a zero balance, it charges nothing and reports the whole fee.",
+  "revision": {
+    "irVersion": 2,
+    "productCode": "SAV-GOLD-V2-FEE",
+    "currency": "EUR",
+    "fees": [
+      {
+        "ruleId": "fee.maintenance",
+        "feeCode": "MAINT",
+        "amount": "2.00",
+        "cadence": "MONTHLY",
+        "accountingClass": "FEE_INCOME",
+        "floor": "0.00"
+      }
+    ],
+    "hooks": {
+      "onOpen": [
+        {
+          "ruleId": "open.schedule-fee",
+          "action": {
+            "type": "SCHEDULE",
+            "hook": "scheduled",
+            "tag": "FEE_MAINT",
+            "cadence": "MONTHLY"
+          }
+        }
+      ],
+      "scheduled": [
+        {
+          "ruleId": "scheduled.fee",
+          "trigger": "FEE_MAINT",
+          "action": {
+            "type": "CHARGE_FEE",
+            "feeRuleId": "fee.maintenance"
+          }
+        }
+      ]
+    }
+  },
+  "clock": {
+    "zone": "UTC"
+  },
+  "state": {
+    "currency": "EUR",
+    "balance": "1.20",
+    "accruedInterest": "0.000000",
+    "openedOn": "2025-01-01"
+  },
+  "steps": [
+    {
+      "at": "2026-01-31T23:00:00Z",
+      "hook": "scheduled",
+      "tag": "FEE_MAINT",
+      "expected": [
+        {
+          "type": "POST",
+          "ruleId": "scheduled.fee",
+          "irVersion": 2,
+          "narrative": "fee MAINT",
+          "lines": [
+            {
+              "accountingClass": "CUSTOMER_DEPOSIT",
+              "direction": "DEBIT",
+              "amount": "1.20",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "FEE_INCOME",
+              "direction": "CREDIT",
+              "amount": "1.20",
+              "currency": "EUR"
+            }
+          ]
+        },
+        {
+          "type": "NOTIFY",
+          "ruleId": "scheduled.fee",
+          "irVersion": 2,
+          "templateId": "product.fee.uncollected",
+          "variables": {
+            "feeCode": "MAINT",
+            "charged": "1.2",
+            "uncollected": "0.8"
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-02-28T23:00:00Z",
+      "hook": "scheduled",
+      "tag": "FEE_MAINT",
+      "expected": [
+        {
+          "type": "NOTIFY",
+          "ruleId": "scheduled.fee",
+          "irVersion": 2,
+          "templateId": "product.fee.uncollected",
+          "variables": {
+            "feeCode": "MAINT",
+            "charged": "0",
+            "uncollected": "2"
+          }
+        }
+      ]
+    }
+  ]
+}

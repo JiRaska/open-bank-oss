@@ -226,6 +226,10 @@ class InterestAccrualEntity : PanacheEntityBase() {
     @Column(name = "claimed_exempt_code")
     var claimedExemptCode: String? = null
 
+    // Gross frozen at claim time (V23) — replayed on a capitalize() retry, never re-decided.
+    @Column(name = "claimed_gross_amount", precision = 20, scale = 6)
+    var claimedGrossAmount: BigDecimal? = null
+
     @Column(name = "capitalized_at")
     var capitalizedAt: OffsetDateTime? = null
 

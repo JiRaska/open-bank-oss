@@ -125,6 +125,11 @@ ani autoritu. Zaregistrovaná politika je pro danou verzi schématu jen append-o
 Revize schématu s politikou se publikuje až tehdy, když přesný digest obsahu schválí každá deklarovaná
 role. Každou roli musí schválit jiný principal, a nikdy maker. Schválení probíhá přes
 `/api/v2/offerings/{o}/revisions/{r}/approvals/{role}`. `/pension-approvals` je zastaralý alias.
+Digest váže číslo revize, nikoli verzi optimistického zámku řádku (#18049). Schválení udělená
+v dřívější podobě s verzí zámku se dál ověřují: u každého je zaznamenána verze zámku, při které
+vzniklo, takže pozdější zápis draftu bez změny schváleného obsahu je nezneplatní, změna obsahu ano,
+stejně jako u současných schválení. Takový draft dál sbírá schválení pod tímtéž digestem a
+publikovaná revize si ponechá digest zmrazený při publikaci.
 
 Konfigurace nasazení váže každou autoritu na scope a realm roli, které musí nést tentýž token:
 `openbank.catalog.approval.authorities.<AUTHORITY>`.

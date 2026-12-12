@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.5](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.4...account-service-v0.41.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* **account:** fail closed on restriction barrier outages ([#18548](https://github.com/JiRaska/open-bank-oss/issues/18548)) ([8169040](https://github.com/JiRaska/open-bank-oss/commit/816904065edb2b6188341bcd0bef36abbaa15750))
+
 ## [0.41.4](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.3...account-service-v0.41.4) (2026-12-10)
 
 

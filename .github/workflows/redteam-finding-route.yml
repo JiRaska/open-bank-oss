@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Red-team finding router (ADR-0404). The executable half of the git-native hand-off: it takes
+# an ACCEPTED security-finding (dispatched by the agent plane once a human disposes it on the
+# HITL inbox, ADR-0031/0227) and routes it, reading the single contract in
+# openbank-libs/governance/rules.yaml: redteam_finding_routing.
+#
+# The split is FAIL-CLOSED and this repo is PUBLIC: a MITIGATED-class finding becomes a labelled
+# public issue; anything else — exploitable, or unclassified — goes to a PRIVATE Security
+# Advisory (ADR-0278 / CRA Art. 14) and NEVER a public issue. If the advisory cannot be created
+# with the available token, the job fails closed: it opens nothing public and tells the
+# maintainer to file the advisory by hand. check-redteam-finding-routing.py pins the same
+# invariant statically so this workflow can never be edited into leaking.
+#
+# SECURITY — the dispatch carries NO attacker free-text. A GitHub Actions run page shows every
+# workflow_dispatch input publicly, and a public repo's run logs are world-readable, so the
+# finding's title and reproducing test must never travel on the wire. This router receives ONLY
+# an opaque proposal id plus two enums (exposure, severity); it decides the channel from the
+# exposure enum and references the finding by its opaque proposal id. The sensitive detail stays
+# in the PRIVATE agent HITL inbox, pulled from there by proposal id when a human works the
+# advisory. check-redteam-finding-routing.py enforces this statically: the router may read only
+# {proposal_id, exposure, severity} from inputs / client_payload, and never toJSON() the whole
+# payload — so a future edit that pipes a free-text field into env or a run: step fails the build.
+name: Red-team finding route
+
+on:
+  workflow_dispatch:
+    inputs:
+      proposal_id:
+        description: "Opaque proposal id of the accepted finding (no free text)"
+        required: true
+        type: string
+      exposure:
+        description: "Exposure class (decides the fail-closed channel)"
+        required: true
+        type: choice
+        options:
+          - mitigated
+          - exploitable
+          - unclassified
+      severity:
+        description: "Severity"
+        required: true
+        type: choice
+        options:
+          - critical
+          - high
+          - medium
+          - low
+  repository_dispatch:
+    types: [redteam-finding]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A FIXED group with NO dispatch input. The concurrency expression is evaluated at parse time,
+  # before any step can validate the proposal id, so an untrusted value must never appear here.
+  # The router is low-volume; serialising all of its runs also avoids racing advisory creation.
+  group: redteam-finding-route
+  cancel-in-progress: false
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    # issues: write for the public (mitigated-only) issue. Advisory creation uses the job token's
+    # repository scope via the REST API and fails closed when it is insufficient, so NO
+    # security-events: write is taken here (that scope is for code-scanning alerts, not advisories).
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Validate the opaque proposal id (fail-closed, before any use)
+        env:
+          PROPOSAL_ID: ${{ github.event.client_payload.proposal_id || inputs.proposal_id }}
+        run: |
+          set -euo pipefail
+          # proposal_id is the ONLY dispatch value that reaches a public surface (issue title/body,
+          # advisory text, job summary). Constrain it to an opaque token so a dispatcher cannot
+          # inject free text into a public issue or the run page. Fail closed on anything else.
+          if [[ ! "$PROPOSAL_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
+            echo "::error::proposal_id is not a valid opaque token (^[A-Za-z0-9_-]{1,64}\$); refusing to route (fail-closed)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Classify (fail-closed) against the rules.yaml contract
+        id: classify
+        env:
+          # Enums only — safe to read and safe to log. No free-text, no whole-payload toJSON.
+          EXPOSURE: ${{ github.event.client_payload.exposure || inputs.exposure }}
+          SEVERITY: ${{ github.event.client_payload.severity || inputs.severity }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          import yaml
+          contract = yaml.safe_load(open("openbank-libs/governance/rules.yaml"))["redteam_finding_routing"]
+          exposure = (os.environ.get("EXPOSURE") or "").strip().lower()
+          expo = contract.get("exposure_channel") or {}
+          channel = expo.get(exposure, contract["default_channel"])
+          # Fail-closed guard, independent of the map: anything not explicitly mitigated goes private.
+          if exposure != "mitigated" and channel == contract["public_channel"]:
+              channel = contract["private_channel"]
+          sev = (os.environ.get("SEVERITY") or "").strip().lower()
+          if sev not in ("critical", "high", "medium", "low"):
+              sev = "medium"
+          # Outputs: enums only.
+          print(f"channel={channel}")
+          print(f"severity={sev}")
+          print(f"public_channel={contract['public_channel']}")
+          print(f"private_channel={contract['private_channel']}")
+          PY
+
+      - name: Route to a PUBLIC issue (mitigated class only)
+        if: steps.classify.outputs.channel == steps.classify.outputs.public_channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEV: ${{ steps.classify.outputs.severity }}
+          REPO: ${{ github.repository }}
+          PROPOSAL_ID: ${{ github.event.client_payload.proposal_id || inputs.proposal_id }}
+        run: |
+          set -euo pipefail
+          labels="security,severity:${SEV}"
+          body="Red-team finding (proposal ${PROPOSAL_ID}, mitigated class, ADR-0404). Routed git-native from the HITL inbox. The finding detail stays in the private agent inbox and is intentionally not reproduced here; pull it by proposal id. Closure requires a reproducing regression test red->green and deploy-proof (ADR-0386/0235/0398)."
+          gh issue create --repo "$REPO" \
+            --title "security: red-team finding ${PROPOSAL_ID} (mitigated, ADR-0404)" \
+            --label "$labels" \
+            --body "$body"
+
+      - name: Route to a PRIVATE advisory (exploitable / unclassified) — fail-closed
+        if: steps.classify.outputs.channel == steps.classify.outputs.private_channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEV: ${{ steps.classify.outputs.severity }}
+          REPO: ${{ github.repository }}
+          PROPOSAL_ID: ${{ github.event.client_payload.proposal_id || inputs.proposal_id }}
+        run: |
+          set -uo pipefail
+          # Attempt a DRAFT private security advisory. If the token cannot create one, open
+          # NOTHING public — print only the opaque proposal id to the job summary for the maintainer.
+          if gh api -X POST "repos/${REPO}/security-advisories" \
+               -f summary="Red-team finding ${PROPOSAL_ID} (ADR-0404)" \
+               -f description="Exploitable/unclassified-class red-team finding, proposal ${PROPOSAL_ID} (ADR-0404), routed privately per the fail-closed contract. Pull the finding detail (title, reproducing test) from the private agent HITL inbox by this proposal id — it is intentionally kept off the public dispatch. Do not disclose publicly until mitigated and deployed." \
+               -f severity="$SEV" >/dev/null 2>&1; then
+            echo "Created a draft private Security Advisory for proposal ${PROPOSAL_ID}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Red-team finding (proposal ${PROPOSAL_ID}) needs a PRIVATE advisory (fail-closed)"
+              echo "The router could not create the advisory with this token, so it opened nothing public."
+              echo "File a private Security Advisory by hand: Security tab -> Advisories -> New draft."
+              echo "Pull the finding detail from the private agent HITL inbox by proposal id ${PROPOSAL_ID}."
+              echo "- Severity: ${SEV}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::advisory not created automatically; see job summary (no public issue opened — fail-closed)"
+          fi
