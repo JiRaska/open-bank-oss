@@ -367,12 +367,15 @@ function main() {
     }
   }
 
+  // Fail CLOSED: an artefact this check cannot read is one it cannot vouch for, and a leak guard
+  // that skips on unreadable input is green about exactly the case it cannot see.
   function committedTopLevel(file) {
     try {
       const d = JSON.parse(readFileSync(file, 'utf8'))
       return { app: d.app, appRepo: d.appRepo }
-    } catch {
-      return null
+    } catch (e) {
+      console.log(`::error title=app-status top-level check::cannot read ${path.relative(process.cwd(), file)} as JSON (${e.code ?? e.name}); refusing to pass an artefact it cannot inspect`)
+      process.exit(1)
     }
   }
 
@@ -399,7 +402,7 @@ function main() {
     // id the generator emits. Decidable without the app source, so it runs before the skip below,
     // and it fails regardless of --enforce: it is a leak guard, not freshness.
     const committedTop = committedTopLevel(AGAINST)
-    if (committedTop !== null) {
+    {
       const topDrift = []
       if (committedTop.app && Object.prototype.hasOwnProperty.call(committedTop.app, 'repo')) {
         topDrift.push('    app.repo: present in the committed artefact; the generator never emits it (value not echoed)')

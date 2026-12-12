@@ -19,10 +19,16 @@
 #   Every tracked file (git ls-files, binary files skipped by git grep -I) is searched for the
 #   literal, case-insensitively. Any match is a finding.
 #
+# WHEN IT SKIPS
+#   Without APP_REPO it SKIPS only where the variable cannot exist: a local run, or a pull_request
+#   from a fork (GitHub withholds repository variables there). In any other GitHub Actions run a
+#   missing variable is a misconfiguration and FAILS — a guard that silently checks nothing in CI
+#   is the failure it exists to prevent.
+#
 # WHAT IT DOES NOT DO
-#   Without APP_REPO (a local run, or a fork PR that cannot read repository variables) it SKIPS,
-#   loudly — it cannot check a name it was not given. It does not search git history, and it does
+#   It cannot check a name it was not given. It does not search git history, and it does
 #   not judge the bare name alone, which is also a public Keycloak client id and OTel service name.
+import json
 import os
 import re
 import subprocess
@@ -71,6 +77,49 @@ def self_test() -> int:
             ok = got == want
             print(f"self-test {'ok  ' if ok else 'FAIL'} {name} ({got})")
             bad += not ok
+    # The real main() paths, run as a subprocess with a controlled environment.
+    script = os.path.abspath(__file__)
+    base = {k: v for k, v in os.environ.items()
+            if k not in ("APP_REPO", "GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH")}
+
+    def run(env, cwd):
+        return subprocess.run([sys.executable, script], env={**base, **env}, cwd=cwd,
+                              capture_output=True, text=True, check=False)
+
+    with tempfile.TemporaryDirectory() as d:
+        subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+        with open(os.path.join(d, "a.md"), "w") as f:
+            f.write("see " + fake.lower() + "\n")
+        subprocess.run(["git", "add", "a.md"], cwd=d, check=True)
+
+        def event(head, base_repo):
+            path = os.path.join(d, f"ev-{head.replace('/', '_')}.json")
+            with open(path, "w") as f:
+                json.dump({"pull_request": {"head": {"repo": {"full_name": head}},
+                                            "base": {"repo": {"full_name": base_repo}}}}, f)
+            return path
+        fork = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_EVENT_PATH": event("someone/fork", "ExampleOrg/public")}
+        same = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_EVENT_PATH": event("ExampleOrg/public", "ExampleOrg/public")}
+        for name, env, want_rc, want_text in [
+            ("main: local run without APP_REPO SKIPs", {}, 0, "SKIPPED"),
+            ("main: CI push without APP_REPO FAILS", {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push"}, 1, "::error::"),
+            ("main: same-repo PR without APP_REPO FAILS", same, 1, "::error::"),
+            ("main: fork PR without APP_REPO SKIPs", fork, 0, "SKIPPED"),
+            ("main: unreadable event without APP_REPO FAILS",
+             {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": "/nonexistent"}, 1, "::error::"),
+            ("main: tracked hit with APP_REPO set FAILS", {"APP_REPO": fake, "GITHUB_ACTIONS": "true"}, 1, "a.md"),
+        ]:
+            res = run(env, d)
+            ok = res.returncode == want_rc and want_text in res.stdout and fake.lower() not in res.stdout.lower()
+            print(f"self-test {'ok  ' if ok else 'FAIL'} {name} (rc={res.returncode})")
+            bad += not ok
+        subprocess.run(["git", "rm", "-q", "--cached", "a.md"], cwd=d, check=True)
+        res = run({"APP_REPO": fake, "GITHUB_ACTIONS": "true"}, d)
+        ok = res.returncode == 0
+        print(f"self-test {'ok  ' if ok else 'FAIL'} main: clean tree with APP_REPO set passes (rc={res.returncode})")
+        bad += not ok
     for name, want, got in [
         ("malformed APP_REPO is rejected", False, bool(VALID.match("not-a-repo"))),
         ("owner/name APP_REPO is accepted", True, bool(VALID.match(fake))),
@@ -82,11 +131,27 @@ def self_test() -> int:
     return 1 if bad else 0
 
 
+def is_fork_pr(env) -> bool:
+    """True only for a pull_request whose head repository differs from the base repository."""
+    if env.get("GITHUB_EVENT_NAME") not in ("pull_request", "pull_request_target"):
+        return False
+    try:
+        with open(env.get("GITHUB_EVENT_PATH", ""), encoding="utf-8") as f:
+            pr = json.load(f)["pull_request"]
+        return pr["head"]["repo"]["full_name"] != pr["base"]["repo"]["full_name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False  # unreadable event: not provably a fork, so do not skip
+
+
 def main() -> int:
     if "--self-test" in sys.argv:
         return self_test()
     literal = os.environ.get("APP_REPO", "").strip()
     if not literal:
+        if os.environ.get("GITHUB_ACTIONS") == "true" and not is_fork_pr(os.environ):
+            print("::error::check-private-repo-literal: APP_REPO is empty in a GitHub Actions run that "
+                  "is not a fork PR — vars.APP_REPO is missing or not wired to this job; nothing could be checked")
+            return 1
         print("::warning::check-private-repo-literal: APP_REPO is not set (local run or fork PR) — "
               "SKIPPED, nothing was checked. CI sets it from vars.APP_REPO.")
         return 0
