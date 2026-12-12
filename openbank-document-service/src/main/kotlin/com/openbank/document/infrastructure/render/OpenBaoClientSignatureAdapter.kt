@@ -103,6 +103,11 @@ class OpenBaoClientSignatureAdapter(
     // Lazy: a configured-but-missing CA file fails the first issuance (and so the signing act),
     // never bean construction — which would 500 every endpoint whose graph holds this adapter.
     private val httpClient: HttpClient by lazy {
+        // #18710: OpenBao is reached over TLS only; an http:// address is a misconfiguration, refused
+        // at first use rather than silently sending a JWT and a client token in clear.
+        require(URI.create(baoAddr).scheme.equals("https", ignoreCase = true)) {
+            "OpenBao address must use https (#18710)"
+        }
         HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
             .apply {
