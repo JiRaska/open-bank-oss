@@ -1,4 +1,4 @@
-# Product IR v1 (ADR-0352, phase 1)
+# Product IR v1 and v2 (ADR-0352)
 
 `com.openbank.libs.product.ir` in openbank-libs-domain turns a deposit product's
 behaviour into data: a typed IR document, validated against
@@ -143,8 +143,21 @@ The toolkit deliberately lives here and not in openbank-products: that module de
 openbank-libs-testing, which must never reach a service's production classpath. Simulation takes
 the `ProductArithmetic` port as an argument; both surfaces pass `FinanceProductArithmetic`.
 
-Nothing in the toolkit signs, approves or publishes. `obp sign` is CLI-only and accepts only an
-offline test key; there is no MCP sign or publish tool at all.
+Nothing in the toolkit signs, approves or publishes, and obp never holds a real key. `obp sign` is
+CLI-only and has two forms. With `--key-ref test:<name>` it signs under an offline test key derived
+from a public constant, which proves nothing. With `--publish` it asks the catalog publish path for
+the real signature (ADR-0352 §4): it calls `POST /api/v2/offerings/{o}/revisions/{r}/publish-ir`, the
+four-eyes action `catalog.publish-ir` that only a verified human checker other than the maker may
+perform, with the bearer token from `OBP_TOKEN` (never argv) and `--if-match` as the strong ETag. It
+first reads the revision (`GET /api/v2/offerings/{o}/revisions/{r}`): unless its `revision`
+counter equals `--if-match` and its stored `content.behaviour` hashes to the local IR's
+`revisionHash`, it exits 1 and posts nothing, because a publish is immutable. The POST carries that
+same `--if-match`, so the catalog refuses (412) any version other than the one hashed. After the publish it checks the returned signature again;
+a mismatch there exits 3 and says the revision IS NOW PUBLISHED.
+It exits 69 when the catalog cannot be asked or refuses (401/403, 404, 409, 412 stale If-Match, 422,
+428). An I/O failure or timeout after the POST was sent also exits 69 with "outcome unknown: check
+revision N before retrying": the catalog may have published, so read the revision before running
+`sign --publish` again. There is no MCP sign or publish tool at all.
 
 ## Behavioural diff and replay (phase 4)
 
@@ -220,6 +233,103 @@ The first replay of the reference products found four behaviours. Each was decid
 | The `PROJECTED_BALANCE` reject leaves the early-withdrawal penalty out (`balance + signed`), so a full withdrawal before maturity passed it and the 1 % penalty overdrew the deposit to -penalty | v1 interpreter defect fix, not a product change: published v1 revisions keep their `revisionHash`, and outcomes change only where the old outcome broke the no-negative-deposit invariant, i.e. `balance - amount - penalty < 0` on a `RATE` penalty. There `EARLY_WITHDRAWAL_PENALTY` of kind `RATE` now rejects with `INSUFFICIENT_FUNDS` when `balance - amount - penalty < 0`. Capping the penalty at the balance left was rejected, because a full withdrawal would then pay no penalty at all. IR v1 cannot express balance-minus-penalty, so the check lives in the action, not in a product rule. `FORFEITED_INTEREST_FRACTION` debits accrued interest, not the deposit, and needs no check. `EarlyWithdrawalPenaltyFixInvarianceTest` replays every golden scenario against outputs captured from the pre-fix interpreter: every step outside the condition is byte-identical |
 | Capitalisation rounds accrued interest HALF_UP to the cent, so `accruedInterest` can carry a sub-cent negative remainder into the next period | Unchanged in this IR version. Capitalisation rounding is part of every published revision's behaviour, so changing it (to DOWN, or to sweeping the residue at maturity or close) is an IR-version decision, not a shared-arithmetic edit (#14210). Each HALF_UP capitalisation leaves `|r| <= 0.005`, carried rather than accumulated, and negative when the cent was rounded up; an `AT_MATURITY` revision keeps its last `r` on `ACCRUED_INTEREST_PAYABLE`. The replay reports this as the named limitation `v1-capitalisation-residue` and asserts the bound |
 
+## IR v2 (#14210)
+
+`irVersion: 2` is v1 plus three opt-in constructs, with its own immutable schema
+`product-ir/v2.schema.json`. `IrVersion.SUPPORTED` is `{1, 2}`: the at-most-two
+the `product-ir-version-lifecycle` gate allows. v1 is unchanged. A v1 document
+that names a v2 key is rejected as an unknown key. The v1 canonical form writes
+none of them, so every v1 `revisionHash` stays byte-identical (pinned by
+`ProductIrRevisionHashGoldenTest` in `openbank-products`). The interpreter also
+ignores v2 fields on a revision whose `irVersion` is 1. No consumer pins a v2
+revision yet.
+
+| Construct | Values (default) | Semantics |
+|---|---|---|
+| `interest.capitalisationRounding` | `HALF_UP` \| `DOWN` (`HALF_UP`) | `HALF_UP` rounds the accrued interest under `postingRounding`, as v1 does. `DOWN` posts only whole accrued minor units, so posted <= accrued and the carried remainder is never negative |
+| `interest.finalResidue` | `CARRY` \| `WRITE_OFF` (`CARRY`) | Applies only to the final capitalisation: `MATURE` with `CAPITALISE` or `PAY_OUT` (a `ROLL_OVER` is not final), or `CAPITALISE_INTEREST` on `onClose`. `WRITE_OFF` posts the residue `r = accrued - posted` as `ACCRUED_INTEREST_PAYABLE` against `INTEREST_EXPENSE`: debit the liability when `r > 0`, credit it when `r < 0`. Accrued interest ends at exactly 0, also when nothing could be posted. A pay-out pays the posted interest, never the residue |
+| `fees[].floor` | amount >= 0 (absent) | `CHARGE_FEE` posts `min(amount, max(balance - floor, 0))`. A non-zero uncollected part is emitted as `Notify` with template `product.fee.uncollected` and variables `feeCode`, `charged`, `uncollected` (scale-free decimal strings), so it is never dropped silently. Absent: the fee posts in full, as v1 |
+
+**Running state within one evaluation (v2 only).** A v2 evaluation keeps a running
+deposit balance and a running accrued interest. Each emitted `Post` updates them, so
+the floor of a second `CHARGE_FEE`, or of a fee charged after a capitalisation or
+penalty on the same hook, applies to the balance those instructions left. A
+capitalisation after an `ACCRUE_INTEREST` on the same hook capitalises, and on the
+final capitalisation writes off, accrued interest that includes that day's accrual.
+The same running balance is the base of an `ACCRUE_INTEREST` (so an accrual after a
+capitalisation on one hook compounds) and of the early-withdrawal overdraw check (so
+a fee or penalty earlier in the evaluation counts). Where it starts depends on the
+hook. `postPosting`, like every hook other than `prePosting`, receives a state that
+already includes the customer posting: `ProductReplay` and the golden runner apply
+the posting between `prePosting` and `postPosting`. So it starts at `state.balance`,
+and the posting is not applied twice. `prePosting` is evaluated before the posting
+happens, and whatever it posts lands after an accepted posting. So it starts at the
+projected balance, `state.balance` plus the signed posting, which is the same value
+the `PROJECTED_BALANCE` predicate reads.
+A forfeited-interest-fraction penalty forfeits a share of the running accrued
+interest, so an accrual earlier in the same hook is included. `ACCRUE_INTEREST` is
+legal on every hook, `prePosting` included; the parser restricts only `REJECT` and
+`EARLY_WITHDRAWAL_PENALTY` to `prePosting`. Under v2 an accrual uses the snapshot
+balance plus what the evaluation itself has already posted to the deposit. It never
+includes the pending customer posting of a `prePosting`, which may still be
+rejected. So on `prePosting` it accrues on the balance before the posting, as v1
+does, while a fee floor and the overdraw check use the projected balance.
+
+**Consumers adopting v2.** No service evaluates `prePosting` or `postPosting` today.
+The billing and interest shadow comparators and `ProductReplayScenario` evaluate
+`scheduled` only. `ProductReplay` and the golden runner apply the customer posting
+between the two hooks. The toolkit's portfolio replay (`ProductToolkit.simulate`,
+behind `obp simulate` and the agent-service `simulate` MCP tool) takes caller-supplied
+fixtures, so it enforces the contract on input: a `postPosting` step carrying a
+posting must directly follow the accepted `prePosting` step of the same posting, whose
+acceptance applied it to the state. A lone `postPosting` with a posting, one after a
+rejected or different posting, or one whose `prePosting` fell outside the window is
+refused as a `ProductInputException`, for v1 and v2 alike. A consumer that starts
+evaluating a v2 revision on these hooks must pass the balance contract stated on
+`ProductState`: before the posting on `prePosting`, after it on `postPosting`. It
+must also have a test showing a v2 fee floor on `postPosting` reads the
+post-posting balance.
+
+**Where v2 without v2 keys can differ from v1.** The running state means a v1
+revision re-tagged as v2 differs where one evaluation acts twice on the same
+balance:
+- a capitalisation, fee or penalty followed by an accrual, a fee or an overdraw
+  check on the same hook;
+- an accrual followed by a capitalisation or forfeiture on the same hook.
+
+This difference is intentional: v1's snapshot reads are the defect this version
+fixes. The (1, 2) row of the determinism gate's equivalence table therefore has kind
+`listed-differences`, not `identical`. Every v1 golden re-tagged as v2 is still
+byte-identical, because none of them does this. The difference is listed as
+`running-state`, and `GoldenDeterminismTest` demonstrates it with a v1 revision
+that capitalises then accrues on one hook: it accrues 1.00 under v1 and 1.01 under
+v2. A row of kind `identical` may list no differences, and a `listed-differences`
+row must list at least one, each with its own test.
+
+v1 reads the pre-evaluation snapshot, as it always has, and its goldens are
+byte-identical. A v2 evaluation also refuses, with `ProductEvaluationException`, an
+account whose currency differs from the revision's, because a floor is an amount in
+the revision's currency. v1 is not checked, so its behaviour is unchanged. The v2
+schema keeps the two interest keys optional, exactly as the parser does.
+
+In the v2 canonical form, `capitalisationRounding` and `finalResidue` are always
+written, defaults included. An absent key and its default value are therefore one
+revision with one hash. `capitalisationRounding: DOWN` truncates through
+`ProductArithmetic.capitaliseTruncated`. No `RoundingPolicy` names "currency
+scale, DOWN", and adding one would widen the v1 schema's closed `roundingPolicy`
+enum.
+
+Cross-version equivalence (`product-ir-determinism`): for the pair (1, 2) the
+table's kind is `listed-differences` (see below). `GoldenDeterminismTest` re-tags every v1 golden as v2.
+With no v2 key present, each must emit the same canonical instructions once
+`irVersion` and `revisionHash` are mapped back. The v2 keys have their own goldens:
+`v2-fee-floor-dormant-account` and `v2-capitalisation-down-and-final-residue`.
+The running-state difference below is listed and has its own test.
+
+This PR does not cover the monotonicity question for v2 (comment on #14210) or the
+`ProductReplayScenario` switch from the `v1-capitalisation-residue` bound to an
+exact-zero closure check for v2 revisions. Both are follow-ups.
+
 ## Testing
 
 The pure golden-scenario parser and runner live with the production arithmetic
@@ -232,8 +342,8 @@ Its golden fixtures are indexed by `product-golden/index.txt`.
 
 | Gate | Mode | Fails on |
 |---|---|---|
-| `product-ir-determinism` | enforced | a scenario missing from the index, an unsupported `irVersion`, a disabled determinism test |
-| `product-ir-run-limits` | enforced | a committed IR or scenario over the schema maxima |
+| `product-ir-determinism` | enforced | a scenario missing from the index, an unsupported `irVersion`, a disabled determinism test, a supported version pair with no equivalence row or no test asserting it |
+| `product-ir-run-limits` | enforced | a committed IR or scenario over the maxima of its own version's schema |
 | `product-ir-authoring-parity` | advisory until 2026-12-31 | a committed `ir/<name>.json` with no DSL product, canonical DSL output that differs from the committed file, or the CLI and MCP surfaces compiling one fixture to different bytes (Studio form surface pending) |
 | `product-ir-purity` | enforced | an I/O, clock, logging or metrics import under the package, or the detekt rule not active |
 

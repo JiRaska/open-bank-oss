@@ -3262,6 +3262,30 @@ gates:
     run: |
       python3 .github/scripts/check-security-libs-rollout-lag.py --root .
 
+  # ADR-0404. Red-team finding routing is fail-closed and git-native. Findings are runtime
+  # artifacts (proposals, issues, advisories) and are NOT in the tree, so this gate checks the
+  # ROUTING CONTRACT and its wiring, not live findings: the rules.yaml classifier routes an
+  # exploitable finding to the private channel and only `mitigated` may reach the public one
+  # (this repo is PUBLIC, so an exploitable finding on a public issue is a leak); every routing
+  # fixture classifies without leaking; the producer charter exists and is propose-only; the
+  # router workflow exists; closure requires a reproducing test. Enforced, not advisory: a
+  # config edit that would route an exploitable finding public must fail the build, never leak
+  # at runtime. Prose is not a control.
+  - id: redteam-finding-routing
+    name: "red-team finding routing is fail-closed and git-native (ADR-0404)"
+    group: registry
+    mode: enforced
+    verified: "2026-12-11 — on this branch the gate passes (contract fail-closed: default+exploitable -> private_advisory, only mitigated -> public_issue; 2 fixtures classify clean; charter redteam-router denies gh.pr.merge and allows no money.*; router workflow present); --self-test passes the good contract and catches 5 negatives (exploitable->public, public default, close-without-test, exploitable fixture->public, charter without gh.pr.merge deny)"
+    rationale: "A red-team finding that is still exploitable must never reach a public GitHub issue in a public repo (ADR-0278 coordinated disclosure). The split cannot be left to prose; this pins the fail-closed classifier, the least-privilege producer charter, and the closure-needs-a-test rule to the tree at build time."
+    review_after: "2027-06-11"
+    budget_seconds: 30
+    selftest: python3 .github/scripts/check-redteam-finding-routing.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-redteam-finding-routing.py"]
+    min_subjects: 2
+    run: |
+      python3 .github/scripts/check-redteam-finding-routing.py --root .
+
   # issue #2412 (third residual). openbank-mcp-service masks PII on every tool result
   # UNCONDITIONALLY — deliberately, since a switch that can turn a declared control off is how
   # the declaration became fiction to begin with. The cost of that choice is that the charter
@@ -4982,6 +5006,20 @@ gates:
     selftest_inputs: [".github/scripts/check-nonnull-jaxrs-params.py"]
     run: |
       python3 .github/scripts/check-nonnull-jaxrs-params.py --root .
+
+  - id: rest-client-async-return-type
+    name: "REST client methods never return CompletableFuture (issue #18155, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "The Quarkus reactive REST client treats only CompletionStage/Uni/Multi as async; a CompletableFuture method runs blocking and throws BlockingNotAllowedException on the event loop, which every Prometheus adapter swallowed into a 0.0 signal. Found in three services at once; ratchet with a stale-checked baseline."
+    review_after: "2027-06-11"
+    budget_seconds: 30
+    min_subjects: 2000   # 4093 non-test .kt files measured 2026-12-11; half
+    selftest: python3 .github/scripts/check-rest-client-async-return-type.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-rest-client-async-return-type.py"]
+    run: |
+      python3 .github/scripts/check-rest-client-async-return-type.py --root .
 
   - id: customer-party-header-reads
     name: "X-Customer-Party-Id read only via CustomerContext ratchet (issue #17843, enforced)"
@@ -9068,9 +9106,9 @@ gates:
   #   product-ir-version-lifecycle  at most two irVersions supported, each with its schema, and a
   #                                 removal only under a breaking-change marker.
   - id: product-ir-formal-properties
-    name: "product interpreter formal-property assertions are present, enabled and unnarrowed (ADR-0352, advisory)"
+    name: "product interpreter formal-property assertions are present, enabled and unnarrowed (ADR-0352, enforced)"
     group: kotlin
-    mode: advisory
+    mode: enforced
     rationale: "A property test that is deleted, @Disabled or narrowed to a hand-picked list reads like a passing one; the JVM half runs in the module CI lane, this half keeps its scope and assertions present."
     review_after: "2027-04-30"
     verified: "2026-10-29 — PRESENCE only, per named test: each of 6 assertion groups (5 properties + the HALF_UP pin) must sit inside its own test or helper body, so a helper definition or a known-negative cannot stand in for a deleted test; deleting any one of 8 property tests, flipping checkRates, dropping the base-rule filter, the per-rule filter in interpreterAccrual, the checkRates ordering block (a 'marginal rate' literal does not satisfy it), the finance scan or a golden, @Disabled, narrowing the scope and a build exclude each turn it red (--self-test, 23 cases). The JVM half was falsified separately: an unbalanced Post, a removed limit guard, System.nanoTime() in the interpreter and in DepositInterest, a falling tier, HALF_EVEN accrual and an always-true monotonicity check each turn ProductFormalPropertiesTest red"
@@ -9084,9 +9122,9 @@ gates:
       python3 .github/scripts/check-product-ir-formal-properties.py --root .
 
   - id: product-ir-version-lifecycle
-    name: "at most two irVersions supported; removing one is a declared breaking change (ADR-0352, advisory)"
+    name: "at most two irVersions supported; removing one is a declared breaking change (ADR-0352, enforced)"
     group: kotlin
-    mode: advisory
+    mode: enforced
     rationale: "A published revision is pinned to its irVersion; dropping that version from IrVersion.SUPPORTED makes every such revision fail to load, so the removal must be visible as breaking and the set must stay small enough to test both members."
     review_after: "2027-04-30"
     verified: "2026-10-29 — SUPPORTED=[1] on the real tree; three versions, a version without its schema, an empty set, an unresolvable member and a removal without `!:`/BREAKING CHANGE a pull_request with no base, an unreadable base ref and a base commit whose tree git cannot read each turn it red (--self-test, 16 cases); setOf(V1, 2, 3) in a copy of the real ProductIr.kt is red"

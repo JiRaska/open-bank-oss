@@ -40,21 +40,6 @@ deploy_holds:
     # Migrated from deploy branches (issue #11503). Entries inherited from deploy PR #12948
     # recorded no reason and were released; money-path services carry a staged wave entry in
     # their place. Every entry with its own issue, reason or release condition is kept.
-    openbank-billing-service:
-      all_of:
-      - issue: '#11503'
-        reason: 'Staged release wave 2a after wave 1 healthy. Replaces the inherited #12948 hold, which recorded no reason; money-path images are released in waves of at most 12, matching one reconcile tick.'
-        release_condition: 'Wave 1 (non-money-path) has deployed and stayed healthy for 24h: Argo Synced/Healthy, no new restarts or 5xx alerts on the released services. Remove the wave 2a entries in one reviewed change.'
-      approved_image: 'openbank-billing-service:sandbox-9e765663@sha256:d8a10ecfe6a6a0574f115234014a529665edec79e25b5e65da760b9dce6d928d'
-    openbank-interest-service:
-      all_of:
-      - issue: "#13167"
-        reason: "Day-close participation V18 and its reporter require owner-controlled first image delivery."
-        release_condition: "The owner approves the exact interest image and deployment window, accepts V18 schema and historical-run evidence semantics without inferred backfill, and verifies ledger-interest participant API and authorization compatibility. Bank participation remains shadow and pension-company participation remains off; enforcement, replay and financial operations require separate approval. Preserve every separately required catalog-sync activation condition when holds are combined."
-      - issue: "#13173"
-        reason: "Default-on catalog rate sync and V19/V20 account revision pinning require an owner-approved first deployment."
-        release_condition: "The owner approves the exact interest image and deployment window after accepting V19/V20 backfill semantics, verifying catalog access, and defining rollback that preserves account revision pins."
-      approved_image: 'openbank-interest-service:sandbox-3b1311c5@sha256:27175d95e406371ea8f4a5e6ac8f3c9227502e654ead140943f4600cc44fe2fb'
     openbank-lending-service:
       all_of:
       - issue: '#11503'
@@ -1866,6 +1851,11 @@ four_eyes:
       - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
       - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
       - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+    # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
+    # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
+    # approves), so the four eyes already happened upstream; a second human gate here would park
+    # every approved release. Dedicated client (openbank-balance), no human-reachable flow.
+    ledger.restriction.revoke: [service-account-openbank-balance]
 
 # ---------------------------------------------------------------------------------------
 # Four-eyes ENFORCEMENT in the deployed manifest (#15748, ADR-0155). `four_eyes` above decides
@@ -4521,8 +4511,8 @@ product_ir_formal_properties:
     - "purity: the compiled com.openbank.libs.product and com.openbank.libs.finance.deposit packages reference no ambient clock, I/O, randomness, logging or metrics"
     - "v1 rounding is HALF_UP, pinned by golden accrual and capitalisation values that sit exactly on a half"
   gate: product-ir-formal-properties
-  enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144
+  enforced: enforce
+  enforced_since: "2026-12-11"
   ci_producer: ".github/scripts/check-product-ir-formal-properties.py"
 
 product_ir_version_lifecycle:
@@ -4533,8 +4523,8 @@ product_ir_version_lifecycle:
     - "every supported version has product-ir/v<N>.schema.json"
     - "removing a supported version carries a breaking-change marker (`!:` title or BREAKING CHANGE body)"
   gate: product-ir-version-lifecycle
-  enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144
+  enforced: enforce
+  enforced_since: "2026-12-11"
   ci_producer: ".github/scripts/check-product-ir-version-lifecycle.py"
 
 pack_hash_stability:
@@ -5870,6 +5860,7 @@ signing_algorithm_exceptions:
     - "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/AuditAnchorService.kt"
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AwsKmsAnchorSigner.kt"
+    - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt"
@@ -5890,15 +5881,33 @@ signing_algorithm_exceptions:
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Fapplication%2FAuditAnchorService.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: audit chain anchors gain an ML-DSA-87 signature next to ECDSA_SHA_256."
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: captures dual anchors (ECDSA_SHA_256 + ML-DSA-87 over the same digest), self-verifies the ML-DSA half before persisting, and requires it by key marker; behind openbank.audit.anchor.format, default classical until the operator flips it."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Fapplication%2FMlDsa87.kt"
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/MlDsa87.kt"
+      reason: "ADR-0403 D5: local ML-DSA-87 verification of the anchor ML-DSA half (pure FIPS 204, empty context, exact 4627-byte signature)."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fpersistence%2FAuditAnchorRepository.kt"
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_signature, ml_dsa_key_id) of a dual anchor; signs nothing itself."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FMlDsaAnchorSigners.kt"
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: the ML-DSA-87 half of a dual anchor (KMS ML_DSA_87, ML_DSA_SHAKE_256, RAW, boot-validated; JDK ML-DSA-87 for dev/test); behind openbank.audit.anchor.format, default classical."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAwsKmsAnchorSigner.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: the anchor signer adds an ML-DSA-87 KMS key next to its ECDSA_SHA_256 key."
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: the ECDSA_SHA_256 half of a dual anchor; its ML-DSA-87 partner is KmsMlDsaAnchorSigner (KMS ML_DSA_87, ML_DSA_SHAKE_256, RAW). Default classical until the operator flips openbank.audit.anchor.format."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-card-processing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardprocessing%2Finfrastructure%2Fscheme%2FMastercardOAuthSigner.kt"
@@ -5984,7 +5993,7 @@ signing_algorithm_exceptions:
     - id: "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fpersistence%2FCatalogEntities.kt"
       pq_status: dual
       evidence: "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/IrSignerProducer.kt"
-      reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V24) of a dual-signed IR revision; signs nothing itself."
+      reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V25) of a dual-signed IR revision; signs nothing itself."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt"
@@ -6111,9 +6120,9 @@ signing_algorithm_exceptions:
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAnchorSignerProducer.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "Wires the audit anchor signer; follows the ADR-0403 D5 audit-anchor ML-DSA-87 rollout."
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: selects and boot-validates the anchor format (classical or dual), the fresh classical key, the ML-DSA-87 key and the dual-required key marker; default classical."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FLocalHmacAnchorSigner.kt"
@@ -6138,3 +6147,26 @@ signing_algorithm_exceptions:
       reason: "Signs IR revisions only through HmacIrSigner (HMAC-SHA256, offline test secret); it never calls the OpenBao Transit signer, so there is no asymmetric signature to dual-sign."
       owner: platform-security
       issue: "#18533"
+
+# ---------------------------------------------------------------------------------------------
+# Red-team finding routing (ADR-0404). Single source read by BOTH the router workflow
+# (.github/workflows/redteam-finding-route.yml) and check-redteam-finding-routing.py. A
+# red-team finding is a proposal (kind `security-finding`) on the HITL inbox (ADR-0031/0227),
+# never a bespoke admin-UI store; on accept it is routed git-native. This repo is PUBLIC, so the
+# split is FAIL-CLOSED: anything not explicitly a mitigated class goes to a private advisory.
+redteam_finding_routing:
+  finding_kind: security-finding
+  producer_charter: redteam-router          # agents.yaml id; least-privilege, propose-only
+  public_channel: public_issue              # a labelled GitHub issue (ADR-0052)
+  private_channel: private_advisory         # a private GitHub Security Advisory (ADR-0278, CRA Art.14)
+  default_channel: private_advisory         # fail-closed: unclassified -> private
+  exposure_channel:
+    mitigated: public_issue                 # the ONLY exposure allowed to reach the public channel
+    exploitable: private_advisory
+  public_issue:
+    template: bug_report                    # .github/ISSUE_TEMPLATE
+    labels: [security]                      # + severity:<sev> at route time; labels-as-code
+  closure_requires:
+    reproducing_test: true                  # no close without a red->green adversarial test (ADR-0386/0235)
+    deploy_proof: true                      # live re-probe flips (ADR-0398 rollout-lag / ADR-0236 drift)
+  router_workflow: .github/workflows/redteam-finding-route.yml

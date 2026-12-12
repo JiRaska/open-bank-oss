@@ -5583,6 +5583,9 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                     and git("merge-base", "--is-ancestor", live_main, hview["head_sha"], check=False).returncode == 0
                     and gh.app_statuses(hview["head_sha"]).get(CARRIER_YIELD_CONTEXT, ("", ""))[0] != "success"
                     and gh.app_statuses(hview["head_sha"]).get(DEFER_CONTEXT, ("", ""))[0] != "success"):
+                # INERT since #18657 (STRICT_FIRST_MAX_MEMBERS = 0, no carrier has <= 0 members): kept only so
+                # the limit can be raised again without re-deriving the guards. The history below explains
+                # why the rule existed; today every verified green carrier takes the path after this block.
                 # Green holder first, ONE tick per holder head: the holder is green on a head that contains
                 # live main (re-checked against live main, since an earlier carrier of this tick may have
                 # moved it), so it merges in THIS tick's strict_lane. A carrier merging first would push it
@@ -5605,7 +5608,7 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                                context=CARRIER_YIELD_CONTEXT)
                 # The holder's merge moves main, so next tick this carrier is rejected as "main moved since
                 # publish" and rebuilt: yielding VOIDS the carrier, it does not delay it. That is why the
-                # yield is limited to a carrier of STRICT_FIRST_MAX_MEMBERS (see there).
+                # yield is limited to a carrier of STRICT_FIRST_MAX_MEMBERS (see there; now 0, so never).
                 log(f"carrier #{carrier}: green, but strict-lane #{holder} is green and up to date — it merges "
                     f"first; this {len(chain[1])}-member carrier is voided by that merge and rebuilt")
                 continue
@@ -6003,6 +6006,15 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             else "strict-lane update-branch requested" if summary["updated"]
             else "a strict-lane PR merged; main moved" if summary["strict"]
             else f"train carrier #{train_open} is in flight over main" if train_open is not None else None)
+    fast_unposted = [m for m in fast if apps.get(m.number, {}).get(STATUS_CONTEXT, ("",))[0] != "success"]
+    if hold and fast_deferral_eligible(holder, fast_unposted, shadow, main_red, urgent, summary, strict_carrier_open,
+                                       train_open):
+        hold = fast_deferral(gh, git, strict, holder, urgent, base, summary)
+    if not hold and fast:
+        pre = preempted_awaiting_update(gh, git, base, strict)
+        if pre is not None:
+            hold = f"strict-lane #{pre} yielded and is behind main awaiting its update-branch"
+            summary["preempted_hold"] = pre
     for m in fast:
         if hold:
             log(f"#{m.number:>6} fast      held: {hold} — next tick")
@@ -7586,6 +7598,75 @@ def holder_may_yield(gh, git, strict: list, holder: int, urgent, base: str) -> b
     """May ONE carrier be built under the running holder this tick (bounded deferral)? Never for an
     urgent holder (#17072): the owner's urgent priority means no carrier over main while it holds."""
     return holder not in (urgent or ()) and deferral_state(gh, git, strict, holder, base) == "open"
+
+
+def fast_deferral_eligible(holder, fast_unposted, shadow: bool, main_red, urgent, summary: dict,
+                           strict_carrier_open: bool, train_open) -> bool:
+    """The tick-level half of the fast deferral (live reads are fast_deferral's): a non-urgent holder, at least
+    one fast PR whose STATUS_CONTEXT is not yet `success` (as fast_turn's fast_unposted: a yield with nothing
+    new to post would spend the reservation's one deferral for nothing), not shadow, main not red, no
+    strict-lane update or merge this tick, no strict carrier or train carrier open, no carrier window
+    (deferral or stacking) opened this tick — a mixed queue keeps the carrier's deferral, so the fast lane
+    never takes the yield a carrier was promised — and no bot moves held for this reservation this tick
+    (bot_moves_held): queued bot moves keep their priority over the fast lane."""
+    return (holder is not None and bool(fast_unposted) and not shadow and not main_red
+            and holder not in (urgent or ())
+            and not summary["updated"] and not summary["strict"] and not strict_carrier_open and train_open is None
+            and not summary.get("deferral_window") and not summary.get("stack_window")
+            and not summary.get("bot_moves_held"))
+
+
+def preempted_awaiting_update(gh, git, base: str, strict: list) -> int | None:
+    """A strict PR that yielded (DEFER_CONTEXT on its head), whose CI is still pending and whose head is
+    behind live main, and which does NOT conflict with main: the reservation it held is owed back to it.
+    strict_reservation never picks a head behind main, so if strict_lane's update-branch of it was refused
+    this tick (or on an earlier one over this main), nothing holds the fast lane and the holder is never
+    re-reserved. The fast lane is held for it instead; a head that conflicts with main holds nothing (its
+    owner must merge main), so a conflicting PR can never stall the fast lane. Bounded exactly as
+    strict_reservation bounds a holder: a head already released (RELEASED_CONTEXT) or whose reservation
+    has expired (reservation_expired: stalled CI, ceiling, future-dated) holds nothing, so a wedged CI
+    or an update-branch refused on every tick cannot hold the fast lane forever. None when there is none."""
+    now = time.time()
+    for state, view in strict:
+        head = view["head_sha"]
+        if state != "pending":
+            continue
+        if git("merge-base", "--is-ancestor", base, head, check=False).returncode == 0:
+            continue
+        app = gh.app_statuses(head)
+        if app.get(DEFER_CONTEXT, ("", ""))[0] != "success":
+            continue
+        if RELEASED_CONTEXT in (view.get("app") or {}) or RELEASED_CONTEXT in app:
+            continue
+        if reservation_expired(git, head, now, gh.ci_activity) is not None:
+            continue
+        if conflict_paths(git, base, head):
+            continue
+        return view["number"]
+    return None
+
+
+def fast_deferral(gh, git, strict: list, holder: int, urgent, base: str, summary: dict) -> str | None:
+    """Fast deferral (ADR-0343 amendment 2026-12-12): a RUNNING, non-urgent strict holder whose reservation
+    never yielded lets the fast lane post its statuses ONCE. Measured 2026-12-12: ~15 green fast PRs held
+    for whole 60-90 min CI runs, twice (behind #18599, then #18623). The yield is the reservation's one
+    deferral: DEFER_CONTEXT is written on the holder head BEFORE any fast status, so the fast merge leaves
+    the holder behind main and strict_lane's `preempted` branch update-branches it, and deferral_used then
+    forbids a second yield (and any carrier) under the chain. Returns None when the fast lane may go, or the
+    hold reason when it may not — a marker write that fails keeps the hold and posts nothing."""
+    view = next((v for st, v in strict if v["number"] == holder and st == "pending"), None)
+    if view is None or not holder_may_yield(gh, git, strict, holder, urgent, base):
+        return f"main reserved for strict-lane #{holder}"
+    try:
+        gh.post_status(view["head_sha"], "success",
+                       f"strict lane: yielded once to the fast lane over main {base[:12]}; priority from here",
+                       context=DEFER_CONTEXT)
+    except (Exception, SystemExit) as exc:   # noqa: BLE001 — GitHub.post_status raises SystemExit on non-201
+        log(f"::warning::strict-lane #{holder}: fast-deferral marker not written ({exc}) — fast lane held")
+        return f"main reserved for strict-lane #{holder} (fast-deferral marker not written)"
+    log(f"strict-lane #{holder} CI running, no deferral yet: the fast lane posts once (fast deferral)")
+    summary["fast_deferral"] = holder
+    return None
 
 
 def deferral_state(gh, git, strict: list, holder: int, base: str) -> str | None:
@@ -10439,7 +10520,11 @@ def run_self_test_shard_plan() -> int:
 # In PR-minutes that is N members x ~50 against 1 holder x ~90, so the holder goes first only for a
 # carrier of ONE member; any larger green carrier merges first and the holder is update-branched with
 # its deferral record, exactly as on the green-carrier-first path that already existed.
-STRICT_FIRST_MAX_MEMBERS = 1
+# Lowered to 0 (#18640, 2026-12-11): with saturated runners a one-member carrier also costs 1-2 h, and the
+# yield had no per-CARRIER bound (each newly reserved green holder could void the same carrier again),
+# while carrier-first keeps ADR-0343's per-HOLDER bound (pre-empted at most once, DEFER_CONTEXT). A
+# verified green carrier therefore always merges before a green holder that did not defer to it.
+STRICT_FIRST_MAX_MEMBERS = 0
 
 
 
@@ -13813,6 +13898,9 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 settle_now()                                   # tick 1: pW updated
                 open_only("pF")
                 gh.head_checks[gh.prs[35]["head"]["sha"]] = {"gates (data)": None}
+                # The reservation already yielded once (fast deferral, 2026-12-12): the livelock guard below
+                # is about a chain whose one yield is spent; an unspent one is the fast-deferral case after.
+                gh.post_status(gh.prs[35]["head"]["sha"], "success", "prior yield", context=DEFER_CONTEXT)
                 s = settle_now()                               # tick 2: pW's CI runs; pF is fast-eligible
                 automerge_fast(s)
                 check("reservation: while the reserved head's CI runs the fast lane is held, main does not move",
@@ -13830,6 +13918,148 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                       34 in gh.merged, f"{s} merged={gh.merged}")
                 gh.updates.clear()
                 reset()
+
+                # FAST DEFERRAL (ADR-0343 amendment 2026-12-12): ~15 green fast PRs held for whole 60-90 min
+                # strict CI runs, twice. A running, never-yielded, non-urgent holder lets the fast lane post ONCE
+                # per reservation chain; the marker goes on the holder head first.
+                def fd_setup():
+                    gh.updates.clear()
+                    open_only("pW", "p1")
+                    gh.prs[1]["auto_merge"] = None
+                    gh.merge(1, gh.prs[1]["head"]["sha"])
+                    gh.merged.clear()
+                    settle_now()                               # tick 1: pW updated (fast held: update this tick)
+                    open_only("pF")
+                    gh.head_checks[gh.prs[35]["head"]["sha"]] = {"gates (data)": None}
+                    return gh.prs[35]["head"]["sha"], gh.prs[34]["head"]["sha"]
+
+                def fast_posts(h):
+                    return [st for ctx, st, _d, _c in gh.statuses.get(h, []) if ctx == STATUS_CONTEXT and st == "success"]
+                # (1) positive
+                hw, hf = fd_setup()
+                s = settle_now()
+                check("fast deferral: a running never-yielded holder lets the fast lane post once, marker on the holder",
+                      s.get("fast_deferral") == 35 and s["fast"] == [34] and len(fast_posts(hf)) == 1
+                      and gh.app_statuses(hw).get(DEFER_CONTEXT, ("",))[0] == "success", f"{s}")
+                # (3) after the fast merge the holder is update-branched, and the next chain holds fast again
+                automerge_fast(s)
+                s = settle_now()
+                hw2 = gh.prs[35]["head"]["sha"]
+                check("fast deferral: after the fast merge the pre-empted holder is update-branched once",
+                      34 in gh.merged and gh.updates == [35, 35] and hw2 != hw, f"{s} updates={gh.updates}")
+                fd_sum: dict = {"updated": [], "strict": []}
+                why = fast_deferral(gh, Git(clone("fd")), [("pending", {"number": 35, "head_sha": hw2})], 35, set(),
+                                    gh.main_sha(), fd_sum)
+                check("fast deferral: the update-branched head inherits the yield — the next chain holds fast",
+                      why is not None and "fast_deferral" not in fd_sum
+                      and DEFER_CONTEXT not in gh.app_statuses(hw2), f"{why} {fd_sum}")
+                gh.head_checks.clear()
+                reset()
+                # (2) a failure writing the marker posts no fast status
+                hw, hf = fd_setup()
+                real_post = gh.post_status
+
+                def failing_post(sha, state, desc, context=STATUS_CONTEXT, **kw):
+                    if context == DEFER_CONTEXT:
+                        raise SystemExit("POST status -> 502")
+                    return real_post(sha, state, desc, context, **kw)
+                gh.post_status = failing_post
+                try:
+                    s = settle_now()
+                finally:
+                    del gh.post_status
+                check("fast deferral: marker write fails -> the hold stands and no fast status is posted",
+                      "fast_deferral" not in s and s["fast"] == [] and fast_posts(hf) == []
+                      and DEFER_CONTEXT not in gh.app_statuses(hw), f"{s}")
+                gh.head_checks.clear()
+                reset()
+                # (5) shadow: nothing yields
+                hw, hf = fd_setup()
+                s = mode_settle(gh, Git(clone("settle")), "o/r", True)
+                check("fast deferral NEGATIVE: shadow never yields",
+                      "fast_deferral" not in s and fast_posts(hf) == [] and DEFER_CONTEXT not in gh.app_statuses(hw), f"{s}")
+                gh.head_checks.clear()
+                reset()
+                # (5) tick-level negatives, each against an otherwise eligible tick
+                ok = {"updated": [], "strict": []}
+                base_args = dict(holder=35, fast_unposted=[object()], shadow=False, main_red={}, urgent=set(), summary=ok,
+                                 strict_carrier_open=False, train_open=None)
+                check("fast deferral: the eligible baseline is eligible", fast_deferral_eligible(**base_args))
+                for label, kw in (("urgent holder", {"urgent": {35}}), ("main red", {"main_red": {"MR": "failure"}}),
+                                  ("strict carrier open", {"strict_carrier_open": True}), ("train carrier open", {"train_open": 9000}),
+                                  ("strict update this tick", {"summary": {"updated": [35], "strict": []}}),
+                                  ("strict merge this tick", {"summary": {"updated": [], "strict": [36]}}),
+                                  ("deferral window (mixed queue)", {"summary": {**ok, "deferral_window": 35}}),
+                                  ("stack window (mixed queue)", {"summary": {**ok, "stack_window": (35, "a" * 40)}}),
+                                  ("shadow", {"shadow": True}), ("no unposted fast PR", {"fast_unposted": []}), ("no holder", {"holder": None})):
+                    check(f"fast deferral NEGATIVE: {label} -> not eligible", not fast_deferral_eligible(**{**base_args, **kw}))
+                fd_sum = {"updated": [], "strict": []}
+                hw, hf = fd_setup()
+                why = fast_deferral(gh, Git(clone("fd")), [("pending", {"number": 35, "head_sha": hw})], 35, {35},
+                                    gh.main_sha(), fd_sum)
+                check("fast deferral NEGATIVE: an urgent holder never writes the marker",
+                      why is not None and DEFER_CONTEXT not in gh.app_statuses(hw), f"{why}")
+                gh.head_checks.clear()
+                reset()
+                # (4) mixed queue: a train candidate waits too, the carrier window opens and keeps the deferral
+                hw, hf = fd_setup()
+                open_only("p2")
+                s = settle_now()
+                check("fast deferral: mixed queue — the carrier window opened, fast stays held",
+                      (s.get("deferral_window") == 35 or (s.get("stack_window") or (None,))[0] == 35)
+                      and "fast_deferral" not in s and s["fast"] == [] and fast_posts(hf) == [], f"{s}")
+                gh.head_checks.clear()
+                gh.updates.clear()
+                reset()
+                # (6) review of #18681 finding 1: a fast PR that already carries `success` is not unposted — a
+                # yield then has nothing new to post, so the reservation's one deferral must not be spent on it.
+                hw, hf = fd_setup()
+                gh.post_status(hf, "success", "fast lane: posted on an earlier tick", source_number=34)
+                s = settle_now()
+                check("fast deferral NEGATIVE: every fast PR already posted -> no yield, no marker on the holder",
+                      "fast_deferral" not in s and DEFER_CONTEXT not in gh.app_statuses(hw), f"{s}")
+                gh.head_checks.clear()
+                gh.updates.clear()
+                reset()
+                # (7) finding 2: after the yield the fast PR merges and the pre-empted holder's update-branch is
+                # REFUSED. The holder (behind main, DEFER_CONTEXT, no conflict) keeps the fast lane held.
+                hw, hf = fd_setup()
+                s = settle_now()
+                assert s.get("fast_deferral") == 35, s
+                open_only("p2")                                # main moves under the yielded holder; pF still waits
+                gh.prs[2]["auto_merge"] = None
+                gh.merge(2, gh.prs[2]["head"]["sha"])
+                gh.update_refuse = True
+                try:
+                    s = settle_now()
+                finally:
+                    gh.update_refuse = False
+                check("fast deferral: pre-empted holder's update-branch refused -> the fast lane stays held for it",
+                      2 in gh.merged and 35 in (s.get("refused") or []) and s.get("preempted_hold") == 35
+                      and s["fast"] == [], f"{s}")
+                # (7b) re-review: the hold is bounded like a reservation. The yielded holder's CI then stalls
+                # past RESERVATION_STALL_S (no check-run activity): the fast lane is released.
+                hw_b = gh.prs[35]["head"]["sha"]
+                ct_b = int(gh.g("show", "-s", "--format=%ct", hw_b).stdout.strip())
+                stall_t = max(ct_b, int(time.time())) + RESERVATION_STALL_S + 60
+                gh.activity[hw_b] = stall_t - RESERVATION_STALL_S - 30
+                saved_time = time.time
+                time.time = lambda: stall_t
+                gh.update_refuse = True
+                try:
+                    s = settle_now()
+                finally:
+                    gh.update_refuse = False
+                    time.time = saved_time
+                    gh.activity.clear()
+                check("fast deferral: the yielded holder's CI stalls past the stall bound -> the fast lane is released",
+                      "preempted_hold" not in s and 34 in s["fast"], f"{s}")
+                gh.head_checks.clear()
+                gh.updates.clear()
+                reset()
+                # (8) finding 3: bot moves held for this reservation this tick keep priority over the fast lane.
+                check("fast deferral NEGATIVE: bot moves held this tick -> not eligible",
+                      not fast_deferral_eligible(**{**base_args, "summary": {**ok, "bot_moves_held": [7]}}))
             _sc = _scenario(58)
             if _sc:
 
@@ -15281,12 +15511,15 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             _sc = _scenario(118)
             if _sc:
 
-                # (3-nd) GREEN HOLDER FIRST, only for a holder that did NOT defer (#14191/#14338, #14183/#14327):
-                # the same two green heads, but the holder's head carries no DEFER_CONTEXT (the carrier was not
-                # built under its reservation). The holder is up to date, so it merges first; the carrier
-                # merging first would push it behind main and restart its full CI. The carrier merges nothing
-                # this tick (it is rebuilt over the new main later). Must-FAIL case: on code where the green
-                # carrier goes first unconditionally, gh.merged == [1].
+                # (3-nd) GREEN CARRIER FIRST, also for a ONE-member carrier whose holder did NOT defer
+                # (#18640, 2026-12-11): the same two green heads, the holder's head carries no DEFER_CONTEXT.
+                # The old rule let the up-to-date holder merge first; its merge moved main and the green
+                # carrier (~2 h of CI on saturated runners) was rejected next tick as "main moved since
+                # publish" and rebuilt as #18649. That yield had no per-carrier bound: every strict PR
+                # reserved in turn could void the same one-member carrier again. Now the verified carrier
+                # merges, and the holder is pre-empted ONCE (DEFER_CONTEXT recorded, ADR-0343's bound) and
+                # update-branched next tick. Must-FAIL case: with STRICT_FIRST_MAX_MEMBERS = 1,
+                # gh.merged == [35] and the carrier merges nothing.
                 gh.updates.clear()
                 running_reservation_and_green_candidate()
                 tick()
@@ -15294,14 +15527,12 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.statuses[pw_head] = [r for r in gh.statuses.get(pw_head, []) if r[0] != DEFER_CONTEXT]
                 gh.head_checks.clear()                     # pW goes green; the carrier is green as well
                 s = settle_now()
-                check("green holder first (no deferral): green strict holder + green carrier -> the holder merges, the carrier does not",
-                      gh.merged == [35] and 1 not in gh.merged and gh.updates == [],
+                check("green carrier first (1 member, no deferral): green holder + green carrier -> the carrier merges, the holder does not",
+                      gh.merged == [1] and 35 not in gh.merged and not s["rejected"],
                       f"{s} merged={gh.merged} updates={gh.updates}")
-                check("green holder first (no deferral): the holder was merged on its own, un-updated head",
-                      gh.prs[35]["head"]["sha"] == pw_head, "head moved")
-                check("green holder first (no deferral): the carrier is left open and NOT in flight; the yield is recorded on the holder head",
-                      not s["in_flight"] and any(c["state"] == "open" for c in gh.carriers.values()) and yielded(pw_head) == "success",
-                      f"{s} yielded={yielded(pw_head)!r}")
+                check("green carrier first (1 member, no deferral): no one-tick yield; the pre-emption is the holder's one deferral",
+                      yielded(pw_head) != "success" and deferral(pw_head) == "success",
+                      f"yielded={yielded(pw_head)!r} defer={deferral(pw_head)!r}")
                 gh.updates.clear()
                 reset()
             _sc = _scenario(119)
@@ -15331,10 +15562,10 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             _sc = _scenario(120)
             if _sc:
 
-                # (3a) BOUNDED WAIT, and the old green-carrier-first case restored: the holder is green but
-                # its merge is REFUSED on tick 1 (a stale `merge-train` success is left on it). The carrier
-                # waited ONE tick; on tick 2 the holder is still green and unmerged, so the carrier merges
-                # first and the stale success on the holder is withdrawn (no stall behind a stuck holder).
+                # (3a) A STALE `merge-train` success on a green holder that did not defer (a refused merge
+                # earlier): the green carrier merges in the SAME tick (no one-tick yield any more, #18640),
+                # and the stale success is withdrawn so native auto-merge cannot act on the holder while
+                # main moves under it.
                 gh.updates.clear()
                 running_reservation_and_green_candidate()
                 tick()
@@ -15343,12 +15574,10 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.post_status(pw_head, "success", "strict lane: left by a refused merge")   # a stale success
                 gh.head_checks.clear()
                 gh.refuse_merge = {35}
-                s1 = settle_now()
-                check("bounded wait: tick 1 - green holder's merge refused, the carrier waited (nothing merged)",
-                      gh.merged == [] and yielded(pw_head) == "success" and not s1["in_flight"], f"{s1} merged={gh.merged}")
                 s = settle_now()
-                check("green carrier first: holder still green and unmerged on tick 2 -> the carrier merges (wait is one tick)",
-                      gh.merged == [1] and 35 not in gh.merged and not s["rejected"], f"{s} merged={gh.merged}")
+                check("green carrier first: holder green but unmerged -> the carrier merges in the same tick",
+                      gh.merged == [1] and 35 not in gh.merged and not s["rejected"] and yielded(pw_head) != "success",
+                      f"{s} merged={gh.merged}")
                 check("green carrier first: no merge-train success stands on the strict head while the carrier merges",
                       gh.app_statuses(pw_head).get(STATUS_CONTEXT, ("", ""))[0] != "success",
                       f"{gh.app_statuses(pw_head).get(STATUS_CONTEXT)}")
@@ -15677,6 +15906,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                     gh.updates.clear()
                     s = settle_now()
                     gh.prs[34]["state"] = "open"                # a fast PR arrives during pW2's reservation
+                    # pW2's chain already yielded once (fast deferral 2026-12-12): held is the livelock guard.
+                    gh.post_status(gh.prs[36]["head"]["sha"], "success", "prior yield", context=DEFER_CONTEXT)
                     s2 = settle_now()
                     check("fast turn: no fast PR waiting -> no turn; one arriving under a running reservation is held",
                           gh.updates == [36] and s2["in_flight"] and s2["fast"] == [], f"{s} {s2} updates={gh.updates}")
@@ -15690,13 +15921,15 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             # whose Services CI was green at 67.8 min, and was update-branched again each time.
             real_time = time.time
 
-            def reservation_at(offset_s, last_activity_ago_s=None, checks=None):
+            def reservation_at(offset_s, last_activity_ago_s=None, checks=None, yielded=False):
                 """Settle with the clock `offset_s` past the reserved head's commit; its newest check-run
                 activity `last_activity_ago_s` before that (None: no check run ever started). `checks`
                 overrides the head's required contexts (default: one still pending)."""
                 open_only("pW", "pF")
                 head = gh.prs[35]["head"]["sha"]
                 gh.head_checks[head] = {"gates (data)": None} if checks is None else checks
+                if yielded:   # the chain's one yield is spent (fast deferral 2026-12-12)
+                    gh.post_status(head, "success", "prior yield", context=DEFER_CONTEXT)
                 ct = int(gh.g("show", "-s", "--format=%ct", head).stdout.strip())
                 if last_activity_ago_s is not None:
                     gh.activity[head] = ct + offset_s - last_activity_ago_s
@@ -15711,7 +15944,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             if _sc:
 
                 # (a) slow but live: 90 min in, a job finished 2 min ago — main stays reserved.
-                s = reservation_at(90 * 60, 2 * 60)
+                s = reservation_at(90 * 60, 2 * 60, yielded=True)
                 check("reservation: slow but progressing CI (90 min, last job 2 min ago) keeps main reserved",
                       s["in_flight"] and s["fast"] == [] and not s.get("timed_out"), str(s))
                 reset()
@@ -15885,6 +16118,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 # (a) right after update-branch nothing has REPORTED yet; that head must still hold main.
                 open_only("pW", "pF")
                 gh.head_checks[gh.prs[35]["head"]["sha"]] = {c: "absent" for c in SYN_REQUIRED[:4]}
+                gh.post_status(gh.prs[35]["head"]["sha"], "success", "prior yield", context=DEFER_CONTEXT)
                 s = settle_now()
                 check("reservation: a head whose CI has not reported yet still holds main (fast lane held)",
                       s["in_flight"] and s["fast"] == [], str(s))

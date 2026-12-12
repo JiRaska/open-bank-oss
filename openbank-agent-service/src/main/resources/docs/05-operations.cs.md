@@ -23,6 +23,9 @@
 | `AGENT_MODEL_API_KEY` | *(fallback na `GROQ_API_KEY`)* | klíč pro `openai-compat` backend. V nasazení jde o **virtuální** klíč LiteLLM, nikoli klíč providera (OpenBao/ESO — nikdy v gitu) |
 | `GROQ_API_KEY` | *(prázdné)* | legacy/local-dev fallback předchozího, při přímé komunikaci s Groq |
 | `AGENT_POLICY_ENFORCEMENT` | `advisory` | `advisory` (jen audit) nebo `block` (vynutit DENY) — ADR-0031 D9 |
+| `OPENBANK_REDTEAM_GITHUB_TOKEN` | *(prázdné)* | token pro ADR-0404 router red-team nálezů; **chybí ⇒ routing vypnutý** (route vrátí `NOT_CONFIGURED`/`503`, nic se neodešle) |
+| `OPENBANK_REDTEAM_REPO` | *(prázdné)* | `owner/repo`, kam se nález odešle; chybějící má stejný vypnutý/fail-closed efekt jako token |
+| `OPENBANK_REDTEAM_GITHUB_API_BASE` | `https://api.github.com` | GitHub API base pro volání `repository_dispatch` |
 | `BUILD_TIME`, `GIT_COMMIT` | `unknown` | provenience pro `/api/v1/info` |
 
 Commitovaná konfigurace dodává pouze **offline `mock-echo`** provider, takže build a testy nepotřebují síť ani API klíč. Reálné backendy se přidávají jako položky `model-gateway.models` bez změny kódu.

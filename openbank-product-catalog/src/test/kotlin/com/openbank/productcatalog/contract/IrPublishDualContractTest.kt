@@ -150,7 +150,7 @@ class IrPublishDualContractTest {
         val other = pin.copy(revisionId = UUID.randomUUID())
         assertThat(IrMlDsa87.verifies(trustedKey, other.signingInput(), half.signature)).isFalse()
 
-        // The stored row cannot have its ML-DSA half stripped (V16 trigger still guards V24 columns).
+        // The stored row cannot have its ML-DSA half stripped (V16 trigger still guards V25 columns).
         dataSource.connection.use { c ->
             c.createStatement().use { st ->
                 val failure = runCatching {

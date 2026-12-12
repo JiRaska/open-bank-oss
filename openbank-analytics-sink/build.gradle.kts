@@ -153,6 +153,14 @@ tasks.withType<Test>().configureEach {
 }
 tasks.test {
     useJUnitPlatform { if (!project.hasProperty("withDocker")) excludeTags("integration") }
+    // CreditProfilePactFolderProviderVerificationTest replays <root>/pacts inside the test JVM,
+    // where Gradle cannot see the read. Declare it, or a pact-only PR gets this task FROM-CACHE
+    // and never replays the change (#16650). This module does not apply openbank.quarkus-service,
+    // which declares the same input fleet-wide; check-pact-provider-replay.py enforces both.
+    inputs
+        .dir(rootProject.layout.projectDirectory.dir("pacts"))
+        .withPropertyName("committedPacts")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Publish broker verification separately from offline build/test, like convention-managed services.
