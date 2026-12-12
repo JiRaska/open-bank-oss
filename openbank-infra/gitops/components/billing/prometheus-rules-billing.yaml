@@ -152,8 +152,10 @@ spec:
         # refused up front as the persisted skip PRODUCT_IR_FACT_UNSUPPORTED: EVERY account on that product is
         # withheld for the cycle, and a rerun replays the skip. The counter increments only on the `ir` decision
         # path (in `shadow` mode the decider returns no outcome), so this fires on the first cycle after the
-        # switch for a product that should never have been switched. Summed over all labels so a pod restart
-        # (counter reset) is absorbed by increase(). Warning: the recovery is a manual, reviewed correction.
+        # switch for a product that should never have been switched. The counter is registered at 0 at boot
+        # (BillingIrMetricsRegistration): increase() cannot see the first increment of a series with no zero
+        # sample, so a lazily created counter would hide the first skip after every pod start. Summed over all
+        # labels so a pod restart (counter reset) is absorbed by increase(). Warning: the recovery is a manual, reviewed correction.
         - alert: BillingProductIrFactUnsupported
           expr: sum(increase(openbank_billing_assessment_ir_fact_unsupported_total[6h])) > 0
           labels:
@@ -167,4 +169,4 @@ spec:
             description: "Under decision-mode ir, an account's pinned revision reads a fact billing has no read port for (turnover, pocket aggregate, segment, event or balance history, posting comparison), so every account on that product was skipped as PRODUCT_IR_FACT_UNSUPPORTED and its fees were not charged for the cycle. A rerun replays the skip. Switch billing back to decision-mode shadow or re-pin the affected accounts to a revision without those facts, then charge the withheld fees by a manual, reviewed correction. ADR-0352 §9."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-billing-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3"
             for_zero_reason: "each increase is a persisted skip a rerun replays, so the fees stay withheld; a for: would only delay the warning"
-            absence: "not-applicable:the counter is created lazily and only ever increments under decision-mode ir, so no series is the normal shadow-mode state, not a lost signal; a lost billing scrape is covered by the fleet TargetDown"
+            absence: "not-applicable:the counter is registered at 0 at boot (@Startup BillingIrMetricsRegistration), so in a running image the series cannot vanish on its own; losing it means losing the billing scrape, which the fleet TargetDown covers"
