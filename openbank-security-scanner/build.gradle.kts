@@ -32,6 +32,18 @@ dependencies {
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
+    // ADR-0063 git-pact for the Admin UI Security screen: the Admin UI PactJS consumer test
+    // drives the production BFF handlers and declares the read-only HTTP shape; this module's
+    // provider replay verifies pacts/ naming openbank-security-scanner as provider.
+    testImplementation(libs.pact.consumer)
+    testImplementation(libs.pact.provider)
+}
+
+// The consumerPactTest source set (build-logic convention) includes only **/*PactConsumerTest.kt
+// from src/test — the shared fixtures file must be included explicitly, same pattern as
+// customer-edge / pension-service / delegation-service.
+kotlin.sourceSets.named("consumerPactTest") {
+    kotlin.include("com/openbank/securityscanner/contract/SecurityScannerPactFixtures.kt")
 }
 
 // Coverage floor (ADR-0020, ratchet-only — sweep #466: this module previously had NO

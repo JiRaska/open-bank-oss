@@ -83,6 +83,8 @@ Draft payment receipts keep the full instructions for reviewing and signing in O
 The masker replaces the entire value of Transaction’s `sourceBookingContext` and
 `targetBookingContext` fields with `***` before returning tool results. The fields are used
 for ledger reconciliation, and MCP tools do not receive their nested identifiers or attributes.
+Account standing's `restrictionReason` (#18548) passes only as its closed code (`ACCOUNT_RESTRICTED`,
+`ACCOUNT_RESTRICTION_UNKNOWN`). Any free-text value in that field is masked to `***`.
 The sanitiser walks every string value and every object key in the result. A key the sanitiser had
 to change is dropped when its cleaned form names another entry, so it can never shadow one. It does not use a list
 of free-text field names, so a field a new tool adds is covered without an edit here. For each

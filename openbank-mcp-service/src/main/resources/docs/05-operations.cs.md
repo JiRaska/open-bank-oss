@@ -72,6 +72,8 @@ Potvrzení návrhů plateb (draft) uchovávají úplné instrukce pro kontrolu a
 Maskování nahradí celé hodnoty polí `sourceBookingContext` a `targetBookingContext` služby
 Transaction řetězcem `***` ještě před předáním výsledku nástroje. Tato pole slouží
 k odsouhlasení účetnictví. Nástroje MCP vnořené identifikátory ani atributy nedostanou.
+Pole `restrictionReason` ve stavu účtu (#18548) projde jen jako uzavřený kód (`ACCOUNT_RESTRICTED`,
+`ACCOUNT_RESTRICTION_UNKNOWN`). Jakýkoli volný text v tomto poli se zamaskuje na `***`.
 Sanitizér prochází každou řetězcovou hodnotu a každý klíč objektu ve výsledku. Klíč, který sanitizér
 musel změnit, je zahozen, pokud jeho vyčištěná podoba pojmenovává jinou položku, takže ji nikdy nemůže zastínit. Nepoužívá seznam
 volnotextových názvů polí, takže pole, které přidá nový nástroj, je pokryto bez úpravy zde. Pro každý
