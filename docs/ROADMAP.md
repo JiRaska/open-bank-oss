@@ -81,7 +81,7 @@ Current limitations, verified 2026-10-30:
   (ADR-0281); money moves end-to-end with a simulated counterparty. Real SEPA/SWIFT/CERTIS network
   connections are not built.
 - **Customer app is not GA.** A Kotlin Multiplatform + Compose customer app (iOS + Android) is in
-  active development in a separate repo (`JiRaska/openbank-app`); the `openbank-customer-edge` BFF is
+  active development in a separate repo (a private companion repository); the `openbank-customer-edge` BFF is
   deployed with OPA enforce mode on, but app stores releases are not yet public.
 - **No commercial KYC/AML vendor integration** — screening logic is real (pg_trgm fuzzy matching) and
   sanctions/PEP lists are ingested from public sources (OFAC, UN, HM Treasury, PEP), but no commercial
