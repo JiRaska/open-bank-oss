@@ -9,6 +9,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { EmptyState, LoadingState, PageHeader, StatusBadge } from '@/components/ui'
 import { AssignmentControl, QueueFilters, applyQueueFilters, type FilterValues } from '@/components/workqueue'
 import { useAuth } from '@/lib/auth/useAuth'
+import { ReceiptTriage } from '@/components/legal/ReceiptTriage'
 
 const base = '/api/legal-inbox'
 const teams = ['ENFORCEMENT_CZ', 'LEGAL_REVIEW_CZ'] as const
@@ -273,6 +274,7 @@ export default function LegalInboxPage() {
           busy={busy}
           onAssign={value => void action('assignment', { team: value, expectedRevision: opened.receipt.revision })}
         />}
+        <ReceiptTriage key={opened.receipt.receiptId} receiptId={opened.receipt.receiptId} />
       </>}
     </section>}
   </>
