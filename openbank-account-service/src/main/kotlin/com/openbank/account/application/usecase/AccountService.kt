@@ -142,7 +142,7 @@ class AccountService(
         // account is written. It decides on the PIN instant, the instant the revision was resolved at;
         // a passport opening commits later (atPassportCommit), but the revision and its decision are
         // fixed at submission, exactly as the pin itself is.
-        decideWithIr(pending?.accountId ?: Ids.newId(), command.currency.code, pin)
+        decideWithIr(pending?.accountId, command.currency.code, pin)
         val passportOperation = pending ?: preparePassportOpening(command, pin)
 
         // #9044: a TERM_DEPOSIT must never open without a record of the terms version it was
@@ -372,17 +372,20 @@ class AccountService(
         sourceService = "account-service",
     )
 
-    /** `decision-mode: ir` only: the IR's `onOpen` verdict, before anything is staged or written. */
-    private suspend fun decideWithIr(accountId: UUID, currency: String, pin: ProductRevisionPin?) {
+    /**
+     * `decision-mode: ir` only: the IR's `onOpen` verdict, before anything is staged or written. In shadow
+     * ([ProductIrOpeningDecision.LegacyDecides]) it returns before touching anything, so shadow is unchanged.
+     */
+    private suspend fun decideWithIr(accountId: UUID?, currency: String, pin: ProductRevisionPin?) {
         val decision = irOpening
         if (decision === ProductIrOpeningDecision.LegacyDecides) return
         // A pinless opening in `ir` has nothing the IR could decide on: refused, never decided on legacy.
-        val pinned = pin ?: throw ProductIrOpeningRefusedException(IrOpeningRefusal.NO_IR)
-        when (val outcome = decision.decide(ShadowLegacyOpening(accountId, currency, pinned.pinnedAt, pinned))) {
-            null, is IrOpeningOutcome.Allowed, is IrOpeningOutcome.NoOnOpenRules -> Unit
-            is IrOpeningOutcome.Rejected -> throw ProductIrOpeningRejectedException(outcome.ruleId, outcome.reasonCode)
-            is IrOpeningOutcome.Refused -> throw ProductIrOpeningRefusedException(outcome.reason)
+        val outcome = if (pin == null) {
+            IrOpeningOutcome.Refused(IrOpeningRefusal.NO_IR)
+        } else {
+            decision.decide(ShadowLegacyOpening(accountId ?: Ids.newId(), currency, pin.pinnedAt, pin))
         }
+        outcome?.refusal()?.let { throw it }
     }
 
     private suspend fun freshOpeningPin(command: OpenAccountCommand): ProductRevisionPin =

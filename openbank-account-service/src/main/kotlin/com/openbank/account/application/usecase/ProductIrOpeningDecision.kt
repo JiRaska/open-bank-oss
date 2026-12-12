@@ -18,10 +18,15 @@ import com.openbank.libs.productrevision.PinnedRevisionUnavailableException
 import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.productrevision.RevisionLoadOutcome
 import com.openbank.libs.productrevision.SignedRevisionCopy
+import com.openbank.libs.domain.error.DomainException
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.libs.domain.error.ErrorCode
+import com.openbank.libs.domain.error.RuleViolation
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -213,10 +218,46 @@ fun registerOpeningDecisionMetrics(meters: MeterRegistry) {
     IrOpeningRefusal.entries.forEach { refusalCounter(meters, it) }
 }
 
-/** The IR rejected the opening (rule [ruleId]); nothing was written. */
-class ProductIrOpeningRejectedException(val ruleId: String, val reasonCode: String?) :
-    RuntimeException("product IR onOpen rule $ruleId rejected the opening${reasonCode?.let { " ($it)" }.orEmpty()}")
+/** The exception that refuses the opening for this verdict; null when the opening may proceed. */
+fun IrOpeningOutcome.refusal(): RuntimeException? = when (this) {
+    is IrOpeningOutcome.Allowed, is IrOpeningOutcome.NoOnOpenRules -> null
+    is IrOpeningOutcome.Rejected -> ProductIrOpeningRejectedException(ruleId, reasonCode)
+    is IrOpeningOutcome.Refused -> ProductIrOpeningRefusedException(reason)
+}
 
-/** The IR could not decide the opening; nothing was written. */
+/** The wire codes of the `ir` decision path, rendered by libs-runtime's DomainExceptionMapper (#526). */
+enum class ProductIrOpeningErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
+    PRODUCT_IR_REJECTED(ErrorCategory.RULE_VIOLATION, "The product's opening rules refused this opening"),
+    PRODUCT_IR_UNDECIDABLE(ErrorCategory.RULE_VIOLATION, "The product's opening rules cannot decide this opening"),
+    PRODUCT_IR_UNAVAILABLE(ErrorCategory.UNAVAILABLE, "The product's opening rules are temporarily unavailable"),
+    ;
+
+    override val code: String get() = name
+}
+
+/** The IR rejected the opening (rule [ruleId]); nothing was written. 422; the body names no rule. */
+class ProductIrOpeningRejectedException(val ruleId: String, val reasonCode: String?) :
+    RuleViolation(
+        clientMessage = "The product's opening rules refused this account opening",
+        errorCode = ProductIrOpeningErrorCode.PRODUCT_IR_REJECTED,
+        internalDetail = "product IR onOpen rule $ruleId rejected the opening${reasonCode?.let { " ($it)" }.orEmpty()}",
+    )
+
+/**
+ * The IR could not decide the opening; nothing was written. A transient [reason] is 503 with Retry-After
+ * (`PRODUCT_IR_UNAVAILABLE`), a deterministic one 422 (`PRODUCT_IR_UNDECIDABLE`); the reason is logged.
+ */
 class ProductIrOpeningRefusedException(val reason: IrOpeningRefusal) :
-    RuntimeException("product IR could not decide the opening: ${reason.code}")
+    DomainException(
+        category = if (reason.retry) ErrorCategory.UNAVAILABLE else ErrorCategory.RULE_VIOLATION,
+        errorCode = if (reason.retry) {
+            ProductIrOpeningErrorCode.PRODUCT_IR_UNAVAILABLE
+        } else {
+            ProductIrOpeningErrorCode.PRODUCT_IR_UNDECIDABLE
+        },
+        clientMessage = "The product's opening rules could not be evaluated; the account was not opened",
+        retryAfter = if (reason.retry) RETRY_AFTER else null,
+        internalDetail = "product IR could not decide the opening: ${reason.code}",
+    )
+
+private val RETRY_AFTER: Duration = Duration.ofSeconds(30)
