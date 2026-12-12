@@ -587,6 +587,13 @@ class AnnuityMarketplaceServiceTest {
             subscribed += amount
             return "SUB-1"
         }
+        override suspend fun subscribeContribution(
+            contractId: UUID,
+            amount: BigDecimal,
+            currency: String,
+            idempotencyKey: String,
+            origin: com.openbank.pension.application.port.out.ContributionOrderOrigin,
+        ) = subscribe(contractId, amount, currency, idempotencyKey)
         override suspend fun redeem(contractId: UUID, amount: BigDecimal, currency: String, idempotencyKey: String) =
             Redemption("R", amount)
         override suspend fun reverseRedemption(contractId: UUID, redemption: Redemption, currency: String) = Unit
