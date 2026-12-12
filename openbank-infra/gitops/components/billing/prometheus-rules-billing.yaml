@@ -147,3 +147,24 @@ spec:
             summary: "billing-service had a fee charge refused into a closed accounting day (fee not charged)"
             description: "The ledger answered a fee posting with 409 ACCOUNTING_DAY_CLOSED. The fee is FAILED and will not post on its own; the cycle's day is reported REFUSED and holds the ledger's close. Recover by re-billing the fee into the next open day under a new, recorded key with four-eyes approval (runbook 0033), then let the reporter re-send the day. Refs #13167."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0033-billing-fee-refused-into-closed-day.md"
+        # ADR-0352 §9. Under decision-mode `ir` a pinned revision whose guards, waivers or interest bonus read
+        # a fact billing has no read port for (FeeAssessmentService / IrFeeDecider BILLING_UNSUPPLIED_FACTS) is
+        # refused up front as the persisted skip PRODUCT_IR_FACT_UNSUPPORTED: EVERY account on that product is
+        # withheld for the cycle, and a rerun replays the skip. The counter increments only on the `ir` decision
+        # path (in `shadow` mode the decider returns no outcome), so this fires on the first cycle after the
+        # switch for a product that should never have been switched. Summed over all labels so a pod restart
+        # (counter reset) is absorbed by increase(). Warning: the recovery is a manual, reviewed correction.
+        - alert: BillingProductIrFactUnsupported
+          expr: sum(increase(openbank_billing_assessment_ir_fact_unsupported_total[6h])) > 0
+          labels:
+            severity: warning
+            service: billing
+          annotations:
+            # Counted when an assessment is decided: on the billing-cycle sweep (at most once a day) or an
+            # operator-run cycle. W [6h] < P: an any-increase detector with no `for:`.
+            subject_period: 1d
+            summary: "billing-service withheld fees: a product IR reads a fact billing cannot supply (decision-mode ir)"
+            description: "Under decision-mode ir, an account's pinned revision reads a fact billing has no read port for (turnover, pocket aggregate, segment, event or balance history, posting comparison), so every account on that product was skipped as PRODUCT_IR_FACT_UNSUPPORTED and its fees were not charged for the cycle. A rerun replays the skip. Switch billing back to decision-mode shadow or re-pin the affected accounts to a revision without those facts, then charge the withheld fees by a manual, reviewed correction. ADR-0352 §9."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-billing-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3"
+            for_zero_reason: "each increase is a persisted skip a rerun replays, so the fees stay withheld; a for: would only delay the warning"
+            absence: "not-applicable:the counter is created lazily and only ever increments under decision-mode ir, so no series is the normal shadow-mode state, not a lost signal; a lost billing scrape is covered by the fleet TargetDown"
