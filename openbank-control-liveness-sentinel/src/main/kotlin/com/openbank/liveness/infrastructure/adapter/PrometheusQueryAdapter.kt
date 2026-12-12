@@ -23,13 +23,16 @@ import org.jboss.logging.Logger
 import java.net.URI
 import java.time.Instant
 
+// Return types MUST be `CompletionStage`, not `CompletableFuture`. The reactive REST client only
+// treats `CompletionStage`/`Uni` as asynchronous; any other type -- including the concrete
+// `CompletableFuture` -- is a BLOCKING call, which on the Vert.x event loop (where the activity's
+// `runOnVertxContext` runs it) throws `BlockingNotAllowedException` with a null message. That was
+// the live "query failed ... : null" on every sentinel query (#18155).
 @Path("/api/v1")
 interface PrometheusRestClient {
     @GET
     @Path("/query")
-    fun queryInstant(
-        @QueryParam("query") query: String,
-    ): java.util.concurrent.CompletableFuture<PrometheusInstantResult>
+    fun queryInstant(@QueryParam("query") query: String): java.util.concurrent.CompletionStage<PrometheusInstantResult>
 
     @GET
     @Path("/query_range")
@@ -38,7 +41,7 @@ interface PrometheusRestClient {
         @QueryParam("start") start: String,
         @QueryParam("end") end: String,
         @QueryParam("step") step: String,
-    ): java.util.concurrent.CompletableFuture<PrometheusRangeResult>
+    ): java.util.concurrent.CompletionStage<PrometheusRangeResult>
 }
 
 data class PrometheusInstantResult(val status: String, val data: PrometheusInstantData)
