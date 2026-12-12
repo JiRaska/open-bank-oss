@@ -101,11 +101,18 @@ def baseline_growth(current: dict, base: dict | None) -> list:
 
 
 def placeholder_clients(template: dict) -> dict:
+    """Client secret placeholders, keyed by clientId, plus protocol-mapper `claim.value`
+    placeholders keyed `<clientId>#<mapper name>` (a claim value that must stay out of this
+    public repo, e.g. one naming a private repository). Both need a recorded source."""
     out = {}
     for c in template.get("clients", []):
         s = c.get("secret")
         if isinstance(s, str) and PLACEHOLDER.match(s):
             out[c["clientId"]] = s
+        for m in c.get("protocolMappers", []) or []:
+            v = (m.get("config") or {}).get("claim.value")
+            if isinstance(v, str) and PLACEHOLDER.match(v):
+                out[f"{c['clientId']}#{m.get('name')}"] = v
     return out
 
 
@@ -166,6 +173,10 @@ def check(templates: dict, sources: dict, baseline: dict) -> list:
 def self_test() -> int:
     tpl = {"openbank": {"clients": [{"clientId": "a", "secret": "__A__"}, {"clientId": "old", "secret": "__OLD__"},
                                     {"clientId": "pub", "secret": "plain"}]}}
+    mtpl = {"openbank": {"clients": [{"clientId": "m", "secret": "__M__", "protocolMappers": [
+        {"name": "ns", "config": {"claim.value": "__M_NS__"}}]}]}}
+    mok = {"openbank": {"m": {"placeholder": "__M__", "openbao": "keycloak/m"},
+                        "m#ns": {"placeholder": "__M_NS__", "openbao": "keycloak/m-ns"}}}
     base = {"openbank": {"old"}}
     ok = {"openbank": {"a": {"placeholder": "__A__", "openbao": "keycloak/a"},
                        "old": {"placeholder": "__OLD__", "unrecorded": "predates the mapping (#3246) x"}}}
@@ -187,6 +198,9 @@ def self_test() -> int:
         print(f"self-test {'ok  ' if passed else 'FAIL'} {name} ({got} finding(s))")
         bad += not passed
     for name, got, want in (
+        ("mapper claim placeholder with a source passes", len(check(mtpl, mok, {})), 0),
+        ("mapper claim placeholder without a source fails",
+         len(check(mtpl, {"openbank": {"m": mok["openbank"]["m"]}}, {})), 1),
         ("baseline addition is a finding", len(baseline_growth({"openbank": {"x", "y"}}, {"openbank": {"x"}})), 1),
         ("baseline shrink is fine", len(baseline_growth({"openbank": {"x"}}, {"openbank": {"x", "y"}})), 0),
         ("no base known is not judged", len(baseline_growth({"openbank": {"x"}}, None)), 0),
