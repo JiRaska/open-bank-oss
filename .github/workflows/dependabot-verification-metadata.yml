@@ -68,14 +68,24 @@ jobs:
           distribution: temurin
 
       - name: Regenerate verification metadata
+        env:
+          # The launcher JVM (not the -D worker heap below) holds the configured build model.
+          GRADLE_OPTS: -Xmx1g
         run: |
           set -euo pipefail
-          # testClasses resolves the test graph, quarkusDependenciesBuild the prod runtime
-          # graph and its platform BOMs (#3028), cyclonedxBom each component's .pom.
-          # The default heap dies with `Java heap space` on this (#4907).
-          ./gradlew --write-verification-metadata sha256 \
-            testClasses quarkusDependenciesBuild cyclonedxBom \
-            --no-daemon -q -Dorg.gradle.jvmargs=-Xmx8g
+          # RESOLVE, do not compile. The recorded checksums depend only on what the build
+          # resolves, so the init script's OpenBankResolveAllArtifacts task downloads every
+          # external artifact of every resolvable configuration (and each buildscript
+          # classpath) in every module. This job used to run `testClasses
+          # quarkusDependenciesBuild cyclonedxBom`, which compiles the whole fleet
+          # (OpenAPI generation, Kotlin, ksp) on a 4-core/16 GB runner; the runner then
+          # sent SIGTERM (exit 143, "received a shutdown signal") after 12-58 min with no
+          # Gradle error in the log (#18663, #18664). Resolution still needs the 8g heap
+          # (4g died with `Java heap space`, #4907) but, with no compilers running next
+          # to it and two workers, that fits the runner.
+          ./gradlew -I .github/scripts/resolve-all-artifacts.init.gradle \
+            --write-verification-metadata sha256 OpenBankResolveAllArtifacts \
+            --continue --no-daemon --max-workers=2 -q -Dorg.gradle.jvmargs=-Xmx8g
 
       - name: Stage the regenerated file
         id: stage

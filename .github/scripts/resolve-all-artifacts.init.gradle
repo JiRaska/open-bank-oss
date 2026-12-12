@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Resolve-only companion for `./gradlew --write-verification-metadata sha256`.
+//
+// Gradle records a checksum for whatever the build RESOLVES while the flag is on, so
+// the metadata only needs resolution - not compilation. The regeneration job used to
+// get there by running `testClasses` for the whole fleet, which compiles ~60 modules
+// (OpenAPI generation, Kotlin, ksp) on a 4-core / 16 GB hosted runner and was
+// terminated by the runner itself (SIGTERM, exit 143) with no Gradle error in the log.
+//
+// OpenBankResolveAllArtifacts downloads every external artifact of every resolvable
+// configuration of the project and of its buildscript, and nothing else:
+//   - external modules only (ModuleComponentIdentifier): a project dependency would
+//     have to build the sibling's jar first, which is exactly the compilation avoided;
+//   - lenient: a configuration that cannot be resolved in isolation (variant
+//     ambiguity on a configuration nobody consumes) must not take the sweep down.
+//     Failures are counted and printed, never silently dropped.
+//
+// Used only together with --write-verification-metadata: this is a resolver, it
+// verifies nothing and fails on nothing a normal build would not.
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+gradle.beforeProject { project ->
+    project.tasks.register('OpenBankResolveAllArtifacts') {
+        notCompatibleWithConfigurationCache('resolves configurations at execution time')
+        doLast {
+            def resolveAll = { Iterable configs, String where ->
+                int ok = 0
+                def failed = []
+                configs.findAll { it.canBeResolved }.each { configuration ->
+                    try {
+                        configuration.incoming.artifactView {
+                            lenient = true
+                            componentFilter { it instanceof ModuleComponentIdentifier }
+                        }.files.files
+                        ok++
+                    } catch (Exception e) {
+                        failed.add(configuration.name)
+                    }
+                }
+                println "OpenBankResolveAllArtifacts ${where}: ${ok} configuration(s) resolved, ${failed.size()} unresolvable ${failed}"
+            }
+            resolveAll(project.buildscript.configurations.toList(), "${project.path} buildscript")
+            resolveAll(project.configurations.toList(), project.path)
+        }
+    }
+}
