@@ -8,7 +8,7 @@ openapi: "3.1.0"
 info:
   title: OpenBank Agent Service API (MCP)
 
-  version: "1.22.0"
+  version: "1.23.0"
   description: |
     Model Context Protocol (MCP) 2.0 server exposing OpenBank domain operations as AI-callable tools.
     All requests use JSON-RPC 2.0 over HTTP POST `/mcp`.
@@ -445,7 +445,8 @@ paths:
         Fires the git-native hand-off (a GitHub `repository_dispatch`) for a proposal that a human
         has ACCEPTED on `/api/v1/proposals/{id}/decision`. Reads the HITL queue and dispatches; it
         does not touch the disposition path. Fail-closed: when routing is not configured (no token/
-        repo) nothing is dispatched and 503 is returned — never a public channel.
+        repo) nothing is dispatched and 503 is returned — never a public channel. Idempotent: a
+        successful dispatch is recorded on the proposal, and a repeat or concurrent call returns 409.
       parameters:
         - name: proposalId
           in: path
@@ -473,7 +474,9 @@ paths:
         "404":
           description: Proposal not found
         "409":
-          description: Proposal is not APPROVED, or is not a security-finding
+          description: >-
+            Proposal is not APPROVED, is not a security-finding, or was already routed (a repeat
+            call dispatches nothing; a failed or unconfigured dispatch stays retryable)
         "503":
           description: Red-team routing not configured; nothing dispatched (fail-closed)
 
