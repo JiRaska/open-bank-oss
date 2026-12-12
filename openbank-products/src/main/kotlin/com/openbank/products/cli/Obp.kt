@@ -20,15 +20,10 @@ import com.openbank.libs.product.toolkit.ProductInputException
 import com.openbank.libs.product.toolkit.ProductToolkit
 import com.openbank.libs.productrevision.HmacIrSigner
 import com.openbank.libs.productrevision.RevisionIdentity
-import com.openbank.libs.security.EgressDeniedException
-import com.openbank.libs.security.EgressPolicy
-import com.openbank.libs.security.EgressRequest
-import com.openbank.libs.security.SafeHttpClient
 import com.openbank.libs.testing.product.GoldenScenarioRunner
 import com.openbank.products.catalog.ReferenceProducts
 import com.openbank.products.dsl.ProductDefinition
 import com.openbank.products.golden.ProductGoldens
-import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -53,6 +48,8 @@ import kotlin.system.exitProcess
  * obp explain  <product|ir.json> --instruction <json>      an emitted instruction -> its rule
  * obp explain  <ruleId> [--product <name>]                 ruleId -> DSL source location (reference products)
  * obp sign     <ir.json|product> --key-ref test:<name> --revision-id <uuid> --revision-number <n>
+ * obp sign     <ir.json|product> --publish --catalog-url URL --offering <uuid> --revision-id <uuid>
+ *              --if-match <n> --reason <text>   (the catalog publish path signs; obp holds no key)
  *                                                          identity-bound envelope signature, OFFLINE TEST KEY only
  * obp propose  <product|ir.json> --offering <uuid> --schema-id <id> --schema-version <n>
  *              [--execute --catalog-url URL]              plan (or create) a DRAFT revision; never publishes
@@ -62,9 +59,12 @@ import kotlin.system.exitProcess
  * ```
  *
  * Exit codes: [EXIT_OK] 0 success · [EXIT_FAILURE] 1 the subject is invalid / a check failed ·
- * [EXIT_REFUSED] 2 the command refuses (a non-test signing key) · [EXIT_USAGE] 64 bad arguments ·
+ * [EXIT_REFUSED] 2 the command refuses (a non-test signing key) ·
+ * [EXIT_PUBLISHED_MISMATCH] 3 `sign --publish`: the revision IS NOW PUBLISHED but the catalog's signature is not
+ * over the local IR's hash (or is absent) — the publish cannot be undone, act on it · [EXIT_USAGE] 64 bad arguments ·
  * [EXIT_INPUT] 65 an input file or JSON argument is missing or malformed (portfolio, instruction) ·
- * [EXIT_UNAVAILABLE] 69 `propose --execute`: the catalog was unreachable or did not answer 201 ·
+ * [EXIT_UNAVAILABLE] 69 `propose --execute` / `sign --publish`: the catalog was unreachable or did not answer
+ * 201 / 200 (for `sign --publish` an I/O failure or timeout after sending means the outcome is unknown) ·
  * [EXIT_INTERNAL] 70 a defect: an exception thrown during evaluation, printed with its stack trace.
  */
 object Obp {
@@ -72,6 +72,7 @@ object Obp {
     const val EXIT_OK = 0
     const val EXIT_FAILURE = 1
     const val EXIT_REFUSED = 2
+    const val EXIT_PUBLISHED_MISMATCH = 3
     const val EXIT_USAGE = 64
     const val EXIT_INPUT = 65
     const val EXIT_UNAVAILABLE = 69
@@ -158,6 +159,8 @@ object Obp {
                 "explain <product> --rule <ruleId> | explain <product> --instruction <json> | " +
                 "explain <ruleId> [--product <name>] | " +
                 "sign <ir> --key-ref test:<name> --revision-id <uuid> --revision-number <n> | " +
+                "sign <ir> --publish --catalog-url URL --offering <uuid> --revision-id <uuid> --if-match <n> " +
+                "--reason <text> | " +
                 "propose <product> --offering <uuid> --schema-id <id> --schema-version <n> " +
                 "[--execute --catalog-url URL] | fincrime proof",
         )
@@ -394,7 +397,8 @@ object Obp {
     private fun sign(args: List<String>, out: Appendable, err: Appendable): Int {
         val target = args.firstOrNull()?.takeUnless { it.startsWith("--") }
             ?: usageError("sign needs an IR file or a product name")
-        val keyRef = option(args, "--key-ref") ?: usageError("sign needs --key-ref test:<name>")
+        if ("--publish" in args) return publishSign(target, args, out, err)
+        val keyRef = option(args, "--key-ref") ?: usageError("sign needs --key-ref test:<name> (or --publish)")
         val keyName = keyRef.removePrefix(TEST_KEY_PREFIX)
         if (!keyRef.startsWith(TEST_KEY_PREFIX) || !KEY_NAME.matches(keyName)) {
             return refuse(
@@ -434,6 +438,40 @@ object Obp {
         return EXIT_OK
     }
 
+    /**
+     * `obp sign <ir> --publish --catalog-url URL --offering <uuid> --revision-id <uuid> --if-match <n>
+     * --reason <text>`: the real signature, produced by the catalog publish path ([CatalogCalls.publishSign]).
+     * The catalog revision is read and its IR hashed first: exit 1, nothing posted, when that differs from
+     * the local IR's. Exit 3 when the publish went through but the returned signature is not over the local
+     * hash (the revision IS published). Exit 69 when the catalog could not be asked or refused: 401/403
+     * (anyone but a verified human checker other than the maker), 404, 409 (no `behaviour`), 412 (stale
+     * If-Match), 422, 428 (no If-Match); and on an I/O failure or timeout after sending, where the outcome is
+     * unknown and the revision must be checked before retrying.
+     */
+    private fun publishSign(target: String, args: List<String>, out: Appendable, err: Appendable): Int {
+        val base = option(args, "--catalog-url") ?: usageError("sign --publish needs --catalog-url URL")
+        val offering = uuidOption(args, "--offering")
+        val revisionId = uuidOption(args, "--revision-id")
+        val ifMatch = option(args, "--if-match")?.toLongOrNull()?.takeIf { it >= 0 }
+            ?: usageError("sign --publish needs --if-match <revision counter>")
+        val reason = option(args, "--reason")?.takeIf { it.isNotBlank() } ?: usageError("sign --publish needs --reason")
+        val rev = loadRevision(target)
+        return when (val r = CatalogCalls.publishSign(base, rev, offering, revisionId, ifMatch, reason)) {
+            is CatalogCalls.PublishSignResult.Signed -> EXIT_OK.also { emit(out, r.report) }
+            is CatalogCalls.PublishSignResult.Unavailable -> unavailable(r.why, err, "sign")
+            is CatalogCalls.PublishSignResult.Mismatch -> EXIT_FAILURE.also {
+                emit(err, mapOf("ok" to false, "command" to "sign", "published" to false, "mismatch" to r.why))
+            }
+            is CatalogCalls.PublishSignResult.PublishedMismatch -> EXIT_PUBLISHED_MISMATCH.also {
+                emit(err, mapOf("ok" to false, "command" to "sign", "published" to true, "mismatch" to r.why))
+            }
+        }
+    }
+
+    private fun uuidOption(args: List<String>, name: String): UUID = option(args, name)?.let {
+        runCatching { UUID.fromString(it) }.getOrElse { usageError("$name must be a UUID") }
+    } ?: usageError("sign --publish needs $name <uuid>")
+
     /** A deterministic, PUBLIC test secret: anyone can recompute it, which is exactly why it proves nothing. */
     internal fun offlineTestSecret(keyName: String): ByteArray =
         MessageDigest.getInstance("SHA-256").digest("$TEST_KEY_DOMAIN:$keyName".toByteArray(Charsets.UTF_8))
@@ -464,37 +502,23 @@ object Obp {
     }
 
     /**
-     * The only network call obp makes: POST one DRAFT revision through [SafeHttpClient] (ADR-0320),
+     * POST one DRAFT revision through [CatalogCalls] (ADR-0320),
      * whose egress allowlist is exactly the catalog host the operator named. https only; plain http
      * is allowed for `localhost` alone. The bearer token comes from OBP_TOKEN, never argv.
      */
     private fun executeProposal(base: String, plan: Map<String, Any?>, out: Appendable, err: Appendable): Int {
-        val url = base.trimEnd('/') + plan["path"]
-        val uri = runCatching { URI.create(url) }.getOrElse { usageError("--catalog-url is not a valid URL") }
-        val host = uri.host ?: usageError("--catalog-url has no host")
-        val local = host == LOCALHOST
-        if (uri.scheme != "https" && !local) usageError("--catalog-url must be https (or http://localhost)")
-        val port = if (uri.port > 0) ":${uri.port}" else ""
-        val policy = EgressPolicy.fromConfig(listOf(if (local) "$host$port;http;private" else "$host$port"))
-        val headers = buildMap {
-            put("Content-Type", "application/json")
-            System.getenv("OBP_TOKEN")?.takeIf { it.isNotBlank() }?.let { put("Authorization", "Bearer $it") }
-        }
-        val body = CanonicalJson.write(plan["body"]).toByteArray(Charsets.UTF_8)
-        val response = try {
-            SafeHttpClient(policy).send(EgressRequest("POST", url, headers, body))
-        } catch (e: EgressDeniedException) {
-            return unavailable("egress refused: ${e.decision}", err)
-        } catch (e: java.io.IOException) {
-            return unavailable("catalog unreachable: ${e.message}", err)
+        val response = when (val answer = CatalogCalls.send(base, plan["path"].toString(), emptyMap(), plan["body"])) {
+            is CatalogCalls.Answer.Unavailable -> return unavailable(answer.why, err)
+            is CatalogCalls.Answer.Unknown -> return unavailable(answer.why, err)
+            is CatalogCalls.Answer.Response -> answer.response
         }
         if (response.status != HTTP_CREATED) return unavailable("catalog answered ${response.status}", err)
         emit(out, mapOf("ok" to true, "executed" to true, "status" to response.status, "publishes" to false))
         return EXIT_OK
     }
 
-    private fun unavailable(why: String, err: Appendable): Int {
-        emit(err, mapOf("ok" to false, "command" to "propose", "executed" to false, "unavailable" to why))
+    private fun unavailable(why: String, err: Appendable, command: String = "propose"): Int {
+        emit(err, mapOf("ok" to false, "command" to command, "executed" to false, "unavailable" to why))
         return EXIT_UNAVAILABLE
     }
 
@@ -504,7 +528,6 @@ object Obp {
     private const val TEST_KEY_DOMAIN = "openbank.obp.offline-test-key.v1"
     private const val HTTP_CREATED = 201
     private val KEY_NAME = Regex("^[a-z0-9][a-z0-9-]{0,62}$")
-    private const val LOCALHOST = "localhost"
 
     private fun readInput(path: Path, what: String): String = try {
         Files.readString(path)

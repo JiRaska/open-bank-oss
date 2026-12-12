@@ -9,6 +9,7 @@ import com.openbank.libs.domain.money.RoundingPolicy
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.Hook
 import com.openbank.libs.product.ir.Instruction
+import com.openbank.libs.product.ir.IrVersion
 import com.openbank.libs.product.ir.PenaltyKind
 import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductClock
@@ -44,7 +45,10 @@ class EarlyWithdrawalPenaltyFixInvarianceTest {
 
     @Test
     fun `steps outside the overdraw condition are byte-identical to the pre-fix interpreter`() {
-        val sets = GoldenScenarios.names().map { "libs-testing/$it" to GoldenScenarios.load(it) } +
+        // The pre-fix capture is of the IR v1 interpreter over the v1 golden set; IR v2 goldens (#14210)
+        // postdate the fix and have no pre-fix output to compare with.
+        val sets = GoldenScenarios.names().map { "libs-testing/$it" to GoldenScenarios.load(it) }
+            .filter { (_, s) -> s.revision.irVersion == IrVersion.V1 } +
             ProductGoldens.names().map { "openbank-products/$it" to ProductGoldens.load(it) }
         val steps = sets.flatMap { (name, scenario) -> replay(scenario).map { "$name\t${it.step.at}" to it } }
         val changed = steps.mapNotNull { (key, r) -> check(key, r) }
