@@ -6006,8 +6006,15 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             else "strict-lane update-branch requested" if summary["updated"]
             else "a strict-lane PR merged; main moved" if summary["strict"]
             else f"train carrier #{train_open} is in flight over main" if train_open is not None else None)
-    if hold and fast_deferral_eligible(holder, fast, shadow, main_red, urgent, summary, strict_carrier_open, train_open):
+    fast_unposted = [m for m in fast if apps.get(m.number, {}).get(STATUS_CONTEXT, ("",))[0] != "success"]
+    if hold and fast_deferral_eligible(holder, fast_unposted, shadow, main_red, urgent, summary, strict_carrier_open,
+                                       train_open):
         hold = fast_deferral(gh, git, strict, holder, urgent, base, summary)
+    if not hold and fast:
+        pre = preempted_awaiting_update(gh, git, base, strict)
+        if pre is not None:
+            hold = f"strict-lane #{pre} yielded and is behind main awaiting its update-branch"
+            summary["preempted_hold"] = pre
     for m in fast:
         if hold:
             log(f"#{m.number:>6} fast      held: {hold} — next tick")
@@ -7593,15 +7600,41 @@ def holder_may_yield(gh, git, strict: list, holder: int, urgent, base: str) -> b
     return holder not in (urgent or ()) and deferral_state(gh, git, strict, holder, base) == "open"
 
 
-def fast_deferral_eligible(holder, fast, shadow: bool, main_red, urgent, summary: dict, strict_carrier_open: bool,
-                           train_open) -> bool:
-    """The tick-level half of the fast deferral (live reads are fast_deferral's): a non-urgent holder, fast PRs
-    waiting, not shadow, main not red, no strict-lane update or merge this tick, no strict carrier or train
-    carrier open, and no carrier window (deferral or stacking) opened this tick — a mixed queue keeps the
-    carrier's deferral, so the fast lane never takes the yield a carrier was promised."""
-    return (holder is not None and bool(fast) and not shadow and not main_red and holder not in (urgent or ())
+def fast_deferral_eligible(holder, fast_unposted, shadow: bool, main_red, urgent, summary: dict,
+                           strict_carrier_open: bool, train_open) -> bool:
+    """The tick-level half of the fast deferral (live reads are fast_deferral's): a non-urgent holder, at least
+    one fast PR whose STATUS_CONTEXT is not yet `success` (as fast_turn's fast_unposted: a yield with nothing
+    new to post would spend the reservation's one deferral for nothing), not shadow, main not red, no
+    strict-lane update or merge this tick, no strict carrier or train carrier open, no carrier window
+    (deferral or stacking) opened this tick — a mixed queue keeps the carrier's deferral, so the fast lane
+    never takes the yield a carrier was promised — and no bot moves held for this reservation this tick
+    (bot_moves_held): queued bot moves keep their priority over the fast lane."""
+    return (holder is not None and bool(fast_unposted) and not shadow and not main_red
+            and holder not in (urgent or ())
             and not summary["updated"] and not summary["strict"] and not strict_carrier_open and train_open is None
-            and not summary.get("deferral_window") and not summary.get("stack_window"))
+            and not summary.get("deferral_window") and not summary.get("stack_window")
+            and not summary.get("bot_moves_held"))
+
+
+def preempted_awaiting_update(gh, git, base: str, strict: list) -> int | None:
+    """A strict PR that yielded (DEFER_CONTEXT on its head), whose CI is still pending and whose head is
+    behind live main, and which does NOT conflict with main: the reservation it held is owed back to it.
+    strict_reservation never picks a head behind main, so if strict_lane's update-branch of it was refused
+    this tick (or on an earlier one over this main), nothing holds the fast lane and the holder is never
+    re-reserved. The fast lane is held for it instead; a head that conflicts with main holds nothing (its
+    owner must merge main), so a conflicting PR can never stall the fast lane. None when there is none."""
+    for state, view in strict:
+        head = view["head_sha"]
+        if state != "pending":
+            continue
+        if git("merge-base", "--is-ancestor", base, head, check=False).returncode == 0:
+            continue
+        if gh.app_statuses(head).get(DEFER_CONTEXT, ("", ""))[0] != "success":
+            continue
+        if conflict_paths(git, base, head):
+            continue
+        return view["number"]
+    return None
 
 
 def fast_deferral(gh, git, strict: list, holder: int, urgent, base: str, summary: dict) -> str | None:
@@ -13940,7 +13973,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 reset()
                 # (5) tick-level negatives, each against an otherwise eligible tick
                 ok = {"updated": [], "strict": []}
-                base_args = dict(holder=35, fast=[object()], shadow=False, main_red={}, urgent=set(), summary=ok,
+                base_args = dict(holder=35, fast_unposted=[object()], shadow=False, main_red={}, urgent=set(), summary=ok,
                                  strict_carrier_open=False, train_open=None)
                 check("fast deferral: the eligible baseline is eligible", fast_deferral_eligible(**base_args))
                 for label, kw in (("urgent holder", {"urgent": {35}}), ("main red", {"main_red": {"MR": "failure"}}),
@@ -13949,7 +13982,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                                   ("strict merge this tick", {"summary": {"updated": [], "strict": [36]}}),
                                   ("deferral window (mixed queue)", {"summary": {**ok, "deferral_window": 35}}),
                                   ("stack window (mixed queue)", {"summary": {**ok, "stack_window": (35, "a" * 40)}}),
-                                  ("shadow", {"shadow": True}), ("no fast PR", {"fast": []}), ("no holder", {"holder": None})):
+                                  ("shadow", {"shadow": True}), ("no unposted fast PR", {"fast_unposted": []}), ("no holder", {"holder": None})):
                     check(f"fast deferral NEGATIVE: {label} -> not eligible", not fast_deferral_eligible(**{**base_args, **kw}))
                 fd_sum = {"updated": [], "strict": []}
                 hw, hf = fd_setup()
@@ -13969,6 +14002,38 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.head_checks.clear()
                 gh.updates.clear()
                 reset()
+                # (6) review of #18681 finding 1: a fast PR that already carries `success` is not unposted — a
+                # yield then has nothing new to post, so the reservation's one deferral must not be spent on it.
+                hw, hf = fd_setup()
+                gh.post_status(hf, "success", "fast lane: posted on an earlier tick", source_number=34)
+                s = settle_now()
+                check("fast deferral NEGATIVE: every fast PR already posted -> no yield, no marker on the holder",
+                      "fast_deferral" not in s and DEFER_CONTEXT not in gh.app_statuses(hw), f"{s}")
+                gh.head_checks.clear()
+                gh.updates.clear()
+                reset()
+                # (7) finding 2: after the yield the fast PR merges and the pre-empted holder's update-branch is
+                # REFUSED. The holder (behind main, DEFER_CONTEXT, no conflict) keeps the fast lane held.
+                hw, hf = fd_setup()
+                s = settle_now()
+                assert s.get("fast_deferral") == 35, s
+                open_only("p2")                                # main moves under the yielded holder; pF still waits
+                gh.prs[2]["auto_merge"] = None
+                gh.merge(2, gh.prs[2]["head"]["sha"])
+                gh.update_refuse = True
+                try:
+                    s = settle_now()
+                finally:
+                    gh.update_refuse = False
+                check("fast deferral: pre-empted holder's update-branch refused -> the fast lane stays held for it",
+                      2 in gh.merged and 35 in (s.get("refused") or []) and s.get("preempted_hold") == 35
+                      and s["fast"] == [], f"{s}")
+                gh.head_checks.clear()
+                gh.updates.clear()
+                reset()
+                # (8) finding 3: bot moves held for this reservation this tick keep priority over the fast lane.
+                check("fast deferral NEGATIVE: bot moves held this tick -> not eligible",
+                      not fast_deferral_eligible(**{**base_args, "summary": {**ok, "bot_moves_held": [7]}}))
             _sc = _scenario(58)
             if _sc:
 
