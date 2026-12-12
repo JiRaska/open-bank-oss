@@ -1696,7 +1696,7 @@
           "consentRequired": false,
           "config": {
             "claim.name": "memory_namespaces",
-            "claim.value": "[\"repo_open_bank_oss__1532c66e0fd1dea5\", \"repo_openbank_app__cc0298a5e13562ce\"]",
+            "claim.value": "__DEVELOPER_MEMORY_CLAUDE_NAMESPACES__",
             "jsonType.label": "json",
             "access.token.claim": "true",
             "id.token.claim": "false",

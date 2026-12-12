@@ -241,7 +241,8 @@ def check_realm(name, realm):
                   and c.get("clientAuthenticatorType") == "client-x509" and c.get("enabled") is False):
                 pass  # R3 carve-out: the dormant MCP workload must authenticate with a TLS certificate
             elif ("secret" not in c and c.get("bearerOnly") is True and c.get("serviceAccountsEnabled") is not True
-                  and c.get("standardFlowEnabled") is not True and c.get("directAccessGrantsEnabled") is not True):
+                  and c.get("standardFlowEnabled") is not True and c.get("directAccessGrantsEnabled") is not True
+                  and c.get("implicitFlowEnabled") is not True):
                 pass  # R3 carve-out: a bearer-only resource client never obtains a token, so no secret is presented
             elif "secret" not in c:
                 findings.append(
@@ -353,7 +354,7 @@ def check_realm(name, realm):
             )
         if cid in MCP_SCOPED_M2M_CLIENTS:
             continue
-        if name == "openbank" and cid in BACKEND_SCOPED_LOGIN_CLIENTS:
+        if cid in BACKEND_SCOPED_LOGIN_CLIENTS:  # any realm: a renamed realm must not skip the check
             if sorted(m.get("roles") or []) != BACKEND_SCOPED_LOGIN_CLIENTS[cid]:
                 findings.append(
                     f"[{name}] scopeMappings for `{cid}` must equal the realm roles its backend reads "
@@ -515,6 +516,13 @@ def self_test():
 
     d = _clean()
     del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=False, standardFlowEnabled=False,
+                           directAccessGrantsEnabled=False, implicitFlowEnabled=True)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 bearer-only client with implicit flow on is flagged", any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
     d["clients"][1]["clientAuthenticatorType"] = "client-jwt"
     f, _ = check_realm("t", d)
     cases.append(("R3 secret-less client-jwt client WITHOUT the MCP marker still flagged", any("declares no" in x for x in f), f))
@@ -648,6 +656,12 @@ def self_test():
         f, _ = check_realm("openbank", d)
         hit = any("developer-memory-console" in x and "(R11" in x for x in f)
         cases.append((f"R11 backend-scoped login client {label} set {'flagged' if bad else 'passes'}", hit == bad, f))
+    d = _clean()
+    d["clients"].append({"clientId": "developer-memory-console", "publicClient": True})
+    d["scopeMappings"] = [{"client": "developer-memory-console", "roles": ["ROLE_ADMIN", "ROLE_API"]}]
+    f, _ = check_realm("openbank-renamed", d)
+    cases.append(("R11 backend-scoped login client still checked in a renamed realm",
+                  any("developer-memory-console" in x and "(R11" in x for x in f), f))
 
     # R11, both directions.
     sm = _clean()
