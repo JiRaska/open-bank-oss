@@ -7,9 +7,9 @@ package com.openbank.account.integration
 import com.openbank.account.application.port.out.ShadowCompletion
 import com.openbank.account.infrastructure.persistence.repository.ProductShadowQueueRepositoryImpl
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
-import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.mutiny.coroutines.uni
@@ -34,24 +34,14 @@ import java.util.concurrent.TimeUnit
  * poison write. The scheduler is disabled so it cannot drain the rows this test seeds.
  */
 @QuarkusTest
-@TestProfile(ProductShadowQueueClaimIT.NoShadowProfile::class)
+// Default boot (no @TestProfile): %test already sets openbank.account.product-shadow.enabled=false, so the
+// scheduler cannot drain seeded rows. Each distinct test profile is another Quarkus boot in the module's
+// single 2g test JVM; an extra one here pushed :test into OutOfMemoryError (#18618).
+@QuarkusTestResource(
+    value = PostgresRedpandaRedisTestResource::class,
+    initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
+)
 class ProductShadowQueueClaimIT {
-
-    class NoShadowProfile : QuarkusTestProfile {
-        // Own boot with only the shared Postgres+Redpanda resource: global resources from other ITs
-        // (extra brokers, fixed-port stubs) must not start in, or reorder, this profile's boot.
-        override fun disableGlobalTestResources() = true
-
-        override fun testResources() = listOf(
-            QuarkusTestProfile.TestResourceEntry(
-                PostgresRedpandaRedisTestResource::class.java,
-                mapOf("db" to "openbank_accounts_it"),
-            ),
-        )
-
-        override fun getConfigOverrides(): Map<String, String> =
-            mapOf("openbank.account.product-shadow.enabled" to "false")
-    }
 
     private companion object {
         const val LOCK_WAIT_BOUND_MS = 5_000L
