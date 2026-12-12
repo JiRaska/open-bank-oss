@@ -28,6 +28,7 @@ private open class StubUnwrapper(
     private val onUnwrap: (String, String) -> ByteArray = { _, _ -> randomDek() },
 ) : OpenBaoTransitDekUnwrapper(
     baoAddr = "http://openbao.invalid:8200",
+    baoCaFile = java.util.Optional.empty(),
     role = "card-issuance-pan-dek",
     transitMount = "transit",
     kekName = "card-pan",

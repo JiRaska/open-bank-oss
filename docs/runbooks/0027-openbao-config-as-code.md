@@ -127,8 +127,9 @@ No workload can create, rotate, export or delete the key. A consumer cannot sign
 TLS-only listener on **8203** (`gitops/apps/openbao.yaml`). Its certificate is
 `gitops/components/openbao/openbao-tls.yaml`, issued by the fleet's private ClusterIssuer
 `openbank-ca`. Each service trusts only that CA for this leg
-(`*_OPENBAO_CA_FILE` → a mounted `ca.crt`). Listener 8200 stays plaintext and unchanged for ESO
-and the rotation jobs. The StatefulSet is `OnDelete`: the new listener exists only after the
+(`*_OPENBAO_CA_FILE` → a mounted `ca.crt`). Since #18710 every in-cluster client — ESO's two
+ClusterSecretStores, the rotation and PKI CronJobs, document-service, card-issuance and admin-ui —
+uses 8203 as well; the plaintext 8200 listener is retired in the follow-up change once they are deployed. The StatefulSet is `OnDelete`: the new listener exists only after the
 controlled pod restart (see *Upgrading the server*). Confirm the certificate is issued first:
 `kubectl -n vault get certificate openbao-tls` must be `Ready=True`. Otherwise the restarted pod
 waits in `ContainerCreating` for the Secret.

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.document.application.port.out.ClientSignatureIssuerPort
 import com.openbank.document.application.port.out.PartyLookupPort
 import com.openbank.document.application.port.out.SignedDocumentRef
+import com.openbank.libs.security.OpenBaoTransport
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,6 +33,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Optional
 import java.util.UUID
 
 /**
@@ -57,8 +59,13 @@ import java.util.UUID
 // set by name, so it does not belong in a defect fix.
 @Suppress("LongParameterList")
 class OpenBaoClientSignatureAdapter(
-    @ConfigProperty(name = "openbank.signature.client-pki.bao-addr", defaultValue = "http://openbao.vault.svc:8200")
+    @ConfigProperty(name = "openbank.signature.client-pki.bao-addr", defaultValue = "https://openbao.vault.svc:8203")
     private val baoAddr: String,
+
+    // #18710: PEM trust anchor for OpenBao's TLS listener (the openbank-ca root). Absent = the JVM
+    // default trust store, which does not hold the private CA. Trusts ONLY this CA for this leg.
+    @ConfigProperty(name = "openbank.signature.client-pki.bao-ca-file")
+    private val baoCaFile: Optional<String>,
 
     @ConfigProperty(name = "openbank.signature.client-pki.role", defaultValue = "document-service-signing")
     private val role: String,
@@ -93,9 +100,17 @@ class OpenBaoClientSignatureAdapter(
 
     private val logger = Logger.getLogger(OpenBaoClientSignatureAdapter::class.java)
 
-    private val httpClient: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
-        .build()
+    // Lazy: a configured-but-missing CA file fails the first issuance (and so the signing act),
+    // never bean construction — which would 500 every endpoint whose graph holds this adapter.
+    private val httpClient: HttpClient by lazy {
+        HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
+            .apply {
+                baoCaFile.filter { it.isNotBlank() }
+                    .ifPresent { sslContext(OpenBaoTransport.pemTrustSslContext(Path.of(it))) }
+            }
+            .build()
+    }
 
     override suspend fun signAsClient(pdf: ByteArray, partyRef: String, document: SignedDocumentRef?): ByteArray =
         withContext(Dispatchers.IO) {
