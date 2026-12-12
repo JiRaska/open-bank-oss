@@ -40,6 +40,29 @@ class ProductCatalogLoanProfilePactConsumerTest {
         .body(REVISION)
         .toPact()
 
+    @Pact(consumer = "openbank-lending-service", provider = "openbank-product-catalog")
+    fun unknownLoanOfferingPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(STATE)
+        .uponReceiving("GET a loan offering that does not exist")
+        .path("/api/v2/products/20000000-0000-0000-0000-000000000099")
+        .method("GET")
+        .headers(mapOf("Accept" to "application/json"))
+        .willRespondWith().status(404)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "unknownLoanOfferingPact")
+    fun `an unknown loan offering is not disclosed as an existing catalog resource`(server: MockServer) {
+        val response = HttpClient.newHttpClient().send(
+            HttpRequest.newBuilder(URI.create(server.getUrl() + "/api/v2/products/$UNKNOWN_OFFERING_ID"))
+                .header("Accept", "application/json")
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+        assertThat(response.statusCode()).isEqualTo(404)
+    }
+
     @Test
     @PactTestFor(pactMethod = "publishedLoanPact")
     fun `published loan terms deserialize with an exact price`(server: MockServer) {
@@ -60,6 +83,7 @@ class ProductCatalogLoanProfilePactConsumerTest {
     private companion object {
         const val STATE = "a published priced loan revision exists for lending originations"
         const val OFFERING_ID = "20000000-0000-0000-0000-000000000011"
+        const val UNKNOWN_OFFERING_ID = "20000000-0000-0000-0000-000000000099"
         const val LITERAL_PATH = "/api/v2/products/$OFFERING_ID"
         const val REVISION =
             """{"id":"30000000-0000-0000-0000-000000000011","offeringId":"$OFFERING_ID","number":1,"schemaRef":{"id":"org.openbank.banking.loan","version":2},"state":"PUBLISHED","content":{"name":{"en":"Lending pact loan"},"attributes":{"productType":"INSTALLMENT_LOAN","currency":"EUR","tenorMonths":12,"amortizationMethod":"ANNUITY","nominalAnnualRate":"0.0699","accrualBasis":"ACT_365","allocationOrder":["INTEREST","PRINCIPAL"],"minPrincipalAmount":"1000","maxPrincipalAmount":"50000"},"prices":[],"eligibility":[],"relationships":[],"documentCodes":[]},"effectiveFrom":"2026-01-01T00:00:00Z","effectiveTo":null,"makerId":"pact-loan-author","checkerId":"pact-loan-checker","reason":"published priced loan fixture","contentHash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","revision":0}"""

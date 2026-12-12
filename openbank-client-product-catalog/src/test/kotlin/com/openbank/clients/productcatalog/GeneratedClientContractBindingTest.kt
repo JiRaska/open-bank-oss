@@ -69,10 +69,11 @@ class GeneratedClientContractBindingTest {
     private fun interactions(pact: String): Map<String, JsonNode> {
         val dir = System.getProperty("openbank.pacts.dir") ?: error("openbank.pacts.dir not set by the build")
         val root = mapper.readTree(File(dir, pact))
-        return root.path("interactions").associate {
-            it.path("request").path("path").asText() to
-                it.path("response").path("body")
-        }
+        // Only successful responses carry a DTO body; a recorded 401/403/404 (ADR-0279 negative
+        // case) has none and is asserted by the consumer and provider tests instead.
+        return root.path("interactions").values()
+            .filter { it.path("response").path("status").asInt() in SUCCESS }
+            .associate { it.path("request").path("path").asText() to it.path("response").path("body") }
     }
 
     private fun method(type: Class<*>, name: String): Method = type.methods.single { it.name == name }
@@ -87,5 +88,6 @@ class GeneratedClientContractBindingTest {
     private companion object {
         const val REVISION_PATH = "/api/v2/revisions/30000000-0000-0000-0000-000000000010"
         const val OFFERING_PATH = "/api/v2/offerings/20000000-0000-0000-0000-000000000010"
+        val SUCCESS = 200..299
     }
 }
