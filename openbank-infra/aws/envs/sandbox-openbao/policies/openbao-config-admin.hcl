@@ -55,6 +55,23 @@ path "transit/keys/product-ir-publish/config" {
   capabilities = ["create", "update"]
 }
 
+# ADR-0403 D5: the dual-format keys, same locks as above (no `delete`).
+path "transit/keys/product-ir-publish-v2" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "transit/keys/product-ir-publish-v2/config" {
+  capabilities = ["create", "update"]
+}
+
+path "transit/keys/product-ir-publish-ml-dsa" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "transit/keys/product-ir-publish-ml-dsa/config" {
+  capabilities = ["create", "update"]
+}
+
 path "auth/kubernetes/role" {
   capabilities = ["list"]
 }

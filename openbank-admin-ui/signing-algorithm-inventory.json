@@ -882,18 +882,18 @@
       "id": "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt",
       "kind": "code-signer",
       "subject": "openbank-libs-runtime: OpenBaoTransitIrSigner.kt",
-      "algorithm": "unresolved",
+      "algorithm": "ML-DSA",
       "implicit": false,
-      "family": "other",
+      "family": "ML-DSA",
       "exception": null,
-      "pqStatus": "pending-dual",
+      "pqStatus": "dual",
       "pq": {
         "counterparty": null,
-        "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5: IR revision signatures (OpenBao Transit, ADR-0352) gain an ML-DSA-87 signature next to the classical one.",
+        "reviewDate": "",
+        "reason": "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. DualIrSignatureVerifier (key marker, data-derived cutover) exists in the library, but no consumer calls it yet: billing, interest and simulation still verify the classical half only, so consumer enforcement is pending (#18533).",
         "owner": "platform-security",
         "issue": "#18533",
-        "evidence": null
+        "evidence": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
       }
     },
     {
@@ -1202,6 +1202,28 @@
         "owner": "platform-security",
         "issue": "#18533",
         "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/persistence/CatalogEntities.kt",
+      "id": "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fpersistence%2FCatalogEntities.kt",
+      "kind": "code-signer",
+      "subject": "openbank-product-catalog: CatalogEntities.kt",
+      "algorithm": "ML-DSA",
+      "implicit": false,
+      "family": "ML-DSA",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V25) of a dual-signed IR revision; signs nothing itself.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/IrSignerProducer.kt"
       }
     },
     {

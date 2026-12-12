@@ -222,6 +222,9 @@ data class ProductRevision(
  * [revisionHash] is `ProductIrCanonical.revisionHash` of `RevisionContent.behaviour`; [signature]
  * is produced by the configured `IrSignerPort` and verified by every consumer's pinned-revision
  * loader before the revision is evaluated. Evidence: immutable once written.
+ *
+ * [mlDsaKeyId] / [mlDsaSignature] are the additive ML-DSA-87 half (ADR-0403 D5) over the same
+ * revision identity envelope: both set on a dual revision, both null on a classical-only one.
  */
 data class RevisionIrSignature(
     val revisionHash: String,
@@ -229,11 +232,19 @@ data class RevisionIrSignature(
     val algorithm: String,
     val signature: String,
     val signedAt: Instant,
+    val mlDsaKeyId: String? = null,
+    val mlDsaSignature: String? = null,
 ) {
     init {
         require(revisionHash.matches(Regex("^[0-9a-f]{64}$"))) { "revisionHash must be 64 lower-case hex characters" }
         require(keyId.isNotBlank() && algorithm.isNotBlank() && signature.isNotBlank()) {
             "signature fields must not be blank"
+        }
+        require((mlDsaKeyId == null) == (mlDsaSignature == null)) {
+            "ML-DSA key id and signature are set together or not at all"
+        }
+        require(mlDsaKeyId == null || (mlDsaKeyId.isNotBlank() && !mlDsaSignature.isNullOrBlank())) {
+            "ML-DSA fields must not be blank"
         }
     }
 }

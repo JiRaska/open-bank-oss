@@ -19,7 +19,9 @@ info:
   # 2.20.0 -> 2.21.0 (ADR-0380 D2, admin-UI U2): additive read-only GET /api/v2/passport-grants,
   # GET /api/v2/passport-grants/{grantId} and the side-effect-free POST /api/v2/passport-grants/simulate.
   # 2.21.0 -> 2.21.1 (#668): document stable file-defined deposit product identities.
-  version: 2.21.1
+  # 2.21.1 -> 2.22.0 (ADR-0403 D5): additive optional IrSignature.mlDsaKeyId / mlDsaSignature, the
+  # ML-DSA-87 half of a dual-signed IR revision; absent on every classical-only revision.
+  version: 2.22.0
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -1827,6 +1829,20 @@ components:
         algorithm: { type: string, minLength: 1, maxLength: 64, description: 'openbao-transit or hmac-sha256 (dev/test only)' }
         signature: { type: string, minLength: 1 }
         signedAt: { type: string, format: date-time }
+        mlDsaKeyId:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 128
+          description: >-
+            ADR-0403 D5: the key id of the additive ML-DSA-87 half, present only on a dual-signed
+            revision. A verifier looks the public key up in its own configured trusted set.
+        mlDsaSignature:
+          type: [string, 'null']
+          minLength: 1
+          description: >-
+            ADR-0403 D5: base64 of the raw FIPS 204 ML-DSA-87 signature (exactly 4627 bytes, pure,
+            empty context) over the same revision identity envelope as `signature`. Absent on a
+            classical-only revision.
       required: [revisionHash, keyId, algorithm, signature, signedAt]
     Fee:
       type: object

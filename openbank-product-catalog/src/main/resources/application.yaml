@@ -125,6 +125,15 @@ openbank:
     ir-signing:
       mode: ${CATALOG_IR_SIGNING_MODE:disabled}
       key-id: ${CATALOG_IR_SIGNING_KEY_ID:product-ir-publish}
+      # ADR-0403 D5: `classical` (default) signs the classical half only; `dual` adds an ML-DSA-87
+      # half (Transit key type mldsa-87, OpenBao 2.7.0+) over the same envelope. Flipping to dual
+      # needs a FRESH classical key-id listed in dual-required-key-ids (comma list, the key marker)
+      # and not in legacy-key-ids, plus ml-dsa.public-key (base64 of the Transit key's
+      # public_key, raw or SPKI; trusted from config only); boot refuses otherwise and probes the Transit key.
+      # Optional keys (no empty default here): dual-required-key-ids, legacy-key-ids, ml-dsa.public-key.
+      format: ${CATALOG_IR_SIGNING_FORMAT:classical}
+      ml-dsa:
+        key-id: ${CATALOG_IR_SIGNING_ML_DSA_KEY_ID:product-ir-publish-ml-dsa}
       openbao:
         address: ${CATALOG_IR_SIGNING_OPENBAO_ADDRESS:https://openbao.vault.svc:8203}
         transit-mount: ${CATALOG_IR_SIGNING_OPENBAO_TRANSIT_MOUNT:transit}

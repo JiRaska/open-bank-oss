@@ -56,6 +56,9 @@ class IrSigningModeTest {
         role = "product-catalog-ir-signing",
         saTokenPath = "/nonexistent",
         caFile = Optional.empty(),
+        format = "classical",
+        mlDsaKeyId = "product-ir-publish-ml-dsa",
+        mlDsaPublicKey = Optional.empty(),
     )
 
     private companion object {

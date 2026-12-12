@@ -188,6 +188,26 @@ které pro toto spojení důvěřuje (nasazení ukazuje na privátní CA z `inte
 platí výchozí trust store JVM. Transit klíč, politiku a roli zakládá runbook 0027, sekce
 "Product IR signing".
 
+**Polovina ML-DSA-87 (ADR-0403 D5, kontrakt 2.22.0).** `openbank.catalog.ir-signing.format` volí
+`classical` (výchozí, beze změny chování) nebo `dual`. V režimu `dual` podepíše `publish-ir` tutéž
+obálku identity revize ještě Transit klíčem OpenBao typu `mldsa-87`
+(`openbank.catalog.ir-signing.ml-dsa.key-id`, OpenBao 2.7.0+). `irSignature` v odpovědi pak nese
+`mlDsaKeyId` a `mlDsaSignature`: base64 surového čistého podpisu ML-DSA-87 o délce přesně 4627
+bajtů. Katalog polovinu před uložením ověří veřejným klíčem z
+`openbank.catalog.ir-signing.ml-dsa.public-key` (base64, surový klíč z Transit nebo SubjectPublicKeyInfo, jen z konfigurace).
+Selže-li kterákoli polovina, publikace je odmítnuta.
+Start služby `dual` odmítne v těchto případech:
+- podepisování je `disabled`;
+- `key-id` není uveden v `dual-required-key-ids` (značka klíče pro nový klasický klíč);
+- `key-id` je uveden v `legacy-key-ids`;
+- v režimu `openbao` chybí veřejný klíč nebo není ML-DSA-87.
+
+V režimu `openbao` start navíc podepíše doménově oddělenou sondu a ověří ji, čímž prokáže typ
+Transit klíče. Knihovní ověřovatel (`DualIrSignatureVerifier`) považuje za rozbitý klasický podpis
+bez poloviny ML-DSA pod klíčem se značkou. Za rozbitou považuje i každou pouze klasickou revizi,
+která následuje po první duální revizi produktu. Katalog duální podpis vydává; žádný konzument jej
+zatím nevynucuje, protože billing, interest a simulace ověřují jen klasickou polovinu (#18533).
+
 Těla požadavků katalogu se dekódují přísně: tělo s opakovaným klíčem JSON objektu je odmítnuto s `400`, poslední hodnota se tiše neprosadí. Limity 1 MiB a hloubky vnoření u těla IR lintu zůstávají beze změny.
 
 ### Návrh pasportového grantu (ADR-0394)
