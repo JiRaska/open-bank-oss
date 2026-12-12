@@ -121,8 +121,9 @@ shodit. Odmítnuté otevření nezapíše řádek, porovnávají se tedy jen pov
 `openbank.account.product-ir.decision-mode` je výchozí `shadow`; neznámá hodnota zastaví start.
 
 `decision-mode: ir` (hotové, nikde zapnuté): ověřený hook `onOpen` rozhodne otevření dříve, než se cokoli
-zapíše, a odmítne, kde rozhodnout nedokáže; původní cesta nikdy nerozhoduje místo něj. Start selže pro `ir`
-s `verification.mode=disabled`. Odmítnutí vrací `PRODUCT_IR_<reason>` (503 + `Retry-After` pro
+zapíše (i před passport intentem), k okamžiku pinu, a odmítne, kde rozhodnout nedokáže; původní cesta nikdy
+nerozhoduje místo něj. Start selže pro `ir` s `verification.mode=disabled` nebo s ověřovatelem, který nejde
+sestavit (chybějící secret, nečitelný CA soubor). Odmítnutí vrací `PRODUCT_IR_<reason>` (503 + `Retry-After` pro
 `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE`, `RESOLUTION_FAILED`; jinak 422), odmítající pravidlo vrací
 422 `PRODUCT_IR_REJECTED`. Série (registrované na 0 v každém režimu):
 `openbank_product_ir_opening_decision_total{outcome=ALLOWED|NO_ONOPEN_RULES|REJECTED|REFUSED}` a

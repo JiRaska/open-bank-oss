@@ -123,8 +123,9 @@ no row, so only allowed openings are compared. `openbank.account.product-ir.deci
 default; an unknown value fails the boot.
 
 `decision-mode: ir` (built, off everywhere): the verified `onOpen` hook decides an opening before anything
-is written, and refuses where it cannot decide; the legacy path never decides instead. The boot fails for
-`ir` with `verification.mode=disabled`. Refusals answer `PRODUCT_IR_<reason>` (503 + `Retry-After` for
+is written (before the passport intent too), on the pin instant, and refuses where it cannot decide; the
+legacy path never decides instead. The boot fails for `ir` with `verification.mode=disabled` or with a
+verifier that cannot be built (missing secret, unreadable CA file). Refusals answer `PRODUCT_IR_<reason>` (503 + `Retry-After` for
 `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE`, `RESOLUTION_FAILED`; 422 otherwise) and a rejecting rule
 answers 422 `PRODUCT_IR_REJECTED`. Series (registered at 0 in every mode):
 `openbank_product_ir_opening_decision_total{outcome=ALLOWED|NO_ONOPEN_RULES|REJECTED|REFUSED}` and
