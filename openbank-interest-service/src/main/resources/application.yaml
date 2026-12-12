@@ -264,8 +264,11 @@ openbank:
     # verify, interest's role would hold verify only) | hmac (dev/test only; refused at boot in a
     # production launch). lookback-days bounds how far back the first run enqueues existing rows.
     product-ir:
-      # Which path DECIDES interest: shadow (default, the only accepted value) = InterestService decides,
-      # the IR is compared. `ir` is the ADR-0352 §9 switch and is refused at boot until it is built.
+      # Which path DECIDES interest: shadow (default) = InterestService's arithmetic decides, the IR is compared;
+      # ir = the signature-verified IR of the pinned revision decides pinned accruals and capitalisations
+      # (operator overrides and unpinned accounts stay legacy). Refusals fail the accrual (PRODUCT_IR_<reason>),
+      # never fall back. `ir` needs verification.mode != disabled and product-shadow.enabled (boot check), and per
+      # ADR-0352 §9/§10 a full monthly cadence of zero divergence plus the production-shaped golden test first.
       decision-mode: "${INTEREST_PRODUCT_IR_DECISION_MODE:shadow}"
     product-shadow:
       enabled: "${INTEREST_PRODUCT_SHADOW_ENABLED:true}"

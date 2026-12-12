@@ -4,36 +4,19 @@
 
 package com.openbank.interest.application.usecase
 
-import com.openbank.interest.application.port.out.CatalogRevisionIrPort
-import com.openbank.interest.application.port.out.CatalogRevisionMismatchException
-import com.openbank.interest.application.port.out.CatalogRevisionUnavailableException
 import com.openbank.interest.application.port.out.ProductShadowQueuePort
 import com.openbank.interest.application.port.out.QueuedShadowInput
-import com.openbank.interest.application.port.out.RevisionIrCopyPort
 import com.openbank.interest.application.port.out.ShadowCompletion
 import com.openbank.interest.application.port.out.ShadowLegacySourcePort
-import com.openbank.interest.application.port.out.StoredRevisionIr
 import com.openbank.libs.product.ir.ProductEvaluationException
-import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.PinnedRevisionLoader
-import com.openbank.libs.productrevision.PinnedRevisionUnavailableException
-import com.openbank.libs.productrevision.RevisionIdentity
-import com.openbank.libs.productrevision.RevisionLoadOutcome
-import com.openbank.libs.productrevision.SignedRevisionCopy
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
 import com.openbank.libs.productrevision.shadow.ShadowNotComparable
-import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
-import java.util.concurrent.ConcurrentHashMap
 
 /** The collaborators [ProductShadowService] reads from; grouped so the constructor stays under detekt's limit. */
-data class ProductShadowSources(
-    val queue: ProductShadowQueuePort,
-    val legacy: ShadowLegacySourcePort,
-    val copies: RevisionIrCopyPort,
-    val catalog: CatalogRevisionIrPort,
-)
+data class ProductShadowSources(val queue: ProductShadowQueuePort, val legacy: ShadowLegacySourcePort)
 
 /**
  * The interest shadow comparator (ADR-0352 §6, §10, phase 3): enqueues committed accruals and
@@ -43,19 +26,15 @@ data class ProductShadowSources(
  * cadence of every rule (one month, for monthly capitalisation, ADR-0352 §9) and a flag flips.
  *
  * Trust: the IR is used only after [PinnedRevisionLoader] has verified the publish-path signature over
- * its canonical hash. With verification switched off ([verifier] null) nothing is compared, and that is
+ * its canonical hash ([VerifiedRevisionResolver]). With verification switched off nothing is compared, and that is
  * counted as its own reason, never as agreement.
  */
 class ProductShadowService(
     private val sources: ProductShadowSources,
-    verifier: IrSignatureVerifierPort?,
+    private val resolver: VerifiedRevisionResolver,
     private val comparator: InterestShadowComparator,
     private val recorder: ProductShadowRecorder,
-    meters: MeterRegistry? = null,
 ) {
-    /** The loader's source: copies this service read from its own table or the catalog, by full identity. */
-    private val verifiedSource = ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>()
-    private val loader = verifier?.let { PinnedRevisionLoader({ pin -> verifiedSource[pin] }, it, meters) }
     private val log = Logger.getLogger(ProductShadowService::class.java)
 
     /** Enqueues newly committed legacy rows; each is counted as a queued input. */
@@ -104,30 +83,10 @@ class ProductShadowService(
         // No pin: an operator-managed rate no revision governs, so there is no IR to compare with.
         val revisionId = legacy.productRevisionId
             ?: return notComparable(ShadowNotComparable.NO_IR, label = "NO_PIN")
-        val stored = try {
-            localCopy(revisionId)
-        } catch (e: CatalogRevisionMismatchException) {
-            log.warnf("product shadow: %s; copy not stored", e.message)
-            return notComparable(ShadowNotComparable.VERIFICATION_FAILED)
-        } ?: return notComparable(ShadowNotComparable.REVISION_UNAVAILABLE, retry = true)
-        if (!stored.hasIr) {
-            sources.copies.store(stored)
-            return notComparable(ShadowNotComparable.NO_IR)
-        }
-        val loader = loader ?: return notComparable(ShadowNotComparable.VERIFICATION_DISABLED)
-        // The pin is asserted against the ACCOUNT's pin, never only against what the copy claims: the copy
-        // must be the revision the account is pinned to (same id, and the catalog content hash interest
-        // recorded when it pinned it), and its full signed identity must be complete.
-        val pin = pinFor(stored, legacy.pinnedContentHash, revisionId)
-            ?: return notComparable(ShadowNotComparable.VERIFICATION_FAILED, label = "PIN_MISMATCH")
-        val revision = try {
-            loader.load(pin)
-        } catch (e: PinnedRevisionUnavailableException) {
-            return if (e.outcome == RevisionLoadOutcome.VERIFIER_UNAVAILABLE) {
-                notComparable(ShadowNotComparable.VERIFIER_UNAVAILABLE, retry = true)
-            } else {
-                notComparable(ShadowNotComparable.VERIFICATION_FAILED)
-            }
+        val revision = when (val resolved = resolver.resolve(revisionId, legacy.pinnedContentHash)) {
+            is VerifiedRevisionResolver.Resolution.Refused ->
+                return notComparable(resolved.reason, resolved.retry, resolved.label)
+            is VerifiedRevisionResolver.Resolution.Loaded -> resolved.revision
         }
         val results = try {
             comparator.compare(revision, legacy)
@@ -135,17 +94,7 @@ class ProductShadowService(
             log.warnf("product shadow: IR of %s not evaluable: %s", revision.productCode, e.message)
             return notComparable(ShadowNotComparable.IR_EVALUATION_FAILED)
         }
-        // Verified: only now may the immutable local copy be written (or must it equal what is there).
-        if (sources.copies.store(stored) != stored) return notComparable(ShadowNotComparable.VERIFICATION_FAILED)
         return Outcome.Done(record(revision.productCode, results))
-    }
-
-    /** The local copy, or the catalog's answer (stored only once verified); null when the catalog cannot answer. */
-    private suspend fun localCopy(revisionId: String): StoredRevisionIr? = sources.copies.find(revisionId) ?: try {
-        sources.catalog.fetch(revisionId)
-    } catch (e: CatalogRevisionUnavailableException) {
-        log.warnf("product shadow: revision %s unavailable (%s); retried later", revisionId, e.message)
-        null
     }
 
     /** Counts every result; the queue row keeps the compared amounts (the first divergence, if any). */
@@ -163,17 +112,6 @@ class ProductShadowService(
             else -> "AGREED"
         }
         return ShadowCompletion(outcome, shown?.ruleId, shown?.legacyAmount, shown?.irAmount)
-    }
-
-    private fun pinFor(stored: StoredRevisionIr, pinnedContentHash: String?, revisionId: String): RevisionIdentity? {
-        val identity = stored.identity ?: return null
-        if (identity.revisionId.toString() != revisionId || stored.revisionId != revisionId) return null
-        if (pinnedContentHash == null || stored.contentHash != pinnedContentHash) return null
-        if (stored.revisionHash != identity.revisionHash) return null
-        val json = stored.irJson ?: return null
-        val signature = stored.signature ?: return null
-        verifiedSource.putIfAbsent(identity, SignedRevisionCopy(json, identity, signature))
-        return identity
     }
 
     private fun notComparable(
