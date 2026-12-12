@@ -118,26 +118,17 @@ class ApprovalDigestBindings(private val catalogJson: CatalogJson) {
     /**
      * [forDraft], refusing a split draft (409). An unchanged rewrite keeps the split (every binding still verifies),
      * and so does restoring content any of them approved, so the only way out is content never approved on this
-     * draft. The detail names the roles holding approvals under each digest.
+     * draft. The 409 goes to any approver or publisher, so it states only how many bindings carry approvals, never
+     * which roles: approval evidence is for evidence readers only, through the approvals listing.
      */
     fun forUnsplitDraft(session: Mutiny.Session, revision: ProductRevision): Uni<ApprovalBinding> =
-        forDraft(session, revision).flatMap { binding ->
-            if (!binding.split) {
-                Uni.createFrom().item(binding)
-            } else {
-                approvals(session, revision.id, binding.allDigests).map { rows ->
-                    val detail = rows.groupBy { it.digest }.entries.joinToString("; ") { (digest, held) ->
-                        "${digest.take(DIGEST_PREFIX)}: ${held.map { it.role }.sorted().joinToString(", ")}"
-                    }
-                    throw CatalogConflictException(
-                        "approvals on this draft are split across digest bindings (#18049) [$detail]; " +
-                            "change the draft content to a value never approved on this draft, then re-approve",
-                    )
-                }
+        forDraft(session, revision).map { binding ->
+            if (binding.split) {
+                throw CatalogConflictException(
+                    "approvals on this draft are split across ${binding.allDigests.size} digest bindings (#18049); " +
+                        "change the draft content to a value never approved on this draft, then re-approve",
+                )
             }
+            binding
         }
-
-    private companion object {
-        const val DIGEST_PREFIX = 12
-    }
 }

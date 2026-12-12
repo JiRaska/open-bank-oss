@@ -25,6 +25,7 @@ import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Test
@@ -130,7 +131,7 @@ class LegacyApprovalDigestIT {
         approve(unrecorded, 409, "\"1\"")
         // Split: both approvals stay visible, and approving is refused rather than picking one binding.
         assertThat(approvals(split).map { it.get("digest").asText() }.distinct()).hasSize(2)
-        approve(split, 409, "\"1\"", "split across digest bindings")
+        approve(split, 409, "\"1\"", "split across 2 digest bindings")
         approve(kept, 409, "\"1\"") // the legacy approval still occupies its role
         approve(current, 201, "\"0\"")
         assertThat(approvals(current).single().get("digest").asText()).isEqualTo(digest(current, legacy = false))
@@ -141,7 +142,9 @@ class LegacyApprovalDigestIT {
     @TestSecurity(user = "widget-checker", roles = ["ROLE_OPERATOR"])
     fun `the edited draft cannot publish, the other two publish with a frozen digest`() {
         publish(edited, 409, "\"1\"")
-        assertThat(publish(split, 409, "\"1\"").toString()).contains("split across digest bindings")
+        // Same for a publisher holding no approval authority.
+        assertThat(publish(split, 409, "\"1\"").toString())
+            .contains("split across 2 digest bindings").doesNotContain("SAFETY_OFFICER")
         keptFrozen = publish(kept, 200, "\"1\"").let { frozen(it) }
         unrecordedFrozen = publish(unrecorded, 200, "\"1\"").let { frozen(it) }
         currentFrozen = publish(current, 200, "\"0\"").let { frozen(it) }
@@ -199,8 +202,10 @@ class LegacyApprovalDigestIT {
         ],
     )
     fun `split recovery - still refused after the unchanged rewrite`() {
-        approve(split, 409, "\"2\"", "split across digest bindings")
-        approve(split, 409, "\"2\"", "SAFETY_OFFICER")
+        approve(split, 409, "\"2\"", "split across 2 digest bindings")
+        // The 409 reaches any approver: it counts the bindings and names no role (approval evidence stays behind
+        // the evidence-reader listing).
+        approve(split, 409, "\"2\"", "split across 2 digest bindings", leaks = "SAFETY_OFFICER")
     }
 
     @Test
@@ -252,7 +257,7 @@ class LegacyApprovalDigestIT {
         ],
     )
     fun `split recovery - the revert brings the split back`() {
-        approve(split, 409, "\"4\"", "split across digest bindings")
+        approve(split, 409, "\"4\"", "split across 2 digest bindings")
     }
 
     @Test
@@ -398,7 +403,13 @@ class LegacyApprovalDigestIT {
         } When { put(target.base) } Then { statusCode(200) }
     }
 
-    private fun approve(target: Target, status: Int, ifMatch: String, bodyContains: String? = null) {
+    private fun approve(
+        target: Target,
+        status: Int,
+        ifMatch: String,
+        bodyContains: String? = null,
+        leaks: String? = null,
+    ) {
         Given {
             contentType("application/json")
             header("If-Match", ifMatch)
@@ -406,6 +417,7 @@ class LegacyApprovalDigestIT {
         } When { post("${target.base}/approvals/SAFETY_OFFICER") } Then {
             statusCode(status)
             if (bodyContains != null) body(containsString(bodyContains))
+            if (leaks != null) body(not(containsString(leaks)))
         }
     }
 

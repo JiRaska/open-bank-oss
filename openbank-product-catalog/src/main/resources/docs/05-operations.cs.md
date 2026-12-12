@@ -152,7 +152,7 @@ V24 zaznamenává verzi zámku, při které vzniklo každé schválení role z d
 žádný starý pod už neobsluhoval zápisy draftů: strategie `Recreate` nebo `maxSurge: 0`, případně zmrazte úpravy
 draftů do dokončení nasazení. Zápis draftu starým podem by schválení daného draftu osiřel jako před opravou.
 Draft, jehož schválení skončí pod dvěma různými digesty, odpoví na schválení i publikaci 409 („split across
-digest bindings") a vyjmenuje role se schválením pod každým digestem. Zápis beze změny rozdělení ponechá, stejně
+digest bindings") a uvede počet digestů se schválením (role zůstávají ve výpisu schválení pro čtenáře evidence). Zápis beze změny rozdělení ponechá, stejně
 jako návrat k obsahu, který už byl na tomto draftu schválen: změňte obsah na hodnotu, která na tomto draftu nikdy
 schválena nebyla, a schválení sesbírejte znovu.
 
