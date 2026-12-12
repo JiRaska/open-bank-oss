@@ -106,7 +106,7 @@ class OpenBaoClientSignatureAdapterTlsTest {
         assertThat(loginHits.get()).isEqualTo(before)
     }
 
-    private fun sign(addr: String, ca: Optional<String>) = runBlocking {
+    private fun sign(addr: String, ca: Optional<String>): ByteArray = runBlocking {
         OpenBaoClientSignatureAdapter(
             baoAddr = addr,
             baoCaFile = ca,
