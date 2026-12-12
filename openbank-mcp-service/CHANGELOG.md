@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.31.0...mcp-service-v0.31.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **mcp:** classify account restrictionReason in the PII masker ([#18620](https://github.com/JiRaska/open-bank-oss/issues/18620)) ([fb610ff](https://github.com/JiRaska/open-bank-oss/commit/fb610ffd5651e55d18178d97368d104669957c6d))
+
 ## [0.31.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.30.2...mcp-service-v0.31.0) (2026-12-10)
 
 
