@@ -223,8 +223,10 @@ openbank:
     # openbao (Transit verify, billing's role holds verify only) | hmac (dev/test only; refused at boot
     # in a production launch). The hmac secret has no default outside the dev and test profiles.
     product-ir:
-      # Which path DECIDES a fee: shadow (default, the only accepted value) = legacy decides, IR compared.
-      # `ir` is the ADR-0352 §9 switch and is refused at boot until it is built.
+      # Which path DECIDES a fee: shadow (default) = legacy waiver engine decides, IR compared asynchronously;
+      # ir = the signature-verified product IR is the only decision path and an assessment it cannot decide
+      # is skipped (PRODUCT_IR_<reason>), never billed on legacy. `ir` needs verification.mode != disabled
+      # (boot check) and, per ADR-0352 §9, a full cadence of zero shadow divergence in that environment first.
       decision-mode: "${BILLING_PRODUCT_IR_DECISION_MODE:shadow}"
     product-shadow:
       enabled: "${BILLING_PRODUCT_SHADOW_ENABLED:true}"
