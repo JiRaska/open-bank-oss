@@ -49,6 +49,7 @@ class AuditAnchorVerificationTest {
         enabled = true,
         signingRequired = signingRequired,
         domainMetrics = metrics,
+        pq = com.openbank.audit.application.port.out.AnchorPq.CLASSICAL,
     )
 
     private fun anchor(
