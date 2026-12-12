@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: Apache-2.0
+# ADR-0397 D8 KPI rules: every alert has a must-FIRE case and a must-NOT-fire control; the
+# recording rules are checked for their value and for the empty-denominator case.
+rule_files:
+  - prometheus-rules-legal-process.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "a reply due within two days fires LegalReplyDeadlineAtRisk after 30m"
+    input_series:
+      - series: 'openbank_legal_reply_deadline_at_risk{pod="p1"}'
+        values: "2x60"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LegalReplyDeadlineAtRisk
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: LegalReplyDeadlineAtRisk
+        exp_alerts:
+          - exp_labels: {severity: warning, team: legal}
+            exp_annotations:
+              absence: "covered-by:LegalKpiMetricsAbsent"
+              summary: "2 legal replies are due within two days"
+              description: "Open replies to authority requests fall due today or within two days. Drive each to approval and sending before the statutory deadline (GET /api/v1/legal-replies)."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplydeadlineatrisk"
+
+  - interval: 1m
+    name: "cold pod with nothing at risk (measured 0) does NOT fire"
+    input_series:
+      - series: 'openbank_legal_reply_deadline_at_risk{pod="p1"}'
+        values: "0x60"
+      - series: 'openbank_legal_backlog_oldest_age_seconds{stage="unclassified",pod="p1"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalReplyDeadlineAtRisk
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: LegalIntakeUnclassifiedAged
+        exp_alerts: []
+
+  - interval: 1m
+    name: "an unclassified receipt older than 2 days fires LegalIntakeUnclassifiedAged"
+    input_series:
+      - series: 'openbank_legal_backlog_oldest_age_seconds{stage="unclassified",pod="p1"}'
+        values: "200000+60x60"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: LegalIntakeUnclassifiedAged
+        exp_alerts:
+          - exp_labels: {severity: warning, team: legal}
+            exp_annotations:
+              absence: "covered-by:LegalKpiMetricsAbsent"
+              summary: "A received legal document has waited unclassified for over 2 days"
+              description: "The oldest received legal document with no classification and no reply has waited 2d 8h 13m 20s. Statutory periods run from delivery, not from review."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalintakeunclassifiedaged"
+
+  - interval: 1m
+    name: "a one-day-old receipt and an old DRAFT reply do NOT fire LegalIntakeUnclassifiedAged"
+    input_series:
+      - series: 'openbank_legal_backlog_oldest_age_seconds{stage="unclassified",pod="p1"}'
+        values: "86400+60x60"
+      - series: 'openbank_legal_backlog_oldest_age_seconds{stage="reply_draft",pod="p1"}'
+        values: "900000x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalIntakeUnclassifiedAged
+        exp_alerts: []
+
+  - interval: 1m
+    name: "service not deployed -> LegalKpiMetricsAbsent silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="ledger-eod"}'
+        values: "1x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalKpiMetricsAbsent
+        exp_alerts: []
+
+  - interval: 1m
+    name: "running pod reporting every KPI -> LegalKpiMetricsAbsent silent"
+    input_series:
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_deadline_at_risk'
+        values: "0x90"
+      - series: 'openbank_legal_backlog_oldest_age_seconds{stage="unclassified"}'
+        values: "0x90"
+      - series: 'openbank_legal_extraction_receipts{outcome="draft"}'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalKpiMetricsAbsent
+        exp_alerts: []
+
+  - interval: 1m
+    name: "running pod missing the backlog gauge -> LegalKpiMetricsAbsent fires after 30m"
+    input_series:
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_deadline_at_risk'
+        values: "0x90"
+      - series: 'openbank_legal_extraction_receipts{outcome="draft"}'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: LegalKpiMetricsAbsent
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LegalKpiMetricsAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: legal, stage: unclassified}
+            exp_annotations:
+              summary: "Legal KPI metrics are missing: deadline-at-risk and backlog alerts are blind"
+              description: "The legal-process service is running but openbank_legal_reply_deadline_at_risk, openbank_legal_backlog_oldest_age_seconds or openbank_legal_extraction_receipts is missing, so LegalReplyDeadlineAtRisk and LegalIntakeUnclassifiedAged cannot fire. Check LegalKpiScheduler and ReplySla."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalkpimetricsabsent"
+
+  - interval: 1m
+    name: "straight-through and correction ratios"
+    input_series:
+      - series: 'openbank_legal_extraction_receipts{outcome="draft",pod="p1"}'
+        values: "3x10"
+      - series: 'openbank_legal_extraction_receipts{outcome="manual_review",pod="p1"}'
+        values: "1x10"
+      - series: 'openbank_legal_instruments{pod="p1"}'
+        values: "4x10"
+      - series: 'openbank_legal_instruments_corrected{pod="p1"}'
+        values: "1x10"
+    promql_expr_test:
+      - expr: openbank:legal_extraction_straight_through:ratio
+        eval_time: 5m
+        exp_samples:
+          - labels: 'openbank:legal_extraction_straight_through:ratio'
+            value: 0.75
+      - expr: openbank:legal_instrument_corrected:ratio
+        eval_time: 5m
+        exp_samples:
+          - labels: 'openbank:legal_instrument_corrected:ratio'
+            value: 0.25
+
+  - interval: 1m
+    name: "empty database -> ratios are 0, not NaN"
+    input_series:
+      - series: 'openbank_legal_extraction_receipts{outcome="draft",pod="p1"}'
+        values: "0x10"
+      - series: 'openbank_legal_extraction_receipts{outcome="manual_review",pod="p1"}'
+        values: "0x10"
+      - series: 'openbank_legal_instruments{pod="p1"}'
+        values: "0x10"
+      - series: 'openbank_legal_instruments_corrected{pod="p1"}'
+        values: "0x10"
+    promql_expr_test:
+      - expr: openbank:legal_extraction_straight_through:ratio
+        eval_time: 5m
+        exp_samples:
+          - labels: 'openbank:legal_extraction_straight_through:ratio'
+            value: 0
