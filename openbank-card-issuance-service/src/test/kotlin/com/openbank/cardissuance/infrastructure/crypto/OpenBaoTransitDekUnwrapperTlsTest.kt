@@ -78,7 +78,8 @@ class OpenBaoTransitDekUnwrapperTlsTest {
 
     @Test
     fun `a configured but missing CA file fails the first call loudly`() {
-        assertThatThrownBy { unwrapper(url(trustedServer), Optional.of(dir.resolve("absent.pem").toString())).callLogin() }
+        val absent = Optional.of(dir.resolve("absent.pem").toString())
+        assertThatThrownBy { unwrapper(url(trustedServer), absent).callLogin() }
             .isInstanceOf(NoSuchFileException::class.java)
     }
 
@@ -93,15 +94,16 @@ class OpenBaoTransitDekUnwrapperTlsTest {
 
     private fun unwrapper(addr: String, ca: Optional<String>) = ExposedUnwrapper(addr, ca, saToken.toString())
 
-    private class ExposedUnwrapper(addr: String, ca: Optional<String>, token: String) : OpenBaoTransitDekUnwrapper(
-        baoAddr = addr,
-        baoCaFile = ca,
-        role = "card-issuance-pan-dek",
-        transitMount = "transit",
-        kekName = "card-pan",
-        saTokenPath = token,
-        objectMapper = ObjectMapper(),
-    ) {
+    private class ExposedUnwrapper(addr: String, ca: Optional<String>, token: String) :
+        OpenBaoTransitDekUnwrapper(
+            baoAddr = addr,
+            baoCaFile = ca,
+            role = "card-issuance-pan-dek",
+            transitMount = "transit",
+            kekName = "card-pan",
+            saTokenPath = token,
+            objectMapper = ObjectMapper(),
+        ) {
         fun callLogin(): String = login()
     }
 }
