@@ -91,7 +91,7 @@ class InterestAuditEventTimeTest {
         val toDate = LocalDate.of(2026, 1, 20)
 
         every { accrualRepo.findClaimedForCapitalization(any(), any()) } returns Uni.createFrom().item(emptyList())
-        every { accrualRepo.claimForCapitalization(any(), any(), any()) } returns Uni.createFrom().item(Unit)
+        every { accrualRepo.claimForCapitalization(any(), any(), any(), any()) } returns Uni.createFrom().item(Unit)
         every { taxProfilePort.resolve(any()) } returns Uni.createFrom().item(TaxProfile.FAIL_SAFE_DEFAULT)
         every { ledgerPostingPort.postWithReceipt(any<CapitalizationPosting>()) } returns Uni.createFrom().nullItem()
         every {
