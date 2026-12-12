@@ -11,53 +11,13 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-export type CnsaStatus = 'compliant' | 'interim-ok' | 'gap' | 'unknown-default'
-export type CryptoCategory = 'key-exchange' | 'at-rest' | 'integrity-hash'
+import {
+  CATEGORIES, NEEDS_ACK, STATUSES,
+  type CnsaStatus, type CryptoCategory, type CryptoEntry, type CryptoGroup, type CryptoInventory, type CryptoReport,
+} from './crypto-types'
 
-export interface CryptoEntry {
-  id: string
-  category: CryptoCategory
-  kind: string
-  file: string
-  subject: string
-  algorithm: string
-  cnsaStatus: CnsaStatus
-  basis: string
-  acknowledged: { reason: string; owner: string; issue: string; reviewAfter: string } | null
-}
-
-export interface CryptoInventory {
-  generatedBy: string
-  source: 'declared'
-  targets: Record<string, string>
-  gatedCategories: CryptoCategory[]
-  summary: Partial<Record<CryptoCategory, Record<CnsaStatus, number>>>
-  entries: CryptoEntry[]
-}
-
-/** One line of the UI: rows sharing category + kind + status + algorithm, counted. */
-export interface CryptoGroup {
-  category: CryptoCategory
-  kind: string
-  cnsaStatus: CnsaStatus
-  algorithm: string
-  count: number
-  basis: string
-  acknowledged: CryptoEntry['acknowledged']
-  /** Gated, needs an acknowledgement, and has none — the gate is red on these. */
-  unacknowledged: boolean
-}
-
-export interface CryptoReport {
-  inventoryAvailable: boolean
-  targets: Record<string, string>
-  summary: CryptoInventory['summary']
-  groups: CryptoGroup[]
-}
-
-export const CATEGORIES: CryptoCategory[] = ['key-exchange', 'at-rest', 'integrity-hash']
-export const STATUSES: CnsaStatus[] = ['gap', 'unknown-default', 'interim-ok', 'compliant']
-const NEEDS_ACK = new Set<CnsaStatus>(['gap', 'unknown-default'])
+export { CATEGORIES, STATUSES }
+export type { CnsaStatus, CryptoCategory, CryptoEntry, CryptoGroup, CryptoInventory, CryptoReport }
 
 function inventoryFile(): string {
   return process.env.OPENBANK_CRYPTO_INVENTORY ?? path.resolve(process.cwd(), 'crypto-inventory.json')

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Lock } from 'lucide-react'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
-import { CATEGORIES, STATUSES, type CnsaStatus, type CryptoCategory, type CryptoReport } from '@/lib/security/keys/crypto'
+import { CATEGORIES, STATUSES, type CnsaStatus, type CryptoCategory, type CryptoReport } from '@/lib/security/keys/crypto-types'
 
 const TONE: Record<CnsaStatus, { color: string; bg: string; border: string }> = {
   compliant:         { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },
