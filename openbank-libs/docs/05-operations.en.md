@@ -41,7 +41,7 @@ Internal clients that retain an injected JDK `HttpClient` (the LLM gateway, cont
 
 ### HTTP response lifecycle
 
-In-cluster OpenBao is reached over TLS only (`https://openbao.vault.svc:8203`); `EgressPolicy` entries for it use the default `https` scheme and the cluster CA bundle, never a plaintext `:8200` address.
+Service clients reach in-cluster OpenBao over TLS on port 8203 (`https://openbao.vault.svc:8203`), and `EgressPolicy` entries for it use the default `https` scheme. The server still keeps its plaintext listener for the remaining secret-sync and rotation paths until that listener is retired.
 
 The internal HTTP adapters and OpenBao transport bound the complete response body by the configured request deadline. A shorter request or transport deadline wins; the response-size limits remain unchanged. Expiry or thread interruption requests cancellation of the original JDK exchange.
 
