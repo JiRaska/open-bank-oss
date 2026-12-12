@@ -56,6 +56,12 @@ ALTER TABLE protected_account_requests
             AND redesignation_confirmed_by <> redesignation_requested_by)),
     ADD CONSTRAINT chk_protected_account_redesignation_rejection_whole CHECK (num_nonnulls(
         redesignation_rejected_by, redesignation_rejection_reason, redesignation_rejected_at) IN (0, 3)),
+    -- References and identities are evidence: never blank (the domain refuses them too).
+    ADD CONSTRAINT chk_protected_account_redesignation_nonblank CHECK (
+        (redesignation_letter_ref IS NULL OR btrim(redesignation_letter_ref) <> '')
+        AND (redesignation_document_ref IS NULL OR btrim(redesignation_document_ref) <> '')
+        AND (redesignation_requested_by IS NULL OR btrim(redesignation_requested_by) <> '')
+        AND (redesignation_designated_by IS NULL OR btrim(redesignation_designated_by) <> '')),
     -- The protected account itself can never become its own source account.
     ADD CONSTRAINT chk_protected_account_redesignation_not_self CHECK (
         redesignation_account_id IS NULL OR redesignation_account_id IS DISTINCT FROM account_id);

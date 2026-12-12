@@ -167,23 +167,25 @@ class ProtectedAccountRedesignationIT {
         // A call made 20 days ago: due 6 days ago under the 14-calendar-day default.
         json().body(mapOf("letterReference" to "LTR-OLD", "requestedOn" to today.minusDays(20).toString()))
             .post("$PATH/$id/redesignation").then().statusCode(200)
-        // A poisoned overdue row the domain refuses to load (blank designation document): it must
-        // fail on its own without stopping the escalation of the good row.
+        // A poisoned overdue row: its escalation write fails in the database (test-only trigger),
+        // so that item fails on every sweep without stopping the escalation of the good row.
         val (poisoned, _) = seedEstablished(UUID.randomUUID())
-        val poisonAccount = db.seedAccount(UUID.randomUUID())
         db.sql(
-            """
-            UPDATE protected_account_requests SET redesignation_status = 'DESIGNATED',
-                redesignation_requested_by = 'o', redesignation_requested_on = ?, redesignation_letter_ref = 'L',
-                redesignation_due_by = ?, redesignation_deadline_basis = 'test', redesignation_requested_at = now(),
-                redesignation_account_id = ?, redesignation_designated_by = 'i', redesignation_document_ref = '',
-                redesignation_designated_at = now()
-            WHERE id = ?
-            """.trimIndent(),
+            "UPDATE protected_account_requests SET redesignation_status = 'REQUESTED', " +
+                "redesignation_requested_by = 'o', redesignation_requested_on = ?, redesignation_letter_ref = 'L', " +
+                "redesignation_due_by = ?, redesignation_deadline_basis = 'test', redesignation_requested_at = now() " +
+                "WHERE id = ?",
             today.minusDays(20),
             today.minusDays(6),
-            poisonAccount,
             poisoned,
+        )
+        db.sql(
+            "CREATE OR REPLACE FUNCTION pa_rd_poison() RETURNS trigger AS ${'$'}${'$'} BEGIN " +
+                "RAISE EXCEPTION 'poisoned row'; END ${'$'}${'$'} LANGUAGE plpgsql",
+        )
+        db.sql(
+            "CREATE TRIGGER pa_rd_poison BEFORE UPDATE ON protected_account_requests FOR EACH ROW " +
+                "WHEN (OLD.id = '$poisoned'::uuid) EXECUTE FUNCTION pa_rd_poison()",
         )
 
         assertThat(awaitTrue { db.outboxTypes(id).contains("ProtectedAccountRedesignationEscalated") }).isTrue()
@@ -191,16 +193,18 @@ class ProtectedAccountRedesignationIT {
         assertThat(db.outboxTypes(id).count { it == "ProtectedAccountRedesignationEscalated" }).isEqualTo(1)
         assertThat(db.query("SELECT redesignation_escalated_at FROM protected_account_requests WHERE id = ?", poisoned))
             .isNull()
+        assertThat(db.outboxTypes(poisoned)).doesNotContain("ProtectedAccountRedesignationEscalated")
+        db.sql("DROP TRIGGER pa_rd_poison ON protected_account_requests")
 
         val page = request().queryParam("status", "ESTABLISHED").queryParam("overdue", "true").queryParam("size", 200)
-            .get(PATH).then().statusCode(200).extract().jsonPath()
+            .get(PATH).then().log().ifValidationFails().statusCode(200).extract().jsonPath()
         val ids = page.getList<String>("items.id")
         assertThat(ids).contains(id.toString())
         assertThat(page.getList<Boolean>("items.overdue")).allMatch { it }
         assertThat(page.getString("items[0]")).doesNotContain("debtorLegalName").doesNotContain("courtNotice")
 
         val notOverdue = request().queryParam("overdue", "false").queryParam("size", 200)
-            .get(PATH).then().statusCode(200).extract().jsonPath().getList<String>("items.id")
+            .get(PATH).then().log().ifValidationFails().statusCode(200).extract().jsonPath().getList<String>("items.id")
         assertThat(notOverdue).doesNotContain(id.toString())
     }
 
@@ -215,10 +219,16 @@ class ProtectedAccountRedesignationIT {
     )
     fun `the list pages, validates its filters and an auditor may read but not act`() {
         repeat(3) { seedEstablished(UUID.randomUUID()) }
-        val first = request().queryParam("size", 2).get(PATH).then().statusCode(200).extract().jsonPath()
+        val first = request().queryParam(
+            "size",
+            2,
+        ).get(PATH).then().log().ifValidationFails().statusCode(200).extract().jsonPath()
         assertThat(first.getList<String>("items")).hasSize(2)
         assertThat(first.getBoolean("hasMore")).isTrue()
-        val second = request().queryParam("size", 2).queryParam("page", 1).get(PATH).then().statusCode(200)
+        val second = request().queryParam(
+            "size",
+            2,
+        ).queryParam("page", 1).get(PATH).then().log().ifValidationFails().statusCode(200)
             .extract().jsonPath().getList<String>("items.id")
         assertThat(second).doesNotContainAnyElementsOf(first.getList("items.id"))
 
