@@ -133,13 +133,28 @@ class CatalogRevisionHashGoldenTest {
 
     @Test
     fun `revision approvalDigest is pinned`() {
-        // Pinned as main computes it today: the envelope's `revisionNumber` is the optimistic-lock
-        // `revision` (4 here), not the revision `number` (2) — see the PR description.
-        assertThat(catalogJson.approvalDigest(revision)).isEqualTo(APPROVAL_DIGEST)
+        // The pre-#18049 form, still verified for approvals given under it (ADR-0394 D7): its
+        // `revisionNumber` is the optimistic-lock `revision` (4 here), not the revision `number` (2).
+        assertThat(catalogJson.approvalDigest(revision, legacy = true)).isEqualTo(APPROVAL_DIGEST)
+    }
+
+    @Test
+    fun `revision approvalDigest binding the revision number is pinned`() {
+        assertThat(catalogJson.approvalDigest(revision)).isEqualTo(APPROVAL_DIGEST_REVISION_NUMBER)
+    }
+
+    @Test
+    fun `approvalDigest follows the revision number and ignores the optimistic-lock version`() {
+        val digest = catalogJson.approvalDigest(revision)
+        // #18049: a write that only bumps the lock version must not change what the approvers bound...
+        assertThat(catalogJson.approvalDigest(revision.copy(revision = revision.revision + 7))).isEqualTo(digest)
+        // ...and a different revision number must.
+        assertThat(catalogJson.approvalDigest(revision.copy(number = revision.number + 1))).isNotEqualTo(digest)
     }
 
     private companion object {
         const val CONTENT_HASH = "eb677226ecd64ebb77223e44a52475a36f07065c307a3b3785d4d972d8ac0a42"
         const val APPROVAL_DIGEST = "b19f5eeb2337c317797c2db8dae53fa540684b65b221179bcb57c29095fe8457"
+        const val APPROVAL_DIGEST_REVISION_NUMBER = "b78d0ea42267482c784d257a766c372f193dba7ea50420fbe080025c8af18c6c"
     }
 }
