@@ -7,11 +7,18 @@ package com.openbank.products
 import com.openbank.libs.product.WaiveAttribute
 import com.openbank.libs.product.WaiveOperator
 import com.openbank.libs.product.ir.Cadence
+import com.openbank.libs.product.ir.CapitalisationRounding
 import com.openbank.libs.product.ir.EventKind
+import com.openbank.libs.product.ir.FinalResidue
+import com.openbank.libs.product.ir.IrVersion
 import com.openbank.libs.product.ir.MaturityAction
 import com.openbank.libs.product.ir.PostingAttribute
+import com.openbank.libs.product.ir.ProductIrCanonical
+import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.ir.RateType
+import com.openbank.libs.testing.product.GoldenScenario
+import com.openbank.products.catalog.ReferenceProducts
 import com.openbank.products.dsl.anyOf
 import com.openbank.products.dsl.comparison
 import com.openbank.products.dsl.countEvents
@@ -89,5 +96,103 @@ class ProductDslTest {
         assertThatThrownBy { p.compile() }
             .isInstanceOf(ProductIrValidationException::class.java)
             .hasMessageContaining("fee.does-not-exist")
+    }
+
+    // --- IR v2 (#14210) -----------------------------------------------------------------------------
+
+    private fun libsGoldenRevision(name: String) = GoldenScenario.parse(
+        checkNotNull(javaClass.getResourceAsStream("/product-golden/$name.json")) { "missing $name" }
+            .readBytes().toString(Charsets.UTF_8),
+    ).revision
+
+    @Test
+    fun `a v2 DSL product compiles to the libs canonical form of the same document`() {
+        val pairs = listOf(
+            ReferenceProducts.savingsV2Capitalisation to "v2-capitalisation-down-and-final-residue",
+            ReferenceProducts.savingsV2FeeFloor to "v2-fee-floor-dormant-account",
+        )
+        for ((dsl, golden) in pairs) {
+            val expected = libsGoldenRevision(golden)
+            val compiled = dsl.compile()
+            assertThat(compiled.irVersion).isEqualTo(IrVersion.V2)
+            assertThat(compiled.revisionHash).describedAs(dsl.name).isEqualTo(expected.revisionHash)
+            assertThat(dsl.canonicalJson()).isEqualTo(ProductIrCanonical.canonicalJson(expected))
+            // The artifact round-trips through the one parser to the same hash.
+            assertThat(ProductIrParser.parse(dsl.canonicalJson()).revisionHash).isEqualTo(expected.revisionHash)
+        }
+        val cap = ReferenceProducts.savingsV2Capitalisation.compile().interest!!
+        assertThat(cap.capitalisationRounding).isEqualTo(CapitalisationRounding.DOWN)
+        assertThat(cap.finalResidue).isEqualTo(FinalResidue.WRITE_OFF)
+        assertThat(ReferenceProducts.savingsV2FeeFloor.compile().fees.single().floor).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `an unset v2 construct is absent from the tree, and v2 canonicalises the absent interest keys to defaults`() {
+        fun build(version: Int) = product("p", "P-1", "EUR", irVersion = version) {
+            interest("interest.base") { rate = "0.0250" }
+            fee("fee.x", feeCode = "X", amount = "1.00", cadence = Cadence.MONTHLY)
+        }
+        val v1 = build(IrVersion.V1)
+        assertThat(v1.tree["irVersion"]).isEqualTo(IrVersion.V1)
+        @Suppress("UNCHECKED_CAST")
+        val interest = v1.tree["interest"] as Map<String, Any?>
+        assertThat(interest).doesNotContainKeys("capitalisationRounding", "finalResidue")
+        @Suppress("UNCHECKED_CAST")
+        assertThat((v1.tree["fees"] as List<Map<String, Any?>>).single()).doesNotContainKey("floor")
+        assertThat(v1.canonicalJson()).doesNotContain("capitalisationRounding", "finalResidue", "\"floor\"")
+
+        val v2 = build(IrVersion.V2).canonicalJson()
+        assertThat(v2).contains("\"capitalisationRounding\":\"HALF_UP\"", "\"finalResidue\":\"CARRY\"")
+        val explicit = product("p", "P-1", "EUR", irVersion = IrVersion.V2) {
+            interest("interest.base") {
+                rate = "0.0250"
+                capitalisationRounding = CapitalisationRounding.HALF_UP
+                finalResidue = FinalResidue.CARRY
+            }
+            fee("fee.x", feeCode = "X", amount = "1.00", cadence = Cadence.MONTHLY)
+        }
+        // An absent key and its default are one revision with one hash.
+        assertThat(explicit.canonicalJson()).isEqualTo(v2)
+    }
+
+    @Test
+    fun `a v2 construct under irVersion 1 is rejected by the parser as an unknown key`() {
+        val cases = listOf(
+            "capitalisationRounding" to product("p", "P-1", "EUR") {
+                interest("interest.base") {
+                    rate = "0.0250"
+                    capitalisationRounding = CapitalisationRounding.DOWN
+                }
+            },
+            "finalResidue" to product("p", "P-1", "EUR") {
+                interest("interest.base") {
+                    rate = "0.0250"
+                    finalResidue = FinalResidue.WRITE_OFF
+                }
+            },
+            "floor" to product("p", "P-1", "EUR") {
+                fee("fee.x", feeCode = "X", amount = "1.00", cadence = Cadence.MONTHLY, floor = "0.00")
+            },
+        )
+        for ((key, p) in cases) {
+            assertThatThrownBy { p.compile() }
+                .describedAs(key)
+                .isInstanceOf(ProductIrValidationException::class.java)
+                .hasMessageContaining("$key: unknown key")
+        }
+        // Control: the same document under irVersion 2 is valid, so the rejection is about the version.
+        assertThat(
+            product("p", "P-1", "EUR", irVersion = IrVersion.V2) {
+                fee("fee.x", feeCode = "X", amount = "1.00", cadence = Cadence.MONTHLY, floor = "0.00")
+            }.compile().fees.single().floor,
+        ).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `an unsupported irVersion is refused`() {
+        val p = product("p", "P-1", "EUR", irVersion = 3) {
+            fee("fee.x", feeCode = "X", amount = "1.00", cadence = Cadence.MONTHLY)
+        }
+        assertThatThrownBy { p.compile() }.hasMessageContaining("unsupported irVersion 3")
     }
 }

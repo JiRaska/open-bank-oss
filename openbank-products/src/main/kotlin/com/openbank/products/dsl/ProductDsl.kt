@@ -11,7 +11,9 @@ import com.openbank.libs.product.WaiveAttribute
 import com.openbank.libs.product.WaiveOperator
 import com.openbank.libs.product.ir.AccountingClass
 import com.openbank.libs.product.ir.Cadence
+import com.openbank.libs.product.ir.CapitalisationRounding
 import com.openbank.libs.product.ir.EventKind
+import com.openbank.libs.product.ir.FinalResidue
 import com.openbank.libs.product.ir.IrDayCount
 import com.openbank.libs.product.ir.IrVersion
 import com.openbank.libs.product.ir.MaturityAction
@@ -22,11 +24,16 @@ import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductRevisionIr
 
 /**
- * The authoring DSL (ADR-0352 §5, §11.2): sugar that builds the IR v1 document TREE — the same
+ * The authoring DSL (ADR-0352 §5, §11.2): sugar that builds the IR document TREE — the same
  * plain values `IrJson` yields from text — and hands it to [ProductIrParser], the one validator.
  * The DSL exists only at build time; the IR JSON it compiles to is the artifact and the only thing
  * the catalog stores. Nothing here computes, defaults or infers behaviour: every value an author
  * writes lands in the document verbatim, and a document the parser rejects has no product.
+ *
+ * IR v2 (#14210) is opt-in: `product(..., irVersion = IrVersion.V2)` plus the v2 constructs
+ * ([InterestBuilder.capitalisationRounding], [InterestBuilder.finalResidue], `fee(floor = ...)`). Each is
+ * written only when the author sets it, so a v1 product's tree — and its `revisionHash` — is unchanged,
+ * and a v2 construct under `irVersion` 1 reaches the parser as the unknown key it is and is rejected.
  *
  * Every `ruleId`-bearing construct records where it was declared ([ProductDefinition.sources]),
  * which is what `obp explain <ruleId>` maps a posting back to.
@@ -49,8 +56,14 @@ data class SourceLocation(val file: String, val line: Int) {
 }
 
 /** Entry point. [name] is the product's file name under `ir/` and `product-golden/`; [code] is the IR `productCode`. */
-fun product(name: String, code: String, currency: String, block: ProductBuilder.() -> Unit): ProductDefinition {
-    val b = ProductBuilder(code, currency).apply(block)
+fun product(
+    name: String,
+    code: String,
+    currency: String,
+    irVersion: Int = IrVersion.V1,
+    block: ProductBuilder.() -> Unit,
+): ProductDefinition {
+    val b = ProductBuilder(code, currency, irVersion).apply(block)
     return ProductDefinition(name, b.build(), b.sources.toMap())
 }
 
@@ -58,7 +71,11 @@ fun product(name: String, code: String, currency: String, block: ProductBuilder.
 annotation class ProductIrDsl
 
 @ProductIrDsl
-class ProductBuilder internal constructor(private val code: String, private val currency: String) {
+class ProductBuilder internal constructor(
+    private val code: String,
+    private val currency: String,
+    private val irVersion: Int,
+) {
     private var interest: Map<String, Any?>? = null
     private val fees = ArrayList<Map<String, Any?>>()
     private var termDeposit: Map<String, Any?>? = null
@@ -77,6 +94,7 @@ class ProductBuilder internal constructor(private val code: String, private val 
         cadence: Cadence,
         accountingClass: AccountingClass = AccountingClass.FEE_INCOME,
         waiver: Predicate? = null,
+        floor: String? = null,
     ) {
         record(ruleId)
         fees += mapOf(
@@ -86,7 +104,7 @@ class ProductBuilder internal constructor(private val code: String, private val 
             "cadence" to cadence.name,
             "accountingClass" to accountingClass.name,
             "waiver" to waiver?.tree,
-        )
+        ) + listOfNotNull(floor?.let { "floor" to it }) // IR v2 only: written when set, so a v1 fee's tree is unchanged.
     }
 
     fun termDeposit(
@@ -122,7 +140,7 @@ class ProductBuilder internal constructor(private val code: String, private val 
     }
 
     internal fun build(): Map<String, Any?> = mapOf(
-        "irVersion" to IrVersion.V1,
+        "irVersion" to irVersion,
         "productCode" to code,
         "currency" to currency,
         "interest" to interest,
@@ -143,6 +161,12 @@ class InterestBuilder internal constructor(private val ruleId: String, private v
     /** Kernel `RoundingPolicy` names (ADR-0318); the IR carries the rule by name, never a (scale, mode) pair. */
     var accrualRounding: String = "INTEREST_ACCRUAL"
     var postingRounding: String = "LEDGER_POSTING"
+
+    /** IR v2 only; null leaves the key out (v1 trees stay byte-identical, v2 canonicalises it to HALF_UP). */
+    var capitalisationRounding: CapitalisationRounding? = null
+
+    /** IR v2 only; null leaves the key out (v2 canonicalises it to CARRY). */
+    var finalResidue: FinalResidue? = null
     private val tiers = ArrayList<Map<String, Any?>>()
     private var bonus: Map<String, Any?>? = null
 
@@ -166,6 +190,8 @@ class InterestBuilder internal constructor(private val ruleId: String, private v
         "capitalisationCadence" to capitalisationCadence.name,
         "accrualRounding" to accrualRounding,
         "postingRounding" to postingRounding,
+        "capitalisationRounding" to capitalisationRounding?.name,
+        "finalResidue" to finalResidue?.name,
         "bonus" to bonus,
     ).filterValues { it != null }
 }
@@ -231,7 +257,7 @@ class HookBuilder internal constructor(private val owner: ProductBuilder) {
     fun accrueInterest(ruleId: String, trigger: String, whenPredicate: Predicate? = null) =
         rule(ruleId, mapOf("type" to "ACCRUE_INTEREST"), trigger, whenPredicate)
 
-    fun capitaliseInterest(ruleId: String, trigger: String, whenPredicate: Predicate? = null) =
+    fun capitaliseInterest(ruleId: String, trigger: String?, whenPredicate: Predicate? = null) =
         rule(ruleId, mapOf("type" to "CAPITALISE_INTEREST"), trigger, whenPredicate)
 
     fun chargeFee(ruleId: String, trigger: String?, feeRuleId: String, whenPredicate: Predicate? = null) =
