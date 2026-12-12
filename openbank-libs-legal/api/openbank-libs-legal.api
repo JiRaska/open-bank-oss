@@ -44,3 +44,230 @@ public final class com/openbank/libs/legal/LegalEffectRevisionGuard {
 	public final fun evaluate (Lcom/openbank/libs/legal/LegalEffectRevision;Lcom/openbank/libs/legal/LegalEffectRevision;)Lcom/openbank/libs/restriction/RevisionOutcome;
 }
 
+public abstract interface class com/openbank/libs/legal/deadline/DeadlineAnchor {
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineAnchor$AtInstant : com/openbank/libs/legal/deadline/DeadlineAnchor {
+	public fun <init> (Ljava/time/Instant;)V
+	public final fun component1 ()Ljava/time/Instant;
+	public final fun copy (Ljava/time/Instant;)Lcom/openbank/libs/legal/deadline/DeadlineAnchor$AtInstant;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/DeadlineAnchor$AtInstant;Ljava/time/Instant;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineAnchor$AtInstant;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getInstant ()Ljava/time/Instant;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineAnchor$OnDate : com/openbank/libs/legal/deadline/DeadlineAnchor {
+	public fun <init> (Ljava/time/LocalDate;)V
+	public final fun component1 ()Ljava/time/LocalDate;
+	public final fun copy (Ljava/time/LocalDate;)Lcom/openbank/libs/legal/deadline/DeadlineAnchor$OnDate;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/DeadlineAnchor$OnDate;Ljava/time/LocalDate;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineAnchor$OnDate;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDate ()Ljava/time/LocalDate;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineProvenance {
+	public fun <init> (Lcom/openbank/libs/legal/deadline/DeadlineSource;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/time/ZoneId;Lcom/openbank/libs/legal/deadline/DeadlineVerification;)V
+	public final fun component1 ()Lcom/openbank/libs/legal/deadline/DeadlineSource;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/time/ZoneId;
+	public final fun component6 ()Lcom/openbank/libs/legal/deadline/DeadlineVerification;
+	public final fun copy (Lcom/openbank/libs/legal/deadline/DeadlineSource;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/time/ZoneId;Lcom/openbank/libs/legal/deadline/DeadlineVerification;)Lcom/openbank/libs/legal/deadline/DeadlineProvenance;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/DeadlineProvenance;Lcom/openbank/libs/legal/deadline/DeadlineSource;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/time/ZoneId;Lcom/openbank/libs/legal/deadline/DeadlineVerification;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineProvenance;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAnchor ()Ljava/lang/String;
+	public final fun getCalendar ()Ljava/lang/String;
+	public final fun getRule ()Ljava/lang/String;
+	public final fun getSource ()Lcom/openbank/libs/legal/deadline/DeadlineSource;
+	public final fun getVerification ()Lcom/openbank/libs/legal/deadline/DeadlineVerification;
+	public final fun getZone ()Ljava/time/ZoneId;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/openbank/libs/legal/deadline/DeadlineResult {
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineResult$CourtSetBounds : com/openbank/libs/legal/deadline/DeadlineResult {
+	public fun <init> (Ljava/time/LocalDate;Ljava/time/LocalDate;Lcom/openbank/libs/legal/deadline/DeadlineProvenance;)V
+	public final fun component1 ()Ljava/time/LocalDate;
+	public final fun component2 ()Ljava/time/LocalDate;
+	public final fun component3 ()Lcom/openbank/libs/legal/deadline/DeadlineProvenance;
+	public final fun copy (Ljava/time/LocalDate;Ljava/time/LocalDate;Lcom/openbank/libs/legal/deadline/DeadlineProvenance;)Lcom/openbank/libs/legal/deadline/DeadlineResult$CourtSetBounds;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/DeadlineResult$CourtSetBounds;Ljava/time/LocalDate;Ljava/time/LocalDate;Lcom/openbank/libs/legal/deadline/DeadlineProvenance;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineResult$CourtSetBounds;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEarliest ()Ljava/time/LocalDate;
+	public final fun getLatest ()Ljava/time/LocalDate;
+	public final fun getProvenance ()Lcom/openbank/libs/legal/deadline/DeadlineProvenance;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineResult$Due : com/openbank/libs/legal/deadline/DeadlineResult {
+	public fun <init> (Ljava/time/LocalDate;Ljava/time/LocalDate;Lcom/openbank/libs/legal/deadline/DeadlineProvenance;)V
+	public final fun component1 ()Ljava/time/LocalDate;
+	public final fun component2 ()Ljava/time/LocalDate;
+	public final fun component3 ()Lcom/openbank/libs/legal/deadline/DeadlineProvenance;
+	public final fun copy (Ljava/time/LocalDate;Ljava/time/LocalDate;Lcom/openbank/libs/legal/deadline/DeadlineProvenance;)Lcom/openbank/libs/legal/deadline/DeadlineResult$Due;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/DeadlineResult$Due;Ljava/time/LocalDate;Ljava/time/LocalDate;Lcom/openbank/libs/legal/deadline/DeadlineProvenance;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineResult$Due;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDueDate ()Ljava/time/LocalDate;
+	public final fun getProvenance ()Lcom/openbank/libs/legal/deadline/DeadlineProvenance;
+	public final fun getShiftedFrom ()Ljava/time/LocalDate;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineResult$Invalid : com/openbank/libs/legal/deadline/DeadlineResult {
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/legal/deadline/DeadlineSource;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/openbank/libs/legal/deadline/DeadlineSource;
+	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/legal/deadline/DeadlineSource;)Lcom/openbank/libs/legal/deadline/DeadlineResult$Invalid;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/DeadlineResult$Invalid;Ljava/lang/String;Lcom/openbank/libs/legal/deadline/DeadlineSource;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineResult$Invalid;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public final fun getSource ()Lcom/openbank/libs/legal/deadline/DeadlineSource;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineResult$Unsupported : com/openbank/libs/legal/deadline/DeadlineResult {
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/legal/deadline/DeadlineSource;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/openbank/libs/legal/deadline/DeadlineSource;
+	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/legal/deadline/DeadlineSource;)Lcom/openbank/libs/legal/deadline/DeadlineResult$Unsupported;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/DeadlineResult$Unsupported;Ljava/lang/String;Lcom/openbank/libs/legal/deadline/DeadlineSource;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineResult$Unsupported;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public final fun getSource ()Lcom/openbank/libs/legal/deadline/DeadlineSource;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineSource {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/legal/deadline/DeadlineSource;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/DeadlineSource;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineSource;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getJurisdiction ()Ljava/lang/String;
+	public final fun getPackRevision ()Ljava/lang/String;
+	public final fun getProvision ()Ljava/lang/String;
+	public final fun getRequirementId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineVerification : java/lang/Enum {
+	public static final field Companion Lcom/openbank/libs/legal/deadline/DeadlineVerification$Companion;
+	public static final field DERIVED Lcom/openbank/libs/legal/deadline/DeadlineVerification;
+	public static final field UNVERIFIED Lcom/openbank/libs/legal/deadline/DeadlineVerification;
+	public static final field VERIFIED Lcom/openbank/libs/legal/deadline/DeadlineVerification;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getWire ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/legal/deadline/DeadlineVerification;
+	public static fun values ()[Lcom/openbank/libs/legal/deadline/DeadlineVerification;
+}
+
+public final class com/openbank/libs/legal/deadline/DeadlineVerification$Companion {
+	public final fun fromWire (Ljava/lang/String;)Lcom/openbank/libs/legal/deadline/DeadlineVerification;
+}
+
+public final class com/openbank/libs/legal/deadline/LegalCalendarBinding {
+	public fun <init> (Ljava/lang/String;Lcom/openbank/libs/domain/calendar/BusinessCalendar;Ljava/time/LocalDate;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/openbank/libs/domain/calendar/BusinessCalendar;
+	public final fun component3 ()Ljava/time/LocalDate;
+	public final fun copy (Ljava/lang/String;Lcom/openbank/libs/domain/calendar/BusinessCalendar;Ljava/time/LocalDate;)Lcom/openbank/libs/legal/deadline/LegalCalendarBinding;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/LegalCalendarBinding;Ljava/lang/String;Lcom/openbank/libs/domain/calendar/BusinessCalendar;Ljava/time/LocalDate;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/LegalCalendarBinding;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCalendar ()Lcom/openbank/libs/domain/calendar/BusinessCalendar;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getValidFrom ()Ljava/time/LocalDate;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/openbank/libs/legal/deadline/LegalCalendarRegistry {
+	public abstract fun resolve (Ljava/lang/String;)Lcom/openbank/libs/legal/deadline/LegalCalendarBinding;
+}
+
+public final class com/openbank/libs/legal/deadline/LegalDeadlineEvaluator {
+	public static final field Companion Lcom/openbank/libs/legal/deadline/LegalDeadlineEvaluator$Companion;
+	public static final field RULE_CALENDAR_DAYS Ljava/lang/String;
+	public static final field RULE_COURT_SET Ljava/lang/String;
+	public static final field RULE_MONTHS Ljava/lang/String;
+	public static final field RULE_WORKING_DAYS Ljava/lang/String;
+	public fun <init> ()V
+	public fun <init> (Lcom/openbank/libs/legal/deadline/LegalCalendarRegistry;)V
+	public synthetic fun <init> (Lcom/openbank/libs/legal/deadline/LegalCalendarRegistry;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun evaluate (Lcom/openbank/libs/legal/deadline/PackDeadline;Lcom/openbank/libs/legal/deadline/DeadlineSource;Lcom/openbank/libs/legal/deadline/DeadlineAnchor;Lcom/openbank/libs/legal/deadline/PeriodEndShift;)Lcom/openbank/libs/legal/deadline/DeadlineResult;
+	public static synthetic fun evaluate$default (Lcom/openbank/libs/legal/deadline/LegalDeadlineEvaluator;Lcom/openbank/libs/legal/deadline/PackDeadline;Lcom/openbank/libs/legal/deadline/DeadlineSource;Lcom/openbank/libs/legal/deadline/DeadlineAnchor;Lcom/openbank/libs/legal/deadline/PeriodEndShift;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/DeadlineResult;
+}
+
+public final class com/openbank/libs/legal/deadline/LegalDeadlineEvaluator$Companion {
+}
+
+public final class com/openbank/libs/legal/deadline/PackDeadline {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/Integer;
+	public final fun component7 ()Ljava/lang/Integer;
+	public final fun component8 ()Ljava/lang/Integer;
+	public final fun component9 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;)Lcom/openbank/libs/legal/deadline/PackDeadline;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/PackDeadline;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/PackDeadline;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAmount ()Ljava/lang/Integer;
+	public final fun getAnchor ()Ljava/lang/String;
+	public final fun getCalendar ()Ljava/lang/String;
+	public final fun getMax ()Ljava/lang/Integer;
+	public final fun getMin ()Ljava/lang/Integer;
+	public final fun getRule ()Ljava/lang/String;
+	public final fun getUnit ()Ljava/lang/String;
+	public final fun getVerification ()Ljava/lang/String;
+	public final fun getZone ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/openbank/libs/legal/deadline/PeriodEndShift {
+}
+
+public final class com/openbank/libs/legal/deadline/PeriodEndShift$NextWorkingDay : com/openbank/libs/legal/deadline/PeriodEndShift {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/openbank/libs/legal/deadline/PeriodEndShift$NextWorkingDay;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/deadline/PeriodEndShift$NextWorkingDay;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/legal/deadline/PeriodEndShift$NextWorkingDay;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCalendarId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/PeriodEndShift$None : com/openbank/libs/legal/deadline/PeriodEndShift {
+	public static final field INSTANCE Lcom/openbank/libs/legal/deadline/PeriodEndShift$None;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/legal/deadline/StatutoryLegalCalendars : com/openbank/libs/legal/deadline/LegalCalendarRegistry {
+	public static final field CZ_STATUTORY Ljava/lang/String;
+	public static final field INSTANCE Lcom/openbank/libs/legal/deadline/StatutoryLegalCalendars;
+	public fun resolve (Ljava/lang/String;)Lcom/openbank/libs/legal/deadline/LegalCalendarBinding;
+}
+
