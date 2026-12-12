@@ -32,8 +32,13 @@ CLIENT_RE = re.compile(r"http://(?:openbao(?:-active|-standby|-internal)?|vault)
 # (`openbao.vault.svc:8200` in an egress allow-list, a bare host:port env, a tofu address).
 BARE_RE = re.compile(r"[\w./:-]*\.vault\.svc(?:\.cluster\.local)?:8200\b")
 # A NetworkPolicy rule admitting the plaintext API port to the OpenBao/Vault pods.
-NETPOL_SELECTOR_RE = re.compile(r"app\.kubernetes\.io/name:\s*[\"']?(?:vault|openbao)[\"']?\s*$")
-NETPOL_PORT_RE = re.compile(r"^\s*port:\s*[\"']?8200[\"']?\s*$")
+# Either a pod label (app.kubernetes.io/name: vault|openbao) or a namespaceSelector on the `vault`
+# namespace alone: a namespace-wide rule admits the OpenBao pods just as surely, so it counts too.
+NETPOL_SELECTOR_RE = re.compile(
+    r"(?:app\.kubernetes\.io/name|kubernetes\.io/metadata\.name):\s*[\"']?(?:vault|openbao)[\"']?\s*$"
+)
+# Both shapes: `port: 8200` under a `- protocol:` item, and the list-item form `- port: 8200`.
+NETPOL_PORT_RE = re.compile(r"^\s*(?:-\s*)?port:\s*[\"']?8200[\"']?\s*$")
 NETPOL_WINDOW = 8
 LISTENER_RES = (
     re.compile(r"^\s*tls_disable\s*=\s*(?:1|true|\"(?:1|true)\")\s*(?:#.*)?$", re.IGNORECASE),
@@ -54,8 +59,8 @@ KNOWN_PLAINTEXT_LISTENERS: dict[str, str] = {
 # NetworkPolicies admitting 8200 to the OpenBao/Vault pods.
 KNOWN_PLAINTEXT_NETPOLS: dict[str, str] = {
     "openbank-infra/k8s/base/network-policies.yaml": (
-        "legacy pre-GitOps kustomize tree, referenced by no ArgoCD Application or workflow; "
-        "deleted or rewritten with the k8s/base retirement"
+        "legacy pre-GitOps kustomize tree: not deployed by any ArgoCD Application; read only by the "
+        "public-readiness audit (.github/scripts/public-readiness-audit.sh)"
     ),
 }
 
@@ -156,11 +161,19 @@ def self_test() -> int:
     ]
     netpol = "openbank-infra/k8s/base/network-policies.yaml"
     np_text = "    - to:\n        - podSelector:\n            matchLabels:\n              app.kubernetes.io/name: vault\n      ports:\n        - protocol: TCP\n          port: 8200\n"
+    gitops_np = "openbank-infra/gitops/components/x/network-policies.yaml"
+    np_item = ("  egress:\n    - to:\n        - podSelector:\n            matchLabels:\n"
+               "              app.kubernetes.io/name: openbao\n      ports:\n        - port: 8200\n")
+    np_ns = ("  egress:\n    - to:\n        - namespaceSelector:\n            matchLabels:\n"
+             "              kubernetes.io/metadata.name: vault\n      ports:\n        - port: 8200\n          protocol: TCP\n")
     netpol_cases = [
         ("netpol 8200 undeclared", {netpol: np_text}, set(), 1),
         ("netpol 8200 declared", {netpol: np_text}, {netpol}, 0),
         ("netpol declared but paid off", {netpol: np_text.replace("8200", "8203")}, {netpol}, 1),
         ("netpol 8200 to another app", {netpol: np_text.replace("name: vault", "name: redis")}, set(), 0),
+        ("gitops netpol list-item port, openbao pod", {gitops_np: np_item}, set(), 1),
+        ("gitops netpol list-item port, vault namespace only", {gitops_np: np_ns}, set(), 1),
+        ("gitops netpol list-item port 8203", {gitops_np: np_item.replace("8200", "8203")}, set(), 0),
     ]
     failed = 0
     runs = [(n, f, k, set(), w) for n, f, k, w in cases] + [(n, f, set(), k, w) for n, f, k, w in netpol_cases]
