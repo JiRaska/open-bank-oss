@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Audit Service API
-  version: 1.9.0
+  version: 1.10.0
   description: Immutable audit trail — retrieve event history per aggregate; verify hash-chain integrity (ADR-0086) and externally-signed anchors (ADR-0031 D5).
   license:
     name: Apache-2.0
@@ -447,6 +447,14 @@ components:
         signedAt:
           type: string
           format: date-time
+        mlDsaSignature:
+          type: string
+          nullable: true
+          description: ADR-0403 D5. Base64 raw 4,627-byte ML-DSA-87 signature over the same anchorDigest bytes as signature; null on classical-only anchors.
+        mlDsaKeyId:
+          type: string
+          nullable: true
+          description: Immutable identifier of the ML-DSA-87 key behind mlDsaSignature; null exactly when mlDsaSignature is null.
 
     AnchorVerificationResponse:
       type: object
@@ -512,6 +520,12 @@ components:
         capturedChainNotIntact:
           type: boolean
           description: The checkpoint did not attest an INTACT chain at capture time, even if its signature is valid.
+        mlDsaMissing:
+          type: boolean
+          description: ADR-0403 D5. The anchor's classical key is marked dual-required, but the anchor carries no ML-DSA-87 signature.
+        mlDsaInvalid:
+          type: boolean
+          description: ADR-0403 D5. The ML-DSA-87 half is malformed, names an untrusted key, or does not verify.
 
     AccessLogEntryResponse:
       type: object

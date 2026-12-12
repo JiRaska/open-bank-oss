@@ -297,7 +297,9 @@ class CapitalizationLedgerBoundaryIT {
             exemptCode = "TREATY-CZ-DE",
         )
 
-        VertxContextSupport.subscribeAndAwait { accrualRepo.claimForCapitalization(ids, periodTo, frozen) }
+        VertxContextSupport.subscribeAndAwait {
+            accrualRepo.claimForCapitalization(ids, periodTo, frozen, BigDecimal("12.35"))
+        }
 
         val claimed = VertxContextSupport.subscribeAndAwait {
             accrualRepo.findClaimedForCapitalization(accountId, PRODUCT)
@@ -305,6 +307,8 @@ class CapitalizationLedgerBoundaryIT {
         assertThat(claimed).hasSize(1)
         assertThat(claimed.single().claimedTaxProfile).isEqualTo(frozen)
         assertThat(claimed.single().claimedPeriodTo).isEqualTo(periodTo)
+        // V23: the decided gross is frozen with the claim and survives the round trip (replayed on retry).
+        assertThat(claimed.single().claimedGrossAmount).isEqualByComparingTo("12.35")
     }
 
     // --- Helpers ---------------------------------------------------------------------------------

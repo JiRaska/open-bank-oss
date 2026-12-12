@@ -39,3 +39,27 @@ spec:
               but no pin, or a catalog rate applied with no pin). The accrual run is reported incomplete and the ledger holds the accounting
               day. Repair the catalog cache (or the missing pin) and re-run the accrual for the same
               business date; it is idempotent per account and day.
+        # ADR-0352 §9 `decision-mode: ir`: the product IR refused a pinned accrual or capitalisation, or
+        # the preload found a pinned revision the IR cannot decide. Nothing was posted for those accounts
+        # and the ledger holds the day (PRODUCT_IR_REFUSED). The preload refusal fires before the first
+        # refused run; remediation is operator action, not a retry, so this alert carries it. Zero in `shadow` mode: the decision service is not wired there.
+        - alert: InterestProductIrRefused
+          expr: |
+            sum(increase(openbank_interest_product_ir_refusals_total[2d])) > 0
+            or
+            sum(increase(openbank_interest_product_ir_preload_refusals_total[2d])) > 0
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: 24h
+            summary: "Product IR refused interest decisions under decision-mode ir"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-interest-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3
+            absence: "not-applicable:the refusal counters are created only on a first refusal, so absence means no refusals; in shadow mode the decision path is not wired at all"
+            description: >-
+              interest-service's product IR refused at least one pinned accrual or capitalisation, or
+              marked a pinned revision not eligible for decision-mode ir, in the last two days. Nothing
+              was posted for the affected accounts. The reason label names the construct (for example
+              PRODUCT_IR_RULE_UNMAPPED:bonus). Fix the revision or set decision-mode back to shadow,
+              then re-run the business date; accrual is idempotent per account and day.
