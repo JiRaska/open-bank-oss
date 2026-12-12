@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sepa-payment
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "b7c3449a46ce28be"
+    openbank.tech/policy-checksum: "b5e5be1e0eccc6a5"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1403,6 +1403,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1494,6 +1495,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:

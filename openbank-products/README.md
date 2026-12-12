@@ -22,7 +22,7 @@ the `obp` CLI. A released component (`version.txt`): every product change is a r
 ./gradlew :openbank-products:run --args='explain savings-fixed --instruction {"ruleId":"fee.maintenance"}'
 ./gradlew :openbank-products:run --args="sign savings-fixed --key-ref test:dev --revision-id <uuid> --revision-number 1"
 ./gradlew :openbank-products:run --args="propose savings-fixed --offering <uuid> --schema-id <id> --schema-version 1"
-./gradlew :openbank-products:run --args="diff ir/savings-fixed.json my-reprice.json --behavioural --portfolio portfolios/savings-sample.json"
+./gradlew :openbank-products:run --args="diff ir/savings-fixed.json my-reprice.json --behavioural --portfolio portfolios/savings-diff.json"
 ```
 
 | Exit | Meaning |
@@ -35,8 +35,8 @@ the `obp` CLI. A released component (`version.txt`): every product change is a r
 | 69 | `propose --execute`: the catalog was unreachable, egress was refused, or it did not answer 201 |
 | 70 | internal error: an exception thrown during evaluation — a defect in obp or the interpreter, printed with its stack trace, never reported as bad input |
 
-Failure output is one canonical JSON line on stderr. For `lint`, `compile --json`, `simulate` and
-`explain` it is byte-identical to the text the matching MCP tool returns, and the MCP result carries
+Failure output is one canonical JSON line on stderr. For `lint`, `compile --json`, `simulate`,
+`diff --behavioural` and `explain` it is byte-identical to the text the matching MCP tool returns, and the MCP result carries
 `isError = true` exactly when obp exits non-zero.
 
 `lint`, `compile`, `simulate`, `explain` and `propose` (without `--execute`) call
@@ -53,9 +53,11 @@ test-key signature verifies nowhere a deployment trusts.
 loopback; bearer token from `OBP_TOKEN`), and it never publishes — publishing is a human, four-eyes
 catalog action (ADR-0259). This is the CLI's only network call.
 
-`diff --behavioural` is the repricing backtest shipped with phase 2. The multi-account
-`ProductBehaviourDiff` of phase 4 lives in openbank-libs-testing and `obp diff` is rewired to it
-once that lands.
+`diff --behavioural` is the repricing backtest. It parses its `--portfolio` document with
+`BehaviouralDiffInput` and prints `ProductBehaviourDiff`'s canonical JSON unchanged — the same bytes
+MCP `product_diff` returns for the same document. The document carries the range, the accounts and
+their postings (`portfolios/savings-diff.json`; grammar in `openbank-libs/docs/product-ir.md`). A
+diff whose replay did not conserve money is not a result: obp exits 1 with `{"ok":false,"error":…}`.
 
 The reference term deposit refuses any posting that would take it below zero, as savings does.
 A scheduled savings fee still posts in full on a dormant account (accepted in IR v1, #14207). See "Replay findings" in

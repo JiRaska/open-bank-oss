@@ -178,6 +178,7 @@ same document (gate `product-ir-authoring-parity`). None of them calls another s
 | `product_lint` | `product.lint` | read | `ir` | schema, run limits, `ruleId` uniqueness; `{ok:false, problems}` for an invalid document |
 | `product_compile` | `product.compile` | read | `ir` | canonical IR and `revisionHash` |
 | `product_simulate` | `product.simulate` | read | `ir`, `portfolio`, `from?`, `to?` | replays a portfolio fixture through the pure interpreter; posts nothing |
+| `product_diff` | `product.diff` | read | `irA`, `irB`, `portfolio` | the canonical `ProductBehaviourDiff` JSON `obp diff --behavioural` prints, for one diff-input document (range, accounts, postings); a diff that did not conserve money is an error; posts nothing |
 | `product_explain` | `product.explain` | read | `ir`, `ruleId` or `instruction` | the rule's JSON pointer in the canonical IR |
 | `product_propose` | `product.propose` | write_proposal | `ir`, `offeringId`, `schemaId`, `schemaVersion`, `rationale` | records the DRAFT-revision plan as a HITL proposal; writes nothing to the catalog |
 

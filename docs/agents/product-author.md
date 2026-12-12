@@ -10,7 +10,7 @@ adr: ADR-0352
 
 The "AI Author" of ADR-0352 §12. It helps a product owner draft a deposit product as Product IR v1
 and checks the draft with exactly the toolkit the `obp` CLI runs: `product_lint`, `product_compile`,
-`product_simulate` and `product_explain` (read-only, in-process in openbank-agent-service). When a
+`product_simulate`, `product_diff` and `product_explain` (read-only, in-process in openbank-agent-service). When a
 draft is ready it calls `product_propose`, which records a DRAFT catalog revision plan in the
 admin-ui approval queue for a human to review.
 
