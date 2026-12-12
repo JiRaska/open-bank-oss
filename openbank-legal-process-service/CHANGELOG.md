@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.2.2...legal-process-service-v0.3.0) (2026-12-12)
+
+
+### Features
+
+* **legal-process:** add consistent legal case and instrument core ([#18574](https://github.com/JiRaska/open-bank-oss/issues/18574)) ([7e506ae](https://github.com/JiRaska/open-bank-oss/commit/7e506ae0a319bb699b2f2da82d623eba2b4e4108))
+
 ## [0.2.2](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.2.1...legal-process-service-v0.2.2) (2026-12-10)
 
 

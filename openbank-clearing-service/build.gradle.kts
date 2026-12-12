@@ -4,6 +4,9 @@
 
 plugins {
     id("openbank.quarkus-service")
+    // Inline version (not the shared catalog) so enabling mutation testing stays path-scoped to
+    // this service and does not trigger a fleet-wide rebuild. 1.19.0 supports Gradle 9.
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 dependencies {
@@ -72,4 +75,30 @@ tasks.withType<Test> {
     // read timeout in ClearingTraceContractIT and a 45-minute CI cancellation. Measured locally:
     // the full suite OOMs on this branch at 512m and is green on main without the Pact runtime.
     maxHeapSize = "2g"
+}
+
+// Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
+// pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.
+//
+// Mutate the domain invariants together with ClearingService's money-path decisions: idempotent
+// submission, settleable-currency batching, netting, settlement state and reconciliation.
+pitest {
+    junit5PluginVersion = "1.2.3"
+    targetClasses = setOf(
+        "com.openbank.clearing.domain.model.*",
+        "com.openbank.clearing.application.usecase.ClearingService*",
+    )
+    // Select only the domain-model and application-use-case unit suites. A broader root-package
+    // glob also crosses into Quarkus/contract/integration suites, which cannot boot in a PIT minion.
+    targetTests = setOf(
+        "com.openbank.clearing.domain.model.*",
+        "com.openbank.clearing.application.usecase.*",
+    )
+    // Advisory (ADR-0063): pitest.yml reports the score; the Gradle task itself must not
+    // fail the run, so the threshold is 0. Raise to block later.
+    mutationThreshold = 0
+    outputFormats = setOf("XML", "HTML")
+    timestampedReports = false
+    threads = 4
+    excludedClasses = setOf("com.openbank.clearing.domain.model.*Kt")
 }

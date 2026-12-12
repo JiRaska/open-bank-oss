@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: ledger-service
     app.kubernetes.io/part-of: ledger
   annotations:
-    openbank.tech/policy-checksum: "42901c07579be4c7"
+    openbank.tech/policy-checksum: "2b816bea71675f8a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1187,6 +1187,21 @@ data:
     # the grant lands together with that client. Until then every principal is denied here. Any
     # machine identity other than that one requires an amendment of the ADR.
 
+    # ── ledger.restriction.inspect / .permit / .revoke: Balance-funded permits (ADR-0397 D2) ──
+    # GET  /api/v1/ledger/restrictions/accounts/{accountId}            -> ledger.restriction.inspect
+    # POST /api/v1/ledger/restrictions/permits                         -> ledger.restriction.permit
+    # POST /api/v1/ledger/restrictions/permits/{transactionId}/revocation -> ledger.restriction.revoke
+    # Balance decides HOW MUCH may leave an attached pocket and asks the ledger for a single-use permit
+    # bound to that exact posting (LedgerRestrictionPermitClient, named oidc-client
+    # `ledger-restriction`, Keycloak client `openbank-balance`, ROLE_API only). Identity-pinned: no
+    # staff role, not the shared openbank-services client, no other service account. Never
+    # ledger.restriction.apply (the restriction owner's projection, above) and never ledger.create.
+    allowed_reasons contains "service-balance-restriction-permit" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-balance")
+    	input.action in {"ledger.restriction.inspect", "ledger.restriction.permit", "ledger.restriction.revoke"}
+    }
+
     allowed_reasons contains "service-clearing-ledger-post" if {
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-clearing")
@@ -1660,6 +1675,7 @@ data:
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
+      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -1981,6 +1997,21 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: redteam-router
+      enabled: true
+      data_scope: {}
+      tools:
+        allow:
+        - read.logs
+        - read.governance
+        - query.observability.readonly
+        - propose.security.finding
+        - draft.ticket
+        deny:
+        - gh.pr.merge
+        - gh.pr.approve
+        - gh.pr.open
+        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}
@@ -2538,6 +2569,11 @@ data:
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
           - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+        # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
+        # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
+        # approves), so the four eyes already happened upstream; a second human gate here would park
+        # every approved release. Dedicated client (openbank-balance), no human-reachable flow.
+        ledger.restriction.revoke: [service-account-openbank-balance]
 
     step_up:
       gate: step-up-actions

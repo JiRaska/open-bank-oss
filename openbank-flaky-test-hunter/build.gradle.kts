@@ -44,6 +44,8 @@ dependencies {
 
 tasks.withType<Test> {
     systemProperty("pact.rootDir", "${rootProject.projectDir}/pacts")
+    // TraceContractIT boots Quarkus and Testcontainers in the forked test JVM.
+    maxHeapSize = "2g"
 }
 
 // Package the ADR-0148 prompt registry onto the classpath so LlmDiagnosisAdapter loads its system

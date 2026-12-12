@@ -231,6 +231,15 @@ resource "aws_cloudwatch_log_metric_filter" "sa_used" {
   }
   # No depends_on module.eks: the log group already exists, and a module-level dependency
   # drags unrelated EKS changes into a `-target` apply of this file.
+
+  lifecycle {
+    # The filter reads the `audit` stream. Without it the alarm can never fire and
+    # still looks armed, so dropping `audit` must fail the plan, not pass silently.
+    precondition {
+      condition     = contains(local.eks_cluster_log_types, "audit")
+      error_message = "The ADR-0361 honeytoken tripwire needs `audit` in local.eks_cluster_log_types. Keep it, or remove the tripwire deliberately."
+    }
+  }
 }
 
 resource "aws_cloudwatch_metric_alarm" "sa_used" {
