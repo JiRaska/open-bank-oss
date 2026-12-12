@@ -53,13 +53,13 @@ ktlint-plugin = "14.2.0"
 # adapter. 2.29.52 is a recent stable 2.x pin at time of writing — verify/bump via
 # Dependabot rather than treating it as hand-curated forever. S3Presigner ships inside
 # this same `s3` artifact in SDK v2, so no separate presigner module is needed.
-aws-sdk = "2.60.0"
+aws-sdk = "2.60.2"
 # Handlebars.java, Apache-2.0 (ADR-0162 D2): the logic-less template engine behind
 # openbank-document-service's TemplateRenderPort. No custom helpers are ever registered
 # (see HandlebarsTemplateRenderer) — that is what keeps it free of arbitrary code
 # execution, not the library version. 4.4.0 is a recent stable pin — verify/bump via
 # Dependabot rather than treating it as hand-curated forever.
-handlebars = "4.5.8"
+handlebars = "4.6.0"
 # Apache PDFBox, Apache-2.0 (ADR-0162 D4 phase 1): PAdES-B PDF signing in
 # PdfBoxPadesSealAdapter. 3.0.3 is the current stable 3.x line — PDDocument loading moved
 # to org.apache.pdfbox.Loader in 3.x (the 2.x `PDDocument.load(...)` statics were removed).
