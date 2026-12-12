@@ -44,7 +44,46 @@ object ProductMonotonicity {
         rev.hooks.values.flatten().filter { it.action == Action.AccrueInterest }.forEach { rule ->
             rule.whenPredicate?.let { p -> falling(p).forEach { add(Finding(rule.ruleId, "accrual is gated by $it")) } }
         }
+        if (rev.irVersion >= IrVersion.V2) addAll(runningBalanceFindings(rev))
     }
+
+    /**
+     * IR v2 accrues on the snapshot balance PLUS what the same evaluation already moved into or out of
+     * the deposit (`accrualBalance`), so a rule that runs before an accrual on the same hook and trigger
+     * feeds its own gate into the accrual base. A fee or penalty that switches ON as the balance rises
+     * (a rising `when`, or a waiver that can turn false) lowers the base only above the threshold; a
+     * capitalisation that switches OFF as the balance rises (a falling `when`) raises it only below.
+     * Either lets accrual fall as the balance rises. v1 accrues on the snapshot and is not affected.
+     */
+    private fun runningBalanceFindings(rev: ProductRevisionIr): List<Finding> = buildList {
+        rev.hooks.values.forEach { rules ->
+            rules.forEachIndexed { i, rule ->
+                val accruesLater = rules.drop(i + 1).any {
+                    it.action == Action.AccrueInterest && sameEvaluation(rule.trigger, it.trigger)
+                }
+                if (!accruesLater) return@forEachIndexed
+                val gate = rule.whenPredicate
+                when (val a = rule.action) {
+                    is Action.ChargeFee, Action.EarlyWithdrawalPenalty -> {
+                        gate?.let { p -> falling(p, positive = false).forEach { add(before(rule, "gated by $it")) } }
+                        val feeRuleId = (a as? Action.ChargeFee)?.feeRuleId
+                        val fee = rev.fees.firstOrNull { it.ruleId == feeRuleId }
+                        val waiver = fee?.waiver
+                        waiver?.let { p -> falling(p).forEach { add(before(rule, "waived by $it")) } }
+                    }
+                    Action.CapitaliseInterest ->
+                        gate?.let { p -> falling(p).forEach { add(before(rule, "gated by $it")) } }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    private fun before(rule: HookRule, why: String) =
+        Finding(rule.ruleId, "${rule.action::class.simpleName} before an accrual moves its base, $why")
+
+    /** Scheduled rules run together only under one tag; a null trigger is taken to match any (conservative). */
+    private fun sameEvaluation(a: String?, b: String?) = a == null || b == null || a == b
 
     fun isMonotone(rev: ProductRevisionIr): Boolean = findings(rev).isEmpty()
 
