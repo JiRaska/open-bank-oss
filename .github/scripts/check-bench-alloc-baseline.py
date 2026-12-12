@@ -59,9 +59,13 @@ RE-BASELINING ONE KEY
     `--ratchet-baseline` updates only the keys present in the results and can only LOWER a
     budget: a measurement above the existing value is refused with a ValueError.
 
-    A deliberate INCREASE of one key: run `--write-baseline --results one.json` on that same
-    CI artifact, then revert every key except the one being raised (`git diff` must show one
-    changed line), and give the reason in the PR. The value still comes from the tool, never
+    A deliberate INCREASE of one key: run `--write-baseline` on the FULL artifact (it refuses a
+    partial run, so not one.json):
+
+      python3 .github/scripts/check-bench-alloc-baseline.py --results /tmp/jmh/results.json --write-baseline
+
+    then revert every key except the one being raised (`git diff` must show one changed line),
+    and give the reason in the PR. The value still comes from the tool, never
     from the keyboard. Never commit a whole-file `--write-baseline`: it rewrites EVERY key from
     one run, retuning unrelated budgets to whatever plateau those forks landed on (a whole-file
     regen during #18646 review did exactly that and was rejected).
