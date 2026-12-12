@@ -208,7 +208,8 @@ class ProductIrDecisionWiring(
 /**
  * Boot-time validation (`@Startup`: an `@ApplicationScoped` bean's `init` would otherwise run on first
  * use): an unknown decision mode fails the boot, and so does `ir` with verification disabled, HMAC in a
- * production launch, or an unknown verification mode, mirroring billing. In `shadow` a verification
+ * production launch, an unknown verification mode, or a verifier that cannot be built (missing secret,
+ * unreadable CA file), mirroring billing. In `shadow` a verification
  * misconfiguration does not fail the boot; it degrades the shadow ([ProductShadowWiring.verifier]).
  */
 @Startup
@@ -218,6 +219,8 @@ class ProductIrModeGuard(
     verification: String,
     @ConfigProperty(name = ProductIrDecisionMode.PROPERTY, defaultValue = ProductIrDecisionMode.SHADOW)
     decision: String,
+    /** Resolved here in `ir`, so a bad secret, CA file or OpenBao setting fails the boot, not the first opening. */
+    shadow: ProductShadowWiring,
 ) {
     init {
         if (ProductIrDecisionMode.parse(decision) == ProductIrDecisionMode.IR) {
@@ -231,6 +234,7 @@ class ProductIrModeGuard(
                 "${ProductIrDecisionMode.PROPERTY}=ir needs ${IrVerificationMode.PROPERTY} other than disabled " +
                     "(ADR-0352 §4)"
             }
+            checkNotNull(shadow.strictVerifier()) { "${ProductIrDecisionMode.PROPERTY}=ir resolved no verifier" }
         }
     }
 }

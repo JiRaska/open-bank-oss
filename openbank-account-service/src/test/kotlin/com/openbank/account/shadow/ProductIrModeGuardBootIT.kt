@@ -4,14 +4,17 @@
 
 package com.openbank.account.shadow
 
+import com.openbank.account.application.usecase.AccountService
 import com.openbank.account.application.usecase.IrOpeningDecider
 import com.openbank.account.application.usecase.ProductIrOpeningDecision
 import com.openbank.account.infrastructure.shadow.IrVerificationMode
 import com.openbank.account.infrastructure.shadow.ProductIrDecisionMode
 import com.openbank.account.infrastructure.shadow.ProductIrModeGuard
+import com.openbank.account.infrastructure.shadow.ProductShadowWiring
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.arc.Arc
+import io.quarkus.arc.ClientProxy
 import io.quarkus.runtime.Startup
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -44,10 +47,22 @@ class ProductIrModeGuardBootIT {
     @Inject
     lateinit var meters: MeterRegistry
 
+    @Inject
+    lateinit var wiring: ProductShadowWiring
+
+    @Inject
+    lateinit var accounts: AccountService
+
+    @Test
+    fun `AccountService gets the decision path injected`() {
+        val bean = ClientProxy.unwrap(accounts)
+        assertThat(bean.irOpening).isSameAs(ProductIrOpeningDecision.LegacyDecides)
+    }
+
     @Test
     fun `ir with verification disabled refuses to start`() {
         assertThatThrownBy {
-            ProductIrModeGuard(IrVerificationMode.DISABLED, ProductIrDecisionMode.IR)
+            ProductIrModeGuard(IrVerificationMode.DISABLED, ProductIrDecisionMode.IR, wiring)
         }.isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("${ProductIrDecisionMode.PROPERTY}=ir needs ${IrVerificationMode.PROPERTY}")
     }

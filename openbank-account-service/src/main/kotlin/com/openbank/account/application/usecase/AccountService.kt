@@ -63,6 +63,7 @@ import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.observability.DomainMetrics
 import io.vertx.pgclient.PgException
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import jakarta.persistence.PersistenceException
 import org.jboss.logging.Logger
 import java.math.BigDecimal
@@ -93,12 +94,12 @@ class AccountService(
 
     /**
      * Which path decides an opening (ADR-0352 §9). Field injection: the constructor is at detekt's
-     * threshold and unit tests construct this class by hand. Null (hand-constructed) and
-     * [ProductIrOpeningDecision.LegacyDecides] (`decision-mode: shadow`, the default) both mean the
-     * legacy path decides; `ir` makes the verified product IR's `onOpen` hook decide, fail-closed.
+     * threshold. Hand-constructed instances must set it ([ProductIrOpeningDecision.LegacyDecides] for
+     * `decision-mode: shadow`, the default); `ir` makes the verified product IR's `onOpen` hook decide,
+     * fail-closed.
      */
-    @jakarta.inject.Inject
-    internal var irOpening: ProductIrOpeningDecision? = null
+    @Inject
+    internal lateinit var irOpening: ProductIrOpeningDecision
 
     private suspend fun screenForOpening(command: OpenAccountCommand): SanctionsScreenResult {
         // ADR-0032 §C: Sanctions gate — fails closed.
@@ -137,6 +138,11 @@ class AccountService(
         val pending = passport.find(openingKey(command.idempotencyKey))
         pending?.requireSameOpening(command)
         val pin = pending?.pin ?: freshOpeningPin(command)
+        // ADR-0352 §9: in `decision-mode: ir` the IR decides here, before the passport intent or the
+        // account is written. It decides on the PIN instant, the instant the revision was resolved at;
+        // a passport opening commits later (atPassportCommit), but the revision and its decision are
+        // fixed at submission, exactly as the pin itself is.
+        decideWithIr(pending?.accountId ?: Ids.newId(), command.currency.code, pin)
         val passportOperation = pending ?: preparePassportOpening(command, pin)
 
         // #9044: a TERM_DEPOSIT must never open without a record of the terms version it was
@@ -174,8 +180,6 @@ class AccountService(
             termsEffectiveFrom = command.termsEffectiveFrom,
             productRevisionPin = passportOperation?.pin ?: pin,
         )
-
-        decideWithIr(account)
 
         if (passportOperation != null) {
             passport.stageOpening(passportOperation, account.toPassportDraft())
@@ -369,10 +373,12 @@ class AccountService(
     )
 
     /** `decision-mode: ir` only: the IR's `onOpen` verdict, before anything is staged or written. */
-    private suspend fun decideWithIr(account: Account) {
-        val pin = account.productRevisionPin ?: return
-        val opening = ShadowLegacyOpening(account.id, account.currency.code, pin.pinnedAt, pin)
-        when (val outcome = irOpening?.decide(opening)) {
+    private suspend fun decideWithIr(accountId: UUID, currency: String, pin: ProductRevisionPin?) {
+        val decision = irOpening
+        if (decision === ProductIrOpeningDecision.LegacyDecides) return
+        // A pinless opening in `ir` has nothing the IR could decide on: refused, never decided on legacy.
+        val pinned = pin ?: throw ProductIrOpeningRefusedException(IrOpeningRefusal.NO_IR)
+        when (val outcome = decision.decide(ShadowLegacyOpening(accountId, currency, pinned.pinnedAt, pinned))) {
             null, is IrOpeningOutcome.Allowed, is IrOpeningOutcome.NoOnOpenRules -> Unit
             is IrOpeningOutcome.Rejected -> throw ProductIrOpeningRejectedException(outcome.ruleId, outcome.reasonCode)
             is IrOpeningOutcome.Refused -> throw ProductIrOpeningRefusedException(outcome.reason)

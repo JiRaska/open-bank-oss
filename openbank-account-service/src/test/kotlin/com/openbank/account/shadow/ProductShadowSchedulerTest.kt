@@ -89,12 +89,23 @@ class ProductShadowSchedulerTest {
 
     @Test
     fun `ir without verification, or an unknown decision mode, fails the boot`() {
-        assertThatThrownBy { ProductIrModeGuard("disabled", "ir") }.hasMessageContaining("decision-mode=ir needs")
-        assertThatThrownBy { ProductIrModeGuard("hmac", "bogus") }.hasMessageContaining("must be one of")
-        assertThatThrownBy { ProductIrModeGuard("bogus", "ir") }.hasMessageContaining("must be one of")
-        assertThatThrownBy { ProductIrModeGuard("hmac", "ir") }.hasMessageContaining("refused in launch mode")
-        ProductIrModeGuard("openbao", "ir")
-        ProductIrModeGuard("disabled", "shadow")
+        fun guard(verification: String, decision: String) =
+            ProductIrModeGuard(verification, decision, wiring(verification))
+        assertThatThrownBy { guard("disabled", "ir") }.hasMessageContaining("decision-mode=ir needs")
+        assertThatThrownBy { guard("hmac", "bogus") }.hasMessageContaining("must be one of")
+        assertThatThrownBy { guard("bogus", "ir") }.hasMessageContaining("must be one of")
+        assertThatThrownBy { guard("hmac", "ir") }.hasMessageContaining("refused in launch mode")
+        guard("openbao", "ir")
+        guard("disabled", "shadow")
+    }
+
+    @Test
+    fun `ir with a verifier that cannot be built fails the boot, not the first opening`() {
+        assertThatThrownBy {
+            ProductIrModeGuard("openbao", "ir", wiring("openbao", caFile = "/nonexistent/ca.pem"))
+        }.hasMessageContaining("/nonexistent/ca.pem")
+        // shadow tolerates the same misconfiguration (it degrades the shadow instead)
+        ProductIrModeGuard("openbao", "shadow", wiring("openbao", caFile = "/nonexistent/ca.pem"))
     }
 
     private fun wiring(mode: String, secret: String? = null, caFile: String? = null) = ProductShadowWiring(

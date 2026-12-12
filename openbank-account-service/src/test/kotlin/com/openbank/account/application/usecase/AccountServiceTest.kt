@@ -63,6 +63,7 @@ class AccountServiceTest {
     private lateinit var metrics: DomainMetrics
     private lateinit var notificationRequestPort: NotificationRequestPort
     private lateinit var service: AccountService
+    private lateinit var passport: PassportCommitment
 
     @BeforeEach
     fun setUp() {
@@ -95,12 +96,13 @@ class AccountServiceTest {
                 metrics,
                 Clock.fixed(Instant.parse("2024-01-15T12:00:00Z"), ZoneOffset.UTC),
                 notificationRequestPort,
-                mockk<PassportCommitment>().also { passport ->
-                    coEvery { passport.find(any()) } returns null
-                    coEvery { passport.openingFor(any()) } returns null
+                mockk<PassportCommitment>().also { p ->
+                    passport = p
+                    coEvery { p.find(any()) } returns null
+                    coEvery { p.openingFor(any()) } returns null
                 },
                 mockk(),
-            )
+            ).also { it.irOpening = ProductIrOpeningDecision.LegacyDecides }
     }
 
     @Test
@@ -154,6 +156,52 @@ class AccountServiceTest {
             // seeds the zero balance from the AccountCreated event above. Encode that contract.
             coVerify(exactly = 0) { balancePort.initialize(any(), any(), any()) }
         }
+
+    private fun irDecides(outcome: IrOpeningOutcome) {
+        service.irOpening = ProductIrOpeningDecision { outcome }
+        coEvery { accountRepository.findByIdempotencyKey(any()) } returns null
+        coEvery { sanctionsScreening.screen(any(), any(), any()) } returns SanctionsScreenResult("CLEAR", 0.0, null)
+        every { ibanGenerator.generate(any()) } returns Iban.of("CZ6508000000192000145399")
+        coEvery { accountRepository.existsByIban(any()) } returns false
+        coEvery { accountRepository.saveNewAccount(any(), any(), any(), any(), any()) } answers { firstArg() }
+    }
+
+    @Test
+    fun `decision-mode ir - an IR reject refuses the opening and writes nothing`() {
+        irDecides(IrOpeningOutcome.Rejected("open.kyc", "KYC_INCOMPLETE"))
+        assertThatThrownBy { runBlocking { service.openAccount(openAccountCommand()) } }
+            .isInstanceOf(ProductIrOpeningRejectedException::class.java)
+        coVerify(exactly = 0) { accountRepository.saveNewAccount(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `decision-mode ir - an undecidable opening is refused and writes nothing`() {
+        irDecides(IrOpeningOutcome.Refused(IrOpeningRefusal.VERIFIER_UNAVAILABLE))
+        assertThatThrownBy { runBlocking { service.openAccount(openAccountCommand()) } }
+            .isInstanceOf(ProductIrOpeningRefusedException::class.java)
+            .extracting { (it as ProductIrOpeningRefusedException).reason }
+            .isEqualTo(IrOpeningRefusal.VERIFIER_UNAVAILABLE)
+        coVerify(exactly = 0) { accountRepository.saveNewAccount(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `decision-mode ir - a passport opening is decided before the passport intent is written`() {
+        irDecides(IrOpeningOutcome.Rejected("open.kyc", null))
+        val command = openAccountCommand().copy(passportGrantId = UUID.randomUUID())
+        assertThatThrownBy { runBlocking { service.openAccount(command) } }
+            .isInstanceOf(ProductIrOpeningRejectedException::class.java)
+        coVerify(exactly = 0) {
+            passport.prepare(any())
+            accountRepository.saveNewAccount(any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `decision-mode ir - an allowed opening is saved`(): Unit = runBlocking {
+        irDecides(IrOpeningOutcome.Allowed("CURRENT_STANDARD", listOf("open.welcome")))
+        service.openAccount(openAccountCommand())
+        coVerify(exactly = 1) { accountRepository.saveNewAccount(any(), any(), any(), any(), any()) }
+    }
 
     @Test
     fun `open account fails fast on iban collision`() {
