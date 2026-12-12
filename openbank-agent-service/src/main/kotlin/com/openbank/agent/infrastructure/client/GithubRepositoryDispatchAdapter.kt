@@ -5,12 +5,12 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.agent.application.port.out.RedteamFindingRouterPort
 import com.openbank.agent.domain.proposal.RoutedFinding
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.slf4j.LoggerFactory
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

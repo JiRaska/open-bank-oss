@@ -5,7 +5,6 @@
 
 package com.openbank.agent.infrastructure.client
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.agent.domain.proposal.FindingExposure
 import com.openbank.agent.domain.proposal.FindingSeverity
 import com.openbank.agent.domain.proposal.RoutedFinding
@@ -15,6 +14,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.net.InetSocketAddress
 import java.util.Optional
 import java.util.concurrent.atomic.AtomicInteger
