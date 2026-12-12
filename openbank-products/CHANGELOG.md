@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/JiRaska/open-bank-oss/compare/products-v0.6.0...products-v0.7.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** add product_diff MCP tool over the canonical behavioural diff ([#18635](https://github.com/JiRaska/open-bank-oss/issues/18635)) ([643140e](https://github.com/JiRaska/open-bank-oss/commit/643140e76fc6292be3b437fa8df49ee7f0cb36c0))
+
 ## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/products-v0.5.0...products-v0.6.0) (2026-12-12)
 
 
