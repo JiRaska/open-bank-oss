@@ -141,6 +141,11 @@ class PrefixCapacityTest(unittest.TestCase):
                 snapshot(interfaces=[interface("subnet-a", prefixes=["10.81.0.16/28"])])
             )
 
+    def test_nested_instances_response_is_rejected(self):
+        data = snapshot(instances=[[instance("subnet-a", "i-a")]])
+        with self.assertRaisesRegex(ValueError, "flat list"):
+            preflight.evaluate(data)
+
     def test_missing_instances_response_is_rejected(self):
         data = snapshot()
         del data["Instances"]
@@ -204,7 +209,14 @@ class CommandLineTest(unittest.TestCase):
                 "case \"$2\" in\n"
                 "  describe-subnets) echo '{\"Subnets\":[{\"SubnetId\":\"subnet-a\",\"CidrBlock\":\"10.80.0.0/24\"}]}' ;;\n"
                 "  describe-network-interfaces) echo '{\"NetworkInterfaces\":[]}' ;;\n"
-                "  describe-instances) echo '[{\"InstanceId\":\"i-a\",\"SubnetId\":\"subnet-a\"}]' ;;\n"
+                # Behave like the real CLI: the projection decides the nesting. Until this
+                # case existed the fake returned a flat list for ANY query, so the shipped
+                # un-flattened query passed here and crashed against AWS.
+                "  describe-instances)\n"
+                "    case \"$*\" in\n"
+                "      *'Reservations[].Instances[]'*) echo '[{\"InstanceId\":\"i-a\",\"SubnetId\":\"subnet-a\"}]' ;;\n"
+                "      *) echo '[[{\"InstanceId\":\"i-a\",\"SubnetId\":\"subnet-a\"}]]' ;;\n"
+                "    esac ;;\n"
                 "esac\n",
                 encoding="utf-8",
             )
@@ -215,7 +227,7 @@ class CommandLineTest(unittest.TestCase):
                 result = preflight.load_aws_snapshot(args)
             arguments = log.read_text(encoding="utf-8")
         self.assertEqual(result["Instances"], [instance("subnet-a", "i-a")])
-        self.assertIn("Reservations[].Instances", arguments)
+        self.assertIn("Reservations[].Instances[]", arguments)
         self.assertIn("tag:kubernetes.io/cluster/cluster-a,Values=owned", arguments)
         self.assertIn("instance-state-name,Values=pending,running", arguments)
 
