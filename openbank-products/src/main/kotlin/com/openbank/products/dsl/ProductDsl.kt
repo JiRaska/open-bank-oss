@@ -104,7 +104,8 @@ class ProductBuilder internal constructor(
             "cadence" to cadence.name,
             "accountingClass" to accountingClass.name,
             "waiver" to waiver?.tree,
-        ) + listOfNotNull(floor?.let { "floor" to it }) // IR v2 only: written when set, so a v1 fee's tree is unchanged.
+            // IR v2 only: written when set, so a v1 fee's tree is unchanged.
+        ) + listOfNotNull(floor?.let { "floor" to it })
     }
 
     fun termDeposit(

@@ -471,7 +471,8 @@ class ObpCliTest {
         val (lintCode, lintOut, _) = run("lint", "savings-v2-fee-floor")
         assertThat(lintCode).isEqualTo(Obp.EXIT_OK)
         assertThat(json(lintOut)["revisionHash"]).isEqualTo(floorHash)
-        val a = dir.resolve("a.json").also { Files.writeString(it, ReferenceProducts.savingsV2FeeFloor.canonicalJson()) }
+        val a = dir.resolve("a.json")
+        Files.writeString(a, ReferenceProducts.savingsV2FeeFloor.canonicalJson())
         assertThat(json(run("lint", a.toString()).second)["revisionHash"]).isEqualTo(floorHash)
         assertThat(run("compile", a.toString()).second.trimEnd())
             .isEqualTo(ReferenceProducts.savingsV2FeeFloor.canonicalJson())
@@ -495,7 +496,8 @@ class ObpCliTest {
             Path.of("portfolios", "savings-sample.json").toString(),
         )
         assertThat(capOut.first).isEqualTo(Obp.EXIT_OK)
-        assertThat(capOut.second).contains("scheduled.capitalise")
+        assertThat(capOut.second)
+            .contains(ReferenceProducts.savingsV2Capitalisation.compile().revisionHash, "\"ok\":true")
 
         // diff: two v2 revisions that differ in the fee behave differently.
         val b = dir.resolve("b.json")
