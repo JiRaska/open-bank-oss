@@ -101,9 +101,12 @@ tasks.withType<Test> {
     // module starts OOMing, that is the signal to raise it in build-logic and to count the Quarkus
     // boots per module rather than keep paying for them.
     //
-    // 2g -> 3g with the onOpen shadow (ADR-0352 §9): at 16 distinct test profiles plus libs-finance
-    // loaded per boot, the full :test died with `Java heap space` at 2g (measured locally and in CI,
-    // #18618); the scheduler IT's profile cannot be shared because it enables the scheduler.
+    // 2g -> 3g with the onOpen shadow (ADR-0352 §9, #18618). At 2g the full :test died with
+    // `Java heap space` in CI and locally. A -Xlog:gc run of the full suite at 3g (17 distinct test
+    // profiles, G1, no full GC) showed the live set after concurrent marking climbing monotonically
+    // from ~1.9G in the first minutes to ~2.7G near the end: memory retained across Quarkus boots,
+    // not a transient spike. 3g leaves ~300M headroom; the next profile added here should count boots
+    // (or fork per profile) rather than raise this again.
     maxHeapSize = "3g"
 
     // Pact rootDir + Pact Broker property forwarding centralised into
