@@ -182,6 +182,17 @@
           "name": "mcp-caller",
           "description": "May call MCP tools via an OBO-exchanged token (ADR-0224). Assignment to staff is operational, not realm-managed"
         }
+      ],
+      "developer-memory": [
+        {
+          "name": "memory:read"
+        },
+        {
+          "name": "memory:write"
+        },
+        {
+          "name": "memory:admin"
+        }
       ]
     }
   },
@@ -1600,6 +1611,24 @@
       "secret": "__TAX_REPORTING_CLIENT_SECRET__"
     },
     {
+      "clientId": "developer-memory",
+      "name": "OpenBank Developer Memory (resource)",
+      "enabled": true,
+      "publicClient": true,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": true,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "profile",
+        "roles"
+      ],
+      "optionalClientScopes": []
+    },
+    {
       "clientId": "openbank-regulatory-obligations-watcher",
       "fullScopeAllowed": false,
       "name": "OpenBank Regulatory Obligations Watcher",
@@ -2583,6 +2612,24 @@
       "serviceAccountClientId": "openbank-balance-mcp-reader",
       "realmRoles": [
         "ROLE_API"
+      ]
+    },
+    {
+      "username": "openbank-synthetic-operator",
+      "email": "canary-operator@synthetic.open-bank.tech",
+      "firstName": "Synthetic",
+      "lastName": "Operator Canary",
+      "enabled": true,
+      "emailVerified": false,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__SYNTHETIC_OPERATOR_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_OPERATOR"
       ]
     },
     {
