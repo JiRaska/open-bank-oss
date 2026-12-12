@@ -47,6 +47,11 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
     private val pins: AccountRevisionPinPort,
     private val meters: MeterRegistry,
     private val clock: java.time.Clock = java.time.Clock.systemUTC(),
+    /**
+     * Which path decides the charge (ADR-0352 §9). [ProductIrFeeDecision.LegacyDecides] by default: the
+     * waiver engine below decides and the IR is only shadowed.
+     */
+    private val irDecision: ProductIrFeeDecision = ProductIrFeeDecision.LegacyDecides,
 ) {
 
     suspend fun assess(
@@ -116,7 +121,78 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
             skipReason = null,
             assessedFees = assessed,
         )
-        return assessment.copy(shadowInput = shadowInput(assessment, billing, terms, scheduledCadence))
+        val shadow = shadowInput(assessment, billing, terms, scheduledCadence)
+        // The shadow input keeps the waiver engine's decision even under the IR switch, so the
+        // asynchronous comparator goes on measuring agreement until the legacy path is deleted.
+        // A skipped assessment carries no shadow input (it decided nothing), as the domain contract says.
+        return decideWithIr(assessment, shadow).let { if (it.skipped) it else it.copy(shadowInput = shadow) }
+    }
+
+    /**
+     * `decision-mode: ir` (ADR-0352 §9): the IR's charges; legacy only in shadow mode. A refusal is never a
+     * legacy charge, and splits by whether repeating the run can change it:
+     * - TRANSIENT (verifier or catalog unavailable, a resolution fault) and a manual post with no cadence
+     *   (no schedule fired, so the IR cannot say which charges apply) THROW: nothing is persisted, the
+     *   cycle counts the account as failed and the next run decides it again. Persisting them would
+     *   replay the skip for the same (cycle, account, currency) and withhold the fee for the cycle.
+     * - PERSISTENT (unknown fact, unmapped fee, failed verification, evaluation error) is a persisted,
+     *   counted skip, exactly like a legacy skip: repeating the run cannot change it, so it must not hold
+     *   day-close; the reason tells the operator what to fix.
+     */
+    private suspend fun decideWithIr(assessment: BillingAssessment, shadow: ProductShadowInput): BillingAssessment =
+        when (val ir = irDecision.decide(shadow)) {
+            null -> assessment
+            // Deny by default: only a refusal fixed by the revision's own content may become a persisted
+            // skip; every other refusal (verification, catalog, evaluation, input) throws and is retried.
+            is IrFeeOutcome.Refused -> if (mustRetry(ir, shadow)) {
+                refuse(ir.reason)
+            } else {
+                if (ir.reason == IR_FACT_UNSUPPORTED) {
+                    // Alertable on its own: the product reads a fact billing never supplies, so EVERY account
+                    // on it is withheld until a read port exists; corrected manually, never by a rerun.
+                    meters.counter("openbank.billing.assessment.ir_fact_unsupported").increment()
+                }
+                skipped(assessment.cycleId, assessment.accountId, assessment.currency, ir.reason)
+            }
+            is IrFeeOutcome.Decided -> irDecided(assessment, ir)
+        }
+
+    private fun refuse(reason: String): Nothing {
+        meters.counter("openbank.billing.assessment.ir_refused", "reason", reason).increment()
+        throw ProductIrFeeRefusedException(reason)
+    }
+
+    /**
+     * The legacy assessment with every charge replaced by the IR's. The fee identity, name, revision and
+     * accounting class come from the catalog terms; only the amount and the waiver are the IR's.
+     */
+    private fun irDecided(assessment: BillingAssessment, ir: IrFeeOutcome.Decided): BillingAssessment {
+        // A zero on a fee the catalog says cannot be waived is a disagreement, not a decision: a persistent
+        // refusal, so a counted skip.
+        if (assessment.assessedFees.any {
+                ir.charges.getValue(it.feeId).signum() == 0 &&
+                    it.reason == WaiveReason.NOT_WAIVABLE
+            }
+        ) {
+            return skipped(assessment.cycleId, assessment.accountId, assessment.currency, "PRODUCT_IR_NONWAIVABLE_ZERO")
+        }
+        val decided = assessment.copy(
+            assessedFees = assessment.assessedFees.map { fee ->
+                val charged = ir.charges.getValue(fee.feeId)
+                val waived = charged.signum() == 0 && fee.reason != WaiveReason.NOT_WAIVABLE
+                fee.copy(
+                    chargedAmount = charged,
+                    waived = waived,
+                    reason = when {
+                        waived -> WaiveReason.WAIVED_BY_CONDITION
+                        fee.reason == WaiveReason.WAIVED_BY_CONDITION -> WaiveReason.CONDITION_NOT_MET
+                        else -> fee.reason
+                    },
+                )
+            },
+        )
+        meters.counter("openbank.billing.assessment.ir_decided", "product", ir.productCode).increment()
+        return decided
     }
 
     private fun shadowInput(
@@ -139,6 +215,8 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
         evaluationZone = clock.zone.id,
         openedAt = billing.openedAt,
         scheduledCadence = scheduledCadence,
+        balanceUnavailable = billing.balanceUnavailable,
+        pinnedWithoutIr = terms.revisionWithoutIr && terms.shadowRevision == null,
     )
 
     private sealed interface Pin {
@@ -227,3 +305,18 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
         )
     }
 }
+
+/**
+ * IR refusals fixed by the account's pinned state alone (the pin never changes): an unmapped fee, a pinned
+ * revision with no IR (product not migrated), an input the pinned assessment cannot supply. A rerun cannot
+ * change them, so they are persisted counted skips that do not hold day-close. Integrity, availability and
+ * evaluation failures are deliberately absent: they throw and are retried.
+ */
+internal val PERSISTENT_IR_REFUSALS: Set<String> =
+    setOf("PRODUCT_IR_RULE_UNMAPPED", "PRODUCT_IR_NO_IR", "PRODUCT_IR_INPUT_UNKNOWN", IR_FACT_UNSUPPORTED)
+
+/** A refusal throws (unpersisted, retried) unless the revision itself fixes it and a schedule fired. */
+private fun mustRetry(ir: IrFeeOutcome.Refused, shadow: ProductShadowInput): Boolean =
+    ir.retry || ir.reason !in PERSISTENT_IR_REFUSALS || shadow.manualPost()
+
+private fun ProductShadowInput.manualPost(): Boolean = scheduledCadence == null && scheduledTrigger == null

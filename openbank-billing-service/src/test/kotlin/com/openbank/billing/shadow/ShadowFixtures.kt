@@ -57,6 +57,9 @@ object ShadowFixtures {
             scheduledTrigger = "FEE_MAINT",
         )
 
+    /** An account pinned to an unmigrated revision: no IR identity frozen, the terms read showed no IR. */
+    fun unmigrated(input: ProductShadowInput) = input.copy(expectedRevision = null, pinnedWithoutIr = true)
+
     fun charged(amount: String = "4.90") = ShadowLegacyFee("MAINT", BigDecimal(amount), waived = false)
 
     fun waived() = ShadowLegacyFee("MAINT", BigDecimal.ZERO, waived = true)

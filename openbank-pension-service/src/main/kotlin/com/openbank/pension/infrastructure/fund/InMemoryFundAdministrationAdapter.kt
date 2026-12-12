@@ -4,6 +4,7 @@
 
 package com.openbank.pension.infrastructure.fund
 
+import com.openbank.pension.application.port.out.ContributionOrderOrigin
 import com.openbank.pension.application.port.out.FundAdministrationPort
 import com.openbank.pension.application.port.out.FundHoldings
 import com.openbank.pension.application.port.out.FundUnitTransaction
@@ -86,6 +87,15 @@ class InMemoryFundAdministrationAdapter(
         }
         return "mem-sub-" + UUID.nameUUIDFromBytes(idempotencyKey.toByteArray())
     }
+
+    /** Test/dev fake only; production requires the PostgreSQL-backed provenance implementation. */
+    override suspend fun subscribeContribution(
+        contractId: UUID,
+        amount: BigDecimal,
+        currency: String,
+        idempotencyKey: String,
+        origin: ContributionOrderOrigin,
+    ): String = subscribe(contractId, amount, currency, idempotencyKey)
 
     override suspend fun redeem(
         contractId: UUID,
