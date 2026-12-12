@@ -1638,7 +1638,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "protocol": "openid-connect",
       "clientAuthenticatorType": "client-secret",
       "redirectUris": [
@@ -1668,7 +1668,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "protocol": "openid-connect",
       "clientAuthenticatorType": "client-secret",
       "defaultClientScopes": [
@@ -1717,7 +1717,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "protocol": "openid-connect",
       "clientAuthenticatorType": "client-secret",
       "defaultClientScopes": [
@@ -1765,7 +1765,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "protocol": "openid-connect",
       "clientAuthenticatorType": "client-secret",
       "defaultClientScopes": [
@@ -2392,6 +2392,15 @@
     }
   ],
   "scopeMappings": [
+    {
+      "client": "developer-memory-console",
+      "roles": [
+        "ROLE_ADMIN",
+        "ROLE_AUDITOR",
+        "ROLE_OPERATOR",
+        "ROLE_VIEWER"
+      ]
+    },
     { "client": "openbank-keycloak-mcp", "roles": ["ROLE_API"] },
     { "client": "openbank-mcp-read-issuer", "roles": ["ROLE_API"] },
     { "client": "openbank-balance-mcp-reader", "roles": ["ROLE_API"] },
@@ -2443,6 +2452,37 @@
     { "client": "openbao", "roles": ["ROLE_ADMIN", "ROLE_MERGE_RECORDER", "ROLE_OPERATOR", "ROLE_VIEWER", "ROLE_MARKETING", "ROLE_API", "ROLE_PENSION_LEGAL_COUNSEL", "ROLE_PENSION_PRODUCT_OWNER", "ROLE_KYC", "ROLE_KYC_OPENER", "ROLE_KYC_REVIEWER", "ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_DPO", "ROLE_SUPERVISOR", "ROLE_PAYMENTS", "ROLE_CREDIT_RISK", "ROLE_LENDING_OFFICER", "ROLE_COMMS_EDITOR", "ROLE_COMMS_APPROVER", "PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "ROLE_RISK", "ROLE_FINANCE", "ROLE_TREASURY_DEALER", "ROLE_TREASURY_APPROVER", "ROLE_TREASURY_SENIOR_APPROVER", "ROLE_DEMO", "ROLE_TREASURY_BACK_OFFICE", "ROLE_TREASURY_REFERENCE_EDITOR"] }
   ],
   "clientScopeMappings": {
+      "developer-memory": [
+        {
+          "client": "developer-memory-console",
+          "roles": [
+            "memory:read",
+            "memory:write",
+            "memory:admin"
+          ]
+        },
+        {
+          "client": "developer-memory-claude",
+          "roles": [
+            "memory:read",
+            "memory:write"
+          ]
+        },
+        {
+          "client": "developer-memory-codex",
+          "roles": [
+            "memory:read",
+            "memory:write"
+          ]
+        },
+        {
+          "client": "developer-memory-kimi",
+          "roles": [
+            "memory:read",
+            "memory:write"
+          ]
+        }
+      ],
     "openbank-edge": [
       {
         "client": "openbank-edge",

@@ -166,6 +166,13 @@ LEGAL_ROLE_CLIENTS = {"openbank-admin-ui"}
 # hold only widens what the client's tokens could carry if the account were ever granted more.
 # A role added to the service account without the mapping (or the reverse) is flagged.
 SA_SCOPED_M2M_CLIENTS = {"openbank-balance"}
+# Least privilege for a login client whose backend reads a FIXED set of realm roles: its scope
+# mapping must equal exactly that set. developer-memory's console authorizes on ROLE_VIEWER,
+# ROLE_OPERATOR, ROLE_AUDITOR and ROLE_ADMIN only (plus its own memory:* client roles), so every
+# other realm role in its token is exposure with no reader. Change the set only with the backend.
+BACKEND_SCOPED_LOGIN_CLIENTS = {
+    "developer-memory-console": ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER"],
+}
 
 
 class DuplicateKey(ValueError):
@@ -345,6 +352,13 @@ def check_realm(name, realm):
                 f"declare (R11)."
             )
         if cid in MCP_SCOPED_M2M_CLIENTS:
+            continue
+        if name == "openbank" and cid in BACKEND_SCOPED_LOGIN_CLIENTS:
+            if sorted(m.get("roles") or []) != BACKEND_SCOPED_LOGIN_CLIENTS[cid]:
+                findings.append(
+                    f"[{name}] scopeMappings for `{cid}` must equal the realm roles its backend reads "
+                    f"{BACKEND_SCOPED_LOGIN_CLIENTS[cid]}, got {sorted(m.get('roles') or [])} (R11, least privilege)."
+                )
             continue
         if cid in SA_SCOPED_M2M_CLIENTS:
             sa_roles = [
@@ -623,6 +637,17 @@ def self_test():
     d["authenticationFlows"][0]["authenticationExecutions"][0]["flowAlias"] = "ghost"
     f, _ = check_realm("t", d)
     cases.append(("R10 dangling sub-flow flagged", any("R10" in x and "sub-flow" in x for x in f), f))
+
+    # R11, backend-scoped login client: exact set passes, extra or missing role flagged.
+    for label, roles, bad in (("exact", ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER"], False),
+                              ("extra", ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER", "ROLE_API"], True),
+                              ("missing", ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_VIEWER"], True)):
+        d = _clean()
+        d["clients"].append({"clientId": "developer-memory-console", "publicClient": True})
+        d["scopeMappings"] = [{"client": "developer-memory-console", "roles": roles}]
+        f, _ = check_realm("openbank", d)
+        hit = any("developer-memory-console" in x and "(R11" in x for x in f)
+        cases.append((f"R11 backend-scoped login client {label} set {'flagged' if bad else 'passes'}", hit == bad, f))
 
     # R11, both directions.
     sm = _clean()
