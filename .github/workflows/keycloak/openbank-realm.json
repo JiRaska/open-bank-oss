@@ -33,6 +33,22 @@
         "profile",
         "roles"
       ]
+    },
+    {
+      "clientId": "openbank-balance",
+      "name": "OpenBank Balance Service",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "CHANGE_ME_LOCAL_DEV_ONLY",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "profile",
+        "roles"
+      ]
     }
   ],
   "users": [
@@ -161,6 +177,14 @@
       "username": "service-account-openbank-card-processing",
       "enabled": true,
       "serviceAccountClientId": "openbank-card-processing",
+      "realmRoles": [
+        "ROLE_API"
+      ]
+    },
+    {
+      "username": "service-account-openbank-balance",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-balance",
       "realmRoles": [
         "ROLE_API"
       ]

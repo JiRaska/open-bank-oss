@@ -26,3 +26,7 @@ This documentation is published directly by the service at the management endpoi
 - **Events:** `openbank.security.ict.incident` is written atomically to the ICT incident outbox and relayed when dispatch is enabled
 - **ICT incidents:** DORA Art. 17 lifecycle (OPEN → INVESTIGATING → CONTAINED → RESOLVED → CLOSED)
 - **Scoring:** 0–100 per service, letter grade A+ / A / B / C / D / F
+
+## Contract-test evidence
+
+`SecurityScannerAdminUiPactConsumerTest` uses the shared fixture builder included in the `consumerPactTest` source set. The provider replay loads the committed contract and verifies its interactions against real Quarkus HTTP; a missing or non-matching contract fails rather than producing an empty success.
