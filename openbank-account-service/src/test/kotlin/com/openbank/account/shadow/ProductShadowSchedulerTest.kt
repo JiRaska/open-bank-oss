@@ -88,9 +88,12 @@ class ProductShadowSchedulerTest {
     }
 
     @Test
-    fun `any decision mode other than shadow fails the boot`() {
-        assertThatThrownBy { ProductIrModeGuard("ir") }.hasMessageContaining("decision-mode=ir is not available")
-        ProductIrModeGuard("shadow")
+    fun `ir without verification, or an unknown decision mode, fails the boot`() {
+        assertThatThrownBy { ProductIrModeGuard("disabled", "ir") }.hasMessageContaining("decision-mode=ir needs")
+        assertThatThrownBy { ProductIrModeGuard("hmac", "bogus") }.hasMessageContaining("must be one of")
+        assertThatThrownBy { ProductIrModeGuard("bogus", "ir") }.hasMessageContaining("must be one of")
+        ProductIrModeGuard("hmac", "ir") // TEST launch mode permits hmac
+        ProductIrModeGuard("disabled", "shadow")
     }
 
     private fun wiring(mode: String, secret: String? = null, caFile: String? = null) = ProductShadowWiring(

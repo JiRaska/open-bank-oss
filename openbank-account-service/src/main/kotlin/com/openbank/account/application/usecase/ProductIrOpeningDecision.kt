@@ -94,7 +94,8 @@ class IrOpeningDecider(
     private val copies: RevisionIrCopyPort,
     private val catalog: CatalogRevisionIrPort,
     verifier: IrSignatureVerifierPort?,
-    private val comparator: OpeningShadowComparator,
+    /** [OpeningShadowComparator.compare] in production; a function so a test can hand in any rule set. */
+    private val compare: (ProductRevisionIr, ShadowLegacyOpening) -> List<OpeningShadowResult>,
     private val meters: MeterRegistry? = null,
 ) : ProductIrOpeningDecision {
     private val inFlight = ConcurrentHashMap<RevisionIdentity, SignedRevisionCopy>()
@@ -147,7 +148,7 @@ class IrOpeningDecider(
             )
         }
         val results = try {
-            comparator.compare(revision, opening)
+            compare(revision, opening)
         } catch (e: CancellationException) {
             throw e
         } catch (

@@ -198,7 +198,7 @@ class ProductIrDecisionWiring(
             copies,
             catalog,
             shadow.strictVerifier(),
-            OpeningShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
+            OpeningShadowComparator(ProductInterpreter(FinanceProductArithmetic))::compare,
             meters,
         )
         else -> ProductIrOpeningDecision.LegacyDecides
