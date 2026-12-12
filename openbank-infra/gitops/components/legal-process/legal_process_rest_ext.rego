@@ -50,6 +50,10 @@ legal_staff_action_roles := {
 	"legal.reply.attachment.download": legal_reply_roles,
 	"legal.reply.approve": legal_reply_roles,
 	"legal.reply.withdraw": legal_reply_roles,
+	# §304c(1) court-notification obligations (#18099): read like replies, drafted like replies.
+	"legal.court-notification.browse": legal_reply_roles,
+	"legal.court-notification.inspect": legal_reply_roles,
+	"legal.court-notification.draft": legal_reply_roles,
 	"legal.case.browse": legal_case_read_roles,
 	"legal.case.inspect": legal_case_read_roles,
 	"legal.case.timeline.inspect": legal_case_read_roles,

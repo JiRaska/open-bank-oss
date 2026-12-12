@@ -74,6 +74,13 @@ internal data class ReplyView(
 internal class ReplyMissing : RuntimeException()
 
 /**
+ * A draft made to discharge a statutory obligation rather than to answer the receipt: its
+ * deadline comes from the obligation (not counted from the receipt), the recipient is always the
+ * verified sender (no override), and [link] runs in the draft's own transaction.
+ */
+internal class StatutoryDraft(val dueDate: LocalDate, val link: (Connection, UUID) -> Unit)
+
+/**
  * Reply drafts and approval. Every method is one short JDBC transaction; every read and write is
  * audited in that same transaction. A restricted reply is indistinguishable from a missing one to
  * an actor without restricted clearance (404, no audit row naming them as a reader).
@@ -86,9 +93,30 @@ internal class PostgresReplyStore(
     private val settings: ReplySettings,
 ) {
     @Suppress("LongMethod", "MagicNumber")
-    fun create(receiptId: UUID, actor: ReplyActor, input: ReplyDraftInput, override: RecipientOverride?): ReplyView {
+    fun create(
+        receiptId: UUID,
+        actor: ReplyActor,
+        input: ReplyDraftInput,
+        override: RecipientOverride?,
+        statutory: StatutoryDraft? = null,
+    ): ReplyView {
         ReplyRules.validateDraft(input)
-        return transaction { db ->
+        require(statutory == null || (override == null && input.dueDate == null)) {
+            "a statutory draft takes neither a recipient override nor a requested due date"
+        }
+        return transaction { db -> create(db, receiptId, actor, input, override, statutory) }
+    }
+
+    /** [create] inside a caller's transaction, so an obligation can lock its row first. */
+    internal fun create(
+        db: Connection,
+        receiptId: UUID,
+        actor: ReplyActor,
+        input: ReplyDraftInput,
+        override: RecipientOverride?,
+        statutory: StatutoryDraft?,
+    ): ReplyView {
+        return run {
             val receipt = db.query(RECEIPT, mailboxes(db, actor), receiptId) {
                 if (!next()) throw ReplyMissing()
                 Triple(getString("delivery_id"), getBytes("signed_message"), startDate())
@@ -104,8 +132,13 @@ internal class PostgresReplyStore(
             val pinned = IsdsEnvelopeExtraction.senderBox(receipt.second, receipt.first, verifier)
             val (recipient, source) =
                 ReplyRules.recipient(pinned, override?.databoxId, override?.reason, actor.supervisor)
-            val due = settings.dueDates.due(input.dueDate, receipt.third)
-            ReplyRules.dueDate(due.date, receipt.third, ReplyDueDates.MAX_DAYS)
+            val due = if (statutory != null) {
+                ReplyDueDate(statutory.dueDate, DueDateSource.STATUTORY)
+            } else {
+                settings.dueDates.due(input.dueDate, receipt.third).also {
+                    ReplyRules.dueDate(it.date, receipt.third, ReplyDueDates.MAX_DAYS)
+                }
+            }
             val replyId = Ids.randomId()
             val digest = ReplyRules.contentDigest(
                 recipient,
@@ -157,6 +190,7 @@ internal class PostgresReplyStore(
             ) {
                 audit(db, replyId, actor.subject, "RECIPIENT_OVERRIDE", 0)
             }
+            statutory?.link?.invoke(db, replyId)
             view(db, replyId)
         }
     }
@@ -387,7 +421,7 @@ internal class PostgresReplyStore(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun <T> transaction(run: (Connection) -> T): T = dataSource.connection.use { db ->
+    internal fun <T> transaction(run: (Connection) -> T): T = dataSource.connection.use { db ->
         db.transactionIsolation = Connection.TRANSACTION_READ_COMMITTED
         db.autoCommit = false
         try {

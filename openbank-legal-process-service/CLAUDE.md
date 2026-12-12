@@ -43,6 +43,24 @@ Reply config: `legal.reply.send.enabled` (default false), `legal.reply.default-d
 `legal.worm.backend` (`POSTGRES` | `S3_OBJECT_LOCK`), `legal.worm.s3.bucket` / `.region` /
 `.prefix`. Sending uses the same `legal.isds.*` mailbox and authentication as the intake.
 
+## Court notifications (o.s.ř. §304c(1), #18099)
+
+`CourtNotificationConsumer` reads `openbank.accounts.account.created` (channel
+`court-notification-events-in`, DLQ `openbank.dlq.legal-process.court-notification-events-in`) and
+records one obligation per court for `ProtectedAccountEstablished` / `...DuplicateDetected`.
+
+- **Courts = verified, attested court notices for the debtor**, one obligation per distinct
+  verified sender box (newest notice pins it). Nothing else is ever a recipient.
+- **The notice IS a reply** (`StatutoryDraft`): same four-eyes, outbox, exactly-once send and WORM
+  evidence; due source `STATUTORY`, no recipient override. One live notice per obligation.
+- **Discharged only by delivery** (ACCEPTED/FICTION), never by "sent". Sweep escalates once.
+- Idempotent on `ce-id` and on (request, kind); synthetic records create no obligation.
+
+**Open legal questions:** is "every court enforcing against the debtor" fully covered by attested
+ISDS notices; the establishment notice's deadline (`legal.court-notification.established-days`,
+default 7 calendar days, not fixed by the statute text we model); whether the notices must be
+restricted (today they inherit the receipt's triage); calendar vs working days.
+
 ## Configuration
 
 `legal.isds.environment` = `PUBLIC_TEST` (default) | `PRODUCTION`. PRODUCTION requires

@@ -230,3 +230,66 @@ spec:
             summary: "Legal reply metrics are missing: reply alerts are blind"
             description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+
+    # §304c(1) court notifications for protected accounts (#18099).
+    #
+    # t=0 on a cold pod, re-derived: the ..._open/_overdue/_oldest_overdue_age_seconds gauges are
+    # registered by the first database MEASUREMENT at startup (CourtNotificationScheduler is
+    # @Startup) and read 0 for an empty backlog; the events counter exists at 0 per outcome from
+    # registration, so increase() is 0 on boot. "The sweep never runs" is the fleet
+    # WorkflowLivenessStale on workflow="legal-court-notification-sweep".
+    - name: openbank.legal_process.court_notification
+      interval: 1m
+      rules:
+        # A court-notification obligation is past its statutory date without a delivered notice.
+        # Counts only: no court, debtor or account in a label.
+        - alert: LegalCourtNotificationOverdue
+          expr: max(openbank_legal_court_notification_overdue) > 0
+          for: 15m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalCourtNotificationMetricsAbsent"
+            summary: "{{ $value }} §304c court notifications are past their statutory date"
+            description: >-
+              Protected-account court notifications are overdue. Open GET
+              /api/v1/legal-court-notifications (ordered by due date), draft each notice and have
+              it approved; the obligation closes only on ISDS delivery.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalcourtnotificationoverdue"
+
+        # A protected-account event matched no verified, attested court notice: the duty exists
+        # but nobody knows which court to tell. Single events; any window catches them.
+        - alert: LegalCourtNotificationUnmatched
+          expr: sum(increase(openbank_legal_court_notification_events_total{outcome=~"unmatched|malformed"}[1h])) > 0
+          for: 1m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            absence: "covered-by:LegalCourtNotificationMetricsAbsent"
+            summary: "A protected-account event produced no court notification obligation"
+            description: >-
+              A ProtectedAccountEstablished or ProtectedAccountDuplicateDetected event matched no
+              verified court notice for the debtor, or could not be read (dead-lettered). Legal must
+              identify the enforcing courts by hand before the statutory date.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalcourtnotificationunmatched"
+            subject_period: 1m
+
+        # Absence companion: both rules above are comparisons and stay silent without their
+        # series. Gated on the sweep's liveness gauge, which the same @Startup bean registers.
+        - alert: LegalCourtNotificationMetricsAbsent
+          expr: |
+            (
+              absent(openbank_legal_court_notification_overdue)
+              or absent(openbank_legal_court_notification_events_total{outcome="unmatched"})
+            )
+            and on() (count(openbank_workflow_last_success_age_seconds{workflow="legal-court-notification-sweep"}) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Court-notification metrics are missing: their alerts are blind"
+            description: "The court-notification sweep is registered but openbank_legal_court_notification_overdue or the events counter is missing, so LegalCourtNotificationOverdue and LegalCourtNotificationUnmatched cannot fire. Check CourtNotificationMetrics wiring and the boot-time measurement."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"

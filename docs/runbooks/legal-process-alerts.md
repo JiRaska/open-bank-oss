@@ -75,3 +75,24 @@ evidence, not a missing disclosure.
 A sent reply has had no verified signed copy for six hours. Follow-up runs every 15 minutes and
 retries; see the alert above for verification failures, or the failure counters for `AUTH` /
 `TRANSPORT`. ISDS deletes messages 90 days after delivery: the copy must be secured before then.
+
+## LegalCourtNotificationOverdue
+
+A §304c(1) court-notification obligation (protected account established, or a second protected
+account discovered) is past its date without a delivered notice. Open
+`GET /api/v1/legal-court-notifications` (ordered by due date). An `OPEN` obligation needs an officer
+to draft the notice (`POST /api/v1/legal-court-notifications/{id}/notice`, PDF/A attachment); a
+`DRAFTED` one needs an approver who is not its maker (`/api/v1/legal-replies/{replyId}/approval`);
+a `SENT` one waits for ISDS delivery. The recipient is always the sender of the court's verified
+notice and cannot be overridden here. The sweep has already escalated each overdue obligation once
+(`escalated_at`). Counts only: the alert never names a court, debtor or account.
+
+## LegalCourtNotificationUnmatched
+
+A `ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` event produced no obligation:
+either no court notice attested for that debtor has a verified signature (`outcome="unmatched"`),
+or the record could not be read and was dead-lettered to
+`openbank.dlq.legal-process.court-notification-events-in` (`outcome="malformed"`). The statutory
+duty still runs. Find the event id in the service log, identify the enforcing courts from the
+legal case file, and notify them by hand; for a dead-lettered record, fix the cause and replay it
+(the consumer is idempotent on the event id).
