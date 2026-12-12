@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: campaign-service
     app.kubernetes.io/part-of: campaign
   annotations:
-    openbank.tech/policy-checksum: "d28b7825ab5f9ff3"
+    openbank.tech/policy-checksum: "b84ca0ebfc4d69f1"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1364,6 +1364,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1455,6 +1456,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:
