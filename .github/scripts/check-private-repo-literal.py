@@ -47,10 +47,10 @@ def tracked_count(cwd: str = ".") -> int:
     return len([p for p in out.stdout.split(b"\0") if p])
 
 
-def findings(literal: str, cwd: str = ".") -> list:
+def findings(literal: str, cwd: str = ".", env: dict | None = None) -> list:
     """[(path, count)] of tracked files containing `literal`, case-insensitive."""
     out = subprocess.run(["git", "grep", "-I", "-i", "-F", "-c", "-e", literal, "--"],
-                         cwd=cwd, capture_output=True, text=True, check=False)
+                         cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if out.returncode not in (0, 1):
         raise RuntimeError(f"git grep failed ({out.returncode}): {out.stderr.strip()}")
     rows = []
@@ -71,7 +71,7 @@ def self_test() -> int:
         with open(os.path.join(d, "clean.md"), "w") as f:
             f.write("the private customer-app repository\nopenbank client id only\n")
         git("add", "clean.md")
-        for name, want, got in [("clean tree passes", 0, len(findings(fake, d)))]:
+        for name, want, got in [("clean tree passes", 0, len(findings(fake, d, genv)))]:
             ok = got == want
             print(f"self-test {'ok  ' if ok else 'FAIL'} {name} ({got})")
             bad += not ok
@@ -81,8 +81,8 @@ def self_test() -> int:
             f.write(fake + "\n")
         git("add", "leak.yml")
         for name, want, got in [
-            ("tracked literal in other case is flagged", ["leak.yml"], [p for p, _ in findings(fake, d)]),
-            ("untracked file is not judged", False, "untracked.md" in [p for p, _ in findings(fake, d)]),
+            ("tracked literal in other case is flagged", ["leak.yml"], [p for p, _ in findings(fake, d, genv)]),
+            ("untracked file is not judged", False, "untracked.md" in [p for p, _ in findings(fake, d, genv)]),
         ]:
             ok = got == want
             print(f"self-test {'ok  ' if ok else 'FAIL'} {name} ({got})")
