@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.29.3...interest-service-v0.30.0) (2026-12-12)
+
+
+### Features
+
+* **interest:** let the verified product IR decide accruals under decision-mode ir ([#18617](https://github.com/JiRaska/open-bank-oss/issues/18617)) ([f16f479](https://github.com/JiRaska/open-bank-oss/commit/f16f479743d4db5eeaabdb6eec4077dcae0905a6))
+
 ## [0.29.3](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.29.2...interest-service-v0.29.3) (2026-12-02)
 
 

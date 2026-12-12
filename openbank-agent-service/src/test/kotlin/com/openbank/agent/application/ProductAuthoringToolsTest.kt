@@ -12,6 +12,7 @@ import com.openbank.agent.domain.proposal.ProposalState
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditResult
+import com.openbank.libs.product.toolkit.BehaviouralDiffInput
 import com.openbank.products.catalog.ReferenceProducts
 import io.mockk.every
 import io.mockk.mockk
@@ -82,6 +83,7 @@ class ProductAuthoringToolsTest {
             "product_lint",
             "product_compile",
             "product_simulate",
+            "product_diff",
             "product_explain",
             "product_propose",
         )
@@ -168,5 +170,23 @@ class ProductAuthoringToolsTest {
         assertThat(body["status"].asText()).isEqualTo("proposed")
         assertThat(body["publishes"].asBoolean()).isFalse()
         assertThat(action.captured).contains("\"action\":\"create-draft-revision\"", "\"publishes\":false")
+    }
+
+    @Test
+    fun `product_diff refuses a portfolio over the ceiling as an inputError, never as invalid parameters`() {
+        val ir = ReferenceProducts.all.first().canonicalJson()
+        val ceiling = BehaviouralDiffInput.MAX_DOCUMENT_CEILING
+        val outcome = ProductAuthoringTools.diff(
+            ObjectMapper().createObjectNode().apply {
+                put("irA", ir)
+                put("irB", ir)
+                put("portfolio", "x".repeat(ceiling + 1))
+            },
+        )
+        assertThat(outcome.ok).isFalse()
+        assertThat(outcome.text).isEqualTo(
+            "{\"inputError\":\"portfolio is ${ceiling + 1} characters, " +
+                "over the $ceiling-character ceiling\",\"ok\":false}",
+        )
     }
 }
