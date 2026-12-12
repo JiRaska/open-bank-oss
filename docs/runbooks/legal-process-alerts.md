@@ -109,7 +109,11 @@ receipt (or start the reply) and assign it.
 
 ## LegalKpiMetricsAbsent
 
-The service is running but a KPI gauge is missing, so the two alerts above cannot fire. Both
-sources are `@Startup` beans that measure at boot, so a running pod without them means the
-bean failed or the meter registry is not wired. Check the pod log for `LegalKpiScheduler` /
-`ReplySla` errors.
+The service is running (its reply counters are scraped) but at least one KPI gauge is missing,
+so `LegalReplyDeadlineAtRisk`, `LegalIntakeUnclassifiedAged` and the KPI ratios cannot change.
+Both sources are `@Startup` beans that measure at boot and a failing boot measurement stops the
+pod, so a Ready pod without them almost always means the meter registry is not wired, or a
+metric was renamed without updating the rule. A measurement that fails LATER does not remove
+the gauges, it freezes them; that case is `WorkflowLivenessStale{workflow="legal-kpi-measure"}`.
+Check the pod log for `LegalKpiScheduler` / `ReplySla` errors and `/q/metrics` for
+`openbank_legal_`.

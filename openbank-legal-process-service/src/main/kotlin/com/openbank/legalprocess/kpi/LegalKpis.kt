@@ -8,12 +8,14 @@
 package com.openbank.legalprocess.kpi
 
 import com.openbank.legalprocess.isds.query
+import com.openbank.libs.observability.DomainMetrics
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Instance
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import javax.sql.DataSource
@@ -135,19 +137,48 @@ class LegalKpiQuery(private val source: DataSource) {
 }
 
 /**
+ * One KPI measurement. [onSuccess] (the ADR-0237 liveness heartbeat) runs only after the gauges
+ * were updated, so a measurement that throws leaves the heartbeat ageing and the fleet
+ * WorkflowLivenessStale fires instead of the gauges silently freezing at their last value.
+ */
+class LegalKpiRun(
+    private val query: LegalKpiQuery,
+    private val metrics: LegalKpiMetrics,
+    private val onSuccess: () -> Unit,
+) {
+    fun run() {
+        metrics.record(query.read())
+        onSuccess()
+    }
+}
+
+/**
  * Measures at boot (`@Startup`, so a broken query stops the pod instead of leaving the KPI
  * alerts blind) and every 5 minutes. Plain blocking method: this service is JDBC, not reactive.
+ * Heartbeat `workflow="legal-kpi-measure"` (seeded at registration by DomainMetrics, never EPOCH).
  */
 @Startup
 @ApplicationScoped
-internal class LegalKpiScheduler(dataSource: DataSource, registry: Instance<MeterRegistry>) {
-    private val metrics = LegalKpiMetrics(if (registry.isResolvable) registry.get() else null)
-    private val query = LegalKpiQuery(dataSource)
+internal class LegalKpiScheduler(
+    dataSource: DataSource,
+    registry: Instance<MeterRegistry>,
+    domainMetrics: DomainMetrics,
+) {
+    private val liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW, INTERVAL)
+    private val kpis = LegalKpiRun(
+        LegalKpiQuery(dataSource),
+        LegalKpiMetrics(if (registry.isResolvable) registry.get() else null),
+    ) { liveness.recordSuccess() }
 
     init {
         measure()
     }
 
     @Scheduled(every = "5m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
-    fun measure() = metrics.record(query.read())
+    fun measure() = kpis.run()
+
+    private companion object {
+        const val WORKFLOW = "legal-kpi-measure"
+        val INTERVAL: Duration = Duration.ofMinutes(5)
+    }
 }

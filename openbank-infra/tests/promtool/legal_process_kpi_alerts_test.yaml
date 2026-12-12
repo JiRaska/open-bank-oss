@@ -90,6 +90,12 @@ tests:
         values: "0x90"
       - series: 'openbank_legal_extraction_receipts{outcome="draft"}'
         values: "0x90"
+      - series: 'openbank_legal_backlog_items{stage="unclassified"}'
+        values: "0x90"
+      - series: 'openbank_legal_instruments'
+        values: "0x90"
+      - series: 'openbank_legal_instruments_corrected'
+        values: "0x90"
     alert_rule_test:
       - eval_time: 60m
         alertname: LegalKpiMetricsAbsent
@@ -104,6 +110,12 @@ tests:
         values: "0x90"
       - series: 'openbank_legal_extraction_receipts{outcome="draft"}'
         values: "0x90"
+      - series: 'openbank_legal_backlog_items{stage="unclassified"}'
+        values: "0x90"
+      - series: 'openbank_legal_instruments'
+        values: "0x90"
+      - series: 'openbank_legal_instruments_corrected'
+        values: "0x90"
     alert_rule_test:
       - eval_time: 25m
         alertname: LegalKpiMetricsAbsent
@@ -114,7 +126,32 @@ tests:
           - exp_labels: {severity: warning, team: legal, stage: unclassified}
             exp_annotations:
               summary: "Legal KPI metrics are missing: deadline-at-risk and backlog alerts are blind"
-              description: "The legal-process service is running but openbank_legal_reply_deadline_at_risk, openbank_legal_backlog_oldest_age_seconds or openbank_legal_extraction_receipts is missing, so LegalReplyDeadlineAtRisk and LegalIntakeUnclassifiedAged cannot fire. Check LegalKpiScheduler and ReplySla."
+              description: "The legal-process service is running but a KPI gauge (deadline at risk, backlog items/age, extraction receipts, instruments or corrections) is missing, so LegalReplyDeadlineAtRisk, LegalIntakeUnclassifiedAged and the KPI ratios are blind. Check LegalKpiScheduler and ReplySla."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalkpimetricsabsent"
+
+  - interval: 1m
+    name: "running pod missing only the corrections gauge -> LegalKpiMetricsAbsent fires"
+    input_series:
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_deadline_at_risk'
+        values: "0x90"
+      - series: 'openbank_legal_backlog_oldest_age_seconds{stage="unclassified"}'
+        values: "0x90"
+      - series: 'openbank_legal_extraction_receipts{outcome="draft"}'
+        values: "0x90"
+      - series: 'openbank_legal_backlog_items{stage="unclassified"}'
+        values: "0x90"
+      - series: 'openbank_legal_instruments'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: LegalKpiMetricsAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: legal}
+            exp_annotations:
+              summary: "Legal KPI metrics are missing: deadline-at-risk and backlog alerts are blind"
+              description: "The legal-process service is running but a KPI gauge (deadline at risk, backlog items/age, extraction receipts, instruments or corrections) is missing, so LegalReplyDeadlineAtRisk, LegalIntakeUnclassifiedAged and the KPI ratios are blind. Check LegalKpiScheduler and ReplySla."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalkpimetricsabsent"
 
   - interval: 1m

@@ -287,6 +287,10 @@ spec:
               {{ $value | humanizeDuration }}. Statutory periods run from delivery, not from review.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalintakeunclassifiedaged"
 
+        # A measurement that throws stops the legal-kpi-measure heartbeat; the fleet
+        # WorkflowLivenessStale (2x the 5m interval, seeded at registration) pages on that, so the
+        # gauges cannot freeze silently at their last value.
+        #
         # Absence companion. Both KPI sources are @Startup beans measuring at boot, so a healthy
         # pod always reports them. Gated on openbank_legal_reply_sent_total, registered
         # unconditionally by ReplyMetrics, so an undeployed service stays quiet. Same limits as
@@ -297,6 +301,9 @@ spec:
               absent(openbank_legal_reply_deadline_at_risk)
               or absent(openbank_legal_backlog_oldest_age_seconds{stage="unclassified"})
               or absent(openbank_legal_extraction_receipts)
+              or absent(openbank_legal_backlog_items)
+              or absent(openbank_legal_instruments)
+              or absent(openbank_legal_instruments_corrected)
             )
             and on() (count(openbank_legal_reply_sent_total) > 0)
           for: 30m
@@ -305,5 +312,5 @@ spec:
             team: legal
           annotations:
             summary: "Legal KPI metrics are missing: deadline-at-risk and backlog alerts are blind"
-            description: "The legal-process service is running but openbank_legal_reply_deadline_at_risk, openbank_legal_backlog_oldest_age_seconds or openbank_legal_extraction_receipts is missing, so LegalReplyDeadlineAtRisk and LegalIntakeUnclassifiedAged cannot fire. Check LegalKpiScheduler and ReplySla."
+            description: "The legal-process service is running but a KPI gauge (deadline at risk, backlog items/age, extraction receipts, instruments or corrections) is missing, so LegalReplyDeadlineAtRisk, LegalIntakeUnclassifiedAged and the KPI ratios are blind. Check LegalKpiScheduler and ReplySla."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalkpimetricsabsent"

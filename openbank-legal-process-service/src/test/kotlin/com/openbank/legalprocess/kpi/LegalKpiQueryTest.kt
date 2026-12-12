@@ -37,7 +37,7 @@ class LegalKpiQueryTest {
             assertEquals(0.0, metrics.value(LegalKpiMetrics.BACKLOG_OLDEST_AGE, it.tag))
         }
 
-        val old = inbox(ageHours = 72, extraction = "DRAFT")
+        inbox(ageHours = 72, extraction = "DRAFT")
         inbox(ageHours = 1, extraction = "MANUAL_REVIEW")
         inbox(ageHours = 5, extraction = "DRAFT", classified = true, restricted = true)
         instrument(revision = 1)
@@ -59,7 +59,24 @@ class LegalKpiQueryTest {
         // Tipping-off: the only tag keys are the closed stage / outcome enums.
         val tagKeys = registry.meters.flatMap { m -> m.id.tags.map { it.key } }.toSet()
         assertEquals(setOf("stage", "outcome"), tagKeys)
-        assertTrue(old.toString().let { id -> registry.meters.none { m -> m.id.tags.any { it.value == id } } })
+        // Exactly the closed enum values: a receipt/case/party id in any tag would break equality.
+        val tagValues = registry.meters.flatMap { m -> m.id.tags.map { it.value } }.toSet()
+        assertEquals(
+            LegalBacklogStage.entries.map { it.tag }.toSet() + setOf("draft", "manual_review"),
+            tagValues,
+        )
+    }
+
+    @Test
+    fun `the liveness heartbeat is recorded only after a successful measurement`() {
+        var heartbeats = 0
+        LegalKpiRun(query, LegalKpiMetrics(null)) { heartbeats++ }.run()
+        assertEquals(1, heartbeats)
+
+        val broken = org.postgresql.ds.PGSimpleDataSource().apply { setURL("jdbc:postgresql://127.0.0.1:1/none") }
+        val failing = LegalKpiRun(LegalKpiQuery(broken), LegalKpiMetrics(null)) { heartbeats++ }
+        org.junit.jupiter.api.assertThrows<Exception> { failing.run() }
+        assertEquals(1, heartbeats, "a failed measurement must not record liveness success")
     }
 
     private fun inbox(
