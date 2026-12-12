@@ -80,7 +80,8 @@ class CourtNotificationWorkflowTest {
 
     /** "Today" for the store is 2026-12-20 in Prague. */
     private val clock = Clock.fixed(Instant.parse("2026-12-20T09:00:00Z"), ZoneOffset.UTC)
-    private val store = PostgresCourtNotifications(db.dataSource, verifier, replies, clock)
+    private val store =
+        PostgresCourtNotifications(db.dataSource, verifier, replies, clock, CourtNotificationPolicy(30, 1095))
     private val registry = SimpleMeterRegistry()
     private val metrics = CourtNotificationMetrics(instance(registry))
     private val consumer = CourtNotificationConsumer(store, metrics, ObjectMapper(), 7)
@@ -134,11 +135,22 @@ class CourtNotificationWorkflowTest {
         consumer.consume(duplicate(dup, UUID.randomUUID(), party, LocalDate.parse("2026-12-24")))
         assertEquals(listOf(LocalDate.parse("2026-12-24")), obligationsFor(dup).map { it.third })
 
-        // No attested court notice for the debtor: recorded, zero obligations, counted as unmatched.
+        // No attested court notice for the debtor: one durable UNMATCHED duty, counted.
         val lonely = UUID.randomUUID()
         consumer.consume(established(lonely, UUID.randomUUID(), UUID.randomUUID(), LocalDate.parse("2026-12-10")))
-        assertEquals(0, obligationsFor(lonely).size)
+        assertEquals(listOf<UUID?>(null), obligationsFor(lonely).map { it.second })
         assertEquals(1.0, counter("unmatched"))
+
+        // A second, DIFFERENT duplicate on the same request is a new duty; the same one is not.
+        val request = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        val first = UUID.randomUUID()
+        consumer.consume(duplicate(first, request, party, LocalDate.parse("2026-12-24"), other))
+        consumer.consume(duplicate(UUID.randomUUID(), request, party, LocalDate.parse("2026-12-24"), other))
+        val second = UUID.randomUUID()
+        consumer.consume(duplicate(second, request, party, LocalDate.parse("2026-12-26")))
+        assertEquals(1, obligationsFor(first).size)
+        assertEquals(1, obligationsFor(second).size)
 
         // ADR-0252: a synthetic event never notifies a real court.
         val synthetic = UUID.randomUUID()
@@ -301,18 +313,122 @@ class CourtNotificationWorkflowTest {
         )
     }
 
+    @Test
+    fun `an unmatched duty is listed, cannot be drafted, and is re-matched once a court notice is attested`() {
+        val party = UUID.randomUUID()
+        val event = UUID.randomUUID()
+        consumer.consume(established(event, UUID.randomUUID(), party, LocalDate.parse("2026-12-10")))
+        val placeholder = obligationsFor(event).single().first
+        val listed = store.open(officer, 0).single { it.notificationId == placeholder }
+        assertEquals(CourtNotificationStatus.UNMATCHED, listed.status)
+        assertNull(listed.receiptId)
+        refused(ReplyRefusal.RECIPIENT_UNPINNED) { store.draft(placeholder, officer, input()) }
+        assertTrue(store.measure().unmatched >= 1)
+        store.rematch()
+        assertEquals(0, rematchesFor(placeholder), "nothing attested yet: still unmatched")
+
+        val notice = courtNotice(party, senderBox = "nnn7878")
+        store.rematch()
+        assertEquals(CourtNotificationStatus.REMATCHED, store.detail(placeholder, officer).status)
+        val court = obligationsFor(event).single { it.second != null }
+        assertEquals(notice, court.second)
+        assertEquals(LocalDate.parse("2026-12-17"), court.third)
+        assertFalse(store.open(officer, 0).any { it.notificationId == placeholder })
+        assertEquals(1, rematchesFor(placeholder))
+        store.rematch()
+        assertEquals(2, obligationsFor(event).size, "re-matching is idempotent")
+        sqlRefused(
+            "UPDATE legal_court_notification SET resolved_at = now() + interval '1 day' WHERE notification_id = ?",
+            placeholder,
+        )
+    }
+
+    @Test
+    fun `court notices older than the age limit are not treated as enforcing courts`() {
+        val party = UUID.randomUUID()
+        courtNotice(party, senderBox = "ooo9090")
+        val strict = PostgresCourtNotifications(db.dataSource, verifier, replies, clock, CourtNotificationPolicy(30, 0))
+        val event = UUID.randomUUID()
+        val trigger = CourtNotificationTrigger(
+            event,
+            CourtNotificationKind.ESTABLISHED,
+            UUID.randomUUID(),
+            party,
+            UUID.randomUUID(),
+            null,
+            LocalDate.parse("2026-12-17"),
+        )
+        strict.record(trigger, synthetic = false)
+        assertEquals(listOf<UUID?>(null), obligationsFor(event).map { it.second })
+    }
+
+    @Test
+    fun `an undeliverable or long-pending notice reopens the obligation for a new draft`() {
+        val party = UUID.randomUUID()
+        courtNotice(party, senderBox = "ppp1313")
+        courtNotice(party, senderBox = "qqq1414")
+        courtNotice(party, senderBox = "rrr1515")
+        val event = UUID.randomUUID()
+        consumer.consume(established(event, UUID.randomUUID(), party, LocalDate.parse("2026-12-10")))
+        val (bounced, stale, fresh) = obligationsFor(event).map { it.first }
+
+        sent(bounced, "UNDELIVERABLE")
+        assertEquals(CourtNotificationStatus.UNDELIVERED, store.detail(bounced, officer).status)
+        store.draft(bounced, officer, input())
+        assertEquals(CourtNotificationStatus.DRAFTED, store.detail(bounced, officer).status)
+
+        backdate(sent(stale, "PENDING"), days = 31)
+        assertEquals(CourtNotificationStatus.UNDELIVERED, store.detail(stale, officer).status)
+        store.draft(stale, officer, input())
+
+        sent(fresh, "PENDING")
+        assertEquals(CourtNotificationStatus.SENT, store.detail(fresh, officer).status)
+        refused(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED) { store.draft(fresh, officer, input()) }
+        assertTrue(store.open(officer, 0).any { it.notificationId == bounced }, "still undischarged")
+    }
+
+    private fun sent(notificationId: UUID, deliveryBasis: String): UUID {
+        val notice = store.draft(notificationId, officer, input())
+        replies.approve(notice.replyId, approver, 0, notice.contentSha256)
+        markSent(notice.replyId, deliveryBasis)
+        return notice.replyId
+    }
+
+    /** sent_at is set-once under the reply guard; the fixture ages it with the guard off. */
+    private fun backdate(replyId: UUID, days: Int) = db.dataSource.connection.use { c ->
+        c.createStatement().use { it.execute("ALTER TABLE legal_reply DISABLE TRIGGER legal_reply_guard") }
+        try {
+            c.prepareStatement("UPDATE legal_reply SET sent_at = sent_at - make_interval(days => ?) WHERE reply_id = ?")
+                .use {
+                    it.setInt(1, days)
+                    it.setObject(2, replyId)
+                    check(it.executeUpdate() == 1)
+                }
+        } finally {
+            c.createStatement().use { it.execute("ALTER TABLE legal_reply ENABLE TRIGGER legal_reply_guard") }
+        }
+    }
+
+    private fun rematchesFor(id: UUID): Int = audit(id).count { it == "REMATCH" }
+
     // ----------------------------------------------------------------------------------------
 
     private fun established(eventId: UUID, request: UUID, party: UUID, on: LocalDate, tainted: Boolean = false) =
         record(ESTABLISHED, eventId, payload(request, party, "\"establishedOn\":\"$on\""), tainted)
 
-    private fun duplicate(eventId: UUID, request: UUID, party: UUID, notifyBy: LocalDate) = record(
+    private fun duplicate(
+        eventId: UUID,
+        request: UUID,
+        party: UUID,
+        notifyBy: LocalDate,
+        other: UUID = UUID.randomUUID(),
+    ) = record(
         "ProtectedAccountDuplicateDetected",
         eventId,
         payload(
             request,
             party,
-            "\"otherProtectedAccountId\":\"${UUID.randomUUID()}\",\"courtsNotifyBy\":\"$notifyBy\"",
+            "\"otherProtectedAccountId\":\"$other\",\"courtsNotifyBy\":\"$notifyBy\"",
         ),
     )
 
@@ -369,26 +485,27 @@ class CourtNotificationWorkflowTest {
         return receiptId
     }
 
-    private fun obligationsFor(eventId: UUID): List<Triple<UUID, UUID, LocalDate>> = db.dataSource.connection.use { c ->
-        c.prepareStatement(
-            "SELECT notification_id, receipt_id, due_date FROM legal_court_notification WHERE event_id = ? ORDER BY created_at",
-        ).use {
-            it.setObject(1, eventId)
-            it.executeQuery().use { r ->
-                buildList {
-                    while (r.next()) {
-                        add(
-                            Triple(
-                                r.getObject(1, UUID::class.java),
-                                r.getObject(2, UUID::class.java),
-                                r.getObject(3, LocalDate::class.java),
-                            ),
-                        )
+    private fun obligationsFor(eventId: UUID): List<Triple<UUID, UUID?, LocalDate>> =
+        db.dataSource.connection.use { c ->
+            c.prepareStatement(
+                "SELECT notification_id, receipt_id, due_date FROM legal_court_notification WHERE event_id = ? ORDER BY created_at",
+            ).use {
+                it.setObject(1, eventId)
+                it.executeQuery().use { r ->
+                    buildList {
+                        while (r.next()) {
+                            add(
+                                Triple(
+                                    r.getObject(1, UUID::class.java),
+                                    r.getObject(2, UUID::class.java),
+                                    r.getObject(3, LocalDate::class.java),
+                                ),
+                            )
+                        }
                     }
                 }
             }
         }
-    }
 
     private fun markSent(replyId: UUID, deliveryBasis: String) = db.dataSource.connection.use { c ->
         c.prepareStatement(

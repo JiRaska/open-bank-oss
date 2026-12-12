@@ -64,8 +64,8 @@ internal class CourtNotificationConsumer(
             recorded.duplicate -> metrics.consumed("duplicate")
             synthetic -> metrics.consumed("synthetic")
             recorded.courts == 0 -> {
-                // The duty exists but no verified, attested court notice names this debtor: legal
-                // must find the courts by hand. Counted and alerted (LegalCourtNotificationUnmatched).
+                // No verified, attested court notice names this debtor: a durable UNMATCHED
+                // placeholder now carries the duty (gauge + LegalCourtNotificationUnmatched).
                 metrics.consumed("unmatched")
                 log.warnf("court notification event %s matched no verified court notice", trigger.eventId)
             }

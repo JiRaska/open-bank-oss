@@ -32,6 +32,8 @@ internal class CourtNotificationScheduler(
 
     @Scheduled(every = "15m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     fun sweep() {
+        val rematched = store.rematch()
+        if (rematched > 0) log.infof("re-matched %d court notification placeholders to attested courts", rematched)
         val escalated = store.escalateOverdue()
         if (escalated > 0) {
             metrics.escalated(escalated)

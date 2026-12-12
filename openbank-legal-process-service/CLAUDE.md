@@ -49,16 +49,21 @@ Reply config: `legal.reply.send.enabled` (default false), `legal.reply.default-d
 `court-notification-events-in`, DLQ `openbank.dlq.legal-process.court-notification-events-in`) and
 records one obligation per court for `ProtectedAccountEstablished` / `...DuplicateDetected`.
 
-- **Courts = verified, attested court notices for the debtor**, one obligation per distinct
-  verified sender box (newest notice pins it). Nothing else is ever a recipient.
+- **Courts = verified, attested court notices for the debtor** younger than
+  `notice-max-age-days`, one obligation per distinct verified sender box (newest notice pins it).
+  Nothing else is ever a recipient. None found ⇒ a durable `UNMATCHED` obligation (receipt NULL)
+  that the sweep re-matches once a notice is attested; never drop it.
 - **The notice IS a reply** (`StatutoryDraft`): same four-eyes, outbox, exactly-once send and WORM
   evidence; due source `STATUTORY`, no recipient override. One live notice per obligation.
-- **Discharged only by delivery** (ACCEPTED/FICTION), never by "sent". Sweep escalates once.
-- Idempotent on `ce-id` and on (request, kind); synthetic records create no obligation.
+- **Discharged only by delivery** (ACCEPTED/FICTION), never by "sent". UNDELIVERABLE, or pending
+  past `redraft-after-days`, may be redrafted. Sweep escalates once.
+- Idempotent on `ce-id` and on (request, kind, other account); synthetic records create no obligation.
 
 **Open legal questions:** is "every court enforcing against the debtor" fully covered by attested
 ISDS notices; the establishment notice's deadline (`legal.court-notification.established-days`,
-default 7 calendar days, not fixed by the statute text we model); whether the notices must be
+default 7 calendar days, not fixed by the statute text we model); whether a court notice still
+means active proceedings (no termination signal is modelled, only an age limit, default 1095
+days); the redraft timeout (30 days); whether the notices must be
 restricted (today they inherit the receipt's triage); calendar vs working days.
 
 ## Configuration

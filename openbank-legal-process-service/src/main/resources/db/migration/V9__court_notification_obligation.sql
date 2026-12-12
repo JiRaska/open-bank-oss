@@ -26,23 +26,31 @@ CREATE TABLE legal_court_notification_trigger (
     synthetic BOOLEAN NOT NULL DEFAULT false,
     received_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     CHECK ((kind = 'DUPLICATE') = (other_account_id IS NOT NULL)),
-    -- One obligation set per request and kind, whatever event id a republish carries.
-    UNIQUE (request_id, kind)
+    -- One obligation set per request, kind and (for a duplicate) the other protected account,
+    -- whatever event id a republish carries. A second, different duplicate is a new duty.
+    UNIQUE NULLS NOT DISTINCT (request_id, kind, other_account_id)
 );
 
 CREATE TABLE legal_court_notification (
     notification_id UUID PRIMARY KEY,
     event_id UUID NOT NULL REFERENCES legal_court_notification_trigger (event_id),
-    -- The court notice whose VERIFIED envelope pins the court's data box.
-    receipt_id UUID NOT NULL REFERENCES legal_delivery_inbox (receipt_id),
+    -- The court notice whose VERIFIED envelope pins the court's data box. NULL = "courts unknown":
+    -- no verified, attested court notice matched the debtor. That placeholder is a durable open
+    -- duty for manual resolution, re-matched by the sweep and resolved (resolved_at) once a court
+    -- notice for the debtor is attested.
+    receipt_id UUID REFERENCES legal_delivery_inbox (receipt_id),
     due_date DATE NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     escalated_at TIMESTAMPTZ,
+    resolved_at TIMESTAMPTZ,
+    CHECK (resolved_at IS NULL OR receipt_id IS NULL),
     UNIQUE (event_id, receipt_id)
 );
+CREATE UNIQUE INDEX legal_court_notification_one_unmatched ON legal_court_notification (event_id)
+    WHERE receipt_id IS NULL;
 CREATE INDEX legal_court_notification_due ON legal_court_notification (due_date) WHERE escalated_at IS NULL;
 
--- Content is frozen; escalated_at is set once.
+-- Content is frozen; escalated_at and resolved_at are set once.
 CREATE FUNCTION legal_court_notification_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
@@ -50,7 +58,8 @@ BEGIN
     END IF;
     IF (NEW.notification_id, NEW.event_id, NEW.receipt_id, NEW.due_date, NEW.created_at)
        IS DISTINCT FROM (OLD.notification_id, OLD.event_id, OLD.receipt_id, OLD.due_date, OLD.created_at)
-       OR (OLD.escalated_at IS NOT NULL AND NEW.escalated_at IS DISTINCT FROM OLD.escalated_at) THEN
+       OR (OLD.escalated_at IS NOT NULL AND NEW.escalated_at IS DISTINCT FROM OLD.escalated_at)
+       OR (OLD.resolved_at IS NOT NULL AND NEW.resolved_at IS DISTINCT FROM OLD.resolved_at) THEN
         RAISE EXCEPTION 'legal_court_notification content is immutable';
     END IF;
     RETURN NEW;
@@ -71,7 +80,7 @@ CREATE TABLE legal_court_notification_audit (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     notification_id UUID REFERENCES legal_court_notification (notification_id),
     actor_subject VARCHAR(255) NOT NULL,
-    action VARCHAR(16) NOT NULL CHECK (action IN ('LIST', 'READ', 'DRAFT', 'ESCALATE')),
+    action VARCHAR(16) NOT NULL CHECK (action IN ('LIST', 'READ', 'DRAFT', 'ESCALATE', 'REMATCH')),
     result_count INTEGER NOT NULL DEFAULT 1 CHECK (result_count >= 0),
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     CHECK ((notification_id IS NULL) = (action = 'LIST'))

@@ -461,7 +461,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Reply'}
         "400":
-          description: Invalid draft, a non-court basis, or a recipient override or due date in the body
+          description: Invalid draft, a non-court basis, an obligation with no known court, or a recipient override or due date in the body
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
@@ -651,11 +651,14 @@ components:
         accountId: {type: string, format: uuid}
         otherAccountId: {type: [string, "null"], format: uuid}
         receiptId:
-          description: The court notice whose verified envelope pins the recipient data box.
-          type: string
+          description: >-
+            The court notice whose verified envelope pins the recipient data box. null = no court
+            known yet (status UNMATCHED): resolve by hand, or it is re-matched once a court notice
+            for the debtor is attested.
+          type: [string, "null"]
           format: uuid
         dueDate: {type: string, format: date}
-        status: {type: string, enum: [OPEN, DRAFTED, SENT, DELIVERED]}
+        status: {type: string, enum: [UNMATCHED, REMATCHED, OPEN, DRAFTED, SENT, UNDELIVERED, DELIVERED]}
         overdue: {type: boolean}
         escalatedAt: {type: [string, "null"], format: date-time}
         replyId: {type: [string, "null"], format: uuid}

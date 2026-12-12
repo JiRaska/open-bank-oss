@@ -266,12 +266,12 @@ tests:
         exp_alerts: []
 
   - interval: 1m
-    name: "an unmatched protected-account event fires LegalCourtNotificationUnmatched"
+    name: "an open unmatched duty fires LegalCourtNotificationUnmatched"
     input_series:
-      - series: 'openbank_legal_court_notification_events_total{outcome="unmatched",pod="p1"}'
-        values: "0x10 1x50"
+      - series: 'openbank_legal_court_notification_unmatched{pod="p1"}'
+        values: "1x60"
     alert_rule_test:
-      - eval_time: 15m
+      - eval_time: 30m
         alertname: LegalCourtNotificationUnmatched
         exp_alerts:
           - exp_labels:
@@ -279,21 +279,49 @@ tests:
               team: legal
             exp_annotations:
               absence: "covered-by:LegalCourtNotificationMetricsAbsent"
-              summary: "A protected-account event produced no court notification obligation"
-              description: "A ProtectedAccountEstablished or ProtectedAccountDuplicateDetected event matched no verified court notice for the debtor, or could not be read (dead-lettered). Legal must identify the enforcing courts by hand before the statutory date."
+              summary: "1 §304c court notification duties have no known court"
+              description: "A protected-account event matched no verified, attested court notice for the debtor. The UNMATCHED obligation is listed in GET /api/v1/legal-court-notifications; identify the enforcing courts by hand, or attest their notice so the sweep re-matches it."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalcourtnotificationunmatched"
+
+  - interval: 1m
+    name: "a resolved unmatched duty (gauge back to 0) does NOT fire LegalCourtNotificationUnmatched"
+    input_series:
+      - series: 'openbank_legal_court_notification_unmatched{pod="p1"}'
+        values: "1x5 0x55"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: LegalCourtNotificationUnmatched
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a dead-lettered event fires LegalCourtNotificationEventMalformed"
+    input_series:
+      - series: 'openbank_legal_court_notification_events_total{outcome="malformed",pod="p1"}'
+        values: "0x10 1x50"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LegalCourtNotificationEventMalformed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: legal
+            exp_annotations:
+              absence: "covered-by:LegalCourtNotificationMetricsAbsent"
+              summary: "A protected-account event was dead-lettered unread"
+              description: "A ProtectedAccountEstablished or ProtectedAccountDuplicateDetected record could not be read and was parked on openbank.dlq.legal-process.court-notification-events-in. Fix the cause and replay it; the statutory clock is running."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalcourtnotificationeventmalformed"
               subject_period: 1m
 
   - interval: 1m
-    name: "recorded events (counter at 0 for unmatched) do NOT fire LegalCourtNotificationUnmatched"
+    name: "recorded events only do NOT fire LegalCourtNotificationEventMalformed"
     input_series:
-      - series: 'openbank_legal_court_notification_events_total{outcome="unmatched",pod="p1"}'
+      - series: 'openbank_legal_court_notification_events_total{outcome="malformed",pod="p1"}'
         values: "0x60"
       - series: 'openbank_legal_court_notification_events_total{outcome="recorded",pod="p1"}'
         values: "0+1x60"
     alert_rule_test:
       - eval_time: 30m
-        alertname: LegalCourtNotificationUnmatched
+        alertname: LegalCourtNotificationEventMalformed
         exp_alerts: []
 
   - interval: 1m
@@ -301,7 +329,9 @@ tests:
     input_series:
       - series: 'openbank_workflow_last_success_age_seconds{workflow="legal-court-notification-sweep",pod="p1"}'
         values: "0x60"
-      - series: 'openbank_legal_court_notification_events_total{outcome="unmatched",pod="p1"}'
+      - series: 'openbank_legal_court_notification_events_total{outcome="malformed",pod="p1"}'
+        values: "0x60"
+      - series: 'openbank_legal_court_notification_unmatched{pod="p1"}'
         values: "0x60"
     alert_rule_test:
       - eval_time: 45m
@@ -312,7 +342,7 @@ tests:
               team: legal
             exp_annotations:
               summary: "Court-notification metrics are missing: their alerts are blind"
-              description: "The court-notification sweep is registered but openbank_legal_court_notification_overdue or the events counter is missing, so LegalCourtNotificationOverdue and LegalCourtNotificationUnmatched cannot fire. Check CourtNotificationMetrics wiring and the boot-time measurement."
+              description: "The court-notification sweep is registered but openbank_legal_court_notification_overdue, ..._unmatched or the events counter is missing, so LegalCourtNotificationOverdue, LegalCourtNotificationUnmatched or LegalCourtNotificationEventMalformed cannot fire. Check CourtNotificationMetrics wiring and the boot-time measurement."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
 
   - interval: 1m

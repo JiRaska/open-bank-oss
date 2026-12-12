@@ -37,6 +37,7 @@ internal class CourtNotificationMetrics(registry: Instance<MeterRegistry>) {
         gauge(OPEN, sla.open.toDouble())
         gauge(OVERDUE, sla.overdue.toDouble())
         gauge(OLDEST_OVERDUE_AGE, sla.oldestOverdueSeconds)
+        gauge(UNMATCHED, sla.unmatched.toDouble())
     }
 
     internal fun value(name: String): Double? = gauges[name]?.get()
@@ -57,6 +58,9 @@ internal class CourtNotificationMetrics(registry: Instance<MeterRegistry>) {
         const val ESCALATED = "openbank.legal.court.notification.escalated"
         const val OPEN = "openbank.legal.court.notification.open"
         const val OVERDUE = "openbank.legal.court.notification.overdue"
+
+        /** Open "courts unknown" duties awaiting manual resolution or a later attested notice. */
+        const val UNMATCHED = "openbank.legal.court.notification.unmatched"
         const val OLDEST_OVERDUE_AGE = "openbank.legal.court.notification.oldest.overdue.age.seconds"
         val OUTCOMES = listOf("recorded", "duplicate", "synthetic", "unmatched", "malformed")
     }

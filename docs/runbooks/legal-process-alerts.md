@@ -89,10 +89,15 @@ notice and cannot be overridden here. The sweep has already escalated each overd
 
 ## LegalCourtNotificationUnmatched
 
-A `ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` event produced no obligation:
-either no court notice attested for that debtor has a verified signature (`outcome="unmatched"`),
-or the record could not be read and was dead-lettered to
-`openbank.dlq.legal-process.court-notification-events-in` (`outcome="malformed"`). The statutory
-duty still runs. Find the event id in the service log, identify the enforcing courts from the
-legal case file, and notify them by hand; for a dead-lettered record, fix the cause and replay it
-(the consumer is idempotent on the event id).
+A §304c(1) duty has no known court: the protected-account event matched no court notice attested
+for that debtor with a verified signature (within `legal.court-notification.notice-max-age-days`).
+The duty is a durable `UNMATCHED` obligation in `GET /api/v1/legal-court-notifications` and fires
+until resolved. Either attest the court's ISDS notice for the debtor (the 15-minute sweep then
+re-matches it into per-court obligations, same due date), or identify the enforcing courts from the
+case file and notify them by hand.
+
+## LegalCourtNotificationEventMalformed
+
+A `ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` record could not be read and
+was dead-lettered to `openbank.dlq.legal-process.court-notification-events-in`; no obligation
+exists at all. Fix the cause and replay the record (the consumer is idempotent on the event id).

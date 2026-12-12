@@ -154,16 +154,21 @@ class CourtNotificationHttpIT {
 
     private fun awaitObligation(eventId: UUID): UUID {
         val deadline = Instant.now().plus(Duration.ofSeconds(20))
-        while (Instant.now().isBefore(deadline)) {
-            dataSource.connection.use { c ->
-                c.prepareStatement("SELECT notification_id FROM legal_court_notification WHERE event_id = ?").use {
-                    it.setObject(1, eventId)
-                    it.executeQuery().use { r -> if (r.next()) return r.getObject(1, UUID::class.java) }
-                }
-            }
+        var found = obligationOf(eventId)
+        while (found == null && Instant.now().isBefore(deadline)) {
             Thread.sleep(POLL_MILLIS)
+            found = obligationOf(eventId)
         }
-        error("no obligation recorded for $eventId")
+        return found ?: error("no obligation recorded for $eventId")
+    }
+
+    private fun obligationOf(eventId: UUID): UUID? = dataSource.connection.use { c ->
+        val sql = c.prepareStatement("SELECT notification_id FROM legal_court_notification WHERE event_id = ?")
+        sql.use {
+            it.setObject(1, eventId)
+            val rows = it.executeQuery()
+            rows.use { r -> r.takeIf { r.next() }?.getObject(1, UUID::class.java) }
+        }
     }
 
     private fun send(method: String, path: String, payload: String?, operationId: String): Answer {

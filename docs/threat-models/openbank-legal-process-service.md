@@ -67,14 +67,16 @@ KafkaUser with Read on `openbank.accounts.account.created` and Write only on its
 | Spoofed or replayed event creates notices | Topic Write is account-service only (its KafkaUser); idempotent on `ce-id` AND on (request, kind); a notice still needs a human maker and a different human approver before anything leaves. |
 | Notice sent to the wrong box (misdirected banking secret) | The recipient is the `dbIDSender` of a court notice whose CMS signature VERIFIED and which legal intake ATTESTED for that debtor; resolved by the existing reply path, no override on this endpoint (400). |
 | Synthetic traffic reaches a real court | An ADR-0252-tainted record is recorded with no obligation. |
-| Lost obligation (consumer fails) | Rethrow -> explicit DLQ topic; `outcome="malformed"`/`"unmatched"` counters alert (`LegalCourtNotificationUnmatched`). |
+| Lost obligation (consumer fails, or no court known) | Rethrow -> explicit DLQ topic (`LegalCourtNotificationEventMalformed`); no court ⇒ durable UNMATCHED obligation, measured gauge + `LegalCourtNotificationUnmatched`, re-matched by the sweep. |
+| Obligation stuck on a failed delivery | UNDELIVERABLE or pending past `redraft-after-days` reopens it for a new four-eyes notice; it still counts as overdue. |
 | Missed statutory date | Measured overdue gauge + `LegalCourtNotificationOverdue` (critical), once-only `escalated_at`, sweep liveness. Discharged only by ISDS delivery (ACCEPTED/FICTION), never by "sent". |
 | Tipping-off | Obligations on a receipt triaged restricted are invisible (404) without `legal:restricted`; metrics carry counts only. |
 | Tampering with evidence | Trigger, obligation, link and audit tables are append-only (obligation: only `escalated_at`, set once), no TRUNCATE; the notice itself is a WORM-archived reply. |
 
-Gaps: the court set is "attested, verified court notices for the debtor" — an enforcing court
-that never sent one through ISDS is not found (counted `unmatched` only when there are none at
-all). The establishment notice's 7-day deadline is an engineering default awaiting counsel.
+Gaps: the court set is "attested, verified court notices for the debtor" younger than an age
+limit — an enforcing court that never sent one through ISDS is not found (an UNMATCHED duty only
+when there are none at all), and a court whose proceedings ended inside the window is still
+notified (no termination signal is modelled). The establishment notice's 7-day deadline is an engineering default awaiting counsel.
 
 ## 3. Known gaps (follow-ups)
 
