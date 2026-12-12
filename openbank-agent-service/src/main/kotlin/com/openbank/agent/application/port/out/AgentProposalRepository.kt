@@ -48,4 +48,12 @@ interface AgentProposalRepository {
         decidedAt: Instant,
         reason: String?,
     ): Boolean
+
+    /**
+     * Atomically stamp `metadata.routed_at` on [id] unless it is already set. Returns `false` when
+     * the marker was already present, i.e. an earlier routing already succeeded (or a concurrent one
+     * won) — the guard and the write are ONE statement, the same shape as [compareAndSetDecision].
+     * The marker lives in the existing JSONB `metadata` column, so no schema change is involved.
+     */
+    fun compareAndSetRouted(id: UUID, routedAt: Instant): Boolean
 }

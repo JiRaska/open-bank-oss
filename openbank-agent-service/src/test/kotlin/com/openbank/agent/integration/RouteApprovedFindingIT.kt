@@ -26,6 +26,7 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.`is`
 import org.junit.jupiter.api.Test
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Drives POST /api/v1/redteam-findings/{id}/route over real HTTP (ADR-0404 hand-off). The outbound
@@ -93,6 +94,62 @@ class RouteApprovedFindingIT {
         assertThat(captured.isCaptured).isTrue()
         assertThat(captured.captured.findingId).isEqualTo("F-route-1")
         assertThat(captured.captured.proposalId).isEqualTo(id.toString())
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `a repeat route call is 409 and does not dispatch twice`() {
+        val dispatches = AtomicInteger()
+        val mock = mockk<GithubRepositoryDispatchAdapter>()
+        every { mock.dispatch(any()) } answers {
+            dispatches.incrementAndGet()
+            true
+        }
+        QuarkusMock.installMockForType(mock, GithubRepositoryDispatchAdapter::class.java)
+        val id = securityFinding()
+        approve(id)
+
+        given().`when`().post("/api/v1/redteam-findings/$id/route").then().statusCode(200)
+        given().`when`().post("/api/v1/redteam-findings/$id/route").then().statusCode(409)
+
+        assertThat(dispatches.get()).isEqualTo(1)
+        assertThat(service.get(id)!!.metadata).containsKey("routed_at")
+        // The marker merge must not clobber the metadata the router reads.
+        assertThat(service.get(id)!!.metadata).containsEntry("finding_id", "F-route-1")
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `a failed dispatch leaves the finding retryable`() {
+        val outcomes = ArrayDeque(listOf(false, true))
+        val mock = mockk<GithubRepositoryDispatchAdapter>()
+        every { mock.dispatch(any()) } answers { outcomes.removeFirst() }
+        QuarkusMock.installMockForType(mock, GithubRepositoryDispatchAdapter::class.java)
+        val id = securityFinding()
+        approve(id)
+
+        given().`when`().post("/api/v1/redteam-findings/$id/route").then().statusCode(503)
+        assertThat(service.get(id)!!.metadata).doesNotContainKey("routed_at")
+        given().`when`().post("/api/v1/redteam-findings/$id/route").then().statusCode(200)
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `an operator who emits a finding cannot approve it`() {
+        val id = given()
+            .contentType("application/json")
+            .body(mapOf("findingId" to "F-sod-1", "title" to "t", "rationale" to "r", "exposure" to "exploitable"))
+            .`when`().post("/api/v1/redteam-findings")
+            .then().statusCode(201)
+            .extract().path<String>("proposalId")
+        assertThat(service.get(UUID.fromString(id))!!.metadata).containsEntry("emitted_by", "operator")
+
+        given()
+            .contentType("application/json")
+            .body(mapOf("approve" to true))
+            .`when`().post("/api/v1/proposals/$id/decision")
+            .then().statusCode(409)
+        assertThat(service.get(UUID.fromString(id))!!.state.name).isEqualTo("PROPOSED")
     }
 
     @Test

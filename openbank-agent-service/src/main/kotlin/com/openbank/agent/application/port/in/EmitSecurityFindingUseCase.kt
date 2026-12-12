@@ -14,6 +14,10 @@ import com.openbank.agent.domain.proposal.SecurityFinding
  * PROPOSE — a human disposes it, and the ADR-0404 router files the accepted finding git-native.
  */
 interface EmitSecurityFindingUseCase {
-    /** Returns the PROPOSED proposal. [correlationId] threads the red-team run through the audit. */
-    fun emit(finding: SecurityFinding, correlationId: String?): AgentProposal
+    /**
+     * Returns the PROPOSED proposal. [correlationId] threads the red-team run through the audit.
+     * [emittedBy] is the authenticated principal that emitted it; it is recorded in
+     * `metadata["emitted_by"]` so the decision path can refuse that same principal as the approver.
+     */
+    fun emit(finding: SecurityFinding, correlationId: String?, emittedBy: String): AgentProposal
 }

@@ -107,6 +107,24 @@ class JdbcAgentProposalRepository(private val dataSource: DataSource, private va
         return updated > 0
     }
 
+    /**
+     * `NOT jsonb_exists(metadata, 'routed_at')` (the `?` operator is a JDBC placeholder) runs in the same statement as the write, so of two concurrent
+     * callers exactly one updates a row. `||` merges the key, leaving every other metadata key intact.
+     */
+    override fun compareAndSetRouted(id: UUID, routedAt: Instant): Boolean = dataSource.connection.use { c ->
+        c.prepareStatement(
+            """
+            UPDATE agent_proposal
+               SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('routed_at', ?::text)
+             WHERE id = ? AND NOT jsonb_exists(COALESCE(metadata, '{}'::jsonb), 'routed_at')
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, routedAt.toString())
+            ps.setObject(2, id)
+            ps.executeUpdate()
+        } > 0
+    }
+
     /** [agentId] binds to the sole '?' placeholder in [sql] (proposed_by), if the caller included one. */
     private fun query(sql: String, agentId: String? = null): List<AgentProposal> = dataSource.connection.use { c ->
         c.prepareStatement(sql).use { ps ->
