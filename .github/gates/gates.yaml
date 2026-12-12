@@ -4696,6 +4696,36 @@ gates:
     run: |
       python3 .github/scripts/check-signing-algorithm-exceptions.py
 
+  - id: crypto-inventory-drift
+    name: "CNSA 2.0 crypto inventory (key exchange/TLS, encryption at rest, hashes) is derived from the tree (#18710, advisory)"
+    group: registry
+    mode: advisory
+    budget_seconds: 60   # measured 27s wall locally on a full checkout (src/main hash scan dominates); budget ~2x
+    verified: "2026-12-12 — 0 findings; 351 rows (300 key-exchange/at-rest, 51 integrity-hash) on the branch head"
+    min_subjects: 200   # inventory rows: 87 Certificates + 78 CNPG clusters + 32 JVM images + at-rest + hashes
+    rationale: "The /security/keys CNSA 2.0 view must be what the tree configures, not a hand-kept list. Advisory first because the source set (every gitops Certificate/CNPG Cluster, every aws tf file, every Dockerfile) is broad, and an enforced drift gate would redden unrelated in-flight PRs until they regenerate. Promote once a cycle shows no false reds."
+    review_after: "2027-03-31"
+    selftest: python3 .github/scripts/gen-crypto-inventory.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/gen-crypto-inventory.py"]
+    run: |
+      python3 .github/scripts/gen-crypto-inventory.py --check
+
+  - id: crypto-inventory-exceptions
+    name: "every key-exchange/at-rest CNSA 2.0 gap or unmeasured default is an owned, dated acknowledgement; none stale or expired (#18710, advisory)"
+    group: registry
+    mode: advisory
+    budget_seconds: 60   # same derive as the drift gate; measured 27s wall locally
+    verified: "2026-12-12 — 0 findings; 300 gated rows, 5 acknowledgements. Negative cases measured on the real tree: dropping the kafka-listener acknowledgement gives 1 UNACKNOWLEDGED finding, and adding a matchless acknowledgement gives 1 STALE finding"
+    min_subjects: 150   # gated rows (SUBJECTS= counts key-exchange + at-rest only)
+    rationale: "A TLS key exchange without ML-KEM or a non-AES-256 store is either an owned, dated decision or a regression; nothing else distinguishes the two. Stale and expired acknowledgements fail too, so the list can only shrink by being noticed. Integrity-hash rows are listed only, never gated. Advisory until the unknown-default rows are measured live (#18710)."
+    review_after: "2027-03-31"
+    selftest: python3 .github/scripts/gen-crypto-inventory.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/gen-crypto-inventory.py"]
+    run: |
+      python3 .github/scripts/gen-crypto-inventory.py --gate
+
   - id: agent-merge-recorder-selftest
     name: "agent-merge recorder maps agent PRs to merge evidence and fails closed (ADR-0031 phase 3, enforced)"
     group: registry

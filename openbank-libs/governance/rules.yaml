@@ -6142,6 +6142,51 @@ signing_algorithm_exceptions:
       owner: platform-security
       issue: "#18533"
 
+crypto_inventory_exceptions:
+  # CNSA 2.0 inventory for key exchange / TLS and encryption at rest (#18710). Derived by
+  # .github/scripts/gen-crypto-inventory.py -> openbank-admin-ui/crypto-inventory.json. Every
+  # key-exchange or at-rest row whose cnsaStatus is `gap` or `unknown-default` must match an
+  # acknowledgement here (kind + status, optional `files` regex on the row's file). The gate also
+  # fails on a STALE acknowledgement (matches no row) and on a passed review_after, so this list
+  # can only shrink by being noticed. Integrity-hash rows are listed in the inventory, never gated.
+  # Signatures are NOT here: they live in signing_algorithm_exceptions above.
+  # Read by no .rego (not part of the OPA data subset), so editing it restamps no bundle.
+  gate: crypto-inventory-exceptions
+  enforced: false
+  ci_producer: ".github/scripts/gen-crypto-inventory.py --gate"
+  acknowledged:
+    - kind: cert-manager-certificate
+      status: gap
+      reason: "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-06-30"
+    - kind: openbao-listener
+      status: gap
+      files: "^openbank-infra/gitops/apps/openbao\\.yaml$"
+      reason: "Listener 8200 is plaintext inside the cluster (ESO and rotation jobs). The TLS listener 8203 exists for clients that refuse http. Moving the remaining clients is tracked in the issue."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-03-31"
+    - kind: openbao-listener
+      status: unknown-default
+      reason: "TLS listener 8203 leaves group selection to OpenBao's Go crypto/tls defaults. Not pinned in the repo and not yet measured live."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-03-31"
+    - kind: postgres-server
+      status: unknown-default
+      reason: "No CNPG cluster sets ssl_groups or ssl_ecdh_curve, so the server build's default group list decides. Not yet measured live."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-03-31"
+    - kind: kafka-listener
+      status: unknown-default
+      reason: "The Strimzi mTLS listener pins no group or cipher. The broker image's JVM decides, and the repo does not pin it."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-03-31"
+
 # ---------------------------------------------------------------------------------------------
 # Red-team finding routing (ADR-0404). Single source read by BOTH the router workflow
 # (.github/workflows/redteam-finding-route.yml) and check-redteam-finding-routing.py. A
