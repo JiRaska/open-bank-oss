@@ -12,6 +12,10 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 
 The deployed default for `quarkus.datasource.password` is a non-working sentinel, so a pod whose database Secret failed to mount fails authentication instead of booting on a credential baked into the image. The local-only password used by the dev compose stack and the test containers is set in the `%dev,test` profile block.
 
+## Mutation-test scope
+
+The advisory `pitest` lane mutates the domain model together with `SettlementService*`, `SettlementWorkflowImpl*` and `LedgerSettlementWorkflowImpl*`, and runs the corresponding application-use-case and workflow unit suites. Its mutation score covers the selected origination, protocol and saga/compensation decisions; application or workflow logic outside `targetClasses` remains outside its scope.
+
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
