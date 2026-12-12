@@ -20,6 +20,11 @@
 #   records need an owner decision first; adding a Write line here is that decision, made in review.
 #
 # Remove this file once the replay is done (the alert is clear and no DLQ holds a record).
+# Deleting the file does NOT revoke the principal: apps/kafka.yaml syncs with `prune: false`, so the
+# KafkaUser (DLQ read + audit-topic write) stays live until removed explicitly. The cleanup is two
+# steps, in this order: merge the PR that deletes this file, then
+#   kubectl -n messaging delete kafkauser dlq-replay
+# and confirm the operator removed the `dlq-replay` Secret.
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaUser
