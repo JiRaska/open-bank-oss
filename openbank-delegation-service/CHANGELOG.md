@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.42.0...delegation-service-v0.43.0) (2026-12-12)
+
+
+### Features
+
+* **delegation:** approval receipt v2 dual ES256 + ML-DSA-87 verification (ADR-0403 D3 step 1) ([#18551](https://github.com/JiRaska/open-bank-oss/issues/18551)) ([f41ec98](https://github.com/JiRaska/open-bank-oss/commit/f41ec98898b47ced53159c19b93769cd10e836ef))
+
 ## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.41.0...delegation-service-v0.42.0) (2026-12-10)
 
 

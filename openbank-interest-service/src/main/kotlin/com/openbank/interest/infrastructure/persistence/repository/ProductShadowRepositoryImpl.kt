@@ -4,6 +4,8 @@
 
 package com.openbank.interest.infrastructure.persistence.repository
 
+import com.openbank.interest.application.port.out.PinnedRevisionRef
+import com.openbank.interest.application.port.out.PinnedRevisionRefPort
 import com.openbank.interest.application.port.out.ProductShadowQueuePort
 import com.openbank.interest.application.port.out.QueuedShadowInput
 import com.openbank.interest.application.port.out.RevisionIrCopyPort
@@ -18,10 +20,12 @@ import com.openbank.interest.infrastructure.persistence.entity.AccountRateRevisi
 import com.openbank.interest.infrastructure.persistence.entity.CatalogInterestRateSnapshotEntity
 import com.openbank.interest.infrastructure.persistence.entity.InterestAccrualEntity
 import com.openbank.interest.infrastructure.persistence.entity.InterestCapitalizationEntity
+import com.openbank.interest.infrastructure.persistence.entity.InterestRateConfigEntity
 import com.openbank.interest.infrastructure.persistence.entity.ProductRevisionIrEntity
 import com.openbank.interest.infrastructure.persistence.entity.ProductShadowInputEntity
 import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.RevisionIdentity
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.PersistenceException
@@ -243,4 +247,73 @@ class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, privat
         }.getOrNull(),
         contentHash = contentHash,
     )
+}
+
+/**
+ * ADR-0341 pins with their snapshot, for the IR decision path. [find] runs inside the accrual or
+ * capitalisation transaction: `withSession` joins the session already bound to the reactive stream.
+ * Each ref carries the product the snapshot's rate config was cached for (the identity guard's record:
+ * interest holds no productId-to-productCode mapping) and the snapshot's currency (the preload probe's).
+ */
+@ApplicationScoped
+class PinnedRevisionRefRepositoryImpl(private val sf: Mutiny.SessionFactory) : PinnedRevisionRefPort {
+
+    override fun find(accountId: UUID, productId: String, currency: String): Uni<PinnedRevisionRef?> =
+        sf.withSession { s ->
+            s.createQuery(
+                "FROM AccountRateRevisionPinEntity WHERE accountId = :a AND productId = :p AND currency = :c",
+                AccountRateRevisionPinEntity::class.java,
+            ).setParameter("a", accountId).setParameter("p", productId).setParameter("c", currency)
+                .setMaxResults(1)
+                .singleResultOrNull
+                .flatMap { pin ->
+                    if (pin == null) {
+                        Uni.createFrom().nullItem()
+                    } else {
+                        s.find(CatalogInterestRateSnapshotEntity::class.java, pin.revisionId).flatMap { snap ->
+                            if (snap ==
+                                null
+                            ) {
+                                Uni.createFrom().nullItem()
+                            } else {
+                                withConfigProduct(s, listOf(snap)).map { it.single() }
+                            }
+                        }
+                    }
+                }
+        }
+
+    override suspend fun pinnedRevisions(limit: Int): List<PinnedRevisionRef> = sf.withSession { s ->
+        s.createQuery(
+            "SELECT DISTINCT snap FROM CatalogInterestRateSnapshotEntity snap " +
+                "WHERE snap.revisionId IN (SELECT pin.revisionId FROM AccountRateRevisionPinEntity pin) " +
+                "ORDER BY snap.revisionId",
+            CatalogInterestRateSnapshotEntity::class.java,
+        ).setMaxResults(limit).resultList.flatMap { snaps -> withConfigProduct(s, snaps) }
+    }.awaitSuspending()
+
+    /** Joins each snapshot to the product of the rate config it was cached as, in one query. */
+    private fun withConfigProduct(
+        s: Mutiny.Session,
+        snaps: List<CatalogInterestRateSnapshotEntity>,
+    ): Uni<List<PinnedRevisionRef>> {
+        val configIds = snaps.mapNotNull { it.configId }.distinct()
+        val products: Uni<Map<UUID, String>> = if (configIds.isEmpty()) {
+            Uni.createFrom().item(emptyMap())
+        } else {
+            s.createQuery("FROM InterestRateConfigEntity WHERE id IN :ids", InterestRateConfigEntity::class.java)
+                .setParameter("ids", configIds).resultList.map { cfgs -> cfgs.associate { it.id to it.productId } }
+        }
+        return products.map { byConfig ->
+            snaps.map {
+                PinnedRevisionRef(
+                    it.revisionId,
+                    it.contentHash,
+                    it.configId,
+                    it.configId?.let(byConfig::get),
+                    it.currency,
+                )
+            }
+        }
+    }
 }

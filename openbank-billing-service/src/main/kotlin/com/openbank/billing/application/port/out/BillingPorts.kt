@@ -28,6 +28,12 @@ data class AccountBilling(
      * publication just because billing happened to see it for the first time afterwards.
      */
     val openedAt: Instant? = null,
+    /**
+     * True when the balance READ FAILED (balance-service unreachable, 5xx, timeout), as opposed to the
+     * account genuinely having no balance record. `context.balance` is null in both cases; only this flag
+     * tells a transient outage (retry) from an absent fact (ADR-0352 §9 decision mode).
+     */
+    val balanceUnavailable: Boolean = false,
 )
 
 /**
@@ -73,6 +79,11 @@ data class RevisionTerms(
     val noFeeIdentityComponents: Int = 0,
     /** Optional shadow metadata from this same immutable terms response; it never gates legacy fees. */
     val shadowRevision: com.openbank.billing.domain.ShadowRevisionIdentity? = null,
+    /**
+     * The pinned revision carries no product IR at all (no `behaviour`): the account is pinned to an
+     * unmigrated revision. Distinct from a null [shadowRevision] over IR whose identity is unreadable.
+     */
+    val revisionWithoutIr: Boolean = false,
 )
 
 /**

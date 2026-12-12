@@ -13,6 +13,7 @@ import com.openbank.billing.application.port.out.RevisionIrCopyPort
 import com.openbank.billing.application.port.out.StoredRevisionIr
 import com.openbank.billing.application.usecase.FeeShadowComparator
 import com.openbank.billing.application.usecase.ProductShadowService
+import com.openbank.billing.application.usecase.VerifiedRevisionResolver
 import com.openbank.billing.domain.ProductShadowInput
 import com.openbank.billing.domain.ShadowLegacyFee
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
@@ -74,11 +75,14 @@ class ProductShadowServiceTest {
         copies: Copies = Copies(),
     ) = ProductShadowService(
         queue,
-        copies,
-        object : CatalogRevisionIrPort {
-            override suspend fun fetch(revisionId: String) = fetch(revisionId)
-        },
-        verifier,
+        VerifiedRevisionResolver(
+            copies,
+            object : CatalogRevisionIrPort {
+                override suspend fun fetch(revisionId: String) = fetch(revisionId)
+            },
+            verifier,
+            registry,
+        ),
         FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
         ProductShadowRecorder(registry, "billing"),
         registry,
@@ -137,7 +141,7 @@ class ProductShadowServiceTest {
 
     @Test
     fun `a revision without IR, or with verification off, compares nothing and says why`(): Unit = runBlocking {
-        val noIr = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        val noIr = Queue(ShadowFixtures.unmigrated(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))))
         service(noIr, { StoredRevisionIr(it, false, null, null, null) }).runOnce(10)
         assertThat(noIr.completed.values).containsExactly("NO_IR")
         val off = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
@@ -238,7 +242,7 @@ class ProductShadowServiceTest {
 
     @Test
     fun `a not-comparable outcome never asks for the frozen facts to be erased`(): Unit = runBlocking {
-        val noIr = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        val noIr = Queue(ShadowFixtures.unmigrated(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))))
         service(noIr, { StoredRevisionIr(it, false, null, null, null) }).runOnce(10)
         val off = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
         service(off, { signed(it) }, verifier = null).runOnce(10)
