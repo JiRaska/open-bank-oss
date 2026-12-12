@@ -498,6 +498,48 @@ class ProductIrV2Test {
         )
     }
 
+    // --- v1 twins: v1 keeps reading the snapshot, so a v1 read of v2-only running state fails here ----
+
+    /** The same document as v1: irVersion 1 and without the v2-only interest keys. */
+    private fun asV1(json: String): ProductRevisionIr = ProductIrParser.parse(
+        json.replace(Regex("\"irVersion\":\\s*2"), "\"irVersion\": 1")
+            .replace(Regex(",\\s*\"capitalisationRounding\":\\s*\"[A-Z_]+\""), "")
+            .replace(Regex(",\\s*\"finalResidue\":\\s*\"[A-Z_]+\""), ""),
+    ).also { assertThat(it.irVersion).isEqualTo(IrVersion.V1) }
+
+    @Test
+    fun `v1 twin - an accrual after a capitalisation on one hook accrues on the state balance`() {
+        val v2 = v2Run("", listOf("{ \"type\": \"CAPITALISE_INTEREST\" }", "{ \"type\": \"ACCRUE_INTEREST\" }"))
+        val rev = asV1(ProductIrCanonical.canonicalJson(v2))
+        val state = IrFixtures.state(balance = "3650.00", accrued = "36.50")
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.SCHEDULED, tag = "RUN"), clock)
+        // v1 snapshot: 3650.00 x 0.01 / 365 = 0.100, not the v2 running 0.101.
+        assertThat(posts(out).map { it.narrative to plain(it.lines.first().amount) })
+            .containsExactly("interest capitalisation" to "36.5", "interest accrual" to "0.1")
+    }
+
+    @Test
+    fun `v1 twin - a forfeiture after an accrual in one prePosting forfeits the state accrued`() {
+        val json = termV2Json
+            .replace(
+                "\"kind\": \"RATE\", \"rate\": \"0.0100\"",
+                "\"kind\": \"FORFEITED_INTEREST_FRACTION\", \"fraction\": \"0.5\"",
+            )
+            .replace(
+                "{ \"ruleId\": \"posting.early-withdrawal\",",
+                "{ \"ruleId\": \"posting.accrue\", \"action\": { \"type\": \"ACCRUE_INTEREST\" } },\n" +
+                    "      { \"ruleId\": \"posting.early-withdrawal\",",
+            )
+        val rev = asV1(json)
+        val state = IrFixtures.state(balance = "7300.00", accrued = "9.60", openedOn = IrFixtures.day.minusMonths(1))
+        val out = interpreter.evaluate(rev, state, ProductEvent(Hook.PRE_POSTING, posting = debit("100.00")), clock)
+        // v1 snapshot: half of the state's 9.60, not of the v2 running 10.00.
+        assertThat(posts(out).map { it.narrative to plain(it.lines.first().amount) }).containsExactly(
+            "interest accrual" to "0.4",
+            "forfeited accrued interest" to "4.8",
+        )
+    }
+
     private companion object {
         const val INTEREST_DOWN_WRITE_OFF =
             "{ \"ruleId\": \"interest.base\", \"rateType\": \"FIXED\", \"rate\": \"0.01\", " +
