@@ -94,6 +94,15 @@ class ProductShadowServiceTest {
         maxAttempts = 2,
     )
 
+    /** The unsupported-fact series' value, failing if the series is absent (absent is not 0). */
+    private fun unsupportedCount(): Double {
+        val counter = registry.find(ProductShadowRecorder.NOT_COMPARABLE)
+            .tags("reason", "ir_fact_unsupported")
+            .counter()
+        assertThat(counter).describedAs("ir_fact_unsupported series registered").isNotNull()
+        return counter!!.count()
+    }
+
     private fun count(name: String, vararg tags: String) = registry.find(name).tags(*tags).counter()?.count() ?: 0.0
 
     @Test
@@ -112,16 +121,14 @@ class ProductShadowServiceTest {
     @Test
     fun `the unsupported-fact reason is registered at zero before any input is processed`() {
         service(Queue(), { signed(it) })
-        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).tags("reason", "ir_fact_unsupported").counter())
-            .isNotNull
-        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_fact_unsupported")).isEqualTo(0.0)
+        assertThat(unsupportedCount()).isEqualTo(0.0)
     }
 
     @Test
     fun `a supported-fact revision never counts as ir_fact_unsupported`(): Unit = runBlocking {
         val queue = Queue(ShadowFixtures.input("1500.00", listOf(ShadowFixtures.charged())))
         service(queue, { signed(it) }).runOnce(10)
-        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_fact_unsupported")).isEqualTo(0.0)
+        assertThat(unsupportedCount()).isEqualTo(0.0)
     }
 
     @Test
@@ -133,7 +140,7 @@ class ProductShadowServiceTest {
             val queue = Queue(input)
             service(queue, { signed(it, turnoverIr) }).runOnce(10)
             assertThat(queue.completed.values).containsExactly("IR_FACT_UNSUPPORTED")
-            assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_fact_unsupported")).isEqualTo(1.0)
+            assertThat(unsupportedCount()).isEqualTo(1.0)
             assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "input_unknown")).isEqualTo(0.0)
             assertThat(registry.find(ProductShadowRecorder.COMPARED).counters()).isEmpty()
         }
