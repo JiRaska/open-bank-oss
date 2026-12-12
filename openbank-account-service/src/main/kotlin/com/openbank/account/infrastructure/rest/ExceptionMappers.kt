@@ -10,6 +10,8 @@ import com.openbank.account.application.usecase.AccountOpeningBlockedByScreening
 import com.openbank.account.application.usecase.AuthorizationNotFoundException
 import com.openbank.account.application.usecase.AuthorizationNotOnAccountException
 import com.openbank.account.application.usecase.ProductCatalogUnavailableException
+import com.openbank.account.application.usecase.ProductIrOpeningRefusedException
+import com.openbank.account.application.usecase.ProductIrOpeningRejectedException
 import com.openbank.account.application.usecase.ProductRevisionNotPublishedException
 import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.domain.identifiers.Ids
@@ -217,6 +219,46 @@ class ProductRevisionNotPublishedExceptionMapper : ExceptionMapper<ProductRevisi
                 ),
             )
             .build()
+}
+
+// ADR-0352 §9, `decision-mode: ir` only: the verified product IR's onOpen rule rejected the opening. 422.
+@Provider
+class ProductIrOpeningRejectedExceptionMapper : ExceptionMapper<ProductIrOpeningRejectedException> {
+    override fun toResponse(exception: ProductIrOpeningRejectedException): Response =
+        Response.status(UNPROCESSABLE_ENTITY)
+            .entity(
+                ApiError(
+                    traceId = Ids.randomId().toString(),
+                    status = UNPROCESSABLE_ENTITY,
+                    code = "PRODUCT_IR_REJECTED",
+                    message = "The product's opening rules refused this account opening",
+                    timestamp = Instant.now(),
+                ),
+            )
+            .build()
+}
+
+// ADR-0352 §9, `decision-mode: ir` only: the IR could not decide, and the opening fails closed. A transient
+// cause (catalog, verifier) is 503 + Retry-After; a deterministic one (unsigned, unsupported fact) is 422.
+@Provider
+class ProductIrOpeningRefusedExceptionMapper : ExceptionMapper<ProductIrOpeningRefusedException> {
+    private val log = Logger.getLogger(ProductIrOpeningRefusedExceptionMapper::class.java)
+
+    override fun toResponse(exception: ProductIrOpeningRefusedException): Response {
+        log.warnf("account opening refused by product IR: %s", exception.reason.code)
+        val status = if (exception.reason.retry) Response.Status.SERVICE_UNAVAILABLE.statusCode else UNPROCESSABLE_ENTITY
+        val builder = Response.status(status)
+        if (exception.reason.retry) builder.header("Retry-After", "30")
+        return builder.entity(
+            ApiError(
+                traceId = Ids.randomId().toString(),
+                status = status,
+                code = exception.reason.code,
+                message = "The product's opening rules could not be evaluated; the account was not opened",
+                timestamp = Instant.now(),
+            ),
+        ).build()
+    }
 }
 
 // Security-abort responses must be the JSON error envelope like every other error here.

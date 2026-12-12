@@ -64,6 +64,7 @@ import io.vertx.pgclient.PgException
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.PersistenceException
 import org.jboss.logging.Logger
+import com.openbank.account.domain.model.ShadowLegacyOpening
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -89,6 +90,15 @@ class AccountService(
     private val passport: PassportCommitment,
     private val parties: PartyDirectoryPort,
 ) : AccountUseCase {
+
+    /**
+     * Which path decides an opening (ADR-0352 §9). Field injection: the constructor is at detekt's
+     * threshold and unit tests construct this class by hand. Null (hand-constructed) and
+     * [ProductIrOpeningDecision.LegacyDecides] (`decision-mode: shadow`, the default) both mean the
+     * legacy path decides; `ir` makes the verified product IR's `onOpen` hook decide, fail-closed.
+     */
+    @jakarta.inject.Inject
+    internal var irOpening: ProductIrOpeningDecision? = null
 
     private suspend fun screenForOpening(command: OpenAccountCommand): SanctionsScreenResult {
         // ADR-0032 §C: Sanctions gate — fails closed.
@@ -164,6 +174,8 @@ class AccountService(
             termsEffectiveFrom = command.termsEffectiveFrom,
             productRevisionPin = passportOperation?.pin ?: pin,
         )
+
+        decideWithIr(account)
 
         if (passportOperation != null) {
             passport.stageOpening(passportOperation, account.toPassportDraft())
@@ -355,6 +367,17 @@ class AccountService(
         occurredAt = clock.instant(),
         sourceService = "account-service",
     )
+
+    /** `decision-mode: ir` only: the IR's `onOpen` verdict, before anything is staged or written. */
+    private suspend fun decideWithIr(account: Account) {
+        val pin = account.productRevisionPin ?: return
+        val opening = ShadowLegacyOpening(account.id, account.currency.code, pin.pinnedAt, pin)
+        when (val outcome = irOpening?.decide(opening)) {
+            null, is IrOpeningOutcome.Allowed, is IrOpeningOutcome.NoOnOpenRules -> Unit
+            is IrOpeningOutcome.Rejected -> throw ProductIrOpeningRejectedException(outcome.ruleId, outcome.reasonCode)
+            is IrOpeningOutcome.Refused -> throw ProductIrOpeningRefusedException(outcome.reason)
+        }
+    }
 
     private suspend fun freshOpeningPin(command: OpenAccountCommand): ProductRevisionPin =
         productRevisionPinning.pinFor(
