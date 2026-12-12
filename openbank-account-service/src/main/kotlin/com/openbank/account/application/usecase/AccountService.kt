@@ -48,6 +48,7 @@ import com.openbank.account.domain.model.PocketResolution
 import com.openbank.account.domain.model.PocketRouter
 import com.openbank.account.domain.model.PocketStatus
 import com.openbank.account.domain.model.ProductRevisionPin
+import com.openbank.account.domain.model.ShadowLegacyOpening
 import com.openbank.libs.api.pagination.CursorEncoder
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.api.pagination.PageInfo
@@ -64,7 +65,6 @@ import io.vertx.pgclient.PgException
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.PersistenceException
 import org.jboss.logging.Logger
-import com.openbank.account.domain.model.ShadowLegacyOpening
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant

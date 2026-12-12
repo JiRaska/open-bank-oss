@@ -67,7 +67,7 @@ class IrOpeningDeciderTest {
 
     @Test
     fun `an unverified signature refuses the opening`() {
-        val wrongKey = HmacIrSigner("another-secret".toByteArray(), "product-ir-publish")
+        val wrongKey = HmacIrSigner("another-secret-of-sufficient-length".toByteArray(), "product-ir-publish")
         val copies = Copies()
         assertThat(decide(decider(verifier = wrongKey, copies = copies)))
             .isEqualTo(IrOpeningOutcome.Refused(IrOpeningRefusal.VERIFICATION_FAILED))

@@ -92,7 +92,8 @@ class ProductShadowSchedulerTest {
         assertThatThrownBy { ProductIrModeGuard("disabled", "ir") }.hasMessageContaining("decision-mode=ir needs")
         assertThatThrownBy { ProductIrModeGuard("hmac", "bogus") }.hasMessageContaining("must be one of")
         assertThatThrownBy { ProductIrModeGuard("bogus", "ir") }.hasMessageContaining("must be one of")
-        ProductIrModeGuard("hmac", "ir") // TEST launch mode permits hmac
+        assertThatThrownBy { ProductIrModeGuard("hmac", "ir") }.hasMessageContaining("refused in launch mode")
+        ProductIrModeGuard("openbao", "ir")
         ProductIrModeGuard("disabled", "shadow")
     }
 

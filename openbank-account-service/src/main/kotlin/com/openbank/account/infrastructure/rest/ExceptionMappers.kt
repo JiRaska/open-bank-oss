@@ -246,7 +246,8 @@ class ProductIrOpeningRefusedExceptionMapper : ExceptionMapper<ProductIrOpeningR
 
     override fun toResponse(exception: ProductIrOpeningRefusedException): Response {
         log.warnf("account opening refused by product IR: %s", exception.reason.code)
-        val status = if (exception.reason.retry) Response.Status.SERVICE_UNAVAILABLE.statusCode else UNPROCESSABLE_ENTITY
+        val retry = exception.reason.retry
+        val status = if (retry) Response.Status.SERVICE_UNAVAILABLE.statusCode else UNPROCESSABLE_ENTITY
         val builder = Response.status(status)
         if (exception.reason.retry) builder.header("Retry-After", "30")
         return builder.entity(
