@@ -6,7 +6,7 @@
 # The app keeps a committed snapshot of this OpenAPI and validates its wire DTOs against it
 # (EdgeContractTest). Until now the app noticed drift only on its own schedule, which is how a
 # weekend spec change left every app PR and one release unmergeable for 72 hours
-# (JiRaska/openbank-app#643). This turns that poll into a push: seconds instead of a day.
+# (customer-app repository issue #643). This turns that poll into a push: seconds instead of a day.
 #
 # Best-effort ON PURPOSE. The app still runs its own schedule and does not depend on this ping —
 # a notification that can be revoked, mis-scoped or edited away is not a guarantee, and a detector
@@ -53,6 +53,14 @@ jobs:
           echo "version=${v:-unknown}" >> "$GITHUB_OUTPUT"
           echo "customer-edge OpenAPI is now ${v:-unknown}"
 
+      - name: Resolve the app repository name
+        id: app_repo
+        env:
+          APP_REPO: ${{ vars.APP_REPO }}
+        run: |
+          echo "owner=${APP_REPO%%/*}" >> "$GITHUB_OUTPUT"
+          echo "name=${APP_REPO#*/}" >> "$GITHUB_OUTPUT"
+
       - name: Mint an installation token for the app repo
         id: app_token
         continue-on-error: true
@@ -60,20 +68,21 @@ jobs:
         with:
           app-id: ${{ secrets.AGENT_APP_ID }}
           private-key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
-          owner: JiRaska
-          repositories: openbank-app
+          owner: ${{ steps.app_repo.outputs.owner }}
+          repositories: ${{ steps.app_repo.outputs.name }}
 
       - name: Send the dispatch
         env:
           TOKEN: ${{ steps.app_token.outputs.token }}
           VERSION: ${{ steps.spec.outputs.version }}
+          APP_REPO: ${{ vars.APP_REPO }}
         run: |
           set -euo pipefail
           if [ -z "${TOKEN:-}" ]; then
             {
               echo "## Edge contract moved to \`$VERSION\` — app NOT pinged"
               echo ""
-              echo "No installation token for \`JiRaska/openbank-app\` (the GitHub App is not installed"
+              echo "No installation token for the customer-app repository (the GitHub App is not installed"
               echo "there, or the secrets are absent). The app's own scheduled sync still catches this;"
               echo "the ping would only have made it faster."
             } >> "$GITHUB_STEP_SUMMARY"
@@ -85,7 +94,7 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $TOKEN" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
-            https://api.github.com/repos/JiRaska/openbank-app/dispatches \
+            "https://api.github.com/repos/${APP_REPO}/dispatches" \
             -d "{\"event_type\":\"edge-openapi-changed\",\"client_payload\":{\"version\":\"$VERSION\"}}")
           # 204 is the only success. Anything else is reported, not swallowed — a ping we believe
           # was delivered and was not is worse than no ping at all.

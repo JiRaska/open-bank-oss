@@ -1223,7 +1223,7 @@ jobs:
         if: env.APP_RO_TOKEN != '' && steps.scope.outputs.owns == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: JiRaska/openbank-app
+          repository: ${{ vars.APP_REPO }}
           token: ${{ env.APP_RO_TOKEN }}
           path: .app-src
           persist-credentials: false
@@ -1286,7 +1286,7 @@ jobs:
               '### ❌ Customer-app dossier drift (ADR-0074)',
               '',
               'The committed `openbank-admin-ui/app-status.json` no longer matches the',
-              '`derived` facts in `JiRaska/openbank-app` source. Regenerate & publish',
+              '`derived` facts in the customer-app source (the private customer-app repository). Regenerate & publish',
               '(openbank-app CI opens the publish PR), or run locally:',
               '',
               '```',

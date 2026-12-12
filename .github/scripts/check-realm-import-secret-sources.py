@@ -23,6 +23,12 @@
 #   * no two clients name the same OpenBao path (a shared path means one mapping is wrong);
 #   * `unrecorded` is a closed set: it may only shrink. A NEW unrecorded entry is a finding —
 #     a new client always knows where its secret is, because someone just created it.
+#   * no protocol-mapper `claim.value` is a LITERAL carrying a repository-namespace token
+#     (`repo_<slug>__<hash>`) outside PUBLIC_NAMESPACE_TOKENS. This repository is public; a
+#     namespace names a repository, and a private one belongs behind a `__PLACEHOLDER__` filled
+#     from the import artifact. A developer-memory mapper once shipped a private repository's
+#     namespace as a literal (#18683). Only the token shape is decided, so a non-namespace literal
+#     (e.g. an agent `sub`) is never judged.
 #
 # WHAT IT DOES NOT DO
 #   It cannot see OpenBao, so it cannot prove the artifact was updated; the nightly drift job
@@ -44,6 +50,13 @@ TEMPLATES = {
 SOURCES = "openbank-libs/governance/keycloak-realm-import-secret-sources.yaml"
 PLACEHOLDER = re.compile(r"^__[A-Z0-9_]+__$")
 OPENBAO = re.compile(r"^keycloak/[a-z0-9][a-z0-9-]*$")
+NAMESPACE_TOKEN = re.compile(r"repo_[A-Za-z0-9_]+?__[0-9a-fA-F]{6,}")
+
+# Repository namespaces that may appear literally in a claim: each names a PUBLIC repository.
+# Adding one here is a statement that the repository it names is public — check before you add.
+PUBLIC_NAMESPACE_TOKENS = {
+    "repo_open_bank_oss__1532c66e0fd1dea5",  # this repository
+}
 
 # Clients whose secret source was never recorded when this gate was introduced (2026-11-15).
 # This set may only shrink: record the source and delete the name here.
@@ -74,6 +87,20 @@ def confidential_without_placeholder(template: dict) -> list:
         s = c.get("secret")
         if not (isinstance(s, str) and PLACEHOLDER.match(s)):
             out.append(c["clientId"])
+    return out
+
+
+def literal_namespace_claims(template: dict) -> list:
+    """(clientId, mapper, token) for every literal claim.value carrying a non-allowlisted
+    repository-namespace token. A `__PLACEHOLDER__` value is never judged: its content is not here."""
+    out = []
+    for c in template.get("clients", []):
+        for m in c.get("protocolMappers") or []:
+            v = (m.get("config") or {}).get("claim.value")
+            if not isinstance(v, str) or PLACEHOLDER.match(v):
+                continue
+            for tok in sorted(set(NAMESPACE_TOKEN.findall(v)) - PUBLIC_NAMESPACE_TOKENS):
+                out.append((c.get("clientId"), m.get("name"), tok))
     return out
 
 
@@ -163,6 +190,10 @@ def check(templates: dict, sources: dict, baseline: dict) -> list:
     return findings
 
 
+def _ns_tpl(value: str) -> dict:
+    return {"clients": [{"clientId": "m", "protocolMappers": [{"name": "ns", "config": {"claim.value": value}}]}]}
+
+
 def self_test() -> int:
     tpl = {"openbank": {"clients": [{"clientId": "a", "secret": "__A__"}, {"clientId": "old", "secret": "__OLD__"},
                                     {"clientId": "pub", "secret": "plain"}]}}
@@ -194,6 +225,15 @@ def self_test() -> int:
          len(confidential_without_placeholder({"clients": [{"clientId": "c", "secret": "s3cret"}]})), 1),
         ("public client is ignored",
          len(confidential_without_placeholder({"clients": [{"clientId": "p", "publicClient": True}]})), 0),
+        ("literal private namespace in a claim is flagged",
+         len(literal_namespace_claims(_ns_tpl('["repo_example_private_app__0123456789abcdef"]'))), 1),
+        ("private namespace next to a public one is still flagged",
+         len(literal_namespace_claims(_ns_tpl('["repo_open_bank_oss__1532c66e0fd1dea5","repo_x__abcdef12"]'))), 1),
+        ("allowlisted public namespace passes",
+         len(literal_namespace_claims(_ns_tpl('["repo_open_bank_oss__1532c66e0fd1dea5"]'))), 0),
+        ("placeholder claim value passes", len(literal_namespace_claims(_ns_tpl("__DEV_NS__"))), 0),
+        ("non-namespace literal is not judged",
+         len(literal_namespace_claims(_ns_tpl("agent:regulatory-obligations-watcher"))), 0),
     ):
         passed = got == want
         print(f"self-test {'ok  ' if passed else 'FAIL'} {name} ({got})")
@@ -213,6 +253,10 @@ def main() -> int:
         for cid in confidential_without_placeholder(t):
             findings.append(f"[{realm}] confidential client `{cid}` has no `__PLACEHOLDER__` secret: give it one "
                             "(the import artifact carries the real value) so its source can be recorded here")
+        for cid, mapper, _tok in literal_namespace_claims(t):
+            findings.append(f"[{realm}] client `{cid}` mapper `{mapper}` carries a literal repository namespace "
+                            "that is not in PUBLIC_NAMESPACE_TOKENS (value not echoed: it may name a private repository): this template is public, so put a "
+                            "private namespace behind a `__PLACEHOLDER__` supplied by the import artifact")
         ids = [c["clientId"] for c in t.get("clients", [])]
         for cid in sorted({i for i in ids if ids.count(i) > 1}):
             findings.append(f"[{realm}] clientId `{cid}` is declared more than once in the template")

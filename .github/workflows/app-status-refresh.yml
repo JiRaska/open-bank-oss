@@ -1,7 +1,7 @@
 # Pull-based refresh of the customer-app dossier (ADR-0074).
 #
 # Why this exists (#3552, recurrence #5 of the same single-field drift; #2047, #2097, #3212).
-# The dossier is DERIVED from `JiRaska/openbank-app` source, and the transport that was supposed
+# The dossier is DERIVED from the customer-app source (the private customer-app repository, `vars.APP_REPO`), and the transport that was supposed
 # to keep it current is a PUSH: openbank-app's own `app-status` workflow regenerates and opens a
 # publish PR here. That job is gated on a `PLATFORM_RW_TOKEN` secret which is not configured, so
 # it runs only its skip notice and exits success — green, no PR, nothing signalled (#2101, open).
@@ -69,7 +69,7 @@ jobs:
         with:
           # No ref pinned — the default branch is the published state the committed dossier is
           # supposed to match, same as ci.yml's check.
-          repository: JiRaska/openbank-app
+          repository: ${{ vars.APP_REPO }}
           token: ${{ env.APP_RO_TOKEN }}
           path: .app-src
           persist-credentials: false
@@ -131,7 +131,7 @@ jobs:
             Refs #3552
           title: "chore(admin-ui): regenerate app-status.json from openbank-app source"
           body: |
-            `openbank-admin-ui/app-status.json` is DERIVED from `JiRaska/openbank-app` source
+            `openbank-admin-ui/app-status.json` is DERIVED from the customer-app source (the private customer-app repository)
             (ADR-0074). This PR is the regenerated artefact — the diff below is the app's own
             published state, not an edit.
 

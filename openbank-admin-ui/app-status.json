@@ -6,11 +6,10 @@
       "cs": "Zákaznická aplikace",
       "en": "Customer App"
     },
-    "owner": "customer-app team",
-    "repo": "JiRaska/openbank-app"
+    "owner": "customer-app team"
   },
   "asOf": "2026-08-19",
-  "appRepo": "JiRaska/openbank-app",
+  "appRepo": "customer-app",
   "derived": {
     "version": "0.57.0",
     "useFakeData": false,

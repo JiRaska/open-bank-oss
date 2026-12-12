@@ -33,7 +33,7 @@
 // call `partial` even when a single signal reads `live`. See ADR-0074 follow-up
 // (2026-07-05) for which capabilities are derivable vs stay curatorial.
 //
-// Cross-repo by design: the customer app is a SEPARATE repo (JiRaska/openbank-app).
+// Cross-repo by design: the customer app is a SEPARATE, private repo.
 // This is a new integration, not the in-repo monorepo walk that generate-catalog
 // does — the app source path is an explicit --app-repo arg, never a baked sibling
 // path. In CI both repos provide it via an actions/checkout of the app source
@@ -311,12 +311,14 @@ function main() {
     schema: 'openbank.appstatus/v1',
     // generatedAt is intentionally omitted to keep the artefact diff-stable in CI
     // (the content check in ADR-0074 diffs the derived block, not a timestamp).
-    app: declared?.app ?? { name: 'openbank-app' },
+    // The app's own `repo` field names a PRIVATE repository; this artefact is
+    // committed to a PUBLIC one, so it is dropped and appRepo is a neutral id.
+    app: (({ repo: _privateRepo, ...meta }) => meta)(declared?.app ?? { name: 'openbank-app' }),
     asOf: declared?.asOf ?? null,
     // Stable repo identifier (not a local filesystem path) — keeps the artefact
     // byte-identical regardless of WHERE the app source is checked out in CI, so the
     // content check diffs source-derived facts, not the runner's directory layout.
-    appRepo: declared?.app?.repo ?? 'JiRaska/openbank-app',
+    appRepo: 'customer-app',
     derived,
     capabilities,
     summary: {
