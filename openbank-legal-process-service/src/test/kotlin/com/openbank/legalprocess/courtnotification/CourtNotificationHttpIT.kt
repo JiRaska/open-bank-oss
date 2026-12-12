@@ -13,6 +13,7 @@ import com.openbank.legalprocess.TestPki
 import com.openbank.legalprocess.isds.IsdsImport
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
+import com.openbank.legalprocess.reply.LEGAL_RESTRICTED
 import com.openbank.legalprocess.reply.LegalBasis
 import com.openbank.legalprocess.reply.PostgresReplyStore
 import com.openbank.legalprocess.reply.ReplyActor
@@ -20,6 +21,7 @@ import com.openbank.legalprocess.reply.ReplyRulesTest
 import com.openbank.legalprocess.review.InboxOperator
 import com.openbank.legalprocess.review.LEGAL_INTAKE
 import com.openbank.legalprocess.review.LEGAL_OFFICER
+import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -81,18 +83,7 @@ class CourtNotificationHttpIT {
         val party = UUID.randomUUID()
         val notice = courtNotice(party)
         val eventId = UUID.randomUUID()
-        val record = ConsumerRecord<String, String>(
-            "openbank.accounts.account.created",
-            0,
-            0L,
-            "k",
-            """{"aggregateId":"${UUID.randomUUID()}","partyId":"$party","accountId":"${UUID.randomUUID()}",
-                "establishedOn":"2026-12-10"}""",
-        ).apply {
-            headers().add(OutboxKafkaHeaders.HEADER_EVENT_TYPE, "ProtectedAccountEstablished".toByteArray())
-            headers().add(OutboxKafkaHeaders.HEADER_EVENT_ID, eventId.toString().toByteArray())
-        }
-        connector.source<ConsumerRecord<String, String>>("court-notification-events-in").send(record)
+        publish(eventId, party)
         val id = awaitObligation(eventId)
 
         val list = send("GET", "/legal-court-notifications", null, "listOpenCourtNotifications")
@@ -148,9 +139,49 @@ class CourtNotificationHttpIT {
         )
     }
 
+    @Test
+    @TestSecurity(user = "officer-subject", roles = [LEGAL_OFFICER, LEGAL_RESTRICTED])
+    fun `an officer, even with restricted clearance, cannot list unmatched duties`() {
+        assertEquals(
+            403,
+            send("GET", "/legal-court-notifications/unmatched", null, "listUnmatchedCourtNotifications").status,
+        )
+    }
+
+    @Test
+    @TestSecurity(user = "supervisor-subject", roles = [LEGAL_SUPERVISOR, LEGAL_RESTRICTED])
+    fun `a cleared supervisor lists an unmatched duty that the per-court list never shows`() {
+        val eventId = UUID.randomUUID()
+        publish(eventId, UUID.randomUUID())
+        val id = awaitObligation(eventId)
+        val unmatched = send("GET", "/legal-court-notifications/unmatched", null, "listUnmatchedCourtNotifications")
+        assertEquals(200, unmatched.status)
+        val item = unmatched.body["items"].first { it["notificationId"].asText() == id.toString() }
+        assertEquals("UNMATCHED", item["status"].asText())
+        assertTrue(item["receiptId"].isNull)
+        val open = send("GET", "/legal-court-notifications", null, "listOpenCourtNotifications")
+        assertTrue(open.body["items"].none { it["notificationId"].asText() == id.toString() })
+        assertEquals(404, send("GET", "/legal-court-notifications/$id", null, "readCourtNotification").status)
+    }
+
     // ----------------------------------------------------------------------------------------
 
     private data class Answer(val status: Int, val body: JsonNode)
+
+    private fun publish(eventId: UUID, party: UUID) {
+        val record = ConsumerRecord<String, String>(
+            "openbank.accounts.account.created",
+            0,
+            0L,
+            "k",
+            """{"aggregateId":"${UUID.randomUUID()}","partyId":"$party","accountId":"${UUID.randomUUID()}",
+                "establishedOn":"2026-12-10"}""",
+        ).apply {
+            headers().add(OutboxKafkaHeaders.HEADER_EVENT_TYPE, "ProtectedAccountEstablished".toByteArray())
+            headers().add(OutboxKafkaHeaders.HEADER_EVENT_ID, eventId.toString().toByteArray())
+        }
+        connector.source<ConsumerRecord<String, String>>("court-notification-events-in").send(record)
+    }
 
     private fun awaitObligation(eventId: UUID): UUID {
         val deadline = Instant.now().plus(Duration.ofSeconds(20))

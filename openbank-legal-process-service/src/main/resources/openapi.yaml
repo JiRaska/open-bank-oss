@@ -405,7 +405,7 @@ paths:
   /api/v1/legal-court-notifications:
     get:
       operationId: listOpenCourtNotifications
-      summary: Open o.s.ř. §304c(1) court-notification obligations ordered by due date; the read is audited
+      summary: Open o.s.ř. §304c(1) per-court obligations ordered by due date (never UNMATCHED duties); the read is audited
       parameters:
         - name: offset
           in: query
@@ -426,6 +426,32 @@ paths:
         "400": {description: Invalid offset}
         "401": {description: Authentication required}
         "403": {description: Reply permission or mailbox grant missing}
+  /api/v1/legal-court-notifications/unmatched:
+    get:
+      operationId: listUnmatchedCourtNotifications
+      summary: >-
+        Open duties with no known court (status UNMATCHED). Supervisor or counsel only; without
+        legal:restricted the list is empty. The read is audited.
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: A page of up to fifty unmatched duties
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/CourtNotification'}
+                  hasMore: {type: boolean}
+        "400": {description: Invalid offset}
+        "401": {description: Authentication required}
+        "403": {description: Supervisor or counsel role, or mailbox grant, missing}
   /api/v1/legal-court-notifications/{notificationId}:
     parameters:
       - $ref: '#/components/parameters/NotificationId'

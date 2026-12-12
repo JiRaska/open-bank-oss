@@ -161,6 +161,30 @@ internal class PostgresCourtNotifications(
         rows
     }
 
+    /**
+     * Open "courts unknown" duties. They carry no court notice, so no mailbox scopes them, and
+     * their existence reveals that a debtor holds a protected account: restricted by default.
+     * Only callers the resource admits (supervisor or counsel, action
+     * `legal.court-notification.unmatched.read`) reach this, and without `legal:restricted` they
+     * see none.
+     */
+    fun unmatched(actor: ReplyActor, offset: Int): List<CourtNotificationView> = transaction { db ->
+        val rows = if (!actor.restrictedClearance) {
+            emptyList()
+        } else {
+            db.query(
+                "$SELECT_VIEW WHERE n.receipt_id IS NULL AND $UNDISCHARGED " +
+                    "ORDER BY n.due_date, n.notification_id OFFSET ? LIMIT ?",
+                today(),
+                policy.redraftAfterDays,
+                offset,
+                PAGE_SIZE + 1,
+            ) { buildList { while (next()) add(view()) } }
+        }
+        audit(db, null, actor.subject, "LIST", rows.size)
+        rows
+    }
+
     fun detail(notificationId: UUID, actor: ReplyActor): CourtNotificationView = transaction { db ->
         val view = visible(db, notificationId, actor, lock = false)
         audit(db, notificationId, actor.subject, "READ", 1)
@@ -347,11 +371,12 @@ internal class PostgresCourtNotifications(
               AND r.delivery_basis IN ('ACCEPTED', 'FICTION')))"""
 
         /**
-         * Mailbox scope (a placeholder has no receipt and is visible to any legal mailbox
-         * operator), then tipping-off: without clearance (bound boolean) an obligation whose
-         * court notice is triaged restricted does not exist.
+         * Per-court obligations only (an UNMATCHED placeholder never falls through: it has no
+         * mailbox to scope it, see [unmatched]), mailbox scope, then tipping-off: without
+         * clearance (bound boolean) an obligation whose court notice is triaged restricted does
+         * not exist.
          */
-        private const val VISIBLE = "(n.receipt_id IS NULL OR i.source_namespace = ANY(?)) AND " +
+        private const val VISIBLE = "n.receipt_id IS NOT NULL AND i.source_namespace = ANY(?) AND " +
             "(? OR NOT EXISTS (SELECT 1 FROM legal_receipt_classification c " +
             "WHERE c.receipt_id = n.receipt_id AND c.restricted))"
 

@@ -128,7 +128,10 @@ flowchart LR
   `LegalCourtNotificationOverdue` (critical), `LegalCourtNotificationUnmatched` (open unmatched
   duties) and `LegalCourtNotificationEventMalformed` (dead-lettered events) page legal.
 - **Restricted.** An obligation on a receipt triaged restricted does not exist without
-  `legal:restricted`; metrics carry counts only.
+  `legal:restricted`; metrics carry counts only. An `UNMATCHED` duty has no court notice and so no
+  mailbox; it reveals that the debtor holds a protected account, so it appears only in
+  `GET /api/v1/legal-court-notifications/unmatched`, to a supervisor or counsel holding
+  `legal:restricted`, never in the per-court list.
 
 ## What is trusted
 
@@ -159,6 +162,7 @@ acceptance is an open legal question and is not decided in code.
 | Draft and withdraw a reply | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (supervisor alone may override the recipient) |
 | Read court-notification obligations | `ROLE_LEGAL_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR` |
 | Draft a court notice | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (never a recipient override) |
+| Read unmatched (no known court) duties | `ROLE_LEGAL_SUPERVISOR`, `_COUNSEL`, plus `legal:restricted` |
 | Triage a receipt | `ROLE_LEGAL_INTAKE`, `_COUNSEL` |
 | Approve a reply | `ROLE_LEGAL_APPROVER`, never the reply's maker, never a service account |
 | Attest a court notice to a debtor | `ROLE_LEGAL_INTAKE`, human staff only, with `expectedRevision` |

@@ -70,7 +70,7 @@ KafkaUser with Read on `openbank.accounts.account.created` and Write only on its
 | Lost obligation (consumer fails, or no court known) | Rethrow -> explicit DLQ topic (`LegalCourtNotificationEventMalformed`); no court ⇒ durable UNMATCHED obligation, measured gauge + `LegalCourtNotificationUnmatched`, re-matched by the sweep. |
 | Obligation stuck on a failed delivery | UNDELIVERABLE or pending past `redraft-after-days` reopens it for a new four-eyes notice; it still counts as overdue. |
 | Missed statutory date | Measured overdue gauge + `LegalCourtNotificationOverdue` (critical), once-only `escalated_at`, sweep liveness. Discharged only by ISDS delivery (ACCEPTED/FICTION), never by "sent". |
-| Tipping-off | Obligations on a receipt triaged restricted are invisible (404) without `legal:restricted`; metrics carry counts only. |
+| Tipping-off | Obligations on a receipt triaged restricted are invisible (404) without `legal:restricted`; metrics carry counts only. UNMATCHED duties (no receipt, so no mailbox scope) never appear in the per-court API; a separate action `legal.court-notification.unmatched.read` (supervisor/counsel) plus `legal:restricted` is required. |
 | Tampering with evidence | Trigger, obligation, link and audit tables are append-only (obligation: only `escalated_at`, set once), no TRUNCATE; the notice itself is a WORM-archived reply. |
 
 Gaps: the court set is "attested, verified court notices for the debtor" younger than an age

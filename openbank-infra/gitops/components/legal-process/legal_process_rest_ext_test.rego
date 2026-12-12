@@ -695,3 +695,23 @@ test_legal_court_notification_draft_denies_operator_without_legal_role if {
 test_legal_court_notification_draft_denies_machine_with_role if {
 	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_OFFICER", "ROLE_OPERATOR"]), "legal.court-notification.draft")
 }
+
+test_legal_court_notification_unmatched_read_allows_supervisor if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_SUPERVISOR"]), "legal.court-notification.unmatched.read")
+}
+
+test_legal_court_notification_unmatched_read_allows_counsel if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_COUNSEL"]), "legal.court-notification.unmatched.read")
+}
+
+test_legal_court_notification_unmatched_read_denies_officer if {
+	not allow with input as legal_req(staff(["ROLE_LEGAL_OFFICER"]), "legal.court-notification.unmatched.read")
+}
+
+test_legal_court_notification_unmatched_read_denies_approver if {
+	not allow with input as legal_req(staff(["ROLE_LEGAL_APPROVER"]), "legal.court-notification.unmatched.read")
+}
+
+test_legal_court_notification_unmatched_read_denies_machine_with_role if {
+	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_SUPERVISOR"]), "legal.court-notification.unmatched.read")
+}

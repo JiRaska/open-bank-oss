@@ -91,7 +91,7 @@ notice and cannot be overridden here. The sweep has already escalated each overd
 
 A §304c(1) duty has no known court: the protected-account event matched no court notice attested
 for that debtor with a verified signature (within `legal.court-notification.notice-max-age-days`).
-The duty is a durable `UNMATCHED` obligation in `GET /api/v1/legal-court-notifications` and fires
+The duty is a durable `UNMATCHED` obligation, listed only in `GET /api/v1/legal-court-notifications/unmatched` (supervisor or counsel holding `legal:restricted`: it reveals that the debtor holds a protected account), and fires
 until resolved. Either attest the court's ISDS notice for the debtor (the 15-minute sweep then
 re-matches it into per-court obligations, same due date), or identify the enforcing courts from the
 case file and notify them by hand.

@@ -280,7 +280,7 @@ tests:
             exp_annotations:
               absence: "covered-by:LegalCourtNotificationMetricsAbsent"
               summary: "1 §304c court notification duties have no known court"
-              description: "A protected-account event matched no verified, attested court notice for the debtor. The UNMATCHED obligation is listed in GET /api/v1/legal-court-notifications; identify the enforcing courts by hand, or attest their notice so the sweep re-matches it."
+              description: "A protected-account event matched no verified, attested court notice for the debtor. The UNMATCHED duty is listed in GET /api/v1/legal-court-notifications/unmatched (supervisor or counsel with legal:restricted); identify the enforcing courts by hand, or attest their notice so the sweep re-matches it."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalcourtnotificationunmatched"
 
   - interval: 1m

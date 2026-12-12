@@ -314,26 +314,41 @@ class CourtNotificationWorkflowTest {
     }
 
     @Test
-    fun `an unmatched duty is listed, cannot be drafted, and is re-matched once a court notice is attested`() {
+    fun `unmatched duty is for cleared supervisors only, never drafted, re-matched on attestation`() {
         val party = UUID.randomUUID()
         val event = UUID.randomUUID()
         consumer.consume(established(event, UUID.randomUUID(), party, LocalDate.parse("2026-12-10")))
         val placeholder = obligationsFor(event).single().first
-        val listed = store.open(officer, 0).single { it.notificationId == placeholder }
+        // Never by NULL fall-through: an officer, even cleared, sees no unmatched duty anywhere.
+        val clearedOfficer = actor("cleared-officer", cleared = true)
+        listOf(officer, clearedOfficer).forEach { who ->
+            assertFalse(store.open(who, 0).any { it.notificationId == placeholder })
+            assertThrows<ReplyMissing> { store.detail(placeholder, who) }
+            assertThrows<ReplyMissing> { store.draft(placeholder, who, input()) }
+        }
+        // Restricted by default: without legal:restricted the dedicated list is empty too.
+        assertTrue(store.unmatched(actor("supervisor-subject"), 0).none { it.notificationId == placeholder })
+        val listed = store.unmatched(actor("supervisor-subject", cleared = true), 0).single {
+            it.notificationId ==
+                placeholder
+        }
         assertEquals(CourtNotificationStatus.UNMATCHED, listed.status)
         assertNull(listed.receiptId)
-        refused(ReplyRefusal.RECIPIENT_UNPINNED) { store.draft(placeholder, officer, input()) }
         assertTrue(store.measure().unmatched >= 1)
         store.rematch()
         assertEquals(0, rematchesFor(placeholder), "nothing attested yet: still unmatched")
 
         val notice = courtNotice(party, senderBox = "nnn7878")
         store.rematch()
-        assertEquals(CourtNotificationStatus.REMATCHED, store.detail(placeholder, officer).status)
+        assertTrue(
+            store.unmatched(actor("supervisor-subject", cleared = true), 0).none {
+                it.notificationId ==
+                    placeholder
+            },
+        )
         val court = obligationsFor(event).single { it.second != null }
         assertEquals(notice, court.second)
         assertEquals(LocalDate.parse("2026-12-17"), court.third)
-        assertFalse(store.open(officer, 0).any { it.notificationId == placeholder })
         assertEquals(1, rematchesFor(placeholder))
         store.rematch()
         assertEquals(2, obligationsFor(event).size, "re-matching is idempotent")

@@ -28,6 +28,8 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import java.util.UUID
 
+internal val UNMATCHED_READ = setOf(LEGAL_SUPERVISOR, LEGAL_COUNSEL)
+
 internal data class CourtNotificationPage(val items: List<CourtNotificationView>, val hasMore: Boolean)
 
 /**
@@ -44,6 +46,22 @@ internal class CourtNotificationResource(private val store: PostgresCourtNotific
     fun open(@QueryParam("offset") @DefaultValue("0") offset: Int): Response = http.handle {
         if (offset < 0) throw BadRequestException()
         val rows = store.open(http.actor(REPLY_READ), offset)
+        Response.ok(
+            CourtNotificationPage(
+                rows.take(PostgresCourtNotifications.PAGE_SIZE),
+                rows.size > PostgresCourtNotifications.PAGE_SIZE,
+            ),
+        )
+    }
+
+    /** Duties with no known court: supervisor or counsel, and `legal:restricted`, only. */
+    @GET
+    @Path("/unmatched")
+    @RolesAllowed(LEGAL_SUPERVISOR, LEGAL_COUNSEL)
+    @Authorize(action = "legal.court-notification.unmatched.read")
+    fun unmatched(@QueryParam("offset") @DefaultValue("0") offset: Int): Response = http.handle {
+        if (offset < 0) throw BadRequestException()
+        val rows = store.unmatched(http.actor(UNMATCHED_READ), offset)
         Response.ok(
             CourtNotificationPage(
                 rows.take(PostgresCourtNotifications.PAGE_SIZE),
