@@ -64,7 +64,7 @@
 # ===========================================================================
 
 # ghcr.io/actions/actions-runner:latest @ 2026-06-01 (multi-arch index digest).
-FROM ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
+FROM ghcr.io/actions/actions-runner@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
 
 # Build-time tool installation; the actions-runner entrypoint drops to the runner user.
 # Service images are held to the no-root rule; this is the one documented exception,

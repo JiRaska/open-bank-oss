@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.interest.application.usecase
+
+import com.openbank.interest.application.port.out.InterestIrDecisionPort
+import com.openbank.interest.application.port.out.PinnedRevisionRef
+import com.openbank.interest.application.port.out.PinnedRevisionRefPort
+import com.openbank.interest.application.port.out.ProductIrDecisionRefusedException
+import com.openbank.interest.domain.model.AccrualRequest
+import com.openbank.libs.product.ir.ProductRevisionIr
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
+import io.smallrye.mutiny.Uni
+import org.jboss.logging.Logger
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * Interest's IR decision path (`decision-mode: ir`, ADR-0352 §9 phase 3 switch, §10).
+ *
+ * Two halves, because the decision runs inside the reactive accrual and capitalisation transactions,
+ * where neither a catalog fetch nor a blocking signature verification belongs:
+ *
+ * - [preload] (driven off the posting path by its own scheduler tick, which also fires at boot) resolves
+ *   every pinned revision through [VerifiedRevisionResolver], keyed by revision id and checked against the
+ *   pin's content hash, then PREFLIGHTS it: one probe accrual and one probe capitalisation through
+ *   [InterestIrDecider]. A revision the IR cannot decide structurally (a loyalty bonus, a multi-band tier,
+ *   a missing accrue or capitalise rule, a currency mismatch, an evaluation error) is recorded as not
+ *   eligible for `ir` and counted once as `openbank_interest_product_ir_preload_refusals_total{reason}`
+ *   with the specific construct in the reason. Each revision is isolated: one that throws is counted
+ *   (`PRELOAD_ERROR`) and the others still load.
+ * - [accrualAmount] / [capitalisationGross] read the account's pin and the preloaded IR only, and decide
+ *   through [InterestIrDecider]. An ineligible revision refuses deterministically (never legacy, never
+ *   posted; the daily run counts it apart as `IR_REFUSED` and the ledger holds the day). A pinned revision that is
+ *   not preloaded (yet, or because verification failed) refuses with `PRODUCT_IR_NOT_PRELOADED`, transient.
+ *
+ * Product identity: interest holds no productId-to-productCode mapping, so the guard is the pin's own
+ * record. The pinned revision's rate config must have been cached for the product being decided, and a
+ * product code must never be pinned under two interest products; either breach refuses with
+ * `PRODUCT_IR_IDENTITY_MISMATCH` (transient: it is an integrity alarm that holds the day until resolved).
+ *
+ * What the IR does not govern stays legacy by design (ADR-0341): an accrual whose rate config is not
+ * the pinned revision's (an operator override), a capitalisation whose set contains any such accrual,
+ * and an unpinned account answer null.
+ */
+class InterestIrDecisionService(
+    private val pins: PinnedRevisionRefPort,
+    private val resolver: VerifiedRevisionResolver,
+    private val decider: InterestIrDecider,
+    private val meters: MeterRegistry? = null,
+) : InterestIrDecisionPort {
+
+    private data class Entry(val contentHash: String, val revision: ProductRevisionIr)
+
+    private data class Ineligible(val contentHash: String, val reason: String)
+
+    private val verified = ConcurrentHashMap<UUID, Entry>()
+    private val ineligible = ConcurrentHashMap<UUID, Ineligible>()
+    private val productsByCode = ConcurrentHashMap<String, MutableSet<String>>()
+    private val log = Logger.getLogger(InterestIrDecisionService::class.java)
+
+    /** Resolves and preflights every pinned revision not yet settled; returns how many are eligible afterwards. */
+    @Suppress("TooGenericExceptionCaught") // per-revision isolation: any failure of one is counted, never fatal
+    suspend fun preload(probeDate: LocalDate = LocalDate.now(ZoneOffset.UTC), limit: Int = DEFAULT_PRELOAD_LIMIT): Int {
+        for (ref in pins.pinnedRevisions(limit)) {
+            try {
+                preloadOne(ref, probeDate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RuntimeException) {
+                // One revision must not stop the others: counted, retried next tick.
+                log.warnf(e, "product IR preload of revision %s failed", ref.revisionId)
+                count(PRELOAD_REFUSED, "reason", PRELOAD_ERROR)
+            }
+        }
+        return verified.size
+    }
+
+    /** The reason [revisionId] is not eligible for `ir`, or null; for operators and tests. */
+    fun ineligibleReason(revisionId: UUID): String? = ineligible[revisionId]?.reason
+
+    private suspend fun preloadOne(ref: PinnedRevisionRef, probeDate: LocalDate) {
+        if (verified[ref.revisionId]?.contentHash == ref.contentHash) return
+        if (ineligible[ref.revisionId]?.contentHash == ref.contentHash) return
+        when (val r = resolver.resolve(ref.revisionId.toString(), ref.contentHash)) {
+            is VerifiedRevisionResolver.Resolution.Loaded -> {
+                val refusal = preflight(ref, r.revision, probeDate)
+                if (refusal == null) {
+                    ref.productId?.let { productsByCode.computeIfAbsent(r.revision.productCode) { newSet() }.add(it) }
+                    verified.putIfAbsent(ref.revisionId, Entry(ref.contentHash, r.revision))
+                } else {
+                    log.errorf(
+                        "product IR: revision %s is NOT eligible for decision-mode ir (%s); its pinned accounts " +
+                            "are refused, counted and not posted",
+                        ref.revisionId,
+                        refusal,
+                    )
+                    ineligible[ref.revisionId] = Ineligible(ref.contentHash, refusal)
+                    count(PRELOAD_REFUSED, "reason", refusal)
+                }
+            }
+            is VerifiedRevisionResolver.Resolution.Refused -> count(PRELOAD_REFUSED, "reason", r.label)
+        }
+    }
+
+    /** A probe accrual and capitalisation: the deterministic refusal reason, or null when the IR decides both. */
+    private fun preflight(ref: PinnedRevisionRef, revision: ProductRevisionIr, on: LocalDate): String? = try {
+        val currency = ref.currency ?: revision.currency
+        val productId = ref.productId ?: revision.productCode
+        val id = ref.revisionId.toString()
+        decider.accrual(revision, id, AccrualRequest(PROBE_ACCOUNT, productId, PROBE_BALANCE, currency, on))
+        decider.capitalisation(revision, id, PROBE_ACCOUNT, productId, currency, on, PROBE_ACCRUED)
+        null
+    } catch (e: ProductIrDecisionRefusedException) {
+        e.reason
+    }
+
+    override fun accrualAmount(request: AccrualRequest, configId: UUID): Uni<BigDecimal?> =
+        pins.find(request.accountId, request.productId, request.currency).map { ref ->
+            // Not the revision's decision: an operator override wins over a pin (ADR-0341), and an unpinned
+            // account accrues on an operator-managed rate.
+            if (ref == null || ref.configId != configId) {
+                null
+            } else {
+                decided("accrual") {
+                    decider.accrual(revisionFor(ref, request.productId), ref.revisionId.toString(), request)
+                }
+            }
+        }
+
+    override fun capitalisationGross(
+        accountId: UUID,
+        productId: String,
+        currency: String,
+        periodTo: LocalDate,
+        totalAccrued: BigDecimal,
+        configIds: Set<UUID>,
+    ): Uni<BigDecimal?> = pins.find(accountId, productId, currency).map { ref ->
+        // Only a set accrued entirely under the pinned revision's config is the revision's to capitalise; a set
+        // holding any operator-override accrual stays legacy, like the override accruals themselves.
+        if (ref == null || ref.configId == null || configIds != setOf(ref.configId)) {
+            null
+        } else {
+            decided("capitalisation") {
+                decider.capitalisation(
+                    revisionFor(ref, productId),
+                    ref.revisionId.toString(),
+                    accountId,
+                    productId,
+                    currency,
+                    periodTo,
+                    totalAccrued,
+                )
+            }
+        }
+    }
+
+    private fun revisionFor(ref: PinnedRevisionRef, productId: String): ProductRevisionIr {
+        val entry = verified[ref.revisionId]?.takeIf { it.contentHash == ref.contentHash }
+        val denied = ineligible[ref.revisionId]?.takeIf { it.contentHash == ref.contentHash }
+        val refusal = when {
+            denied != null -> ProductIrDecisionRefusedException(denied.reason, deterministic = true)
+            entry == null -> ProductIrDecisionRefusedException(NOT_PRELOADED)
+            !identityHolds(ref, entry.revision, productId) -> ProductIrDecisionRefusedException(IDENTITY_MISMATCH)
+            else -> null
+        }
+        // `refusal == null` implies a held entry.
+        return entry?.takeIf { refusal == null }?.revision
+            ?: throw (refusal ?: ProductIrDecisionRefusedException(NOT_PRELOADED))
+    }
+
+    /** The pin's config was cached for [productId], and the revision's product code is bound to no other product. */
+    private fun identityHolds(ref: PinnedRevisionRef, revision: ProductRevisionIr, productId: String): Boolean =
+        (ref.productId == null || ref.productId == productId) &&
+            productsByCode[revision.productCode].orEmpty().all { it == productId }
+
+    private fun decided(kind: String, decide: () -> BigDecimal): BigDecimal = try {
+        decide().also { count(DECIDED, "kind", kind) }
+    } catch (e: ProductIrDecisionRefusedException) {
+        count(REFUSED, "reason", e.reason)
+        throw e
+    }
+
+    private fun count(name: String, tag: String, value: String) {
+        val reg = meters ?: return
+        Counter.builder(name).tag(tag, value).register(reg).increment()
+    }
+
+    companion object {
+        const val NOT_PRELOADED = "PRODUCT_IR_NOT_PRELOADED"
+        const val IDENTITY_MISMATCH = "PRODUCT_IR_IDENTITY_MISMATCH"
+        const val PRELOAD_ERROR = "PRELOAD_ERROR"
+        const val DECIDED = "openbank_interest_product_ir_decisions_total"
+        const val REFUSED = "openbank_interest_product_ir_refusals_total"
+        const val PRELOAD_REFUSED = "openbank_interest_product_ir_preload_refusals_total"
+        const val DEFAULT_PRELOAD_LIMIT = 10_000
+        private val PROBE_ACCOUNT: UUID = UUID(0, 0)
+        private val PROBE_BALANCE = BigDecimal("1000.00")
+        private val PROBE_ACCRUED = BigDecimal("1.000000")
+
+        private fun newSet(): MutableSet<String> = ConcurrentHashMap.newKeySet()
+    }
+}

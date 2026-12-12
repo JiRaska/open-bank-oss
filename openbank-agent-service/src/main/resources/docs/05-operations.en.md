@@ -23,6 +23,9 @@
 | `AGENT_MODEL_API_KEY` | *(falls back to `GROQ_API_KEY`)* | key for the `openai-compat` backend. Deployed, this is the LiteLLM **virtual** key, not a provider key (OpenBao/ESO — never in git) |
 | `GROQ_API_KEY` | *(empty)* | legacy/local-dev fallback for the above when talking to Groq directly |
 | `AGENT_POLICY_ENFORCEMENT` | `advisory` | `advisory` (audit-only) or `block` (enforce DENY) — ADR-0031 D9 |
+| `OPENBANK_REDTEAM_GITHUB_TOKEN` | *(empty)* | token for the ADR-0404 red-team finding router; **absent ⇒ routing is off** (the route returns `NOT_CONFIGURED`/`503`, nothing is dispatched) |
+| `OPENBANK_REDTEAM_REPO` | *(empty)* | `owner/repo` the finding is dispatched to; absent has the same off/fail-closed effect as the token |
+| `OPENBANK_REDTEAM_GITHUB_API_BASE` | `https://api.github.com` | GitHub API base for the `repository_dispatch` call |
 | `BUILD_TIME`, `GIT_COMMIT` | `unknown` | provenance for `/api/v1/info` |
 
 The committed config ships only the **offline `mock-echo`** provider, so build and tests need no network or API key. Real backends are added as `model-gateway.models` entries with no code change.
