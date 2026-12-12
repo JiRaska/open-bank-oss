@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.6](https://github.com/JiRaska/open-bank-oss/compare/finops-agent-v0.6.5...finops-agent-v0.6.6) (2026-12-12)
+
+
+### Bug Fixes
+
+* **devops-agent:** CompletionStage Prometheus clients + gate against CompletableFuture REST clients ([#18615](https://github.com/JiRaska/open-bank-oss/issues/18615)) ([bead831](https://github.com/JiRaska/open-bank-oss/commit/bead831ee3dc4ab3ac3fa67f7f95d0dc080306cb))
+
 ## [0.6.5](https://github.com/JiRaska/open-bank-oss/compare/finops-agent-v0.6.4...finops-agent-v0.6.5) (2026-10-14)
 
 

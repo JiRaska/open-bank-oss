@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.34.1...audit-service-v0.35.0) (2026-12-12)
+
+
+### Features
+
+* **audit:** dual-sign audit chain anchors with ML-DSA-87 (ADR-0403 D5) ([#18634](https://github.com/JiRaska/open-bank-oss/issues/18634)) ([1a0f31f](https://github.com/JiRaska/open-bank-oss/commit/1a0f31fead18b0111a8254ff1ac72551bf13459b))
+
 ## [0.34.1](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.34.0...audit-service-v0.34.1) (2026-12-08)
 
 

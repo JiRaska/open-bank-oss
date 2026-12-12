@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.41.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.40.0...admin-ui-v4.41.0) (2026-12-12)
+
+
+### Features
+
+* **audit:** dual-sign audit chain anchors with ML-DSA-87 (ADR-0403 D5) ([#18634](https://github.com/JiRaska/open-bank-oss/issues/18634)) ([1a0f31f](https://github.com/JiRaska/open-bank-oss/commit/1a0f31fead18b0111a8254ff1ac72551bf13459b))
+
 ## [4.40.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.39.1...admin-ui-v4.40.0) (2026-12-12)
 
 
