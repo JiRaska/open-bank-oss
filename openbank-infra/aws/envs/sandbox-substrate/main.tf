@@ -1,4 +1,8 @@
 locals {
+  # EKS control-plane logs exported to CloudWatch. `audit` must stay while the
+  # ADR-0361 ServiceAccount tripwire exists (deception.tf precondition).
+  eks_cluster_log_types = ["api", "audit", "authenticator"]
+
   # One desired state for both the recorder and its repair automation.
   config_recording_enabled = false
 }
@@ -35,6 +39,9 @@ module "eks" {
   public_subnet_ids  = module.network.public_subnet_ids
 
   admin_access_principal_arns = var.admin_access_principal_arns
+
+  # A local, not a literal: deception.tf's honeytoken tripwire asserts `audit` is in it.
+  cluster_log_types = local.eks_cluster_log_types
 
   # Bootstrap pool: small on-demand Graviton, just enough for system pods +
   # Karpenter controller + ArgoCD. Karpenter provisions everything else; this
@@ -130,6 +137,14 @@ module "audit_baseline" {
   # GuardDuty EKS Runtime Monitoring: off (FinOps, ~$7/day; Falco covers runtime rules).
   # Audit-log monitoring, S3 and EBS findings stay on. Re-enable with this one flag.
   runtime_monitoring_enabled = false
+
+  # GuardDuty EKS Audit Log Monitoring: off (FinOps, ~$18/day once the 30-day trial
+  # ended 2026-11-30; the bill follows audit-event volume, ~60% of which is CNPG
+  # operator/instance chatter, not threats). What is lost: GuardDuty's Kubernetes-API
+  # findings. What stays: the full API audit trail in CloudWatch (eks module
+  # cluster_log_types) and the ADR-0361 honeytoken tripwire built on it.
+  # Re-enable with this one flag.
+  eks_audit_logs_monitoring_enabled = false
 
   # 1-day COMPLIANCE lock keeps the sandbox destroyable; config history is short-lived.
   log_retention_days            = 1
