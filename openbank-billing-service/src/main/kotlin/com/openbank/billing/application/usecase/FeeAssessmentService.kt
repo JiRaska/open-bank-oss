@@ -150,7 +150,7 @@ class FeeAssessmentService @jakarta.inject.Inject constructor(
                 if (ir.reason == IR_FACT_UNSUPPORTED) {
                     // Alertable on its own: the product reads a fact billing never supplies, so EVERY account
                     // on it is withheld until a read port exists; corrected manually, never by a rerun.
-                    meters.counter("openbank.billing.assessment.ir_fact_unsupported").increment()
+                    meters.counter(IR_FACT_UNSUPPORTED_METRIC).increment()
                 }
                 skipped(assessment.cycleId, assessment.accountId, assessment.currency, ir.reason)
             }
@@ -320,3 +320,10 @@ private fun mustRetry(ir: IrFeeOutcome.Refused, shadow: ProductShadowInput): Boo
     ir.retry || ir.reason !in PERSISTENT_IR_REFUSALS || shadow.manualPost()
 
 private fun ProductShadowInput.manualPost(): Boolean = scheduledCadence == null && scheduledTrigger == null
+
+/**
+ * Counted per PRODUCT_IR_FACT_UNSUPPORTED skip. Registered at 0 at boot by `BillingIrMetricsRegistration`:
+ * a counter first created by its own increment has no zero sample, so `increase()` reads the first skip
+ * after a pod start as 0 and the alert on it stays silent.
+ */
+const val IR_FACT_UNSUPPORTED_METRIC = "openbank.billing.assessment.ir_fact_unsupported"

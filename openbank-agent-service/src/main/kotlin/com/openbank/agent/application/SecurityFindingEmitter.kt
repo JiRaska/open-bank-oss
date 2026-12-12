@@ -25,7 +25,8 @@ import jakarta.enterprise.context.ApplicationScoped
 @ApplicationScoped
 class SecurityFindingEmitter(private val proposals: CreateProposalUseCase) : EmitSecurityFindingUseCase {
 
-    override fun emit(finding: SecurityFinding, correlationId: String?): AgentProposal {
+    override fun emit(finding: SecurityFinding, correlationId: String?, emittedBy: String): AgentProposal {
+        require(emittedBy.isNotBlank()) { "emitting principal required" }
         val channelHint = when (finding.channel) {
             RoutingChannel.PUBLIC_ISSUE -> "public_issue"
             RoutingChannel.PRIVATE_ADVISORY -> "private_advisory"
@@ -36,6 +37,7 @@ class SecurityFindingEmitter(private val proposals: CreateProposalUseCase) : Emi
             put("exposure", finding.exposure.name.lowercase())
             put("severity", finding.severity.name.lowercase())
             put("routing_channel", channelHint)
+            put(EMITTED_BY, emittedBy)
             finding.reproducingTest?.takeIf { it.isNotBlank() }?.let { put("reproducing_test", it) }
         }
         val suggestedAction = when (finding.channel) {
@@ -61,5 +63,12 @@ class SecurityFindingEmitter(private val proposals: CreateProposalUseCase) : Emi
 
         /** `proposed_by` — matches the `redteam-router` charter id in agents.yaml. */
         const val PRODUCER_IDENTITY = "redteam-router"
+
+        /**
+         * `metadata` key holding the authenticated human who emitted the finding. `proposed_by` is
+         * the constant producer identity, so on its own it can never differ from nobody: this key is
+         * what lets [ProposalService.decide] enforce segregation of duties on a finding.
+         */
+        const val EMITTED_BY = "emitted_by"
     }
 }

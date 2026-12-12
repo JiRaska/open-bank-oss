@@ -112,6 +112,7 @@ erasure dimension because there is no personal data (see [06 — Compliance](./0
 | `V14__generic_revision_role_approvals.sql` | Renames the pension approval evidence to `catalog_revision_role_approvals` and `approval_digest` / `approved_effective_to` in place. Adds append-only `catalog_schema_approval_policies`. (ADR-0345) |
 | `V15__price_component_role.sql` | Adds the nullable, CHECK-closed `role` (FEE, RATE, LIMIT, THRESHOLD) to `catalog_price_components`; a FEE must be an AMOUNT. Existing rows keep NULL and their revisions' content hashes are unchanged, because a component without a role serialises exactly as before (#13230). Rollback: drop the column. |
 | `V16__revision_ir_signatures.sql` | Adds `catalog_revision_ir_signatures`: one immutable row per IR-bearing revision published through `publish-ir` — the canonical `revision_hash`, `key_id`, `algorithm`, the detached `signature` and `signed_at`. Rollback: drop the trigger, function and table, safe only while no consumer has pinned a signed revision. (ADR-0352) |
+| `V25__revision_ir_signature_ml_dsa.sql` | Adds nullable `ml_dsa_key_id` and `ml_dsa_signature` to `catalog_revision_ir_signatures`: the additive ML-DSA-87 half of a dual-signed IR revision (ADR-0403 D5). Both are NULL on a classical-only row, and a CHECK requires both or neither. The V16 trigger still forbids UPDATE and DELETE, so a half cannot be added or stripped later. Rollback: drop the constraint and both columns. This is safe only while no row carries a half. |
 
 
 ## Catalog object conversion

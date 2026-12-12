@@ -11,6 +11,8 @@ plugins {
     alias(libs.plugins.kover)
     id("openbank.static-analysis")
     id("openbank.dependency-vulnerability-pins")
+    id("openbank.cyclonedx-verification")
+    id("openbank.packaged-library-sbom")
     `java-library`
 }
 
