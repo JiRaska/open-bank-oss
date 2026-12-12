@@ -116,6 +116,8 @@ def evaluate(snapshot, replacements=CONCURRENT_REPLACEMENTS):
         raise ValueError("snapshot is missing Instances; existing-node demand is unknown")
 
     instances = snapshot["Instances"]
+    if not isinstance(instances, list) or not all(isinstance(item, dict) for item in instances):
+        raise ValueError("Instances must be a flat list of instance objects")
     instance_ids = [item["InstanceId"] for item in instances]
     if len(instance_ids) != len(set(instance_ids)):
         raise ValueError("duplicate instance IDs in preflight input")
@@ -210,7 +212,9 @@ def load_aws_snapshot(args):
             f"Name=tag:kubernetes.io/cluster/{args.cluster_name},Values=owned",
             "Name=instance-state-name,Values=pending,running",
             "--query",
-            "Reservations[].Instances",
+            # The trailing [] flattens: without it the CLI returns one list PER reservation,
+            # and every live run died with "list indices must be integers".
+            "Reservations[].Instances[]",
         ],
     )
     return {
