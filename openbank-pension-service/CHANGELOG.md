@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.5](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.4...pension-service-v3.1.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* **pension:** persist contribution allocation provenance ([#18603](https://github.com/JiRaska/open-bank-oss/issues/18603)) ([9da8254](https://github.com/JiRaska/open-bank-oss/commit/9da825401f8e09aa3e3e126e168adf5935287520))
+
 ## [3.1.4](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.3...pension-service-v3.1.4) (2026-11-16)
 
 

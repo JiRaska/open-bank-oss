@@ -1,5 +1,20 @@
 # Changelog
 
+## [4.42.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.41.0...admin-ui-v4.42.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** add product_diff MCP tool over the canonical behavioural diff ([#18635](https://github.com/JiRaska/open-bank-oss/issues/18635)) ([643140e](https://github.com/JiRaska/open-bank-oss/commit/643140e76fc6292be3b437fa8df49ee7f0cb36c0))
+* **product-catalog:** ML-DSA-87 half for product IR revision signatures (ADR-0403 D5) ([#18645](https://github.com/JiRaska/open-bank-oss/issues/18645)) ([b998680](https://github.com/JiRaska/open-bank-oss/commit/b99868071a8af69f3e4bc7ad21099b8251a574a7))
+
+## [4.41.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.40.0...admin-ui-v4.41.0) (2026-12-12)
+
+
+### Features
+
+* **audit:** dual-sign audit chain anchors with ML-DSA-87 (ADR-0403 D5) ([#18634](https://github.com/JiRaska/open-bank-oss/issues/18634)) ([1a0f31f](https://github.com/JiRaska/open-bank-oss/commit/1a0f31fead18b0111a8254ff1ac72551bf13459b))
+
 ## [4.40.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.39.1...admin-ui-v4.40.0) (2026-12-12)
 
 
