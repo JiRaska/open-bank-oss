@@ -104,73 +104,75 @@ fun withProjectLibraryHashes(json: String, artifacts: Map<String, List<File>>): 
     return JsonOutput.prettyPrint(JsonOutput.toJson(bom))
 }
 
-// Explicit deploy-build proof. Never attach to sbomAll: resolution-only inventory
-// must not assemble the fleet. This receipt covers original dependency JARs only;
-// Quarkus augmentation and image/deployment provenance remain separate evidence.
-val runtimeArtifacts = configurations.named("runtimeClasspath")
-val packagedApp = layout.buildDirectory.dir("quarkus-app")
-val operationalSbom = layout.buildDirectory.file("reports/bom.json")
-val verifier = rootProject.layout.projectDirectory.file(".github/scripts/verify-packaged-library-sbom.py")
-val proof = layout.buildDirectory.file("reports/library-artifacts/verification.json")
+pluginManager.withPlugin("io.quarkus") {
+    // Explicit deploy-build proof. Never attach to sbomAll: resolution-only inventory
+    // must not assemble the fleet. This receipt covers original dependency JARs only;
+    // Quarkus augmentation and image/deployment provenance remain separate evidence.
+    val runtimeArtifacts = configurations.named("runtimeClasspath")
+    val packagedApp = layout.buildDirectory.dir("quarkus-app")
+    val operationalSbom = layout.buildDirectory.file("reports/bom.json")
+    val verifier = rootProject.layout.projectDirectory.file(".github/scripts/verify-packaged-library-sbom.py")
+    val proof = layout.buildDirectory.file("reports/library-artifacts/verification.json")
 
-// Ordering does not add assembly to standalone CycloneDX inventory requests.
-tasks.named("cyclonedxBom") { mustRunAfter("quarkusBuild") }
-val projectArtifactIdentities = providers.provider {
-    val incoming = runtimeArtifacts.get().incoming
-    val coordinates = incoming.resolutionResult.allComponents.associate { it.id to it.moduleVersion }
-    incoming.artifacts.artifacts.mapNotNull { artifact ->
-        val component = artifact.id.componentIdentifier as? ProjectComponentIdentifier
-        component?.let {
-            val coordinate = checkNotNull(coordinates[it]) { "Resolved project artifact has no module coordinates: $it" }
-            "${it.build.buildPath}:${it.projectPath}:$coordinate:${artifact.id.displayName}"
-        }
-    }.sorted()
-}
-
-tasks.register("verifyPackagedLibrarySbom") {
-    group = "verification"
-    description = "Verify CycloneDX original library hashes against resolved and packaged JAR bytes."
-    dependsOn("quarkusBuild", "cyclonedxBom", "exportCycloneDxBom")
-    inputs.property("resolvedProjectArtifactIdentities", projectArtifactIdentities)
-    inputs.files(runtimeArtifacts).withPropertyName("resolvedRuntimeArtifacts")
-    inputs.file(operationalSbom).withPropertyName("operationalSbom")
-    inputs.dir(packagedApp).withPropertyName("augmentedPackage")
-    inputs.file(verifier).withPropertyName("verifier")
-    outputs.file(proof)
-    doLast {
-        val receipt = proof.get().asFile
-        // Discard the prior receipt before executing verification. Earlier Gradle input
-        // resolution failures stop the required producer task before image staging.
-        receipt.delete()
-        val artifacts = runtimeArtifacts.get().incoming.artifacts.artifacts
-            .mapNotNull { artifact ->
-                val component = artifact.id.componentIdentifier as? ProjectComponentIdentifier
-                component?.let { mapOf("projectPath" to it.projectPath, "file" to artifact.file.canonicalPath) }
-            }.sortedBy { it.getValue("projectPath") }
-        val resolved = temporaryDir.resolve("resolved-runtime-projects.json")
-        resolved.writeText(JsonOutput.toJson(artifacts))
-        val verification = providers.exec {
-            isIgnoreExitValue = true
-            commandLine("python3", verifier.asFile.absolutePath,
-                "--sbom", operationalSbom.get().asFile.absolutePath,
-                "--runtime-artifacts", resolved.absolutePath,
-                "--quarkus-app", packagedApp.get().asFile.absolutePath,
-                "--redact-failure")
-        }
-        val result = verification.result.get()
-        val output = verification.standardOutput.asText.get()
-        if (result.exitValue != 0) {
-            val failureCode = output.trim()
-            val code = when (failureCode) {
-                "EVIDENCE_REJECTED", "LIBRARY_INVENTORY_MISMATCH", "LIBRARY_HASH_MISSING",
-                "LIBRARY_HASH_INVALID", "LIBRARY_HASH_MISMATCH", "PACKAGED_ARTIFACT_MISMATCH",
-                "INPUT_IO_ERROR", "INVALID_INPUT" -> failureCode
-                else -> "VERIFIER_FAILED"
+    // Ordering does not add assembly to standalone CycloneDX inventory requests.
+    tasks.named("cyclonedxBom") { mustRunAfter("quarkusBuild") }
+    val projectArtifactIdentities = providers.provider {
+        val incoming = runtimeArtifacts.get().incoming
+        val coordinates = incoming.resolutionResult.allComponents.associate { it.id to it.moduleVersion }
+        incoming.artifacts.artifacts.mapNotNull { artifact ->
+            val component = artifact.id.componentIdentifier as? ProjectComponentIdentifier
+            component?.let {
+                val coordinate = checkNotNull(coordinates[it]) { "Resolved project artifact has no module coordinates: $it" }
+                "${it.build.buildPath}:${it.projectPath}:$coordinate:${artifact.id.displayName}"
             }
-            logger.error("Packaged library SBOM verification failed for $path: $code")
-            result.assertNormalExitValue()
+        }.sorted()
+    }
+
+    tasks.register("verifyPackagedLibrarySbom") {
+        group = "verification"
+        description = "Verify CycloneDX original library hashes against resolved and packaged JAR bytes."
+        dependsOn("quarkusBuild", "cyclonedxBom", "exportCycloneDxBom")
+        inputs.property("resolvedProjectArtifactIdentities", projectArtifactIdentities)
+        inputs.files(runtimeArtifacts).withPropertyName("resolvedRuntimeArtifacts")
+        inputs.file(operationalSbom).withPropertyName("operationalSbom")
+        inputs.dir(packagedApp).withPropertyName("augmentedPackage")
+        inputs.file(verifier).withPropertyName("verifier")
+        outputs.file(proof)
+        doLast {
+            val receipt = proof.get().asFile
+            // Discard the prior receipt before executing verification. Earlier Gradle input
+            // resolution failures stop the required producer task before image staging.
+            receipt.delete()
+            val artifacts = runtimeArtifacts.get().incoming.artifacts.artifacts
+                .mapNotNull { artifact ->
+                    val component = artifact.id.componentIdentifier as? ProjectComponentIdentifier
+                    component?.let { mapOf("projectPath" to it.projectPath, "file" to artifact.file.canonicalPath) }
+                }.sortedBy { it.getValue("projectPath") }
+            val resolved = temporaryDir.resolve("resolved-runtime-projects.json")
+            resolved.writeText(JsonOutput.toJson(artifacts))
+            val verification = providers.exec {
+                isIgnoreExitValue = true
+                commandLine("python3", verifier.asFile.absolutePath,
+                    "--sbom", operationalSbom.get().asFile.absolutePath,
+                    "--runtime-artifacts", resolved.absolutePath,
+                    "--quarkus-app", packagedApp.get().asFile.absolutePath,
+                    "--redact-failure")
+            }
+            val result = verification.result.get()
+            val output = verification.standardOutput.asText.get()
+            if (result.exitValue != 0) {
+                val failureCode = output.trim()
+                val code = when (failureCode) {
+                    "EVIDENCE_REJECTED", "LIBRARY_INVENTORY_MISMATCH", "LIBRARY_HASH_MISSING",
+                    "LIBRARY_HASH_INVALID", "LIBRARY_HASH_MISMATCH", "PACKAGED_ARTIFACT_MISMATCH",
+                    "INPUT_IO_ERROR", "INVALID_INPUT" -> failureCode
+                    else -> "VERIFIER_FAILED"
+                }
+                logger.error("Packaged library SBOM verification failed for $path: $code")
+                result.assertNormalExitValue()
+            }
+            receipt.parentFile.mkdirs()
+            receipt.writeText(output)
         }
-        receipt.parentFile.mkdirs()
-        receipt.writeText(output)
     }
 }

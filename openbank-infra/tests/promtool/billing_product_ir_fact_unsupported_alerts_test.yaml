@@ -1,0 +1,88 @@
+# PromQL unit tests for BillingProductIrFactUnsupported (prometheus-rules-billing.yaml, ADR-0352 §9).
+#
+# Run via openbank-infra/tests/promtool/run.sh, which unwraps `.spec` out of the SHIPPED PrometheusRule CR.
+#
+# Case 5 documents why the counter must be registered at 0 at boot. Each firing case is paired with a quiet one: an expression that read the raw counter instead of its
+# increase would fire forever after one historic skip, and one keyed to a label would miss a skip counted
+# by another pod.
+evaluation_interval: 1m
+rule_files:
+  - prometheus-rules-billing.yaml
+
+tests:
+  # 1. A FACT_UNSUPPORTED skip fires.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_billing_assessment_ir_fact_unsupported_total{instance="billing-0"}'
+        values: "0x30 1x30"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: BillingProductIrFactUnsupported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: billing
+            exp_annotations:
+              subject_period: 1d
+              summary: "billing-service withheld fees: a product IR reads a fact billing cannot supply (decision-mode ir)"
+              description: "Under decision-mode ir, an account's pinned revision reads a fact billing has no read port for (turnover, pocket aggregate, segment, event or balance history, posting comparison), so every account on that product was skipped as PRODUCT_IR_FACT_UNSUPPORTED and its fees were not charged for the cycle. A rerun replays the skip. Switch billing back to decision-mode shadow or re-pin the affected accounts to a revision without those facts, then charge the withheld fees by a manual, reviewed correction. ADR-0352 §9."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-billing-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3"
+              for_zero_reason: "each increase is a persisted skip a rerun replays, so the fees stay withheld; a for: would only delay the warning"
+              absence: "not-applicable:the counter is registered at 0 at boot (@Startup BillingIrMetricsRegistration), so in a running image the series cannot vanish on its own; losing it means losing the billing scrape, which the fleet TargetDown covers"
+
+  # 2. A skip on a second pod fires too (the sum is over all labels).
+  - interval: 1m
+    input_series:
+      - series: 'openbank_billing_assessment_ir_fact_unsupported_total{instance="billing-0"}'
+        values: "0x60"
+      - series: 'openbank_billing_assessment_ir_fact_unsupported_total{instance="billing-1"}'
+        values: "0x30 3x30"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: BillingProductIrFactUnsupported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: billing
+            exp_annotations:
+              subject_period: 1d
+              summary: "billing-service withheld fees: a product IR reads a fact billing cannot supply (decision-mode ir)"
+              description: "Under decision-mode ir, an account's pinned revision reads a fact billing has no read port for (turnover, pocket aggregate, segment, event or balance history, posting comparison), so every account on that product was skipped as PRODUCT_IR_FACT_UNSUPPORTED and its fees were not charged for the cycle. A rerun replays the skip. Switch billing back to decision-mode shadow or re-pin the affected accounts to a revision without those facts, then charge the withheld fees by a manual, reviewed correction. ADR-0352 §9."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-billing-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3"
+              for_zero_reason: "each increase is a persisted skip a rerun replays, so the fees stay withheld; a for: would only delay the warning"
+              absence: "not-applicable:the counter is registered at 0 at boot (@Startup BillingIrMetricsRegistration), so in a running image the series cannot vanish on its own; losing it means losing the billing scrape, which the fleet TargetDown covers"
+
+  # 3. A flat counter never fires.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_billing_assessment_ir_fact_unsupported_total{instance="billing-0"}'
+        values: "0x120"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: BillingProductIrFactUnsupported
+        exp_alerts: []
+
+  # 4. One historic skip stops firing once it leaves the 6h window.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_billing_assessment_ir_fact_unsupported_total{instance="billing-0"}'
+        values: "0x10 1x500"
+    alert_rule_test:
+      - eval_time: 480m
+        alertname: BillingProductIrFactUnsupported
+        exp_alerts: []
+
+  # 5. The series is absent before the first skip, then reads 1. Expected silent, and this is WHY the
+  #    counter is registered eagerly: increase() needs two samples in the window, and a series born at 1
+  #    has no earlier one, so it returns nothing. This case pins that limit of the rule (it would read as
+  #    a firing case only if PromQL extrapolated from absence, which it does not); together with case 1
+  #    (zero baseline, then 1, fires) it proves the alert depends on the boot-time zero, which
+  #    BillingIrMetricsRegistrationTest asserts in the service.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_billing_assessment_ir_fact_unsupported_total{instance="billing-0"}'
+        values: "_x30 1x30"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: BillingProductIrFactUnsupported
+        exp_alerts: []
