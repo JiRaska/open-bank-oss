@@ -12,9 +12,9 @@
 // configuration of the project and of its buildscript, and nothing else:
 //   - external modules only (ModuleComponentIdentifier): a project dependency would
 //     have to build the sibling's jar first, which is exactly the compilation avoided;
-//   - lenient: a configuration that cannot be resolved in isolation (variant
-//     ambiguity on a configuration nobody consumes) must not take the sweep down.
-//     Failures are counted and printed, never silently dropped.
+//   - NOT lenient: any configuration or artifact that cannot be resolved fails the
+//     task, so a broken dependency turns the job red instead of yielding a quietly
+//     incomplete metadata file.
 //
 // Used only together with --write-verification-metadata: this is a resolver, it
 // verifies nothing and fails on nothing a normal build would not.
@@ -24,24 +24,29 @@ gradle.beforeProject { project ->
     project.tasks.register('OpenBankResolveAllArtifacts') {
         notCompatibleWithConfigurationCache('resolves configurations at execution time')
         doLast {
+            def failures = []
             def resolveAll = { Iterable configs, String where ->
                 int ok = 0
-                def failed = []
                 configs.findAll { it.canBeResolved }.each { configuration ->
                     try {
+                        // Not lenient: an artifact that cannot be fetched must fail the task.
                         configuration.incoming.artifactView {
-                            lenient = true
                             componentFilter { it instanceof ModuleComponentIdentifier }
                         }.files.files
                         ok++
                     } catch (Exception e) {
-                        failed.add(configuration.name)
+                        def cause = e
+                        while (cause.cause != null) { cause = cause.cause }
+                        failures.add("${where}:${configuration.name}: ${cause.message}")
                     }
                 }
-                println "OpenBankResolveAllArtifacts ${where}: ${ok} configuration(s) resolved, ${failed.size()} unresolvable ${failed}"
+                println "OpenBankResolveAllArtifacts ${where}: ${ok} configuration(s) resolved"
             }
             resolveAll(project.buildscript.configurations.toList(), "${project.path} buildscript")
             resolveAll(project.configurations.toList(), project.path)
+            if (!failures.empty) {
+                throw new GradleException('Unresolvable configuration(s): ' + failures.join('; '))
+            }
         }
     }
 }
