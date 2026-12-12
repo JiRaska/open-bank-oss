@@ -28,7 +28,7 @@ REVIEWED_POLICY_BLOBS = frozenset({
     # merge-train.py of #18658 (a verified green carrier merges before a green holder), reviewed with #18658.
     '51e9b9d6e3d685994626aa6e6430a81efe542aa4',
     # merge-train.py of the fast deferral (fast lane may yield once per reservation chain), reviewed with its PR.
-    'af4a719c1a74daae2ad72ac82c8280c1fc5d5c40',
+    'c6a4c6aefc62443843cde7631e37bd7e928d9daf',
     '4ac13bb7fab6ccae71a559ebd75abd7b0b6ce740',
     'da91225093435e4b3c22e1f7174ac7666ce90d3a',
     '82d8c40319e2998ace280d3f162ff80cd142e5f9',

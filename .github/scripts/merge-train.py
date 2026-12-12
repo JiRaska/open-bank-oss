@@ -7622,14 +7622,23 @@ def preempted_awaiting_update(gh, git, base: str, strict: list) -> int | None:
     strict_reservation never picks a head behind main, so if strict_lane's update-branch of it was refused
     this tick (or on an earlier one over this main), nothing holds the fast lane and the holder is never
     re-reserved. The fast lane is held for it instead; a head that conflicts with main holds nothing (its
-    owner must merge main), so a conflicting PR can never stall the fast lane. None when there is none."""
+    owner must merge main), so a conflicting PR can never stall the fast lane. Bounded exactly as
+    strict_reservation bounds a holder: a head already released (RELEASED_CONTEXT) or whose reservation
+    has expired (reservation_expired: stalled CI, ceiling, future-dated) holds nothing, so a wedged CI
+    or an update-branch refused on every tick cannot hold the fast lane forever. None when there is none."""
+    now = time.time()
     for state, view in strict:
         head = view["head_sha"]
         if state != "pending":
             continue
         if git("merge-base", "--is-ancestor", base, head, check=False).returncode == 0:
             continue
-        if gh.app_statuses(head).get(DEFER_CONTEXT, ("", ""))[0] != "success":
+        app = gh.app_statuses(head)
+        if app.get(DEFER_CONTEXT, ("", ""))[0] != "success":
+            continue
+        if RELEASED_CONTEXT in (view.get("app") or {}) or RELEASED_CONTEXT in app:
+            continue
+        if reservation_expired(git, head, now, gh.ci_activity) is not None:
             continue
         if conflict_paths(git, base, head):
             continue
@@ -14028,6 +14037,23 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 check("fast deferral: pre-empted holder's update-branch refused -> the fast lane stays held for it",
                       2 in gh.merged and 35 in (s.get("refused") or []) and s.get("preempted_hold") == 35
                       and s["fast"] == [], f"{s}")
+                # (7b) re-review: the hold is bounded like a reservation. The yielded holder's CI then stalls
+                # past RESERVATION_STALL_S (no check-run activity): the fast lane is released.
+                hw_b = gh.prs[35]["head"]["sha"]
+                ct_b = int(gh.g("show", "-s", "--format=%ct", hw_b).stdout.strip())
+                stall_t = max(ct_b, int(time.time())) + RESERVATION_STALL_S + 60
+                gh.activity[hw_b] = stall_t - RESERVATION_STALL_S - 30
+                saved_time = time.time
+                time.time = lambda: stall_t
+                gh.update_refuse = True
+                try:
+                    s = settle_now()
+                finally:
+                    gh.update_refuse = False
+                    time.time = saved_time
+                    gh.activity.clear()
+                check("fast deferral: the yielded holder's CI stalls past the stall bound -> the fast lane is released",
+                      "preempted_hold" not in s and 34 in s["fast"], f"{s}")
                 gh.head_checks.clear()
                 gh.updates.clear()
                 reset()

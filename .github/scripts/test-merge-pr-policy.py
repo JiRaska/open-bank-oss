@@ -240,8 +240,8 @@ class PolicyEvidenceTests(unittest.TestCase):
     def test_reviewed_51e9b9d6_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('51e9b9d6e3d685994626aa6e6430a81efe542aa4')
 
-    def test_reviewed_af4a719c_source_preserves_bounded_policy_chain(self):
-        self.assert_reviewed_source_chain('af4a719c1a74daae2ad72ac82c8280c1fc5d5c40')
+    def test_reviewed_c6a4c6ae_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('c6a4c6aefc62443843cde7631e37bd7e928d9daf')
 
     def assert_reviewed_source_chain(self, identity):
         # Complete public controller source is inert data; never import or execute it.
