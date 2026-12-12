@@ -200,3 +200,14 @@ The restricted turn offers an empty tool set and rejects any unsolicited model t
 This supports read-only explanations of bounded retained test metadata. An explanation remains an interpretation, never a replacement for a recorded verdict or a release approval. Older servers do not advertise the capability, so a strict client must keep the evidence visible and mark explanation unavailable.
 
 Tool-free operator chat reserves up to 2,048 output tokens, including model reasoning. A reply stopped by the output limit or an empty completion is audited as unavailable and returns HTTP 503; partial explanations are never returned as a successful response. Ordinary chat retains its existing 512-token limit.
+
+## Routing an accepted red-team finding (idempotent)
+
+`POST /api/v1/redteam-findings/{proposalId}/route` hands an APPROVED `security-finding` proposal to the ADR-0404 router. Routing is idempotent and safe under concurrent calls. The call first claims the finding with one conditional update (`metadata.routing_claimed_at`), then dispatches, then records the outcome:
+
+- A successful dispatch sets `metadata.routed_at` and keeps the claim. Any later call returns **`409`** ("finding already routed") and dispatches nothing.
+- A caller that loses the claim to a concurrent call also receives `409`; exactly one dispatch happens.
+- A failed or unconfigured dispatch (`503`) removes the claim, so the same call can be retried.
+- A claim older than 10 minutes is treated as abandoned and may be reclaimed (see Operations).
+
+`409` is also returned when the proposal is not APPROVED or is not a security-finding. The emitting principal of a finding (`POST /api/v1/redteam-findings`) is recorded as `metadata.emitted_by`; that same principal cannot approve or reject the proposal on `/api/v1/proposals/{id}/decision` (`409`, segregation of duties).
