@@ -52,7 +52,7 @@ class ProductIrSchemaAgreementTest {
             "missing ruleId" to base.replace("\"ruleId\": \"fee.maintenance\",", ""),
             "ruleId pattern" to base.replace("\"ruleId\": \"open.welcome\"", "\"ruleId\": \"3\""),
             "unknown enum" to base.replace("\"dayCount\": \"ACT_365_FIXED\"", "\"dayCount\": \"ACT_364\""),
-            "irVersion" to base.replace("\"irVersion\": 1", "\"irVersion\": 2"),
+            "irVersion" to base.replace("\"irVersion\": 1", "\"irVersion\": 3"),
             "rate precision" to base.replace("\"rate\": \"0.0250\"", "\"rate\": \"0.02500000001\""),
             "FIXED with tiers" to
                 base.replace(

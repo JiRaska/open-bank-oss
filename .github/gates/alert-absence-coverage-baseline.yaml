@@ -32,7 +32,6 @@ baseline:
 - CampaignNoSendsInBusinessHours
 - CampaignSendHandoffsFailing
 - CampaignSendsAreAllDryRuns
-- CampaignServiceDown
 - CampaignSuppressingEverything
 - CardClearedButNotPosted
 - CardDisputesNotReachingTheScheme
@@ -49,7 +48,6 @@ baseline:
 - CiMetricsGatewayExportFailing
 - CiNightlyGateFailed
 - CiTestsSilentlySkipped
-- ClearingServiceDown
 - ClusterCpuCommitmentHigh
 - ClusterMemoryCommitmentHigh
 - CnbPolicyRateFeedStale
@@ -137,7 +135,6 @@ baseline:
 - KyvernoAuditPolicyFailingBeforeEnforce
 - KyvernoEnforcePolicyBlocking
 - LendingHighErrorRate
-- LendingServiceDown
 - LokiLinesDiscardedHigh
 - LokiLogIngestionStalled
 - LokiRulerNotEvaluating
@@ -151,7 +148,6 @@ baseline:
 - McpCustomerReplayStoreDown
 - McpCustomerReplayStoreUnavailable
 - McpDownstreamBreakerOpen
-- MoneyPathServiceDown
 - NodeClaimAwaitingVolumeDetachment
 - NodeDegradedWhileReady
 - NodeDiskWillFillIn4h
@@ -172,7 +168,6 @@ baseline:
 - PartyEventDeadLettered
 - PaymentSLOFastBurn
 - PaymentSLOSlowBurn
-- PaymentServiceDown
 - PensionAnnuityPartnerFailing
 - PensionFundNavApprovalAging
 - PensionFundNavCorrectionIssued
@@ -244,7 +239,6 @@ baseline:
 - StatementPostingWithoutTransaction
 - StatementUnbackedPostingCheckIncomplete
 - SwiftInstitutionTransferManualReconciliation
-- SwiftServiceDown
 - SyntheticProbeDown
 - SyntheticProbeSlow
 - TLSCertExpiringCritical
@@ -254,7 +248,6 @@ baseline:
 - TempoTraceIngestionStalled
 - TrafficDropAnomaly
 - TransactionSagaStuck
-- TransactionServiceDown
 - TreasuryNostroBreaksAged
 - TreasuryPostingIntentEvidenceUnavailable
 - TreasuryPostingIntentJournalAfterClose

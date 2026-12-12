@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: aml-service
     app.kubernetes.io/part-of: aml
   annotations:
-    openbank.tech/policy-checksum: "c30197df2b467348"
+    openbank.tech/policy-checksum: "525f96bb99ff1821"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1439,6 +1439,7 @@ data:
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
+      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -1760,6 +1761,21 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: redteam-router
+      enabled: true
+      data_scope: {}
+      tools:
+        allow:
+        - read.logs
+        - read.governance
+        - query.observability.readonly
+        - propose.security.finding
+        - draft.ticket
+        deny:
+        - gh.pr.merge
+        - gh.pr.approve
+        - gh.pr.open
+        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}
@@ -2317,6 +2333,11 @@ data:
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
           - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+        # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
+        # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
+        # approves), so the four eyes already happened upstream; a second human gate here would park
+        # every approved release. Dedicated client (openbank-balance), no human-reachable flow.
+        ledger.restriction.revoke: [service-account-openbank-balance]
 
     step_up:
       gate: step-up-actions

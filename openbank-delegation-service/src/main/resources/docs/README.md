@@ -25,6 +25,10 @@ Podpis expirovaného požadavku na schválení vrací HTTP 409 s kódem `EXPIRED
 
 `GET /api/v1/parties/{humanId}/approval-requests/pending` nejprve načte z party-service subjekty, za které může člověk právě podepisovat. Selže-li toto čtení, endpoint vrátí HTTP 503 s kódem `MANDATES_UNAVAILABLE`, stejně jako každé jiné čtení mandátů při podepisování za firmu. Nikdy nevrací 500 ani prázdný seznam, který by podepisujícímu mylně sdělil, že na něj nic nečeká.
 
+## Approval receipt v2 verification (ADR-0403 D3 step 1)
+
+The domain receipt verifier accepts both v1 ES256 receipts and v2 receipts dual-signed with ES256 and ML-DSA-87. Both v2 signatures cover the same domain-separated RFC 8785 JCS input, capped at 4096 bytes. Raw signatures and public keys use canonical unpadded base64url with fixed lengths. A v2 ES256 key must carry `receiptVersion: 2`; v1 is refused under that key and under any key valid beyond a configured v2 cutover. Distinct key IDs may not publish the same EC public key, preventing a legacy-key downgrade through key reuse. Malformed input, wrong algorithms or roles, invalid signatures, duplicate key material and unavailable verification all return `false`, never partial acceptance. The signer continues to emit v1 in this step.
+
 ## Build identity
 
 The generated `00-build` page in this same documentation index reports the release version, full source commit, and API contract version packaged in the running image. The index is available at `/q/openbank/docs`.
