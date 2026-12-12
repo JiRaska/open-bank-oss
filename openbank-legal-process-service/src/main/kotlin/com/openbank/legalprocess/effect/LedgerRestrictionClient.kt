@@ -5,6 +5,7 @@ package com.openbank.legalprocess.effect
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.databind.JsonNode
+import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.PUT
@@ -12,6 +13,7 @@ import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
+import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import java.util.UUID
 
@@ -21,6 +23,7 @@ import java.util.UUID
  * ledger_rest_ext.rego admits `ledger.restriction.apply` for that principal alone.
  */
 @RegisterRestClient(configKey = "ledger-service")
+@RegisterProvider(SyntheticTaintClientFilter::class)
 @OidcClientFilter("ledger-restriction")
 @Path("/api/v1/ledger/restrictions")
 @Produces(MediaType.APPLICATION_JSON)

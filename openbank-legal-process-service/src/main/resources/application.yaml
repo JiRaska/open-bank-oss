@@ -165,6 +165,24 @@ openbank:
 
 "%prod":
   quarkus:
+    # ADR-0397 D2: the ledger fence PUT goes to ledger-service's private-CA mTLS listener (8443,
+    # client auth REQUIRED). The client pair is this service's own internal-tls certificate
+    # (openbank-ca, usage client auth). Local and test fixtures speak plain HTTP, so it stays here.
+    tls:
+      ledger-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/internal-tls/tls.crt
+              key: /mnt/internal-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/internal-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      ledger-service:
+        tls-configuration-name: ledger-authority
     http:
       ssl:
         client-auth: required

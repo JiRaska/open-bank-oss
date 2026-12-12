@@ -33,6 +33,12 @@ internal fun LegalInstrumentKind.restrictionKind(): LegalKind = when (this) {
 
 internal enum class EffectScopeType { PARTY, ACCOUNT, POCKET }
 
+/** What a maker may propose. PENDING is a projection state of the shared type, never a decision. */
+internal enum class ProposedDisposition(val disposition: RestrictionDisposition) {
+    HOLD(RestrictionDisposition.HOLD),
+    RELEASE(RestrictionDisposition.RELEASE),
+}
+
 internal data class EffectScope(val type: EffectScopeType, val id: UUID, val currency: CurrencyCode?) {
     init {
         require((type == EffectScopeType.POCKET) == (currency != null)) { "Only a pocket scope names a currency" }

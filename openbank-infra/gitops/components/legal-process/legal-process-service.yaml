@@ -61,7 +61,7 @@ spec:
             # openbank_legal_process_ledger_restriction_identity_configured=0 and every confirmed
             # revision stays effect-pending (fail closed). The ledger blocks nothing on LEGAL
             # restrictions until its legal-enforcement flag is switched on (S2b).
-            - {name: LEDGER_SERVICE_URL, value: "http://ledger-service.ledger.svc:8101"}
+            - {name: LEDGER_SERVICE_URL, value: "https://ledger-service.ledger.svc:8443"}
             - {name: QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL, value: http://keycloak.iam.svc:8080/realms/openbank}
             - name: OIDC_M2M_CLIENT_SECRET
               valueFrom:

@@ -16,7 +16,6 @@ import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.domain.money.CurrencyCode
-import com.openbank.libs.restriction.RestrictionDisposition
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.BadRequestException
@@ -112,7 +111,7 @@ internal class LegalRestrictionEffectResource(
     @Authorize(action = "legal.restriction.propose", resource = "#caseId")
     fun propose(@PathParam("caseId") caseId: UUID, request: ProposeRestrictionRequest?): Response = handle {
         val r = requireNotNull(request)
-        val disposition = RestrictionDisposition.entries.firstOrNull { it.name == r.disposition }
+        val disposition = ProposedDisposition.entries.firstOrNull { it.name == r.disposition }?.disposition
             ?: throw IllegalArgumentException("disposition must be HOLD or RELEASE")
         Response.status(Response.Status.CREATED).entity(
             store.propose(

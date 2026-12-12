@@ -4,6 +4,7 @@
 package com.openbank.legalprocess.effect
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.libs.observability.DomainMetrics
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.scheduler.Scheduled
@@ -33,10 +34,15 @@ class RestrictionOutboxRelay internal constructor(
     @RestClient private val ledger: LedgerRestrictionClient,
     private val publisher: RestrictionSnapshotPublisher,
     private val registry: MeterRegistry,
+    domainMetrics: DomainMetrics,
     @ConfigProperty(name = "legal.restriction.relay.enabled", defaultValue = "true") private val enabled: Boolean,
 ) {
     private val backlog = AtomicReference<Map<OutboxTarget, Pair<Long, Double>>>(emptyMap())
     private val failedTotal = AtomicReference(0L)
+
+    // ADR-0237: a relay that stops ticking leaves confirmed legal effects unprojected; the fleet
+    // WorkflowLivenessStale rule sees it through this heartbeat (seeded at registration).
+    private val liveness = domainMetrics.registerWorkflowLiveness("legal-restriction-relay", RELAY_INTERVAL)
 
     init {
         OutboxTarget.entries.forEach { target ->
@@ -65,6 +71,7 @@ class RestrictionOutboxRelay internal constructor(
             relayTopic()
         }
         refreshGauges()
+        liveness.recordSuccess()
     }
 
     fun refreshGauges() {
@@ -136,6 +143,7 @@ class RestrictionOutboxRelay internal constructor(
     private companion object {
         val LOG: Logger = Logger.getLogger(RestrictionOutboxRelay::class.java)
         val MAPPER = jacksonObjectMapper()
+        val RELAY_INTERVAL: java.time.Duration = java.time.Duration.ofSeconds(5)
         const val BATCH = 20
         const val LEASE_SECONDS = 60L
         const val SEND_TIMEOUT_SECONDS = 10L
