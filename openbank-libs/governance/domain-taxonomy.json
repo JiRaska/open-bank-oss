@@ -74,6 +74,14 @@
       "color": "var(--warning-text)"
     },
     {
+      "id": "markets",
+      "labelEn": "Markets",
+      "labelCs": "Trhy",
+      "description": "Market as Code: country, operating-model, distribution and programme rules for admission.",
+      "kind": "business",
+      "color": "var(--info-text)"
+    },
+    {
       "id": "identity",
       "labelEn": "Party & identity",
       "labelCs": "Klienti a identita",

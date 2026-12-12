@@ -959,6 +959,23 @@
       "attributes": {}
     },
     {
+      "clientId": "openbank-balance",
+      "name": "OpenBank Balance Service",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "CHANGE_ME_LOCAL_DEV_ONLY",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "roles"
+      ],
+      "attributes": {}
+    },
+    {
       "clientId": "openbank-treasury",
       "name": "OpenBank Treasury Service",
       "enabled": true,
@@ -1726,6 +1743,14 @@
       "username": "service-account-openbank-lending",
       "enabled": true,
       "serviceAccountClientId": "openbank-lending",
+      "realmRoles": [
+        "ROLE_API"
+      ]
+    },
+    {
+      "username": "service-account-openbank-balance",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-balance",
       "realmRoles": [
         "ROLE_API"
       ]

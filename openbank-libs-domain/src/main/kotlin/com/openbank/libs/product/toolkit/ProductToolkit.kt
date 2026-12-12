@@ -87,15 +87,21 @@ object ProductToolkit {
         to: Instant? = null,
     ): Map<String, Any?> {
         // Parse the whole fixture first, so a malformed input is a ProductInputException and anything
-        // thrown below comes from evaluation — a defect, never reported as bad input.
+        // thrown below comes from evaluation — a defect, never reported as bad input. The one input check
+        // that needs evaluation is the posting-hook balance contract (requirePostingContract), which also
+        // throws ProductInputException.
         val portfolio = PortfolioFixture.parse(portfolioJson)
         val interpreter = ProductInterpreter(arithmetic)
         val replayed = portfolio.accounts.map { account ->
             var state = account.state
+            // The posting a postPosting step may describe: the one the step before accepted on prePosting.
+            var accepted: Posting? = null
             val steps = account.steps.filter { PortfolioReplay.inWindow(it.at, from, to) }.map { step ->
+                PortfolioReplay.requirePostingContract(account.id, step, accepted)
                 val clock = ProductClock(step.at, portfolio.zone)
                 val out = interpreter.evaluate(rev, state, step.event, clock)
                 state = PortfolioReplay.advance(state, out, step.event, clock.today())
+                accepted = PortfolioReplay.acceptedPosting(step.event, out)
                 mapOf("at" to step.at.toString(), "instructions" to out.map { InstructionCanonical.tree(it) })
             }
             mapOf("account" to account.id, "steps" to steps)
@@ -306,6 +312,29 @@ internal object PortfolioReplay {
 
     fun inWindow(at: Instant, from: Instant?, to: Instant?): Boolean =
         (from == null || !at.isBefore(from)) && (to == null || at.isBefore(to))
+
+    /**
+     * The balance contract on `ProductState`: on `postPosting` the state already includes the customer
+     * posting. Here a `prePosting` step applies an accepted posting to the state (see [advance]), so a
+     * `postPosting` step that carries a posting is only consistent when the step evaluated just before it
+     * was that posting's accepted `prePosting`. Anything else — a lone `postPosting`, one after a rejected
+     * or different posting, or one whose `prePosting` fell outside the window — would evaluate a
+     * post-posting hook against a pre-posting balance, so it is refused as input, never evaluated.
+     */
+    fun requirePostingContract(accountId: Any?, step: PortfolioFixture.Step, accepted: Posting?) {
+        val posting = step.event.posting
+        if (step.event.hook != Hook.POST_POSTING || posting == null) return
+        if (accepted != posting) {
+            throw ProductInputException(
+                "account '$accountId' step at ${step.at}: a postPosting step with a posting must directly follow " +
+                    "the accepted prePosting step of the same posting (the state on postPosting includes it)",
+            )
+        }
+    }
+
+    /** The posting [event] accepted: a `prePosting` posting not rejected, else none. */
+    fun acceptedPosting(event: ProductEvent, out: List<Instruction>): Posting? =
+        event.posting?.takeIf { event.hook == Hook.PRE_POSTING && out.none { it is Instruction.Reject } }
 
     fun advance(state: ProductState, out: List<Instruction>, event: ProductEvent, today: LocalDate): ProductState {
         var next = ProductStateTransition.apply(state, out, today)
