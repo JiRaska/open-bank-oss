@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sanctions-service
     app.kubernetes.io/part-of: sanctions
   annotations:
-    openbank.tech/policy-checksum: "be072f2662f300c4"
+    openbank.tech/policy-checksum: "bb6fee83b4458068"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1378,13 +1378,13 @@ data:
       - product.lint
       - product.compile
       - product.simulate
-      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
+      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -1469,7 +1469,6 @@ data:
         - product.lint
         - product.compile
         - product.simulate
-        - product.diff
         - product.explain
         - product.propose
         deny:
@@ -1707,6 +1706,21 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: redteam-router
+      enabled: true
+      data_scope: {}
+      tools:
+        allow:
+        - read.logs
+        - read.governance
+        - query.observability.readonly
+        - propose.security.finding
+        - draft.ticket
+        deny:
+        - gh.pr.merge
+        - gh.pr.approve
+        - gh.pr.open
+        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}

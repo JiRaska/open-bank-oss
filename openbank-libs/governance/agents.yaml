@@ -195,6 +195,7 @@ tool_tiers:
     - markets.simulate_admission  # admission SIMULATION; evaluates, records nothing (openbank-mcp-service, U7)
   write_proposal: # produces a reviewable artifact, never a direct effect
     - draft.ticket
+    - propose.security.finding # red-team finding as a HITL proposal (ADR-0404); never stores or disposes
     - propose.aml.decision # AML case decision as a HITL proposal; the human records it under their own identity
     - sanctions.review.maker # EXCEPTION to "never a direct effect": a real sanctions.clear upstream, but only as four-eyes
                              # MAKER (CLEAR only, server-side); nothing happens until a distinct human checker approves (ADR-0155)
@@ -966,6 +967,52 @@ agents:
     compliance:
       eu_ai_act: "Art. 9 — risk management; Art. 13 — transparency; proposal-only, not Annex III high-risk"
       dora: "Art. 9 ICT risk detection; Art. 24 testing of ICT systems — fleet-wide correlator for ADR-0160's detection controls"
+
+  - id: redteam-router
+    plane: control
+    model: deepseek-ai/DeepSeek-V3.2
+    charter: "ADR-0404"
+    description: >
+      Routes a CONFIRMED red-team finding (ADR-0386) git-native. Emits each finding as a
+      security-finding proposal onto the HITL approval inbox (ADR-0031/0227) carrying its
+      reproducing evidence; it does not store findings and it never disposes one. On a human
+      accept, the ADR-0404 router workflow files a public issue for a mitigated class or a
+      private Security Advisory for an exploitable class (fail-closed). Propose-only: never
+      opens, approves or merges a PR, never writes to a control, never touches a money path.
+    enabled: true
+    enforcement: block
+    data_scope:
+      read:
+        - read.logs                   # red-team run artifacts / probe evidence
+        - read.governance             # rules.yaml: redteam_finding_routing, vuln_management
+        - query.observability.readonly  # re-probe ephemeral targets (ADR-0386)
+      pii: none                       # finding metadata and probe/response shapes only; no customer data
+    tools:
+      allow: [read.logs, read.governance, query.observability.readonly,
+              propose.security.finding,   # emits a `security-finding` proposal (ADR-0404)
+              draft.ticket]
+      deny:  [gh.pr.merge, gh.pr.approve, gh.pr.open, "money.*"]   # propose-only; segregation of duties
+    requires_human:
+      - every: proposal                 # agent proposes, human disposes (ADR-0227)
+      - approver_must_differ_from: author
+      - record: reason
+    limits:
+      tokens_per_run: 80000
+      runs_per_day: 12
+      kill_switch: true
+    audit:
+      capture:
+        - model_id
+        - prompt_hash
+        - tool_calls
+        - policy_decision
+        - findings_detected
+        - finding_exposure_class        # mitigated | exploitable — drives the public/private split
+        - routed_channel                # public_issue | private_advisory
+        - human_approved_by
+    compliance:
+      eu_ai_act: "Art. 9 — risk management; Art. 13 — transparency; proposal-only, not Annex III high-risk"
+      dora: "Art. 24-27 threat-led penetration testing — routes a TLPT finding to remediation + evidence"
 
   - id: governance-auditor
     plane: control

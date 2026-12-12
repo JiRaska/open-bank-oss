@@ -558,6 +558,10 @@ The code carried one exception to "a verified green carrier merges first" that t
 
 The exception now applies only to a holder that did NOT defer to the carrier — no `merge-train/strict-deferral` on its head. A holder that deferred keeps the promise the deferral amendment makes: the one carrier built under its CI may merge past it. The holder is then behind main, is update-branched at once (the pre-empted-head rule above), and inherits the record through the first parent, so no further carrier is built under it and it merges within two of its own CI cycles — the bound this ADR already states. The holder-first exception stays for the case it was measured on: a green holder that a green carrier did not ride, where the carrier's rebuild costs it nothing it had been promised.
 
+### Amendment (2026-12-11) — a verified green carrier always merges before a green holder
+
+The holder-first exception in the amendment above is withdrawn for every carrier size (`STRICT_FIRST_MAX_MEMBERS = 0`, #18657). On 2026-12-11 a one-member carrier went green after about 2 h of CI. An up-to-date green holder that had not deferred to it merged first. The carrier was then rejected next tick as "main moved since publish" and rebuilt. With runners saturated, a one-member carrier costs about as much as the holder's re-run. The exception also had no per-carrier bound: each newly reserved holder could void the same carrier again. A verified green carrier now merges first. A green holder that did not defer, urgent holders included, is pre-empted at most once: the pre-emption is recorded as its `merge-train/strict-deferral`, it is update-branched, and no further carrier is built under it. That is the ADR-0343 bound already stated above. `merge-train/carrier-yielded` is no longer posted. The carrier still merges only over the exact main it was verified on.
+
 ### Amendment (2026-11-05) — the strict carrier: green strict-lane PRs ride one execution-free batch
 
 **Context.** The strict lane serialises on main by construction: one update-branch, one full CI on the

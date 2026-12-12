@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: transaction-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "9a0f41b6d7b4f5db"
+    openbank.tech/policy-checksum: "ebf8f22558c451a5"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1554,13 +1554,13 @@ data:
       - product.lint
       - product.compile
       - product.simulate
-      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
       - markets.simulate_admission
       write_proposal:
       - draft.ticket
+      - propose.security.finding
       - propose.aml.decision
       - sanctions.review.maker
       - gh.pr.open
@@ -1645,7 +1645,6 @@ data:
         - product.lint
         - product.compile
         - product.simulate
-        - product.diff
         - product.explain
         - product.propose
         deny:
@@ -1883,6 +1882,21 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: redteam-router
+      enabled: true
+      data_scope: {}
+      tools:
+        allow:
+        - read.logs
+        - read.governance
+        - query.observability.readonly
+        - propose.security.finding
+        - draft.ticket
+        deny:
+        - gh.pr.merge
+        - gh.pr.approve
+        - gh.pr.open
+        - money.*
     - id: governance-auditor
       enabled: true
       data_scope: {}
