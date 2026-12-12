@@ -177,6 +177,7 @@ identické bajty (gate `product-ir-authoring-parity`). Žádný z nich nevolá j
 | `product_lint` | `product.lint` | read | `ir` | schéma, limity běhu, jedinečnost `ruleId`; pro neplatný dokument `{ok:false, problems}` |
 | `product_compile` | `product.compile` | read | `ir` | kanonické IR a `revisionHash` |
 | `product_simulate` | `product.simulate` | read | `ir`, `portfolio`, `from?`, `to?` | přehraje fixture portfolia čistým interpretem; nic neúčtuje |
+| `product_diff` | `product.diff` | read | `irA`, `irB`, `portfolio` | kanonický JSON `ProductBehaviourDiff`, který tiskne `obp diff --behavioural`, pro jeden vstupní dokument (rozsah, účty, pohyby); diff, který nezachoval peníze, je chyba; nic neúčtuje |
 | `product_explain` | `product.explain` | read | `ir`, `ruleId` nebo `instruction` | JSON pointer pravidla v kanonickém IR |
 | `product_propose` | `product.propose` | write_proposal | `ir`, `offeringId`, `schemaId`, `schemaVersion`, `rationale` | zapíše plán DRAFT revize jako HITL návrh; do katalogu nic nezapisuje |
 

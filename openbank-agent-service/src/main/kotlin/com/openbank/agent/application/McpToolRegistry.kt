@@ -339,7 +339,7 @@ class McpToolRegistry {
             ),
         ),
         // ── Product as Code authoring (ADR-0352 §12) — in-process over ProductToolkit, the same
-        // functions the `obp` CLI calls. Four read tools and one proposal; no publish/sign/approve.
+        // functions the `obp` CLI calls. Five read tools and one proposal; no publish/sign/approve.
         ToolDefinition(
             name = ProductAuthoringTools.LINT,
             description = "Validate a Product IR v1 document (schema, run limits, ruleId uniqueness). Read-only.",
@@ -362,6 +362,7 @@ class McpToolRegistry {
                 "to" to (stringProp("ISO-8601 instant; steps at or after it are skipped, optional") to false),
             ),
         ),
+        ProductAuthoringTools.DIFF_TOOL,
         ToolDefinition(
             name = ProductAuthoringTools.EXPLAIN,
             description = "Map a ruleId, or an emitted instruction, to its path in the canonical IR. Read-only.",
@@ -552,6 +553,7 @@ class McpToolRegistry {
         ProductAuthoringTools.LINT -> ProductAuthoringTools.lint(args)
         ProductAuthoringTools.COMPILE -> ProductAuthoringTools.compile(args)
         ProductAuthoringTools.SIMULATE -> ProductAuthoringTools.simulate(args)
+        ProductAuthoringTools.DIFF -> ProductAuthoringTools.diff(args)
         else -> ProductAuthoringTools.explain(args)
     }
 

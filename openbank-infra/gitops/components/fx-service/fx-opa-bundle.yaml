@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fx-service
     app.kubernetes.io/part-of: fx
   annotations:
-    openbank.tech/policy-checksum: "72df92f25b76c62c"
+    openbank.tech/policy-checksum: "660030b66639402f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1429,6 +1429,7 @@ data:
       - product.lint
       - product.compile
       - product.simulate
+      - product.diff
       - product.explain
       - markets.list_grants
       - markets.get_grant
@@ -1520,6 +1521,7 @@ data:
         - product.lint
         - product.compile
         - product.simulate
+        - product.diff
         - product.explain
         - product.propose
         deny:
