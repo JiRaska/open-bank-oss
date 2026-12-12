@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.account.integration
+
+import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
+import io.restassured.RestAssured.given
+import io.restassured.http.ContentType
+import io.restassured.specification.RequestSpecification
+import jakarta.inject.Inject
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
+import javax.sql.DataSource
+
+/**
+ * o.s.ř. §304c(4) re-designation and the work list, through real HTTP with rows and outbox read
+ * by plain JDBC. The profile also runs the REAL deadline sweep on a two-second cron, so the
+ * escalation test exercises the scheduler's own Vert.x-less thread, not a direct call that would
+ * supply a context the scheduler does not have.
+ */
+@QuarkusTest
+@TestProfile(ProtectedAccountRedesignationIT.Profile::class)
+class ProtectedAccountRedesignationIT {
+    class Profile : QuarkusTestProfile {
+        override fun disableGlobalTestResources() = true
+
+        override fun getConfigOverrides() = mapOf(
+            "openbank.protected-account.product-id" to "00000000-2222-0000-0000-0000000000a1",
+            "openbank.protected-account.require-verified-notice" to "true",
+            "quarkus.scheduler.enabled" to "true",
+            "openbank.protected-account.deadline-sweep-cron" to "*/2 * * * * ?",
+            "openbank.outbox.dispatch-enabled" to "false",
+        )
+
+        override fun getEnabledAlternatives(): MutableSet<Class<*>> =
+            mutableSetOf(StubPartyDirectory::class.java, VerifiedCourtNotice::class.java)
+
+        override fun testResources() = listOf(
+            QuarkusTestProfile.TestResourceEntry(
+                PostgresRedpandaRedisTestResource::class.java,
+                mapOf("db" to "openbank_accounts_protected_redesignation_it"),
+            ),
+        )
+    }
+
+    @Inject
+    lateinit var dataSource: DataSource
+
+    private val db get() = ProtectedAccountDb(dataSource)
+    private val today = LocalDate.now(ZoneId.of("Europe/Prague"))
+
+    @Test
+    @TestSecurity(user = "legal-rd", roles = [INTAKE, OFFICER, APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-rd"),
+            Claim(key = "sub", value = "legal-rd"),
+        ],
+    )
+    fun `call, designate, confirm by a different identity switches the enforced account`() {
+        val party = UUID.randomUUID()
+        val (id, oldSource) = seedEstablished(party)
+        val newSource = db.seedAccount(party)
+
+        json().body(mapOf("letterReference" to "LTR-1", "requestedOn" to today.toString()))
+            .post("$PATH/$id/redesignation").then().statusCode(200).extract().jsonPath().also {
+                assertThat(it.getString("redesignation.status")).isEqualTo("REQUESTED")
+                assertThat(it.getString("redesignation.dueBy")).isEqualTo(today.plusDays(14).toString())
+                assertThat(it.getString("redesignation.deadlineBasis")).contains("source=config")
+            }
+        // A second open call is refused.
+        json().body(mapOf("letterReference" to "LTR-2", "requestedOn" to today.toString()))
+            .post("$PATH/$id/redesignation").then().statusCode(422)
+
+        json().body(mapOf("accountId" to newSource, "documentReference" to "SIGNED-1"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(200)
+            .body("redesignation.status", org.hamcrest.Matchers.equalTo("DESIGNATED"))
+
+        // maker == checker: the same identity recorded the designation (and issued the call).
+        request().post("$PATH/$id/redesignation/confirm").then().statusCode(403)
+        db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'intake-z' WHERE id = ?", id)
+        request().post("$PATH/$id/redesignation/confirm").then().statusCode(403) // still the caller
+        assertThat(db.query("SELECT debtor_enforced_account_id FROM protected_account_requests WHERE id = ?", id))
+            .isEqualTo(oldSource.toString())
+
+        db.sql("UPDATE protected_account_requests SET redesignation_requested_by = 'officer-z' WHERE id = ?", id)
+        val done = request().post("$PATH/$id/redesignation/confirm").then().statusCode(200).extract().jsonPath()
+        assertThat(done.getString("enforcedAccountId")).isEqualTo(newSource.toString())
+        assertThat(done.getString("redesignation.status")).isEqualTo("COMPLETED")
+        assertThat(done.getString("redesignation.previousEnforcedAccountId")).isEqualTo(oldSource.toString())
+        assertThat(done.getString("redesignation.confirmedBy")).isEqualTo("legal-rd")
+        assertThat(db.outboxTypes(id)).containsExactlyInAnyOrder(
+            "ProtectedAccountRedesignationRequested",
+            "ProtectedAccountDesignationRecorded",
+            "ProtectedAccountEnforcedAccountRedesignated",
+        )
+    }
+
+    @Test
+    @TestSecurity(user = "legal-rd-reject", roles = [INTAKE, OFFICER, APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-rd-reject"),
+            Claim(key = "sub", value = "legal-rd-reject"),
+        ],
+    )
+    fun `a foreign or unknown account answers 404 and a rejection keeps the call open`() {
+        val party = UUID.randomUUID()
+        val (id, oldSource) = seedEstablished(party)
+        val foreign = db.seedAccount(UUID.randomUUID())
+        json().body(mapOf("letterReference" to "LTR-1", "requestedOn" to today.toString()))
+            .post("$PATH/$id/redesignation").then().statusCode(200)
+
+        json().body(mapOf("accountId" to foreign, "documentReference" to "S"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(404)
+        json().body(mapOf("accountId" to UUID.randomUUID(), "documentReference" to "S"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(404)
+        // The protected account itself is never a source.
+        val protectedAccount = UUID.fromString(
+            db.query("SELECT account_id FROM protected_account_requests WHERE id = ?", id),
+        )
+        json().body(mapOf("accountId" to protectedAccount, "documentReference" to "S"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(400)
+        assertThat(db.query("SELECT redesignation_status FROM protected_account_requests WHERE id = ?", id))
+            .isEqualTo("REQUESTED")
+
+        val own = db.seedAccount(party)
+        json().body(mapOf("accountId" to own, "documentReference" to "S"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(200)
+        db.sql(
+            "UPDATE protected_account_requests SET redesignation_designated_by = 'i', " +
+                "redesignation_requested_by = 'o' WHERE id = ?",
+            id,
+        )
+        json().body(mapOf("reason" to "signature mismatch")).post("$PATH/$id/redesignation/reject")
+            .then().statusCode(200).extract().jsonPath().also {
+                assertThat(it.getString("redesignation.status")).isEqualTo("REQUESTED")
+                assertThat(it.getString("redesignation.lastRejectionReason")).isEqualTo("signature mismatch")
+                assertThat(it.getString("enforcedAccountId")).isEqualTo(oldSource.toString())
+            }
+    }
+
+    @Test
+    @TestSecurity(user = "legal-rd-sweep", roles = [OFFICER, APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-rd-sweep"),
+            Claim(key = "sub", value = "legal-rd-sweep"),
+        ],
+    )
+    fun `the real sweep escalates an overdue call exactly once, past a poisoned row, and the list shows it`() {
+        val party = UUID.randomUUID()
+        val (id, _) = seedEstablished(party)
+        // A call made 20 days ago: due 6 days ago under the 14-calendar-day default.
+        json().body(mapOf("letterReference" to "LTR-OLD", "requestedOn" to today.minusDays(20).toString()))
+            .post("$PATH/$id/redesignation").then().statusCode(200)
+        // A poisoned overdue row the domain refuses to load (blank designation document): it must
+        // fail on its own without stopping the escalation of the good row.
+        val (poisoned, _) = seedEstablished(UUID.randomUUID())
+        val poisonAccount = db.seedAccount(UUID.randomUUID())
+        db.sql(
+            """
+            UPDATE protected_account_requests SET redesignation_status = 'DESIGNATED',
+                redesignation_requested_by = 'o', redesignation_requested_on = ?, redesignation_letter_ref = 'L',
+                redesignation_due_by = ?, redesignation_deadline_basis = 'test', redesignation_requested_at = now(),
+                redesignation_account_id = ?, redesignation_designated_by = 'i', redesignation_document_ref = '',
+                redesignation_designated_at = now()
+            WHERE id = ?
+            """.trimIndent(),
+            today.minusDays(20),
+            today.minusDays(6),
+            poisonAccount,
+            poisoned,
+        )
+
+        assertThat(awaitTrue { db.outboxTypes(id).contains("ProtectedAccountRedesignationEscalated") }).isTrue()
+        Thread.sleep(SETTLE_MILLIS) // several more sweeps
+        assertThat(db.outboxTypes(id).count { it == "ProtectedAccountRedesignationEscalated" }).isEqualTo(1)
+        assertThat(db.query("SELECT redesignation_escalated_at FROM protected_account_requests WHERE id = ?", poisoned))
+            .isNull()
+
+        val page = request().queryParam("status", "ESTABLISHED").queryParam("overdue", "true").queryParam("size", 200)
+            .get(PATH).then().statusCode(200).extract().jsonPath()
+        val ids = page.getList<String>("items.id")
+        assertThat(ids).contains(id.toString())
+        assertThat(page.getList<Boolean>("items.overdue")).allMatch { it }
+        assertThat(page.getString("items[0]")).doesNotContain("debtorLegalName").doesNotContain("courtNotice")
+
+        val notOverdue = request().queryParam("overdue", "false").queryParam("size", 200)
+            .get(PATH).then().statusCode(200).extract().jsonPath().getList<String>("items.id")
+        assertThat(notOverdue).doesNotContain(id.toString())
+    }
+
+    @Test
+    @TestSecurity(user = "legal-rd-list", roles = [AUDITOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-rd-list"),
+            Claim(key = "sub", value = "legal-rd-list"),
+        ],
+    )
+    fun `the list pages, validates its filters and an auditor may read but not act`() {
+        repeat(3) { seedEstablished(UUID.randomUUID()) }
+        val first = request().queryParam("size", 2).get(PATH).then().statusCode(200).extract().jsonPath()
+        assertThat(first.getList<String>("items")).hasSize(2)
+        assertThat(first.getBoolean("hasMore")).isTrue()
+        val second = request().queryParam("size", 2).queryParam("page", 1).get(PATH).then().statusCode(200)
+            .extract().jsonPath().getList<String>("items.id")
+        assertThat(second).doesNotContainAnyElementsOf(first.getList("items.id"))
+
+        request().queryParam("status", "NOPE").get(PATH).then().statusCode(400)
+        request().queryParam("overdue", "maybe").get(PATH).then().statusCode(400)
+        request().queryParam("size", 0).get(PATH).then().statusCode(400)
+        request().queryParam("size", 201).get(PATH).then().statusCode(400)
+        json().body(mapOf("letterReference" to "L", "requestedOn" to today.toString()))
+            .post("$PATH/${UUID.randomUUID()}/redesignation").then().statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "operator"),
+            Claim(key = "sub", value = "operator"),
+        ],
+    )
+    fun `a generic operator can neither list nor re-designate`() {
+        request().get(PATH).then().statusCode(403)
+        json().body(mapOf("letterReference" to "L", "requestedOn" to today.toString()))
+            .post("$PATH/${UUID.randomUUID()}/redesignation").then().statusCode(403)
+        request().post("$PATH/${UUID.randomUUID()}/redesignation/confirm").then().statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-services", roles = [OFFICER, APPROVER, AUDITOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-services"),
+            Claim(key = "preferred_username", value = "service-account-openbank-services"),
+            Claim(key = "sub", value = "sa"),
+        ],
+    )
+    fun `a machine principal holding legal roles is refused`() {
+        val (id, _) = seedEstablished(UUID.randomUUID())
+        request().get(PATH).then().statusCode(403)
+        json().body(mapOf("letterReference" to "L", "requestedOn" to today.toString()))
+            .post("$PATH/$id/redesignation").then().statusCode(403)
+        assertThat(db.query("SELECT redesignation_status FROM protected_account_requests WHERE id = ?", id)).isNull()
+    }
+
+    /** An ESTABLISHED request whose enforced account is a seeded account of [party]; returns (id, source). */
+    private fun seedEstablished(party: UUID): Pair<UUID, UUID> {
+        val id = db.seedPending(party, today)
+        val protectedAccount = db.seedAccount(party)
+        val source = db.seedAccount(party)
+        db.sql(
+            """
+            UPDATE protected_account_requests SET status = 'ESTABLISHED', approved_by = 'approver-x',
+                opened_account_id = ?, account_id = ?, established_on = ?, debtor_enforced_account_id = ?
+            WHERE id = ?
+            """.trimIndent(),
+            protectedAccount,
+            protectedAccount,
+            today,
+            source,
+            id,
+        )
+        return id to source
+    }
+
+    private fun awaitTrue(ready: () -> Boolean): Boolean {
+        val deadline = System.nanoTime() + BUDGET_NANOS
+        while (System.nanoTime() < deadline) {
+            if (ready()) return true
+            Thread.sleep(POLL_MILLIS)
+        }
+        return ready()
+    }
+
+    private fun request(): RequestSpecification = given().header("Idempotency-Key", UUID.randomUUID().toString())
+
+    private fun json(): RequestSpecification = request().contentType(ContentType.JSON)
+
+    private companion object {
+        const val PATH = "/api/v1/protected-account-requests"
+        const val INTAKE = "ROLE_LEGAL_INTAKE"
+        const val OFFICER = "ROLE_LEGAL_OFFICER"
+        const val APPROVER = "ROLE_LEGAL_APPROVER"
+        const val AUDITOR = "ROLE_AUDITOR"
+        const val UI = "openbank-admin-ui"
+        const val POLL_MILLIS = 250L
+        const val SETTLE_MILLIS = 5_000L
+        const val BUDGET_NANOS = 30_000_000_000L
+    }
+}

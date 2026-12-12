@@ -68,6 +68,20 @@ protected_account_grants := {
 	# declined by an approver — a second identity (the service refuses the same person).
 	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
 	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
+	# The paged work list: exactly the detail-read roles (it returns a subset of the detail).
+	# Deliberately NOT named `*.list`/`*.read`: rest.rego's operator-read-any grants every such
+	# action to ROLE_OPERATOR/ROLE_ADMIN, and which debtors are in enforcement is itself
+	# sensitive (the same tipping-off reasoning as rules.yaml's kyb.monitoring.queue.list).
+	"account.protected.queue": {
+		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+	},
+	# §304c(4) re-designation of the enforced account: a legal officer records the bank's call on
+	# the debtor, intake or an officer records the debtor's signed designation, and an approver
+	# confirms or rejects it — the service refuses a confirmer who called or recorded.
+	"account.protected.redesignationRequest": {"ROLE_LEGAL_OFFICER"},
+	"account.protected.redesignate": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+	"account.protected.redesignationDecide": {"ROLE_LEGAL_APPROVER"},
 }
 
 allowed_reasons contains "legal-protected-account" if {
@@ -252,7 +266,7 @@ allowed_reasons contains "service-account-verify-ownership" if {
 
 # ADR-0380 B2: Transaction pins account-owned immutable booking context before persistence.
 allowed_reasons contains "service-transaction-account-read" if {
-    input.principal.type == "HUMAN"
-    machine_named("service-account-openbank-transaction")
-    input.action == "account.read"
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-transaction")
+	input.action == "account.read"
 }

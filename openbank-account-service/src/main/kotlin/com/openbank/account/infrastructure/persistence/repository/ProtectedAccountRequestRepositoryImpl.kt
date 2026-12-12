@@ -11,6 +11,7 @@ import com.openbank.account.application.port.out.ProtectedAccountTransition
 import com.openbank.account.application.usecase.ProtectedAccountRequestNotFoundException
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
+import com.openbank.account.domain.model.protectedaccount.RedesignationStatus
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountRequestEntity
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -109,10 +110,60 @@ class ProtectedAccountRequestRepositoryImpl(
         ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
     }.awaitSuspending().map { it.id }
 
+    override suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int): List<UUID> = Panache.withSession {
+        find(
+            "redesignationEscalatedAt is null and redesignationStatus in ?1 and redesignationDueBy < ?2 " +
+                "order by redesignationDueBy asc",
+            OPEN_REDESIGNATION,
+            today,
+        ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
+    }.awaitSuspending().map { it.id }
+
+    override suspend fun list(
+        status: ProtectedAccountRequestStatus?,
+        overdue: Boolean?,
+        today: LocalDate,
+        page: Int,
+        size: Int,
+    ): List<ProtectedAccountRequest> = Panache.withSession {
+        val clauses = mutableListOf<String>()
+        val params = mutableMapOf<String, Any>()
+        if (status != null) {
+            clauses += "status = :status"
+            params["status"] = status
+        }
+        if (overdue != null) {
+            clauses += if (overdue) OVERDUE else "not ($OVERDUE)"
+            params["finished"] = FINISHED
+            params["awaiting"] = ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE
+            params["openCycle"] = OPEN_REDESIGNATION
+            params["today"] = today
+        }
+        val where = if (clauses.isEmpty()) "1 = 1" else clauses.joinToString(" and ")
+        find("$where order by createdAt desc, id asc", params)
+            .range<ProtectedAccountRequestEntity>(page * size, page * size + size)
+            .list<ProtectedAccountRequestEntity>()
+    }.awaitSuspending().map { it.toDomain() }
+
     private fun writeEvents(events: List<DomainEvent>): Uni<Void> =
         events.fold(Uni.createFrom().voidItem()) { chain, event ->
             chain.flatMap { outboxRepository.persistInTransaction(event.toOutbox()) }
         }
+
+    private companion object {
+        val FINISHED = listOf(ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN)
+        val OPEN_REDESIGNATION = listOf(RedesignationStatus.REQUESTED, RedesignationStatus.DESIGNATED)
+
+        /**
+         * Mirrors `ProtectedAccountRequest.overdueOn`: escalated or past a running deadline. Each
+         * nullable branch is guarded explicitly so `not (...)` never meets SQL three-valued NULL.
+         */
+        const val OVERDUE =
+            "(status not in :finished and (escalatedAt is not null " +
+                "or (status = :awaiting and dueBy < :today) or (status <> :awaiting and operationalDueBy < :today))) " +
+                "or (redesignationStatus is not null and redesignationStatus in :openCycle " +
+                "and (redesignationEscalatedAt is not null or redesignationDueBy < :today))"
+    }
 
     private fun DomainEvent.toOutbox() = OutboxMessage(
         aggregateId = aggregateId,
