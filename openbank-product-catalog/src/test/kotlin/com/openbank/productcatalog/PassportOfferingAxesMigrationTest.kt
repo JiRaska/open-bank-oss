@@ -110,6 +110,7 @@ class PassportOfferingAxesMigrationTest {
             val offering = db.seedOffering()
             val programme = UUID.randomUUID()
             val grant = db.insertGrant(offering, "SK", "CZ", "FOS", "EMBEDDED_PARTNER", programme)
+            db.seedApprovedCountryPack(grant)
             val permit = UUID.randomUUID()
             db.prepareStatement(
                 """
@@ -235,6 +236,32 @@ class PassportOfferingAxesMigrationTest {
             assertEquals(1, it.executeUpdate())
         }
         return id
+    }
+
+    private fun Connection.seedApprovedCountryPack(grant: UUID) {
+        prepareStatement(
+            "SELECT bank_id, establishment_id, host_country, mode, offering_id, proposed_by FROM passport_grants WHERE id = ?",
+        ).use { statement ->
+            statement.setObject(1, grant)
+            statement.executeQuery().use {
+                check(it.next())
+                val scope = CountryPackFixtureScope(
+                    bank = it.getObject("bank_id", UUID::class.java),
+                    establishment = it.getObject("establishment_id", UUID::class.java),
+                    country = it.getString("host_country").trim(),
+                    mode = it.getString("mode"),
+                    offering = it.getObject("offering_id", UUID::class.java),
+                )
+                val pack = canonicalCountryPack(scope)
+                update("UPDATE passport_grants SET pack_set_digest = ? WHERE id = ?", pack.digest, grant)
+                insertApprovedCountryPack(
+                    this,
+                    UUID.randomUUID(),
+                    pack,
+                    it.getObject("proposed_by", UUID::class.java),
+                )
+            }
+        }
     }
 
     private fun Connection.update(sql: String, vararg values: Any) = prepareStatement(sql).use { statement ->

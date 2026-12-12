@@ -177,7 +177,7 @@ class PassportPermitFenceTest {
         assertEquals(request.establishment.toString(), route.getString("establishmentId"))
         assertEquals("WEB", route.getString("channel"))
         assertEquals("RETAIL", route.getString("customerSegment"))
-        assertEquals(HASH, route.getString("packSetDigest"))
+        assertEquals(request.packSetDigest, route.getString("packSetDigest"))
         callRoute(request.copy(contentHash = "2".repeat(64))).then().statusCode(409)
         callRoute(request.copy(party = UUID.randomUUID())).then().statusCode(409)
         dataSource.connection.use { db ->
@@ -239,7 +239,7 @@ class PassportPermitFenceTest {
                 "establishmentId" to request.establishment,
                 "channel" to "WEB",
                 "customerSegment" to "RETAIL",
-                "packSetDigest" to HASH,
+                "packSetDigest" to request.packSetDigest,
             ) + explicitBranch(request),
         ).post("/api/v2/internal/passport-commitments$suffix").then().statusCode(status)
 
@@ -270,7 +270,7 @@ class PassportPermitFenceTest {
         request.establishment,
         "WEB",
         "RETAIL",
-        HASH,
+        request.packSetDigest,
         request.contentHash,
         "org.openbank.banking.loan",
         request.mode,
@@ -509,6 +509,7 @@ class PassportPermitFenceTest {
         }
     }
 
+    @Suppress("LongMethod") // one linear fixture: each statement seeds one row
     private fun seed(
         operation: String,
         issue: Boolean = true,
@@ -517,9 +518,24 @@ class PassportPermitFenceTest {
         marketCountry: String? = null,
     ): PermitRequest {
         require(mode in setOf("FOS", "BRANCH"))
-        val request = PermitRequest(operation, country = if (mode == "BRANCH") "AT" else "SK", mode = mode)
+        val offering = UUID.randomUUID()
+        val scope = CountryPackFixtureScope(
+            bank = UUID.randomUUID(),
+            establishment = UUID.randomUUID(),
+            country = if (mode == "BRANCH") "AT" else "SK",
+            mode = mode,
+            offering = offering,
+        )
+        val pack = canonicalCountryPack(scope)
+        val request = PermitRequest(
+            operation = operation,
+            country = scope.country,
+            mode = mode,
+            bank = scope.bank,
+            establishment = scope.establishment,
+            packSetDigest = pack.digest,
+        )
         dataSource.connection.use { db ->
-            val offering = UUID.randomUUID()
             val specification = UUID.randomUUID()
             db.seedSpecification(specification, operation in setOf("SIGN", "DISBURSE"))
             db.execute(
@@ -559,9 +575,10 @@ class PassportPermitFenceTest {
                 request.country,
                 request.mode,
                 offering,
-                HASH,
+                request.packSetDigest,
                 request.maker,
             )
+            insertApprovedCountryPack(db, request.grant, pack, request.maker)
             if (approved) {
                 assertEquals(
                     true,
@@ -599,7 +616,7 @@ class PassportPermitFenceTest {
         request.mode,
         "WEB",
         "RETAIL",
-        HASH,
+        request.packSetDigest,
     ) as? UUID
 
     private fun Connection.consume(request: PermitRequest): OffsetDateTime? =
@@ -647,6 +664,7 @@ class PassportPermitFenceTest {
         val country: String = "SK",
         val mode: String = "FOS",
         val maker: UUID = UUID.randomUUID(),
+        val packSetDigest: String = UUID.randomUUID().toString().replace("-", "").repeat(2),
     )
 
     private companion object {
