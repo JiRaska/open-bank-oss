@@ -94,6 +94,15 @@ class PensionContractTest {
     }
 
     @Test
+    fun `a contribution dated before the first election is allocated by the first election`() {
+        val effective = today.plusMonths(1)
+        val contract = active().electStrategy("DYNAMIC", effective, now.plusSeconds(1))
+        assertThat(contract.strategyForContribution(today.minusYears(1)).strategyCode).isEqualTo("BALANCED")
+        assertThat(contract.strategyForContribution(today).strategyCode).isEqualTo("BALANCED")
+        assertThat(contract.strategyForContribution(effective).strategyCode).isEqualTo("DYNAMIC")
+    }
+
+    @Test
     fun `same effective date uses the last election without depending on history order`() {
         val contract = active()
             .electStrategy("DYNAMIC", today, now.plusSeconds(1))
