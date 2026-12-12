@@ -243,34 +243,39 @@ class InterestAccrualRepositoryImpl @Inject constructor(
     // retry would re-derive a different accrual set — or a different tax profile (#1355) — and diverge
     // from the journal already booked. The resolved [profile] is frozen here alongside the period.
     @WithTransaction
-    override fun claimForCapitalization(accrualIds: List<UUID>, periodTo: LocalDate, profile: TaxProfile): Uni<Unit> =
-        sf.withTransaction { s ->
-            s.createMutationQuery(
-                "UPDATE InterestAccrualEntity SET status = 'CAPITALIZING', claimedPeriodTo = :t, " +
-                    "claimedTaxpayerType = :tt, claimedResidency = :res, claimedTreatyRate = :tr, " +
-                    "claimedNonCooperatingState = :ncs, claimedExemptCode = :ec " +
-                    "WHERE id IN :ids AND status = 'ACCRUING'",
-            ).setParameter("t", periodTo)
-                .setParameter("tt", profile.taxpayerType)
-                .setParameter("res", profile.residency)
-                .setParameter("tr", profile.treatyRate)
-                .setParameter("ncs", profile.nonCooperatingState)
-                .setParameter("ec", profile.exemptCode)
-                .setParameter("ids", accrualIds).executeUpdate()
-                .flatMap { claimed ->
-                    if (claimed != accrualIds.size) {
-                        Uni.createFrom().failure(
-                            IllegalStateException(
-                                "Capitalization claim aborted: expected to claim ${accrualIds.size} ACCRUING " +
-                                    "accruals for periodTo=$periodTo, matched $claimed — concurrent capitalization " +
-                                    "or reversed accruals; rolled back, nothing was posted",
-                            ),
-                        )
-                    } else {
-                        Uni.createFrom().item(Unit)
-                    }
+    override fun claimForCapitalization(
+        accrualIds: List<UUID>,
+        periodTo: LocalDate,
+        profile: TaxProfile,
+        gross: BigDecimal,
+    ): Uni<Unit> = sf.withTransaction { s ->
+        s.createMutationQuery(
+            "UPDATE InterestAccrualEntity SET status = 'CAPITALIZING', claimedPeriodTo = :t, " +
+                "claimedTaxpayerType = :tt, claimedResidency = :res, claimedTreatyRate = :tr, " +
+                "claimedNonCooperatingState = :ncs, claimedExemptCode = :ec, claimedGrossAmount = :g " +
+                "WHERE id IN :ids AND status = 'ACCRUING'",
+        ).setParameter("t", periodTo)
+            .setParameter("g", gross)
+            .setParameter("tt", profile.taxpayerType)
+            .setParameter("res", profile.residency)
+            .setParameter("tr", profile.treatyRate)
+            .setParameter("ncs", profile.nonCooperatingState)
+            .setParameter("ec", profile.exemptCode)
+            .setParameter("ids", accrualIds).executeUpdate()
+            .flatMap { claimed ->
+                if (claimed != accrualIds.size) {
+                    Uni.createFrom().failure(
+                        IllegalStateException(
+                            "Capitalization claim aborted: expected to claim ${accrualIds.size} ACCRUING " +
+                                "accruals for periodTo=$periodTo, matched $claimed — concurrent capitalization " +
+                                "or reversed accruals; rolled back, nothing was posted",
+                        ),
+                    )
+                } else {
+                    Uni.createFrom().item(Unit)
                 }
-        }
+            }
+    }
 
     @WithSession
     override fun sumAccrued(accountId: UUID, from: LocalDate, to: LocalDate): Uni<BigDecimal> = sf.withSession { s ->

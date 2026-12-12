@@ -179,7 +179,7 @@ class InterestShadowParityTest {
             every { it.save(any()) } answers { Uni.createFrom().item(firstArg<InterestAccrual>().also(accruals::add)) }
             every { it.findClaimedForCapitalization(any(), any()) } returns Uni.createFrom().item(emptyList())
             every { it.findPendingCapitalization(any(), any(), any()) } answers { Uni.createFrom().item(pending) }
-            every { it.claimForCapitalization(any(), any(), any()) } returns Uni.createFrom().item(Unit)
+            every { it.claimForCapitalization(any(), any(), any(), any()) } returns Uni.createFrom().item(Unit)
         }
         private val capRepo = mockk<InterestCapitalizationRepository>().also {
             every { it.saveWithOutbox(any(), any(), any(), any(), any()) } answers {

@@ -214,6 +214,58 @@ class InterestWorkflowLivenessTest {
             .isEqualTo(NOT_YET_SUCCEEDED)
     }
 
+    @Test
+    fun `an accrual run with a product-IR refused account is held as refused and records no success`() {
+        val registry = SimpleMeterRegistry()
+        val clock = Clock.fixed(Instant.parse("2026-07-01T04:00:00Z"), ZoneOffset.UTC)
+        val useCase = object : AccrueInterestUseCase {
+            override fun accrue(request: AccrualRequest): Uni<InterestAccrual> = error("unused")
+            override fun accrueAll(date: LocalDate): Uni<Int> = error("unused")
+            override fun accrueAllWithOutcome(date: LocalDate): Uni<AccrualRunOutcome> =
+                Uni.createFrom().item(AccrualRunOutcome(5, 0, 0, null, irRefused = 2))
+        }
+        val closeRuns = RecordingCloseJobRuns()
+        val scheduler = InterestAccrualScheduler(useCase, clock, metricsOver(registry), closeRuns)
+        scheduler.onStart(StartupEvent())
+
+        scheduler.runDailyAccrual().await().indefinitely()
+
+        assertThat(AccrualRunOutcome(5, 0, 0, null, irRefused = 2).complete).isFalse()
+        val run = closeRuns.runs.values.single()
+        assertThat(run.refused).isEqualTo(2)
+        assertThat(run.refusalReason).startsWith("PRODUCT_IR_REFUSED")
+        assertThat(successRecordedOf(registry, "interest-accrual"))
+            .describedAs("refused accounts accrued nothing: the day is not complete")
+            .isEqualTo(NOT_YET_SUCCEEDED)
+    }
+
+    @Test
+    fun `a capitalization run with a product-IR refused pair is held as refused and records no success`() {
+        val registry = SimpleMeterRegistry()
+        val clock = Clock.fixed(Instant.parse("2026-07-01T04:00:00Z"), ZoneOffset.UTC)
+        val useCase = object : CapitalizeInterestUseCase {
+            override fun capitalize(
+                accountId: UUID,
+                productId: String,
+                toDate: LocalDate,
+            ): Uni<InterestCapitalization> = error("unused")
+            override fun capitalizeAll(toDate: LocalDate): Uni<Int> = error("unused")
+            override fun capitalizeAllWithOutcome(toDate: LocalDate): Uni<CapitalizationRunOutcome> =
+                Uni.createFrom().item(CapitalizationRunOutcome(3, 0, null, irRefused = 1))
+            override fun recoverOutstandingClaims(): Uni<Int> = Uni.createFrom().item(0)
+        }
+        val closeRuns = RecordingCloseJobRuns()
+        val scheduler = InterestCapitalizationScheduler(useCase, clock, metricsOver(registry), closeRuns)
+        scheduler.onStart(StartupEvent())
+
+        scheduler.runMonthlyCapitalization().await().indefinitely()
+
+        val run = closeRuns.runs.values.single()
+        assertThat(run.refused).isEqualTo(1)
+        assertThat(run.refusalReason).startsWith("PRODUCT_IR_REFUSED")
+        assertThat(successRecordedOf(registry, "interest-capitalization")).isEqualTo(NOT_YET_SUCCEEDED)
+    }
+
     private companion object {
         const val TOLERANCE_SECONDS = 5.0
 

@@ -4,7 +4,7 @@
 # CI quality metrics — authenticated OTLP/HTTP ingest gateway.
 # Threat model: docs/threat-models/ci-metrics-ingest.md
 #
-# GitHub Actions in JiRaska/openbank-app (its scripts/ci-quality-metrics.py; stale-ref-ok: lives in the app repo) push OTLP/HTTP
+# GitHub Actions in the private customer-app repository (its scripts/ci-quality-metrics.py; stale-ref-ok: lives in the app repo) push OTLP/HTTP
 # JSON gauges (`ci.tests.*`, `ci.gate.outcome`, `ci.job.duration`, `ci.run.wallclock`,
 # `ci.flaky.tests`, and later `ci.benchmark.*`, `ci.fuzz.*`, `ci.journey.*`) here. They are
 # remote-written into the sandbox Prometheus (enableRemoteWriteReceiver: true) and shown on the
@@ -28,7 +28,7 @@
 # Auth: `bearertokenauth` on the receiver. The token is read from a file mounted from the
 # Secret `ci-metrics-ingest`, key `TOKEN`, generated in-cluster by an ESO Password generator
 # (externalsecret-ci-metrics-ingest.yaml, refreshPolicy CreatedOnce — never rotated by ESO).
-# The same value must be the GitHub secret CI_METRICS_TOKEN in JiRaska/openbank-app. The file
+# The same value must be the GitHub secret CI_METRICS_TOKEN in the private customer-app repository. The file
 # is re-read by the extension, so a rotation (delete the Secret -> ESO regenerates -> kubelet
 # projection, then re-copy to GitHub) needs no rollout.
 #

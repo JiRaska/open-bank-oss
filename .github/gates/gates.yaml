@@ -5007,6 +5007,20 @@ gates:
     run: |
       python3 .github/scripts/check-nonnull-jaxrs-params.py --root .
 
+  - id: rest-client-async-return-type
+    name: "REST client methods never return CompletableFuture (issue #18155, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "The Quarkus reactive REST client treats only CompletionStage/Uni/Multi as async; a CompletableFuture method runs blocking and throws BlockingNotAllowedException on the event loop, which every Prometheus adapter swallowed into a 0.0 signal. Found in three services at once; ratchet with a stale-checked baseline."
+    review_after: "2027-06-11"
+    budget_seconds: 30
+    min_subjects: 2000   # 4093 non-test .kt files measured 2026-12-11; half
+    selftest: python3 .github/scripts/check-rest-client-async-return-type.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-rest-client-async-return-type.py"]
+    run: |
+      python3 .github/scripts/check-rest-client-async-return-type.py --root .
+
   - id: customer-party-header-reads
     name: "X-Customer-Party-Id read only via CustomerContext ratchet (issue #17843, enforced)"
     group: kotlin
@@ -7747,6 +7761,26 @@ gates:
     selftest_inputs: [".github/scripts/check-realm-import-secret-sources.py"]
     run: |
       python3 .github/scripts/check-realm-import-secret-sources.py
+
+  # This repository is public and the customer-app repository is private. Its owner/name had
+  # spread to 33 places across 19 tracked files before #18687 moved the functional uses behind
+  # the `APP_REPO` repository variable. The forbidden literal is read from that variable (ci.yml
+  # sets APP_REPO on the gate shards), so the gate never carries the name it forbids, and it
+  # prints file and count only. Without the variable it skips with a ::warning. Falsified on the
+  # real tree: against origin/main before #18687 it reports 19 files; on the branch, 0.
+  - id: private-repo-literal
+    name: "No tracked file names the private customer-app repository (enforced)"
+    group: security
+    mode: enforced
+    budget_seconds: 15
+    rationale: "A private repository's owner/name reached 19 tracked files of this public repository, and nothing knew to look because no file may contain the name it would look for."
+    review_after: "2027-03-12"
+    min_subjects: 10000   # tracked files scanned; ~17.3k on 2026-12-12 (UNRESOLVED when the variable is absent)
+    selftest: python3 .github/scripts/check-private-repo-literal.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-private-repo-literal.py"]
+    run: |
+      python3 .github/scripts/check-private-repo-literal.py
 
   # A bank-owned canary customer (ADR-0331) is safe in exactly one shape: a confidential
   # customers-realm client with no browser/password/implicit flow, a party_id mapper, and a

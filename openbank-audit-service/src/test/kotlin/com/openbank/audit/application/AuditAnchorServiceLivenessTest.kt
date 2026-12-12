@@ -41,6 +41,7 @@ class AuditAnchorServiceLivenessTest {
         enabled = enabled,
         signingRequired = signingRequired,
         domainMetrics = metrics,
+        pq = com.openbank.audit.application.port.out.AnchorPq.CLASSICAL,
     )
 
     @Test

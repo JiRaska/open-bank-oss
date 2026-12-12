@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.17.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.16.1...product-catalog-v1.17.0) (2026-12-12)
+
+
+### Features
+
+* **product-catalog:** ML-DSA-87 half for product IR revision signatures (ADR-0403 D5) ([#18645](https://github.com/JiRaska/open-bank-oss/issues/18645)) ([b998680](https://github.com/JiRaska/open-bank-oss/commit/b99868071a8af69f3e4bc7ad21099b8251a574a7))
+
+## [1.16.1](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.16.0...product-catalog-v1.16.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **product-catalog:** bind approval digest to the revision number ([#18605](https://github.com/JiRaska/open-bank-oss/issues/18605)) ([39f76ba](https://github.com/JiRaska/open-bank-oss/commit/39f76baf63b70110d2acffa4cc5666317394b8f9))
+
 ## [1.16.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.15.0...product-catalog-v1.16.0) (2026-12-08)
 
 

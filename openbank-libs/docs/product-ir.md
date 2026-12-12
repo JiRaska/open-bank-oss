@@ -59,6 +59,29 @@ revision and lets a consumer load it only after verification.
   CA, `OpenBaoTransport.pemTrustSslContext(caFile)` builds an `SSLContext` that
   trusts only the CA certificates in that PEM file; hostname verification stays
   on. Each service passes it through its optional `...openbao.ca-file` setting.
+- ML-DSA-87 half (ADR-0403 D5). `MlDsaIrSignature(keyId, signature)` is an
+  additive second signature over the same envelope. The signature is base64 of
+  the raw 4627-byte pure ML-DSA-87 signature with an empty context.
+  `OpenBaoTransitMlDsaIrSigner` signs with an OpenBao Transit `mldsa-87` key
+  (OpenBao 2.7.0+). It sends no `hash_algorithm` and uses no prehash. Before
+  returning a half, it checks that the half is exactly 4627 bytes and that it
+  verifies under the public key from configuration. `bootProbe()` signs a
+  domain-separated probe the same way, which proves the key type with a
+  sign-only policy. `IrMlDsa87.publicKey` accepts the raw 2592-byte key that
+  Transit reports, or an SPKI. It refuses any key that is not ML-DSA-87.
+  `LocalMlDsaIrSigner` holds an in-memory key pair, for dev and test only.
+- `DualIrSignatureVerifier` checks the classical half as before. If an ML-DSA
+  half is present, it must verify under a key from the configured trusted set,
+  even when the classical half is valid. A missing half is broken in two cases.
+  The first is when the classical key is in the dual-required set (the key
+  marker). The second is when an earlier revision of the same product is dual
+  (`IrMlDsaCutover`, the data-derived cutover). Revisions signed before the
+  cutover still verify. A revision with no signature at all is
+  `BROKEN_UNSIGNED`. Every verdict is its own `DualIrVerdict` value.
+  `ObservedIrMlDsaCutover` is in memory and empty on every boot, so the key
+  marker from configuration is the mandatory control; a consumer with a store
+  should derive the cutover from it. No consumer calls this verifier yet:
+  billing, interest and simulation verify the classical half only (#18533).
 - `HmacIrSigner` (HMAC-SHA256) is for development and tests only. A shared
   secret cannot show who signed, so a deployment must use the Transit signer.
 - `PinnedRevisionLoader.load(pin)` loads a revision by its full
@@ -120,8 +143,21 @@ The toolkit deliberately lives here and not in openbank-products: that module de
 openbank-libs-testing, which must never reach a service's production classpath. Simulation takes
 the `ProductArithmetic` port as an argument; both surfaces pass `FinanceProductArithmetic`.
 
-Nothing in the toolkit signs, approves or publishes. `obp sign` is CLI-only and accepts only an
-offline test key; there is no MCP sign or publish tool at all.
+Nothing in the toolkit signs, approves or publishes, and obp never holds a real key. `obp sign` is
+CLI-only and has two forms. With `--key-ref test:<name>` it signs under an offline test key derived
+from a public constant, which proves nothing. With `--publish` it asks the catalog publish path for
+the real signature (ADR-0352 §4): it calls `POST /api/v2/offerings/{o}/revisions/{r}/publish-ir`, the
+four-eyes action `catalog.publish-ir` that only a verified human checker other than the maker may
+perform, with the bearer token from `OBP_TOKEN` (never argv) and `--if-match` as the strong ETag. It
+first reads the revision (`GET /api/v2/offerings/{o}/revisions/{r}`): unless its `revision`
+counter equals `--if-match` and its stored `content.behaviour` hashes to the local IR's
+`revisionHash`, it exits 1 and posts nothing, because a publish is immutable. The POST carries that
+same `--if-match`, so the catalog refuses (412) any version other than the one hashed. After the publish it checks the returned signature again;
+a mismatch there exits 3 and says the revision IS NOW PUBLISHED.
+It exits 69 when the catalog cannot be asked or refuses (401/403, 404, 409, 412 stale If-Match, 422,
+428). An I/O failure or timeout after the POST was sent also exits 69 with "outcome unknown: check
+revision N before retrying": the catalog may have published, so read the revision before running
+`sign --publish` again. There is no MCP sign or publish tool at all.
 
 ## Behavioural diff and replay (phase 4)
 
@@ -170,6 +206,53 @@ closed objects, closed enums, local `$ref` only):
 | `conservation.a`, `conservation.b` | debit and credit totals per currency of every `Post`, and whether they balance |
 
 Rows list only buckets whose two sides differ, so identical revisions give empty lists.
+
+### The diff input document (`obp diff --behavioural`, MCP `product_diff`)
+
+Both authoring surfaces take the same JSON document and parse it with
+`BehaviouralDiffInput.parse` (`com.openbank.libs.product.toolkit`) into exactly the arguments of
+`ProductBehaviourDiff.diff`. They then print the diff's `canonicalJson` unchanged, so the CLI's
+stdout is the MCP text followed by exactly one newline (gate `product-ir-authoring-parity`):
+
+```json
+{
+  "range": {"from": "2026-01-01", "to": "2026-03-31", "zone": "UTC"},
+  "materialityThreshold": "1.00",
+  "seed": "42",
+  "accounts": [
+    {"id": "acc-1",
+     "initialState": {"currency": "EUR", "balance": "500.00", "openedOn": "2026-01-01"},
+     "postings": [{"on": "2026-01-15", "kind": "DEPOSIT", "direction": "CREDIT", "amount": "100.00"}]}
+  ]
+}
+```
+
+| Member | Maps to | |
+|---|---|---|
+| `range.from`, `range.to`, `range.zone` | `ReplayRange` | required; ISO dates, both inclusive; a zone id |
+| `materialityThreshold` | `DiffOptions` | optional decimal string, default `1.00`, not negative |
+| `seed` | `ReplayPortfolio.seed` | optional integer (or integer string) |
+| `accounts[].id`, `initialState`, `postings` | `ReplayAccount` | required; ids unique; `initialState` is the golden scenario's state grammar, closed (unknown members rejected, nested ones too), with `currency` and `balance` required |
+| `postings[].on`, `kind`, `direction`, `amount` | `ReplayPosting` | required; ISO date inside `range` and not before `initialState.openedOn` (the replay would silently skip either), `EventKind`, `CREDIT`/`DEBIT`, decimal; in date order |
+
+The parser is strict and total: an unknown member, a missing or mistyped field, or a value a
+`ReplayModel` invariant rejects is a `ProductInputException` naming the field's path
+(`portfolio.accounts[1].postings[0].on: …`). obp prints it as `{"ok":false,"inputError":…}` and
+exits 65; MCP returns the same line with `isError`. A diff whose `valid` is false is never shown
+as a result: both surfaces report `{"ok":false,"error":…,"conservation":…}` (obp exits 1).
+`openbank-products/portfolios/savings-diff.json` is the reference document.
+
+The MCP tool runs the diff in-process on caller input, so the parser also enforces a work budget
+and monetary bounds before any replay starts. Each violation is a `ProductInputException` naming
+the field and the limit:
+
+| Limit | Value |
+|---|---|
+| `MAX_RANGE_DAYS` | 3 660 days in `range` |
+| `MAX_ACCOUNT_DAYS` | 200 000 for accounts × range days. Replay cost is about linear in this product. The cap comes from `BehaviouralDiffBudgetTiming` (libs-domain tests, off by default: `OPENBANK_PERF=1 ./gradlew :openbank-libs-domain:test --tests '*BehaviouralDiffBudgetTiming*'`). It diffs savings-fixed against a repriced copy over one year at 199 655 account-days, which took about 1.6 to 2.7 s across six timed runs in two builds on a developer laptop on 2026-12-11. A revision with more schedules costs more per day; that worst case is unmeasured |
+| `MAX_POSTINGS_PER_ACCOUNT` | 1 000 per account. The document bound below caps the account count and the posting total |
+| `MAX_DOCUMENT_CHARS` | 262 144 characters, counted by the parser on both surfaces. Before that, obp and MCP refuse anything over the `MAX_DOCUMENT_CEILING` of 4 × that without parsing it, both as an `inputError` (exit 65 for obp). obp measures the file in bytes and MCP the argument in characters, so the ceiling message names its unit |
+| decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
 
 Recorded history reaches it through `RecordedPortfolio.parse` (`openbank-libs-domain`, package
 `com.openbank.libs.product.toolkit`). It reads the `obp simulate` fixture grammar as a

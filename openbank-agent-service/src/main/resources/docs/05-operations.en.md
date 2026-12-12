@@ -23,6 +23,9 @@
 | `AGENT_MODEL_API_KEY` | *(falls back to `GROQ_API_KEY`)* | key for the `openai-compat` backend. Deployed, this is the LiteLLM **virtual** key, not a provider key (OpenBao/ESO — never in git) |
 | `GROQ_API_KEY` | *(empty)* | legacy/local-dev fallback for the above when talking to Groq directly |
 | `AGENT_POLICY_ENFORCEMENT` | `advisory` | `advisory` (audit-only) or `block` (enforce DENY) — ADR-0031 D9 |
+| `OPENBANK_REDTEAM_GITHUB_TOKEN` | *(empty)* | token for the ADR-0404 red-team finding router; **absent ⇒ routing is off** (the route returns `NOT_CONFIGURED`/`503`, nothing is dispatched) |
+| `OPENBANK_REDTEAM_REPO` | *(empty)* | `owner/repo` the finding is dispatched to; absent has the same off/fail-closed effect as the token |
+| `OPENBANK_REDTEAM_GITHUB_API_BASE` | `https://api.github.com` | GitHub API base for the `repository_dispatch` call |
 | `BUILD_TIME`, `GIT_COMMIT` | `unknown` | provenance for `/api/v1/info` |
 
 The committed config ships only the **offline `mock-echo`** provider, so build and tests need no network or API key. Real backends are added as `model-gateway.models` entries with no code change.
@@ -81,6 +84,12 @@ Set `AGENT_POLICY_ENFORCEMENT=block` in the deployment env once an OPA sidecar i
 
 ### Recorded human merge ingest (ADR-0031 phase 3)
 The `record-agent-merge` GitHub Actions workflow POSTs every merged agent PR to `POST /api/v1/agent-merge-records` with a `ROLE_MERGE_RECORDER` service credential. Ingest is idempotent by `prNumber`: a redelivered webhook inserts nothing (`ON CONFLICT DO NOTHING`) and returns `200` with the original record and `inserted=false`, with **no second audit event**. If merges are missing from the evidence: check the workflow run log first (a rejected or unauthenticated POST fails loudly there), then the ingest credential's role and the service's Postgres reachability.
+
+## Red-team finding routing: claims and four-eyes
+
+`POST /api/v1/redteam-findings/{id}/route` claims the finding in `agent_proposal.metadata` (`routing_claimed_at`) before dispatching, sets `routed_at` on success and removes the claim on failure. If a pod dies between the claim and the outcome, the claim stays; after **10 minutes** it is treated as stale and the next call reclaims it, so no manual repair is needed. A repeat or concurrent call within that window returns `409` and dispatches nothing. A dispatch that legitimately takes longer than 10 minutes could be repeated after reclaim. To retry a finding whose claim is held, wait out the 10 minutes; do not hand-edit the metadata.
+
+Four-eyes: the authenticated principal that emits a finding is stored as `metadata.emitted_by`, and `ProposalService.decide()` refuses that same principal as approver (`409`, the same segregation-of-duties error as for `proposed_by`). An operator who emitted a finding needs a different operator to approve it.
 
 ## Version & release
 

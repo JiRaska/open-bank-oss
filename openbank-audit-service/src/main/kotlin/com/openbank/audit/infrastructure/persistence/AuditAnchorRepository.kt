@@ -42,6 +42,12 @@ class AuditAnchorEntity : PanacheEntity() {
 
     @Column(name = "signed_at", nullable = false)
     lateinit var signedAt: Instant
+
+    @Column(name = "ml_dsa_signature")
+    var mlDsaSignature: String? = null
+
+    @Column(name = "ml_dsa_key_id")
+    var mlDsaKeyId: String? = null
 }
 
 @ApplicationScoped
@@ -57,6 +63,8 @@ class AuditAnchorRepository : PanacheRepository<AuditAnchorEntity> {
             it.signature = anchor.signature
             it.keyId = anchor.keyId
             it.signedAt = anchor.signedAt
+            it.mlDsaSignature = anchor.mlDsaSignature
+            it.mlDsaKeyId = anchor.mlDsaKeyId
         }
         Panache.withTransaction { persist(e) }.awaitSuspending()
     }
@@ -68,6 +76,9 @@ class AuditAnchorRepository : PanacheRepository<AuditAnchorEntity> {
     suspend fun all(): List<AuditAnchor> = Panache.withSession {
         find("ORDER BY id ASC").list()
     }.awaitSuspending().map { it.toDomain() }
+
+    /** Number of stored dual (ML-DSA-carrying) anchors, for the ADR-0403 D5 boot check. */
+    fun countDual(): io.smallrye.mutiny.Uni<Long> = Panache.withSession { count("mlDsaSignature is not null") }
 
     /** Limits public-key lookup to immutable key identifiers actually recorded on this audit log. */
     suspend fun hasKeyId(keyId: String): Boolean = Panache.withSession {
@@ -83,5 +94,7 @@ class AuditAnchorRepository : PanacheRepository<AuditAnchorEntity> {
         signature = signature,
         keyId = keyId,
         signedAt = signedAt,
+        mlDsaSignature = mlDsaSignature,
+        mlDsaKeyId = mlDsaKeyId,
     )
 }

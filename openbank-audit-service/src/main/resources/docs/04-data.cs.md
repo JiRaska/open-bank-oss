@@ -19,6 +19,7 @@
 | `V4__hibernate_sequences.sql` | Vytvoří `audit_entries_seq` a `audit_outbox_seq` (`INCREMENT BY 50`) vyžadované alokací id PanacheEntity. Rollback: `DROP SEQUENCE audit_entries_seq, audit_outbox_seq;`. |
 | `V16__drop_audit_outbox.sql` | Odstraní `audit_outbox` a `audit_outbox_seq` — transakční-outbox aparatura nad ní postavená neměla nikde ve službě žádného writera (#5126). Rollback obnoví tabulku/indexy/sekvenci ve stavu V8 (viz komentář v migraci). |
 | `V17__widen_audit_identity_columns.sql` | Rozšíří `event_type`, `aggregate_id`, `actor_id`, `source_service`, `correlation_id` a `session_id` v `audit_entries` z `VARCHAR(100)` na `VARCHAR(512)`, takže dlouhá hodnota producenta se uloží doslovně, místo aby INSERT selhal a záznam skončil v dead-letter frontě. Mění jen metadata: tabulka se nepřepisuje a žádný uložený `record_hash` se nemění. Rollback: jen dopředu, jakmile některý řádek přesáhne 100 znaků. |
+| `V18__audit_anchor_ml_dsa.sql` | ADR-0403 D5: přidá do `audit_anchor` nullable sloupce `ml_dsa_signature` a `ml_dsa_key_id` (ML-DSA-87 polovina dvojitě podepsané kotvy), spárované CHECK omezením `audit_anchor_ml_dsa_pair`. Stávající kotvy se nemění a ověřují se beze změny. Rollback: odstranit oba sloupce, bezpečné jen dokud nebyla zachycena žádná dvojitě podepsaná kotva. |
 
 ## Tabulky
 

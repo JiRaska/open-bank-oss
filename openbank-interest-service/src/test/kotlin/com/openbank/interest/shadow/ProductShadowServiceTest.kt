@@ -15,6 +15,7 @@ import com.openbank.interest.application.port.out.StoredRevisionIr
 import com.openbank.interest.application.usecase.InterestShadowComparator
 import com.openbank.interest.application.usecase.ProductShadowService
 import com.openbank.interest.application.usecase.ProductShadowSources
+import com.openbank.interest.application.usecase.VerifiedRevisionResolver
 import com.openbank.interest.domain.shadow.ShadowLegacyDecision
 import com.openbank.interest.domain.shadow.ShadowSourceKind
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
@@ -88,18 +89,17 @@ class ProductShadowServiceTest {
         fetch: (String) -> StoredRevisionIr,
         verifier: IrSignatureVerifierPort? = ShadowFixtures.signer,
     ) = ProductShadowService(
-        ProductShadowSources(
-            world,
-            world,
+        ProductShadowSources(world, world),
+        VerifiedRevisionResolver(
             Copies(),
             object : CatalogRevisionIrPort {
                 override suspend fun fetch(revisionId: String) = fetch(revisionId)
             },
+            verifier,
+            registry,
         ),
-        verifier,
         InterestShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
         ProductShadowRecorder(registry, "interest"),
-        registry,
     )
 
     private fun count(name: String, vararg tags: String) = registry.find(name).tags(*tags).counter()?.count() ?: 0.0

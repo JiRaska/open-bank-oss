@@ -4,6 +4,7 @@
 
 package com.openbank.interest.shadow
 
+import com.openbank.interest.application.port.out.InterestIrDecisionPort
 import com.openbank.interest.application.usecase.ProductShadowService
 import com.openbank.interest.infrastructure.scheduler.ProductShadowScheduler
 import com.openbank.interest.infrastructure.shadow.IrVerificationMode
@@ -42,7 +43,7 @@ class ProductShadowSchedulerTest {
 
     @Test
     fun `a disabled shadow registers no liveness and does nothing`() {
-        val scheduler = ProductShadowScheduler(service, metrics, false, 10, 2, 35)
+        val scheduler = ProductShadowScheduler(service, InterestIrDecisionPort.LEGACY, metrics, false, 10, 2, 35)
         assertThat(runBlocking { scheduler.runOnce() }).isZero()
         assertThat(successRecorded()).isNull()
         coVerify(exactly = 0) { service.intake(any(), any()) }
@@ -50,7 +51,7 @@ class ProductShadowSchedulerTest {
 
     @Test
     fun `an enabled shadow registers liveness at boot and records success after an empty run`() {
-        val scheduler = ProductShadowScheduler(service, metrics, true, 10, 2, 35)
+        val scheduler = ProductShadowScheduler(service, InterestIrDecisionPort.LEGACY, metrics, true, 10, 2, 35)
         assertThat(successRecorded()).isEqualTo(0.0)
         runBlocking { scheduler.runOnce() }
         assertThat(successRecorded()).isEqualTo(1.0)
@@ -58,11 +59,16 @@ class ProductShadowSchedulerTest {
     }
 
     @Test
-    fun `any decision mode other than shadow, and an unknown verification mode, fail the boot`() {
-        assertThatThrownBy { ProductIrModeGuard(IrVerificationMode.DISABLED, "ir") }
-            .hasMessageContaining("decision-mode=ir is not available")
-        assertThatThrownBy { ProductIrModeGuard("plaintext", "shadow") }
+    fun `ir without verification or without the shadow scheduler, and unknown modes, fail the boot`() {
+        assertThatThrownBy { ProductIrModeGuard(IrVerificationMode.DISABLED, "ir", true) }
+            .hasMessageContaining("decision-mode=ir needs")
+        assertThatThrownBy { ProductIrModeGuard(IrVerificationMode.OPENBAO, "ir", false) }
+            .hasMessageContaining("product-shadow.enabled=true")
+        assertThatThrownBy { ProductIrModeGuard(IrVerificationMode.OPENBAO, "legacy", true) }
             .hasMessageContaining("must be one of")
-        ProductIrModeGuard(IrVerificationMode.DISABLED, "shadow")
+        assertThatThrownBy { ProductIrModeGuard("plaintext", "shadow", true) }
+            .hasMessageContaining("must be one of")
+        ProductIrModeGuard(IrVerificationMode.DISABLED, "shadow", true)
+        ProductIrModeGuard(IrVerificationMode.OPENBAO, "ir", true)
     }
 }

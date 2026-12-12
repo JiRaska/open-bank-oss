@@ -5861,6 +5861,7 @@ signing_algorithm_exceptions:
     - "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/AuditAnchorService.kt"
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/AwsKmsAnchorSigner.kt"
+    - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt"
@@ -5881,15 +5882,33 @@ signing_algorithm_exceptions:
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Fapplication%2FAuditAnchorService.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: audit chain anchors gain an ML-DSA-87 signature next to ECDSA_SHA_256."
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: captures dual anchors (ECDSA_SHA_256 + ML-DSA-87 over the same digest), self-verifies the ML-DSA half before persisting, and requires it by key marker; behind openbank.audit.anchor.format, default classical until the operator flips it."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Fapplication%2FMlDsa87.kt"
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/application/MlDsa87.kt"
+      reason: "ADR-0403 D5: local ML-DSA-87 verification of the anchor ML-DSA half (pure FIPS 204, empty context, exact 4627-byte signature)."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fpersistence%2FAuditAnchorRepository.kt"
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_signature, ml_dsa_key_id) of a dual anchor; signs nothing itself."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FMlDsaAnchorSigners.kt"
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: the ML-DSA-87 half of a dual anchor (KMS ML_DSA_87, ML_DSA_SHAKE_256, RAW, boot-validated; JDK ML-DSA-87 for dev/test); behind openbank.audit.anchor.format, default classical."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAwsKmsAnchorSigner.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: the anchor signer adds an ML-DSA-87 KMS key next to its ECDSA_SHA_256 key."
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: the ECDSA_SHA_256 half of a dual anchor; its ML-DSA-87 partner is KmsMlDsaAnchorSigner (KMS ML_DSA_87, ML_DSA_SHAKE_256, RAW). Default classical until the operator flips openbank.audit.anchor.format."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-card-processing-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardprocessing%2Finfrastructure%2Fscheme%2FMastercardOAuthSigner.kt"
@@ -5972,10 +5991,16 @@ signing_algorithm_exceptions:
       pq_status: dual
       evidence: "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpochLedger.kt"
       issue: "#18533"
+    - id: "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fpersistence%2FCatalogEntities.kt"
+      pq_status: dual
+      evidence: "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/IrSignerProducer.kt"
+      reason: "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V25) of a dual-signed IR revision; signs nothing itself."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: IR revision signatures (OpenBao Transit, ADR-0352) gain an ML-DSA-87 signature next to the classical one."
+      pq_status: dual
+      evidence: "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
+      reason: "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. DualIrSignatureVerifier (key marker, data-derived cutover) exists in the library, but no consumer calls it yet: billing, interest and simulation still verify the classical half only, so consumer enforcement is pending (#18533)."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fsecurity%2FJose4jDpopProofParser.kt"
@@ -6096,9 +6121,9 @@ signing_algorithm_exceptions:
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FAnchorSignerProducer.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "Wires the audit anchor signer; follows the ADR-0403 D5 audit-anchor ML-DSA-87 rollout."
+      pq_status: dual
+      evidence: "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
+      reason: "ADR-0403 D5: selects and boot-validates the anchor format (classical or dual), the fresh classical key, the ML-DSA-87 key and the dual-required key marker; default classical."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-audit-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Faudit%2Finfrastructure%2Fsigning%2FLocalHmacAnchorSigner.kt"

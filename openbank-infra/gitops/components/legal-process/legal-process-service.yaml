@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "da412cc1587a2f7d"
+        openbank.tech/policy-checksum: "b47e1bb76da902c7"
       labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
     spec:
       securityContext:
@@ -27,7 +27,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: legal-process-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-8f753fca@sha256:9770c8823a59164bb4d06b97e62738aef6c9449fc7ce0e4d9fa141e3c9456bc6
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-29edf13c@sha256:9af5f002ac54074f3a2173af5eecc5304b32fc25de0d5c93a10d4f78d09eeadb
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8191}

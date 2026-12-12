@@ -265,7 +265,7 @@ internal object PortfolioFixture {
         else -> throw IllegalArgumentException("not a decimal: $v")
     }
 
-    private fun state(t: Map<String, Any?>): ProductState = ProductState(
+    fun state(t: Map<String, Any?>): ProductState = ProductState(
         currency = t.getValue("currency") as String,
         balance = dec(t["balance"]),
         accruedInterest = dec(t["accruedInterest"]),

@@ -26,6 +26,14 @@ data class AuditAnchor(
     val signature: String?,
     val keyId: String,
     val signedAt: Instant,
+    /**
+     * ADR-0403 D5: base64 raw ML-DSA-87 signature over the SAME digest bytes as [signature]; null on
+     * classical-only anchors. Additive: the digest itself is unchanged, so legacy anchors verify
+     * byte-for-byte as before.
+     */
+    val mlDsaSignature: String? = null,
+    /** Immutable id of the ML-DSA-87 key behind [mlDsaSignature]; null exactly when it is null. */
+    val mlDsaKeyId: String? = null,
 ) {
     companion object {
         /**

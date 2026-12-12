@@ -119,6 +119,13 @@ data class InterestAccrual(
      * calling `TaxProfilePort.resolve` again (issue #1355). Falls back to a fresh resolve when null.
      */
     val claimedTaxProfile: TaxProfile? = null,
+    /**
+     * The gross decided when this accrual's set was claimed, and null otherwise (also null for a claim in
+     * flight before V23). Frozen like [claimedTaxProfile]: a `capitalize()` retry replays it instead of
+     * re-deciding, so neither a `decision-mode` change nor an IR refusal between the crashed attempt and the
+     * retry can change the amount the ledger idempotently replays, or stall the recovery.
+     */
+    val claimedGrossAmount: BigDecimal? = null,
     val capitalizedAt: OffsetDateTime? = null,
     val createdAt: OffsetDateTime,
 )
