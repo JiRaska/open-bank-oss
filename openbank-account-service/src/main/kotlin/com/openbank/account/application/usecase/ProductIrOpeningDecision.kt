@@ -9,6 +9,7 @@ import com.openbank.account.application.port.out.CatalogRevisionMismatchExceptio
 import com.openbank.account.application.port.out.CatalogRevisionNotFoundException
 import com.openbank.account.application.port.out.CatalogRevisionUnavailableException
 import com.openbank.account.application.port.out.RevisionIrCopyPort
+import com.openbank.account.application.port.out.StoredRevisionIr
 import com.openbank.account.domain.model.ShadowLegacyOpening
 import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
@@ -122,17 +123,9 @@ class IrOpeningDecider(
         if (opening.pin.irRevisionHash == null) return refused(IrOpeningRefusal.NO_IR)
         val loader = loader ?: return refused(IrOpeningRefusal.VERIFICATION_DISABLED)
         val revisionId = opening.pin.revisionId.toString()
-        val stored = try {
-            copies.find(revisionId) ?: catalog.fetch(revisionId)
-        } catch (e: CatalogRevisionMismatchException) {
-            log.warnf("product IR opening: %s", e.message)
-            return refused(IrOpeningRefusal.VERIFICATION_FAILED)
-        } catch (e: CatalogRevisionNotFoundException) {
-            log.warnf("product IR opening: %s", e.message)
-            return refused(IrOpeningRefusal.REVISION_NOT_FOUND)
-        } catch (e: CatalogRevisionUnavailableException) {
-            log.warnf("product IR opening: revision %s unavailable (%s)", revisionId, e.message)
-            return refused(IrOpeningRefusal.REVISION_UNAVAILABLE)
+        val stored = when (val fetched = fetchCopy(revisionId)) {
+            is StoredRevisionIr -> fetched
+            else -> return fetched as IrOpeningOutcome
         }
         if (!stored.hasIr) return refused(IrOpeningRefusal.PIN_MISMATCH)
         val (pin, copy) = pinFor(stored, opening.pin) ?: return refused(IrOpeningRefusal.PIN_MISMATCH)
@@ -147,25 +140,46 @@ class IrOpeningDecider(
                 },
             )
         }
-        val results = try {
-            compare(revision, opening)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (
-            @Suppress("TooGenericExceptionCaught") e: RuntimeException,
-        ) {
-            log.warnf("product IR opening: onOpen of %s not evaluable: %s", revision.productCode, e.message)
-            return refused(IrOpeningRefusal.IR_EVALUATION_FAILED)
-        }
+        val results = evaluate(revision, opening) ?: return refused(IrOpeningRefusal.IR_EVALUATION_FAILED)
         if (results.any { it is OpeningShadowResult.Unmapped }) return refused(IrOpeningRefusal.FACT_UNSUPPORTED)
         if (copies.store(stored) != stored) return refused(IrOpeningRefusal.VERIFICATION_FAILED)
+        return verdict(revision.productCode, results)
+    }
+
+    /** The comparator's results, or null for an evaluation fault (logged). */
+    private fun evaluate(revision: ProductRevisionIr, opening: ShadowLegacyOpening): List<OpeningShadowResult>? = try {
+        compare(revision, opening)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (
+        @Suppress("TooGenericExceptionCaught") e: RuntimeException,
+    ) {
+        log.warnf("product IR opening: onOpen of %s not evaluable: %s", revision.productCode, e.message)
+        null
+    }
+
+    private fun verdict(productCode: String, results: List<OpeningShadowResult>): IrOpeningOutcome {
         val compared = results.filterIsInstance<OpeningShadowResult.Compared>()
         val rejected = compared.firstOrNull { it.diverged }
         return when {
             rejected != null -> IrOpeningOutcome.Rejected(rejected.ruleId, rejected.reasonCode)
-            compared.isEmpty() -> IrOpeningOutcome.NoOnOpenRules(revision.productCode)
-            else -> IrOpeningOutcome.Allowed(revision.productCode, compared.map { it.ruleId })
+            compared.isEmpty() -> IrOpeningOutcome.NoOnOpenRules(productCode)
+            else -> IrOpeningOutcome.Allowed(productCode, compared.map { it.ruleId })
         }
+    }
+
+    /** The local copy, else the catalog's; a catalog outcome that ends the decision is returned as a refusal. */
+    private suspend fun fetchCopy(revisionId: String): Any = try {
+        copies.find(revisionId) ?: catalog.fetch(revisionId)
+    } catch (e: CatalogRevisionMismatchException) {
+        log.warnf("product IR opening: %s", e.message)
+        refused(IrOpeningRefusal.VERIFICATION_FAILED)
+    } catch (e: CatalogRevisionNotFoundException) {
+        log.warnf("product IR opening: %s", e.message)
+        refused(IrOpeningRefusal.REVISION_NOT_FOUND)
+    } catch (e: CatalogRevisionUnavailableException) {
+        log.warnf("product IR opening: revision %s unavailable (%s)", revisionId, e.message)
+        refused(IrOpeningRefusal.REVISION_UNAVAILABLE)
     }
 
     private fun refused(reason: IrOpeningRefusal) = IrOpeningOutcome.Refused(reason)
