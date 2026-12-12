@@ -33,6 +33,8 @@ enum class GovernedRefusal(val code: String) {
     SIGNATURE_INVALID("governed.signature_invalid"),
     NOT_YET_EFFECTIVE("governed.not_yet_effective"),
     EXPIRED("governed.expired"),
+    PACK_VERSION_OVERLAP("governed.pack_version_overlap"),
+    REF_OUTSIDE_PAYLOAD("governed.ref_outside_payload"),
 }
 
 sealed interface GovernedVerification {
@@ -85,6 +87,49 @@ object GovernedArtifactVerifier {
             return refuse(GovernedRefusal.EXPIRED, "ended at ${artifact.effectiveUntil?.exclusiveEnd()} (exclusive)")
         }
         return GovernedVerification.Verified(envelopeHash)
+    }
+
+    /**
+     * Verifies a NEW publication (ADR-0394 D7 point 4): every cross-artefact reference lives in `payload`,
+     * covered by `contentHash`, so the v1 envelope's metadata `dependencies` must be empty. The envelope
+     * schema declares `dependencies` as its only reference-carrying field, which makes the rule decidable.
+     * Existing signed v1 artefacts are verified with [verify], which keeps their dependencies and hash.
+     */
+    fun verifyNewPublication(
+        artifact: GovernedArtifact<*>,
+        registry: HashProfileRegistry,
+        verifier: SignatureVerifier,
+        at: Instant,
+        expectedEnvelopeHash: String? = null,
+    ): GovernedVerification {
+        if (artifact.dependencies.isNotEmpty()) {
+            return refuse(
+                GovernedRefusal.REF_OUTSIDE_PAYLOAD,
+                "${artifact.dependencies.size} reference(s) in envelope dependencies; references belong in payload",
+            )
+        }
+        return verify(artifact, registry, verifier, at, expectedEnvelopeHash)
+    }
+
+    /**
+     * Set-level check (ADR-0394 D7 point 2): no two versions of one pack (`artifactType`, `id`) may have
+     * overlapping effective intervals. An absent `effectiveUntil` is infinite; intervals are compared by
+     * their exclusive end, so `v1 until X` followed by `v2 from X` is valid. Returns null when consistent.
+     */
+    fun verifySet(artifacts: Collection<GovernedArtifact<*>>): GovernedVerification.Refused? {
+        artifacts.groupBy { it.artifactType to it.id }.forEach { (pack, versions) ->
+            val ordered = versions.sortedBy { it.effectiveFrom }
+            ordered.zipWithNext().forEach { (older, newer) ->
+                val end = older.effectiveUntil?.exclusiveEnd()
+                if (end == null || end > newer.effectiveFrom) {
+                    return refuse(
+                        GovernedRefusal.PACK_VERSION_OVERLAP,
+                        "${pack.first}/${pack.second} v${older.version} overlaps v${newer.version}",
+                    )
+                }
+            }
+        }
+        return null
     }
 
     /** Recomputes the content hash with the artefact's own profile; null when it matches. */

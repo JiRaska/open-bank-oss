@@ -30,6 +30,12 @@ legal_inbox_roles := {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APP
 
 legal_reply_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
 
+# Legal case core (ADR-0395): every legal staff role that may open a case reads it; counsel advises
+# and does not change case state, so writes are officer/supervisor only.
+legal_case_read_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
+
+legal_case_write_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"}
+
 legal_staff_action_roles := {
 	"legal.inbox.runs.inspect": legal_inbox_roles,
 	"legal.inbox.browse": legal_inbox_roles,
@@ -44,6 +50,12 @@ legal_staff_action_roles := {
 	"legal.reply.attachment.download": legal_reply_roles,
 	"legal.reply.approve": legal_reply_roles,
 	"legal.reply.withdraw": legal_reply_roles,
+	"legal.case.browse": legal_case_read_roles,
+	"legal.case.inspect": legal_case_read_roles,
+	"legal.case.timeline.inspect": legal_case_read_roles,
+	"legal.case.create": legal_case_write_roles,
+	"legal.case.assign": legal_case_write_roles,
+	"legal.case.instrument.revise": legal_case_write_roles,
 }
 
 legal_staff_role_held if {

@@ -592,3 +592,73 @@ test_no_principal_may_apply_a_restriction_yet if {
 		not rest.allow.allow with input as apply_restriction(p) with data.rules as rules_mock
 	}
 }
+
+# --- ledger.restriction.inspect / .permit / .revoke: Balance-funded permits (ADR-0397 D2) ---
+
+balance_m2m := {"service_account": true, "client_id": "openbank-balance", "type": "HUMAN", "id": "service-account-openbank-balance", "roles": ["ROLE_API"]}
+
+balance_restriction_actions := {"ledger.restriction.inspect", "ledger.restriction.permit", "ledger.restriction.revoke"}
+
+restriction_call(p, action) := {
+	"principal": p,
+	"action": action,
+	"resource": {"type": "ledger", "id": "00000000-0000-0000-0000-000000000002"},
+}
+
+admin := {"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_API"]}
+
+anonymous := {"type": "ANONYMOUS", "id": "anonymous", "roles": []}
+
+# Remove the service-balance-restriction-permit rule and this goes red.
+test_balance_may_inspect_permit_and_revoke_via_its_identity_rule if {
+	every action in balance_restriction_actions {
+		rest.allow.allow with input as restriction_call(balance_m2m, action) with data.rules as rules_mock
+		"service-balance-restriction-permit" in rest.allowed_reasons with input as restriction_call(balance_m2m, action)
+			with data.rules as rules_mock
+	}
+}
+
+# The rule admits exactly its own principal. Drop its machine_named binding and this goes red.
+test_no_other_principal_may_use_the_balance_restriction_actions if {
+	every p in [services_m2m, other_role_api_sa, transaction_m2m, settlement_m2m, treasury_m2m, legal_process_m2m, operator, admin, edge, no_role, anonymous] {
+		every action in balance_restriction_actions {
+			not rest.allow.allow with input as restriction_call(p, action) with data.rules as rules_mock
+		}
+	}
+}
+
+# A renamed principal with balance's id but another client's azp must not borrow the grant.
+test_balance_grant_is_bound_to_its_client_id if {
+	spoof := object.union(balance_m2m, {"client_id": "openbank-services"})
+	not rest.allow.allow with input as restriction_call(spoof, "ledger.restriction.permit") with data.rules as rules_mock
+}
+
+# Balance's identity reaches nothing else on the ledger: not the owner's projection, no journal.
+test_balance_identity_may_not_apply_a_restriction_or_post if {
+	every action in {"ledger.restriction.apply", "ledger.create", "ledger.reverse", "ledger.trigger", "ledger.replay", "ledger.approve", "ledger.close.draft", "ledger.close.participate"} {
+		not rest.allow.allow with input as restriction_call(balance_m2m, action) with data.rules as rules_mock
+	}
+}
+
+# Four-eyes on revoke (ADR-0155): exempt for Balance's identity only, because Balance revokes
+# solely inside its own maker/checker release. Drop the exemption and the first test goes red.
+four_eyes_mock := object.union(rules_mock, {
+	"money_path_services": ["openbank-ledger-service"],
+	"money_path_action_prefixes": {"ledger": ["ledger"]},
+	"four_eyes": {
+		"verbs": ["revoke"],
+		"exemptions": {"ledger.restriction.revoke": ["service-account-openbank-balance"]},
+	},
+})
+
+test_balance_revoke_is_exempt_from_four_eyes if {
+	decision := rest.allow with input as restriction_call(balance_m2m, "ledger.restriction.revoke")
+		with data.rules as four_eyes_mock
+	decision.allow == true
+	not decision.attributes.four_eyes_required
+}
+
+test_revoke_stays_four_eyes_for_any_other_caller if {
+	rest.four_eyes_required with input as restriction_call(services_m2m, "ledger.restriction.revoke")
+		with data.rules as four_eyes_mock
+}

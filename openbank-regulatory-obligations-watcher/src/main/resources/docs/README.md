@@ -43,6 +43,10 @@ or forge the dedup marker.
 - Dedup: a stable fingerprint per finding, checked against this service's own finding history and
   against GitHub issues (open or closed) labelled `governance` carrying the hidden marker.
 
+## Contract-test evidence
+
+`BrokerWebFetchPactConsumerTest` records the fetch-broker request and response envelope in the committed `pacts/` contract. Regeneration must preserve the committed interaction set; fetch-broker replays it against real Quarkus HTTP.
+
 ## Evidence and metrics
 
 - `watch_findings` rows carry the charter's audit fields: model id, prompt hash, tool calls,

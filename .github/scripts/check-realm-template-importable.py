@@ -158,6 +158,12 @@ SCOPE_EXCLUDED_ROLES["openbank-mcp-service"] |= {"ROLE_DEMO", "ROLE_VIEWER"}
 # Every other client in the staff realm must therefore NOT map them. Add a client here only with a
 # legal-staff journey that runs through it.
 LEGAL_ROLE_CLIENTS = {"openbank-admin-ui"}
+# Least privilege for a dedicated per-service M2M client (#16324): its scope mapping must equal
+# EXACTLY the realm roles its own service-account user holds. R11's every-role rule protects a
+# human's roles on a login client; a service account logs nobody in, so mapping roles it does not
+# hold only widens what the client's tokens could carry if the account were ever granted more.
+# A role added to the service account without the mapping (or the reverse) is flagged.
+SA_SCOPED_M2M_CLIENTS = {"openbank-balance"}
 
 
 class DuplicateKey(ValueError):
@@ -334,6 +340,18 @@ def check_realm(name, realm):
                 f"declare (R11)."
             )
         if cid in MCP_SCOPED_M2M_CLIENTS:
+            continue
+        if cid in SA_SCOPED_M2M_CLIENTS:
+            sa_roles = [
+                sorted(u.get("realmRoles") or [])
+                for u in realm.get("users", []) or []
+                if u.get("serviceAccountClientId") == cid
+            ]
+            if len(sa_roles) != 1 or sorted(m.get("roles") or []) != sa_roles[0]:
+                findings.append(
+                    f"[{name}] scopeMappings for dedicated M2M client `{cid}` must equal its service "
+                    f"account's realm roles {sa_roles}, got {sorted(m.get('roles') or [])} (R11, least privilege)."
+                )
             continue
         if cid in mcp_ids:
             # ADR-0385 D1: an MCP client is mapped to offline_access ONLY — no realm role reaches
@@ -612,6 +630,19 @@ def self_test():
     d["scopeMappings"] = [{"client": "conf", "roles": ["offline_access"]}]
     f, _ = check_realm("t", d)
     cases.append(("R11 MCP client mapped to exactly offline_access passes", f == [], f))
+    sa = copy.deepcopy(sm)
+    sa["clients"][1]["clientId"] = "openbank-balance"
+    sa["users"] = [{"username": "service-account-openbank-balance", "serviceAccountClientId": "openbank-balance", "realmRoles": ["A"]}]
+    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A"]}]
+    f, _ = check_realm("t", sa)
+    cases.append(("R11 dedicated M2M client mapped to exactly its SA roles passes", not any("dedicated M2M" in x for x in f), f))
+    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A", "B"]}]
+    f, _ = check_realm("t", sa)
+    cases.append(("R11 dedicated M2M client mapping a role its SA lacks flagged", any("dedicated M2M" in x for x in f), f))
+    sa["scopeMappings"] = [{"client": "openbank-balance", "roles": ["A"]}]
+    sa["users"] = []
+    f, _ = check_realm("t", sa)
+    cases.append(("R11 dedicated M2M client without a service-account user flagged", any("dedicated M2M" in x for x in f), f))
     d["scopeMappings"] = [{"client": "conf", "roles": ["offline_access", "A"]}]
     f, _ = check_realm("t", d)
     cases.append(("R11 MCP client mapped to a realm role flagged", any("(R11" in x and "MCP client" in x for x in f), f))
