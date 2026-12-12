@@ -59,13 +59,18 @@ class ProductShadowServiceTest {
         override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
     }
 
-    private fun signed(revisionId: String) = StoredRevisionIr(
+    private fun signed(revisionId: String, json: String = ShadowFixtures.IR) = StoredRevisionIr(
         revisionId,
         true,
-        hash,
-        ShadowFixtures.IR,
-        signer.sign(ShadowFixtures.pin(revisionId)),
-        ShadowFixtures.identity(revisionId),
+        ProductIrParser.parse(json).revisionHash,
+        json,
+        signer.sign(ShadowFixtures.pin(revisionId, json)),
+        ShadowFixtures.identity(revisionId, json),
+    )
+
+    private val turnoverIr = ShadowFixtures.IR.replace(
+        "\"attribute\":\"BALANCE\"",
+        "\"attribute\":\"MONTHLY_TURNOVER\"",
     )
 
     private fun service(
@@ -103,6 +108,35 @@ class ProductShadowServiceTest {
         assertThat(count(ProductShadowRecorder.COMPARED, *tags)).isEqualTo(2.0)
         assertThat(count(ProductShadowRecorder.DIVERGED, *tags)).isEqualTo(1.0)
     }
+
+    @Test
+    fun `the unsupported-fact reason is registered at zero before any input is processed`() {
+        service(Queue(), { signed(it) })
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).tags("reason", "ir_fact_unsupported").counter())
+            .isNotNull
+        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_fact_unsupported")).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `a supported-fact revision never counts as ir_fact_unsupported`(): Unit = runBlocking {
+        val queue = Queue(ShadowFixtures.input("1500.00", listOf(ShadowFixtures.charged())))
+        service(queue, { signed(it) }).runOnce(10)
+        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_fact_unsupported")).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `a revision reading a fact billing never supplies is ir_fact_unsupported, not input_unknown`(): Unit =
+        runBlocking {
+            val revisionId = UUID.randomUUID().toString()
+            val input = ShadowFixtures.input("1500.00", listOf(ShadowFixtures.charged()), revisionId)
+                .copy(expectedRevision = ShadowFixtures.identity(revisionId, turnoverIr))
+            val queue = Queue(input)
+            service(queue, { signed(it, turnoverIr) }).runOnce(10)
+            assertThat(queue.completed.values).containsExactly("IR_FACT_UNSUPPORTED")
+            assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_fact_unsupported")).isEqualTo(1.0)
+            assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "input_unknown")).isEqualTo(0.0)
+            assertThat(registry.find(ProductShadowRecorder.COMPARED).counters()).isEmpty()
+        }
 
     @Test
     fun `a required unknown balance is explicitly not comparable and never counted as agreement`(): Unit = runBlocking {

@@ -81,6 +81,15 @@ Every IR `Post` is checked for money conservation before it is compared; an unba
 
 A missing balance is never substituted for a measured zero when a scheduled trigger depends on balance. Such a fee records `input_unknown` in the not-comparable counter and `INPUT_UNKNOWN` as the queue outcome, without increasing compared or divergence counters. Fees whose trigger does not need balance remain comparable.
 
+### Shadow pre-switch signal: unsupported facts
+
+In `decision-mode: shadow`, a pinned revision whose billing rules read a fact billing has no read port
+for (monthly turnover, pocket balance, segment, event or balance history, a posting) is counted as
+`openbank_product_shadow_not_comparable_total{consumer="billing",reason="ir_fact_unsupported"}` and
+not compared. This is the same up-front refusal `decision-mode: ir` makes, so a non-zero rate means the
+switch would refuse those assessments. The series is registered at 0 at startup: absent means the
+shadow service is not running, 0 means no revision has tripped it.
+
 ## Day-close participation (ADR-0342, #13167)
 
 Billing reports each completed Prague accounting day to ledger-service as participant `billing`

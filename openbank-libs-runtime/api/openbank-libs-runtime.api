@@ -1818,6 +1818,7 @@ public final class com/openbank/libs/productrevision/shadow/ProductShadowRecorde
 	public final fun compared (Ljava/lang/String;Ljava/lang/String;Z)V
 	public final fun inputQueued ()V
 	public final fun notComparable (Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;)V
+	public final fun registerEagerly ([Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;)V
 }
 
 public final class com/openbank/libs/productrevision/shadow/ProductShadowRecorder$Companion {
@@ -1826,6 +1827,7 @@ public final class com/openbank/libs/productrevision/shadow/ProductShadowRecorde
 public final class com/openbank/libs/productrevision/shadow/ShadowNotComparable : java/lang/Enum {
 	public static final field INPUT_UNKNOWN Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field IR_EVALUATION_FAILED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
+	public static final field IR_FACT_UNSUPPORTED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field NO_IR Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field REVISION_UNAVAILABLE Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field RULE_UNMAPPED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
