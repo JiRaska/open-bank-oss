@@ -1,12 +1,17 @@
-# Statutory evidence database. The Pod Identity association must be merged and applied first;
-# only a later GitOps change may remove the exemption and enable barmanObjectStore backups.
+# Statutory evidence database (legal-process case records, deadlines and reply metadata).
+# WAL archiving + daily base backups to S3. Credentials come from EKS Pod Identity on the
+# legal-process-db ServiceAccount (db-backups.tf). That association is admission-time, so it must be
+# APPLIED before this syncs, and instances admitted before it existed must be recreated.
+# The immutable WORM copy of reply evidence lives separately in an S3 Object Lock bucket; this
+# backup is the operational recovery path, and its retention is bounded by the bucket lifecycle.
+#
+# A backup that has never been configured reports the SAME success as one that works. Verify by
+# listing the objects and by status.firstRecoverabilityPoint, never by reading a condition.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: legal-process-db
   namespace: legal-process
-  annotations:
-    open-bank.tech/backup-exempt-reason: Pre-publication only; enable backups after the Pod Identity association is merged and applied.
 spec:
   instances: 2
   primaryUpdateMethod: switchover
@@ -29,6 +34,30 @@ spec:
     parameters: {wal_keep_size: "64MB"}
   bootstrap:
     initdb: {database: openbank_legal_process, owner: openbank}
+  backup:
+    retentionPolicy: "30d"
+    barmanObjectStore:
+      destinationPath: s3://openbank-sandbox-db-backups/legal-process-db
+      s3Credentials:
+        inheritFromIAMRole: true
+      wal:
+        compression: gzip
+      data:
+        compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: legal-process-db-daily
+  namespace: legal-process
+spec:
+  # Read only at creation. The cluster already exists, so the owner forces the first base
+  # backup with a one-off `kind: Backup` (see PR) instead of waiting for the schedule.
+  immediate: true
+  schedule: "0 5 5 * * *"
+  backupOwnerReference: self
+  cluster:
+    name: legal-process-db
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
