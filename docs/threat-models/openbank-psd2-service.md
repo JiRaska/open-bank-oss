@@ -198,8 +198,13 @@ traffic rather than widening it.
 
 ## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
 
-The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA
-grants, data flows and stored data. Jackson annotations and reactive SQL client types change without
-widening request acceptance or authorization. Existing negative authorization and persistence tests
-remain the controls. Residual risk: incompatible serialized payloads or SQL behavior at runtime;
-module tests and contract replay cover the ported paths. Rollback: revert the platform port.
+Corrected 2026-12-12 against measurements; the first version of this section asserted equivalence
+without evidence.
+
+- **Contract replay.** 2 pact classes, 6 interactions, 0 failed, 0 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI (owner decision pending).** `POST /v1/payments/{paymentProduct}` takes its body as `JsonNode`; the served `/q/openapi` listed the JsonNode class's getters, which changed between Jackson 2 and 3. The fleet `JsonNode` schema mapping documents it as a free-form object. Remaining `oasdiff` against `main`: removal of the Jackson 2 getter properties from that request body. The wire format is unchanged.
+- **Suite.** 199 tests, 0 failed, 0 skipped, 33 classes.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

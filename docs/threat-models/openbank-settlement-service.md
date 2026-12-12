@@ -578,3 +578,15 @@ A Ready candidate pod with no server-side workflow or activity poller is unavail
 Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For settlement-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied settlement references.
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
+## 2026-12-12 — Quarkus 4 and Jackson 3 platform port
+
+Measured 2026-12-12 on the migration branch, merged with `main`.
+
+- **Contract replay.** 2 pact classes, 7 interactions, 0 failed, 0 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI.** `oasdiff` of the generated `/q/openapi` against `main` shows no endpoint or schema change. The only difference is that Quarkus 4 no longer lists local `servers` entries in the generated document.
+- **Messaging tests.** Same `%test` connector change as card-processing; production channels unchanged. Suite: 164 tests, 0 failed, 0 skipped, 32 classes.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** This service sets no console-JSON key of its own; it inherits `quarkus.log.console.json.enabled=true` from the shared libs-runtime config, which replaced the scalar form Quarkus 4 ignores. Enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

@@ -452,8 +452,14 @@ set `decision-mode` back to `shadow`; V23 can stay (rollback note in the migrati
 
 ## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
 
-The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA
-grants, data flows and stored data. Jackson annotations and reactive SQL client types change without
-widening request acceptance or authorization. Existing negative authorization and persistence tests
-remain the controls. Residual risk: incompatible serialized payloads or SQL behavior at runtime;
-module tests and contract replay cover the ported paths. Rollback: revert the platform port.
+Corrected 2026-12-12 against measurements; the first version of this section asserted equivalence
+without evidence.
+
+- **Contract replay.** 5 pact classes, 17 interactions, 0 failed, 0 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI.** `oasdiff` of the generated `/q/openapi` against `main` shows no endpoint or schema change. The only difference is that Quarkus 4 no longer lists local `servers` entries in the generated document.
+- **Suite.** 288 tests, 0 failed, 0 skipped, 58 classes. An uncommitted test edit that qualified an `InMemoryConnector` field with `@Connector("smallrye-testing")` stopped every `@QuarkusTest` from booting (unsatisfied injection); it was reverted, not shipped.
+- **Contract.** The changed consumer pacts carry negative cases (ledger 401 without identity, catalog 404 for an unknown offering), replayed by both providers' `@PactFolder` tests.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

@@ -695,3 +695,14 @@ entry is seeded never crash-loops balance. Without the credential `LedgerRestric
 (`@Startup`) logs a WARN at boot, exports `openbank_balance_ledger_restriction_identity_configured`
 = 0, and refuses every restriction inspect/permit/revoke call before it leaves the process (fail
 closed: no permit, hold kept); every other Balance path is unaffected.
+
+## 2026-12-12 — Quarkus 4 and Jackson 3 platform port
+
+Measured 2026-12-12 on the migration branch, merged with `main`.
+
+- **Contract replay.** 5 pact classes, 19 interactions, 0 failed, 1 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI.** `oasdiff` of the generated `/q/openapi` against `main` shows no endpoint or schema change. The only difference is that Quarkus 4 no longer lists local `servers` entries in the generated document.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.

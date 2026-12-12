@@ -269,8 +269,14 @@ traffic rather than widening it.
 
 ## 2026-12-09 — Quarkus 4 and Jackson 3 platform port
 
-The runtime and serialization migration preserves the existing endpoint paths, callers, roles, OPA
-grants, data flows and stored data. Jackson annotations and reactive SQL client types change without
-widening request acceptance or authorization. Existing negative authorization and persistence tests
-remain the controls. Residual risk: incompatible serialized payloads or SQL behavior at runtime;
-module tests and contract replay cover the ported paths. Rollback: revert the platform port.
+Corrected 2026-12-12 against measurements; the first version of this section asserted equivalence
+without evidence.
+
+- **Contract replay.** 4 pact classes, 15 interactions, 0 failed, 1 skipped (skips are broker-sourced classes that run only with a broker URL).
+- **Served OpenAPI (owner decision pending).** `DraftDealRequest.inputs` is a `JsonNode`. SmallRye OpenAPI documented it by introspecting the JsonNode class, and those getters differ between Jackson 2 and 3, so the served `/q/openapi` changed on 12 operations. The fleet mapping `mp.openapi.schema.tools.jackson.databind.JsonNode` now documents it as `{type: object, additionalProperties: true}`, which is what the published `openapi.yaml` already says. Remaining `oasdiff` against `main`: removal of the Jackson 2 getter properties from the `JsonNode` component, on those 12 operations. The JSON on the wire is unchanged.
+- **Suite.** 858 tests, 0 failed, 1 skipped (the broker-sourced pact class), 92 classes including 26 integration classes; slowest class 28 s. The earlier hang did not reproduce on the merged tree, so no root cause is claimed.
+- **Tests only.** Six test files reordered imports for ktlint.
+- **Exception types.** Jackson 3 parse failures are unchecked (`JacksonException` is no longer an `IOException`); the enforced `jackson3-ioexception-catch` gate fails any `IOException`-only catch around a Jackson 3 parse in `src/main`.
+- **Logging.** This service sets no console-JSON key of its own; it inherits `quarkus.log.console.json.enabled=true` from the shared libs-runtime config, which replaced the scalar form Quarkus 4 ignores. Enforced by `json-logging-extension-present`. No log field is added or removed.
+
+Rollback: revert the platform port; no schema, topic or stored-data change is involved.
