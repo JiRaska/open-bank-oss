@@ -100,7 +100,11 @@ tasks.withType<Test> {
     // a global bump would be an unmeasured ratchet applied to 50 modules to fix one. If a second
     // module starts OOMing, that is the signal to raise it in build-logic and to count the Quarkus
     // boots per module rather than keep paying for them.
-    maxHeapSize = "2g"
+    //
+    // 2g -> 3g with the onOpen shadow (ADR-0352 §9): at 16 distinct test profiles plus libs-finance
+    // loaded per boot, the full :test died with `Java heap space` at 2g (measured locally and in CI,
+    // #18618); the scheduler IT's profile cannot be shared because it enables the scheduler.
+    maxHeapSize = "3g"
 
     // Pact rootDir + Pact Broker property forwarding centralised into
     // build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts's `tasks.withType<Test>().configureEach { }`
