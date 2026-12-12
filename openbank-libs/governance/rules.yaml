@@ -4448,8 +4448,9 @@ libs_bench_alloc_baseline:
   detect: ["openbank-libs-benchmarks/src/jmh/**/*.kt", "openbank-libs-benchmarks/alloc-baseline.json"]
   require:
     - "every @Benchmark has an entry in alloc-baseline.json and every entry has a @Benchmark (scope derived, both directions)"
-    - "B/op from a JMH run (-f 1 -wi 3 -i 3 -prof gc, SerialGC, -Xmx512m) stays within max(5 %, 16 B) above the baseline"
+    - "B/op from a JMH run (-f 3 -wi 3x1s -i 3x1s -prof gc, SerialGC, -Xmx512m; set in the module's build.gradle.kts jmh block) taken as the LOWEST per-fork mean stays within max(5 %, 16 B) above the baseline"
     - "the baseline is generated from JMH by check-bench-alloc-baseline.py --write-baseline or --ratchet-baseline, never typed by hand; a selective ratchet cannot raise an existing budget"
+    - "a single key is re-baselined from the libs-bench CI artifact (results.json filtered to that benchmark): lowered with --ratchet-baseline, which refuses any increase; a deliberate increase runs --write-baseline on that artifact and reverts every other key, with the reason in the PR. A committed whole-file --write-baseline retunes unrelated keys and is never accepted"
     - "a benchmark whose B/op is bimodal across forks (the JIT decides it) is listed in the script's UNSTABLE table with the measurement: it runs and is reported, never compared; a stale UNSTABLE entry is a finding"
   gate: libs-bench-alloc-baseline
   baseline: "openbank-libs-benchmarks/alloc-baseline.json"
