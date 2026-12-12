@@ -2,6 +2,9 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+// JDBC column positions in LegalKpiQuery.read, as in ReplySla.
+@file:Suppress("MagicNumber")
+
 package com.openbank.legalprocess.kpi
 
 import com.openbank.legalprocess.isds.query

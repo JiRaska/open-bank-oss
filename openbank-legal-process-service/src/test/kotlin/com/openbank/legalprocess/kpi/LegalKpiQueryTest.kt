@@ -44,7 +44,11 @@ class LegalKpiQueryTest {
         instrument(revision = 3, restricted = true)
 
         metrics.record(query.read())
-        assertEquals(2.0, metrics.value(LegalKpiMetrics.BACKLOG_ITEMS, "unclassified"), "classified receipt left the stage")
+        assertEquals(
+            2.0,
+            metrics.value(LegalKpiMetrics.BACKLOG_ITEMS, "unclassified"),
+            "classified receipt left the stage",
+        )
         val age = metrics.value(LegalKpiMetrics.BACKLOG_OLDEST_AGE, "unclassified")!!
         assertTrue(age in 71.0 * 3600..73.0 * 3600, "oldest unclassified age is the 72h receipt, was $age")
         assertEquals(2.0, metrics.value(LegalKpiMetrics.EXTRACTION_RECEIPTS, "draft"))
@@ -58,7 +62,12 @@ class LegalKpiQueryTest {
         assertTrue(old.toString().let { id -> registry.meters.none { m -> m.id.tags.any { it.value == id } } })
     }
 
-    private fun inbox(ageHours: Long, extraction: String, classified: Boolean = false, restricted: Boolean = false): UUID {
+    private fun inbox(
+        ageHours: Long,
+        extraction: String,
+        classified: Boolean = false,
+        restricted: Boolean = false,
+    ): UUID {
         val id = UUID.randomUUID()
         exec(
             """
@@ -66,7 +75,11 @@ class LegalKpiQueryTest {
                 content_sha256, recorded_at)
             VALUES (?, 'isds:test', ?, 'CZ', ?, ?, clock_timestamp() - make_interval(hours => ?))
             """.trimIndent(),
-            id, id.toString(), UUID.randomUUID(), "a".repeat(64), ageHours.toInt(),
+            id,
+            id.toString(),
+            UUID.randomUUID(),
+            "a".repeat(64),
+            ageHours.toInt(),
         )
         exec("INSERT INTO legal_inbox_review (receipt_id, extraction_status) VALUES (?, ?)", id, extraction)
         if (classified) {
@@ -75,7 +88,8 @@ class LegalKpiQueryTest {
                 INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by)
                 VALUES (?, ?, ARRAY['CRIMINAL_PROCEEDINGS'], 'triage', 'officer')
                 """.trimIndent(),
-                id, restricted,
+                id,
+                restricted,
             )
         }
         return id
@@ -85,11 +99,15 @@ class LegalKpiQueryTest {
         val case = UUID.randomUUID()
         exec(
             "INSERT INTO legal_case (case_id, reference, restricted, current_revision) VALUES (?, ?, ?, 1)",
-            case, "REF-$case", restricted,
+            case,
+            "REF-$case",
+            restricted,
         )
         exec(
             "INSERT INTO legal_instrument (instrument_id, case_id, current_revision) VALUES (?, ?, ?)",
-            UUID.randomUUID(), case, revision,
+            UUID.randomUUID(),
+            case,
+            revision,
         )
     }
 
