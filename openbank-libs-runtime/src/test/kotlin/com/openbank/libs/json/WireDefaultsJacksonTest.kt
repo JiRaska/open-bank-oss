@@ -55,7 +55,10 @@ class WireDefaultsJacksonTest {
         WireDefaults.serialization.forEach { (f, v) ->
             assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }
-        WireDefaults.mapper.forEach { (f, v) -> assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
+        WireDefaults.mapper.forEach { (f, v) ->
+            assertThat(mapper.serializationConfig.isEnabled(f)).describedAs("serialization %s", f.name).isEqualTo(v)
+            assertThat(mapper.deserializationConfig.isEnabled(f)).describedAs("deserialization %s", f.name).isEqualTo(v)
+        }
         WireDefaults.node.forEach { (f, v) ->
             assertThat(mapper.deserializationConfig.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }

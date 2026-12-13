@@ -254,6 +254,9 @@ has its own backoff, so there is no outbox table and no dispatcher cutover.
 - **Failure.** A signing failure never affects the approval. Lag shows on
   `openbank_delegation_receipt_oldest_pending_age_seconds` and
   `openbank_delegation_receipt_stuck{reason}`.
+- **ES256 encoding.** The signer converts the ECDSA signature from ASN.1 DER to the
+  fixed-width JOSE `R || S` representation. The converter reads the DER sequence's
+  length field before decoding the two integers.
 - **Signer.** `openbank.delegation.receipt.signer` selects it. `local` is a throwaway key for dev
   and test only. `kms` is the managed key and needs only `kms-key-id`: the `kid` is derived from
   the key's own public key and cannot be configured. `none`, the production default until a key
