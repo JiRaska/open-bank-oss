@@ -18,8 +18,11 @@ import org.jboss.logging.Logger
  * resource runs, and counted (`openbank_legal_admin_elevation_requests_total`, alerted on any use).
  * Fail closed: if the audit row cannot be written the request is refused, never served unaudited.
  */
+/** Before authorization filters, so even a request later refused is on record as attempted. */
+private const val AUDIT_FILTER_PRIORITY = Priorities.AUTHORIZATION - 10
+
 @Provider
-@Priority(Priorities.AUTHORIZATION - 10)
+@Priority(AUDIT_FILTER_PRIORITY)
 internal class AdminElevationAuditFilter : ContainerRequestFilter {
     @Inject
     lateinit var identity: SecurityIdentity

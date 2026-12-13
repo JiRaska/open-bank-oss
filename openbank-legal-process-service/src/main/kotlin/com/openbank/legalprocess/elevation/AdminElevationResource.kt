@@ -85,7 +85,7 @@ internal class AdminElevationResource(
         val request = try {
             ElevationRequest.validate(body?.reason, body?.ticketRef, body?.roles, body?.access)
         } catch (e: IllegalArgumentException) {
-            throw BadRequestException(e.message)
+            throw BadRequestException(e.message, e)
         }
         return conflictAware {
             Response.status(
