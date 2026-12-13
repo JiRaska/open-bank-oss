@@ -1373,7 +1373,7 @@ one breaches the bank's duty to the debtor.
 | Two concurrent openings for one debtor miss each other | Completion reads the debtor's other established protected account under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
 | Account substitution through the global idempotency namespace | The opening key is bound to a fingerprint of (request, debtor, product) — the opening use case refuses a key reused with another fingerprint — and the returned account must belong to the debtor and carry the configured product, or nothing is recorded (`ProtectedAccountApiIT` pre-seeds the key with another party's account and requires 422). The returned id is persisted (`opened_account_id`) before completion; completion and resumption use only the stored id, and a CHECK ties `account_id` to it. |
 | A public caller pre-occupies the opening key | Openings use the reserved `protected-account:` key namespace; the public `POST /api/v1/accounts` refuses any Idempotency-Key with that prefix (400). |
-| Shielding the wrong source account (§304c(4)) | The debtor-named enforced account must be the debtor's own account at this bank (another party's answers 404); a debtor with several open accounts here must name one (400). Re-designation within 14 days is follow-up #18098. |
+| Shielding the wrong source account (§304c(4)) | The debtor-named enforced account must be the debtor's own account at this bank (another party's answers 404); a debtor with several open accounts here must name one (400). Re-designation is modelled since #18098 (section below). |
 | Screening a name the requester typed | The debtor is looked up in the party directory and must match the keyed name; screening runs on the directory's legal name. |
 | Replaying one court message onto another debtor | The verification port must confirm the message names this debtor; a unique index binds one inbound message to one request (422 on reuse). |
 | Unilateral withdrawal to kill a request | Withdrawal needs the debtor's signed document reference, is recorded by one identity and confirmed or declined by another, neither the proposer nor the notice recorder (domain + V39 CHECK); while pending the request cannot progress and is still escalated. |
@@ -1431,3 +1431,33 @@ Residual: only allowed openings are observable (a refusal writes nothing), and I
 `prePosting` only, so a verified revision cannot yet express an onOpen refusal; the comparator handles it
 so a later IR version cannot diverge unobserved. OpenBao `verify` role for account is not provisioned by
 this change.
+
+## 2026-12-12 — Protected account §304c(4) re-designation and the staff work list (#18098)
+
+**Surface.** `POST /api/v1/protected-account-requests/{id}/redesignation`, `.../redesignation/designation`,
+`.../redesignation/confirm`, `.../redesignation/reject`, and `GET /api/v1/protected-account-requests`
+(paged work list); V44 adds nullable `redesignation_*` columns with CHECKs; five new outbox event
+types; the existing `ProtectedAccountDeadlineSweep` also escalates overdue re-designations.
+
+**Why it is money-path.** `ProtectedAccountEnforcedAccountRedesignated` is the signal a future
+funds-routing consumer switches the SOURCE account on. Switching it to an account the debtor does
+not own, or without the debtor's signed designation, would route a third party's income or let a
+debtor move protection away from the account under enforcement.
+
+| Threat | Control |
+|---|---|
+| One insider switches the source account alone | Three roles: `ROLE_LEGAL_OFFICER` issues the call (`account.protected.redesignationRequest`), `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_OFFICER` record the debtor's signed designation (`account.protected.redesignate`), `ROLE_LEGAL_APPROVER` confirms or rejects (`account.protected.redesignationDecide`). The domain refuses a confirmer who recorded the designation or issued the call (403 `FOUR_EYES_SAME_IDENTITY`) and V44's `chk_protected_account_redesignation_confirmer` refuses it again. `ProtectedAccountRedesignationIT` drives maker == checker and caller == checker to 403. |
+| Machine or generic operator acts | Every endpoint requires `ServiceAccountIdentity.isHumanStaff`; `account_rest_ext.rego`'s `prohibited` vetoes all `account.protected.*` for machines; `@RolesAllowed` and the grant map exclude `ROLE_OPERATOR`/`ROLE_ADMIN` (rego tests + IT). |
+| Designating a third party's account | The service loads the account and requires `partyId` == debtor; foreign and unknown ids both answer 404 (no enumeration). It is re-validated at confirm (closed meanwhile ⇒ 422). The protected account itself and the current source are refused (400; V44 CHECK `..._not_self`). |
+| Self-attested designation | The designation carries the reference of the debtor's signed document (required, ≤128) and the recorder identity; the confirmer is a different identity who checks it. Document verification against a signed-evidence store is NOT automated (residual, as for withdrawal). |
+| Deadline miscounted or silently guessed | The deadline is computed by the shared `LegalDeadlineEvaluator` (ADR-0395 D3) and frozen at the call with its provenance (`deadlineBasis`). The CZ pack has no §304c(4) requirement yet, so the rule is configuration (`calendar-days-after`, 14, verification `unverified`) — visible in every response and event. An unsupported or invalid configured rule stops the service at boot (`@Startup` probe), never yields a guessed date. |
+| Overdue call never noticed | The sweep selects only open, unescalated cycles past `dueBy`, escalates each once in its own transaction, counts failures on `openbank.protected_account.escalation.failures{kind}` and records liveness only when both lists loaded and every item succeeded. The IT drives the REAL cron past a poisoned row. |
+| Work list leaks who is under enforcement | `GET` is restricted to exactly the detail-read roles, human staff only. Its action is `account.protected.queue`, deliberately not `*.list`/`*.read`, because `rest.rego`'s `operator-read-any` grants every such action to `ROLE_OPERATOR`/`ROLE_ADMIN` (measured with `opa eval`: a hypothetical action named with a `.list` suffix resolved `allow=true, reason=operator-read-any` for an operator). Each item is a strict subset of the detail (no debtor name, notice contents or staff identities) — enforced by `ProtectedAccountRedesignationOpenApiTest`. |
+| History overwritten | Only the current cycle is on the row; a new call after COMPLETED replaces it. Every cycle's call, designation, rejection, switch and escalation is an outbox event committed with the row change. |
+
+**Residual / follow-ups.** (1) A verified CZ-pack requirement for §304c(4) (trigger, calendar vs
+working days, period-end shift) should replace the configured rule. (2) What the bank does when
+the debtor never designates (the escalation is the only consequence today). (3) Pre-existing:
+`account.protected.read` is reachable by `operator-read-any` at the OPA layer; only
+`@RolesAllowed` refuses it in the service. Adding it to `rules.yaml:
+authz.operator_read_any_excluded_actions` restamps every bundle and is left to a separate change.

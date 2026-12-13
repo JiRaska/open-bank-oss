@@ -6,6 +6,8 @@ package com.openbank.account.application.port.out
 
 import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
+import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
+import com.openbank.account.domain.model.protectedaccount.RedesignationDeadline
 import com.openbank.libs.domain.calendar.BusinessCalendar
 import com.openbank.libs.domain.event.DomainEvent
 import java.time.LocalDate
@@ -50,6 +52,54 @@ interface ProtectedAccountRequestRepository {
      * whole open book.
      */
     suspend fun findOverdueIds(today: LocalDate, limit: Int): List<UUID>
+
+    /** Ids of unescalated, open §304c(4) re-designations already past their deadline on [today]. */
+    suspend fun findOverdueRedesignationIds(today: LocalDate, limit: Int): List<UUID>
+
+    /**
+     * One page of requests, newest first, for the back-office work list. [status] and [overdue]
+     * filter when non-null; "overdue" is evaluated against [today] exactly as [overdueOn] does.
+     * Returns at most [size] + 1 rows so the caller can tell whether another page exists.
+     */
+    suspend fun list(
+        status: ProtectedAccountRequestStatus?,
+        overdue: Boolean?,
+        today: LocalDate,
+        page: Int,
+        size: Int,
+    ): List<ProtectedAccountRequest>
+}
+
+/**
+ * Overdue for the work list: escalated, or past a deadline that is still running — the
+ * establishment deadline while unfinished, or an open re-designation's deadline.
+ */
+fun ProtectedAccountRequest.overdueOn(today: LocalDate): Boolean {
+    val finished = status == ProtectedAccountRequestStatus.ESTABLISHED ||
+        status == ProtectedAccountRequestStatus.WITHDRAWN
+    val cycle = redesignation?.takeIf { it.open }
+    return escalation != null &&
+        !finished ||
+        !finished &&
+        today.isAfter(
+            if (status ==
+                ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE
+            ) {
+                dueBy
+            } else {
+                operationalDueBy
+            },
+        ) ||
+        cycle != null &&
+        (cycle.escalatedAt != null || today.isAfter(cycle.dueBy))
+}
+
+/**
+ * The §304c(4) re-designation deadline for a call made on [requestedOn]. The adapter evaluates it
+ * with the shared legal-deadline evaluator (ADR-0395) and fails closed — it never guesses a date.
+ */
+fun interface RedesignationDeadlinePort {
+    fun dueBy(requestedOn: LocalDate): RedesignationDeadline
 }
 
 /**

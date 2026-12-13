@@ -4,6 +4,7 @@
 
 package com.openbank.account.infrastructure.scheduler
 
+import com.openbank.account.application.usecase.ProtectedAccountRedesignationService
 import com.openbank.account.application.usecase.ProtectedAccountService
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
@@ -14,15 +15,17 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import org.jboss.logging.Logger
 import java.time.Duration
+import java.util.UUID
 
 /**
  * Escalates protected-account requests past their §304c(1) deadline (held for a missing court
- * notice, or ready but not established). A `suspend fun` for the same reason as
+ * notice, or ready but not established), and open §304c(4) re-designations past theirs. A `suspend fun` for the same reason as
  * [SavingsProposalExpiryScheduler]: a plain `@Scheduled` method has no Vert.x context.
  */
 @ApplicationScoped
 class ProtectedAccountDeadlineSweep(
     private val service: ProtectedAccountService,
+    private val redesignations: ProtectedAccountRedesignationService,
     private val domainMetrics: DomainMetrics,
     private val registry: MeterRegistry,
 ) {
@@ -40,24 +43,39 @@ class ProtectedAccountDeadlineSweep(
         identity = "protected-account-deadline-sweep",
     )
     suspend fun sweep() {
-        val ids = runCatching { service.overdueIds() }
-            .onFailure { log.error("protected-account deadline sweep could not list overdue requests", it) }
-            .getOrNull() ?: return
+        val establishment = escalateAll("establishment", { service.overdueIds() }) { service.escalateIfOverdue(it) }
+        val redesignation = escalateAll("re-designation", { redesignations.overdueIds() }) {
+            redesignations.escalateIfOverdue(it)
+        }
+        // The heartbeat records success only when both lists loaded and every item succeeded.
+        if (establishment && redesignation) liveness?.recordSuccess()
+    }
+
+    /**
+     * One bad row must not stop the rest: each request is its own transaction, failures are
+     * counted and logged. Returns whether the list loaded and every item succeeded.
+     */
+    private suspend fun escalateAll(
+        kind: String,
+        list: suspend () -> List<UUID>,
+        escalate: suspend (UUID) -> Boolean,
+    ): Boolean {
+        val ids = runCatching { list() }
+            .onFailure { log.errorf(it, "protected-account %s sweep could not list overdue requests", kind) }
+            .getOrNull() ?: return false
         var escalated = 0
         var failed = 0
-        // One bad row must not stop the rest: each request is its own transaction, failures are
-        // counted and logged, and the heartbeat records success only when every item succeeded.
         for (id in ids) {
-            runCatching { service.escalateIfOverdue(id) }
+            runCatching { escalate(id) }
                 .onSuccess { if (it) escalated++ }
                 .onFailure {
                     failed++
-                    registry.counter(FAILURE_METRIC).increment()
-                    log.errorf(it, "protected-account deadline escalation failed for request %s", id)
+                    registry.counter(FAILURE_METRIC, "kind", kind).increment()
+                    log.errorf(it, "protected-account %s escalation failed for request %s", kind, id)
                 }
         }
-        if (escalated > 0) log.warnf("escalated %d overdue protected-account request(s)", escalated)
-        if (failed == 0) liveness?.recordSuccess()
+        if (escalated > 0) log.warnf("escalated %d overdue protected-account %s(s)", escalated, kind)
+        return failed == 0
     }
 
     private companion object {

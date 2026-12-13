@@ -359,3 +359,42 @@ test_transaction_cannot_mutate_account if {
 	not rest.allow with input as {"principal": {"service_account": true, "type": "HUMAN", "id": "service-account-openbank-transaction", "client_id": "openbank-transaction", "roles": ["ROLE_API"]}, "action": "account.update"}
 		with data.rules as rules_mock
 }
+
+# --- protected account: work list and §304c(4) re-designation ---
+
+legal_intake_rd := {"service_account": false, "type": "HUMAN", "id": "u-li", "roles": ["ROLE_LEGAL_INTAKE"]}
+
+auditor_rd := {"service_account": false, "type": "HUMAN", "id": "u-au", "roles": ["ROLE_AUDITOR"]}
+
+test_protected_list_for_read_roles_only if {
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.queue"}
+	rest.allow with input as {"principal": auditor_rd, "action": "account.protected.queue"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.queue"}
+	not rest.allow with input as {"principal": admin, "action": "account.protected.queue"}
+}
+
+test_protected_list_machine_vetoed if {
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.queue"}
+}
+
+test_redesignation_call_by_officer_only if {
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.redesignationRequest", "resource": "r"}
+	not rest.allow with input as {"principal": legal_intake_rd, "action": "account.protected.redesignationRequest", "resource": "r"}
+	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.redesignationRequest", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.redesignationRequest", "resource": "r"}
+}
+
+test_designation_recorded_by_intake_or_officer if {
+	rest.allow with input as {"principal": legal_intake_rd, "action": "account.protected.redesignate", "resource": "r"}
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.redesignate", "resource": "r"}
+	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.redesignate", "resource": "r"}
+	not rest.allow with input as {"principal": admin, "action": "account.protected.redesignate", "resource": "r"}
+}
+
+test_designation_decided_by_approver_human_only if {
+	rest.allow with input as {"principal": legal_approver, "action": "account.protected.redesignationDecide", "resource": "r"}
+	not rest.allow with input as {"principal": legal_officer, "action": "account.protected.redesignationDecide", "resource": "r"}
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.redesignationDecide", "resource": "r"}
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.redesignate", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.redesignationDecide", "resource": "r"}
+}

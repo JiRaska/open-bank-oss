@@ -27,7 +27,11 @@ info:
   # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
   # 1.31 -> 1.32 (#18548): additive — AccountStanding publishes optional restrictionReason
   # for ACCOUNT_RESTRICTED and fail-closed ACCOUNT_RESTRICTION_UNKNOWN projection outcomes.
-  version: 1.32.0
+  # 1.32 -> 1.33 (#18098): additive — o.s.ř. §304c(4) re-designation of the enforced account
+  # (call / designation / confirm / reject under /{id}/redesignation), the optional
+  # `redesignation` object on ProtectedAccountRequest, and the paged staff work list
+  # GET /api/v1/protected-account-requests (status / overdue filters).
+  version: 1.33.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -223,6 +227,49 @@ paths:
           $ref: '#/components/responses/Forbidden'
 
   /api/v1/protected-account-requests:
+    get:
+      tags: [ProtectedAccounts]
+      summary: List protected-account requests (back-office work list)
+      description: >
+        Same roles as the detail read (ROLE_LEGAL_INTAKE, ROLE_LEGAL_OFFICER, ROLE_LEGAL_APPROVER,
+        ROLE_LEGAL_COUNSEL, ROLE_COMPLIANCE, ROLE_AUDITOR), interactive staff token only; never a
+        generic operator or a machine. Newest first. Each item is a strict subset of the detail
+        (no debtor name, no court-notice contents, no staff identities) plus the computed
+        `overdue` flag: escalated, past the running establishment deadline, or an open
+        re-designation past its deadline.
+      operationId: listProtectedAccountRequests
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN]
+        - name: overdue
+          in: query
+          required: false
+          schema: { type: boolean }
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        - name: size
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequestPage'
+        '400':
+          description: Unknown status, non-boolean overdue, or page / size out of range
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks a read role or is not interactive staff
     post:
       tags: [ProtectedAccounts]
       summary: Record a debtor's protected-account request
@@ -513,6 +560,140 @@ paths:
           description: Unknown request
         '422':
           description: No pending withdrawal, or the request can no longer be withdrawn
+  /api/v1/protected-account-requests/{id}/redesignation:
+    post:
+      tags: [ProtectedAccounts]
+      summary: "§304c(4): record the bank's call on the debtor to designate a new enforced account"
+      description: >
+        ROLE_LEGAL_OFFICER, interactive staff only. Only on an ESTABLISHED request with no open re-designation. The deadline (default 14 calendar days after requestedOn, evaluated by the shared legal-deadline evaluator; its provenance is returned as deadlineBasis) is frozen at the call.
+      operationId: requestProtectedAccountRedesignation
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProtectedAccountRedesignationCall'
+      responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
+        '200':
+          description: Call recorded (REQUESTED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: Missing or invalid field, or the Idempotency-Key header is missing
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the officer role or is a machine
+        '404':
+          description: Unknown request
+        '422':
+          description: Not established, or a re-designation is already open
+  /api/v1/protected-account-requests/{id}/redesignation/designation:
+    post:
+      tags: [ProtectedAccounts]
+      summary: "Maker: record the debtor's signed designation"
+      description: >
+        ROLE_LEGAL_INTAKE or ROLE_LEGAL_OFFICER. The account must be the debtor's own, open account at this bank; a foreign or unknown account answers 404 exactly like a missing one. Not the protected account itself and not the current enforced account (400). Not yet effective.
+      operationId: recordProtectedAccountDesignation
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProtectedAccountDesignation'
+      responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
+        '200':
+          description: Designation recorded (DESIGNATED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: Missing or invalid field, or the Idempotency-Key header is missing
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the role or is a machine
+        '404':
+          description: Unknown request, or the account is not the debtor's account at this bank
+        '422':
+          description: No open call awaiting a designation, or the account is closed
+  /api/v1/protected-account-requests/{id}/redesignation/confirm:
+    post:
+      tags: [ProtectedAccounts]
+      summary: "Checker: confirm the designation; the enforced account switches"
+      description: >
+        ROLE_LEGAL_APPROVER, never the identity that recorded the designation nor the one that issued the call (403 FOUR_EYES_SAME_IDENTITY). Re-validates the account, then emits ProtectedAccountEnforcedAccountRedesignated.
+      operationId: confirmProtectedAccountDesignation
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
+        '200':
+          description: Enforced account switched (COMPLETED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: Missing or invalid field, or the Idempotency-Key header is missing
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the approver role, is a machine, or recorded / called on this cycle
+        '404':
+          description: Unknown request
+        '422':
+          description: No designation pending, or the designated account was closed meanwhile
+  /api/v1/protected-account-requests/{id}/redesignation/reject:
+    post:
+      tags: [ProtectedAccounts]
+      summary: "Checker: reject the designation; the call stays open"
+      description: >
+        ROLE_LEGAL_APPROVER, same identity rules as confirm. A reason is required; the deadline is unchanged.
+      operationId: rejectProtectedAccountDesignation
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProtectedAccountReason'
+      responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
+        '200':
+          description: Rejected; back to REQUESTED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: Missing or invalid field, or the Idempotency-Key header is missing
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the approver role, is a machine, or recorded / called on this cycle
+        '404':
+          description: Unknown request
+        '422':
+          description: No designation pending
   /api/v1/accounts/reporting/deposits:
     get:
       tags: [Accounts]
@@ -2158,6 +2339,71 @@ components:
       required: [reason]
       properties:
         reason: { type: string, maxLength: 500 }
+    ProtectedAccountRedesignationCall:
+      type: object
+      required: [letterReference, requestedOn]
+      properties:
+        letterReference: { type: string, maxLength: 128, description: Reference of the bank's written call to the debtor. }
+        requestedOn: { type: string, format: date, description: Date the call was made; not in the future. }
+    ProtectedAccountDesignation:
+      type: object
+      required: [accountId, documentReference]
+      properties:
+        accountId: { type: string, format: uuid }
+        documentReference: { type: string, maxLength: 128, description: Reference of the debtor's signed designation. }
+    ProtectedAccountRedesignation:
+      type: object
+      required: [status, requestedBy, requestedOn, letterReference, dueBy, deadlineBasis, escalated]
+      properties:
+        status: { type: string, enum: [REQUESTED, DESIGNATED, COMPLETED] }
+        requestedBy: { type: string }
+        requestedOn: { type: string, format: date }
+        letterReference: { type: string }
+        dueBy: { type: string, format: date }
+        deadlineBasis: { type: string, description: Provenance of dueBy (provision, rule, source and verification). }
+        designatedAccountId: { type: [string, 'null'], format: uuid }
+        designatedBy: { type: [string, 'null'] }
+        designationDocumentReference: { type: [string, 'null'] }
+        lastRejectionBy: { type: [string, 'null'] }
+        lastRejectionReason: { type: [string, 'null'] }
+        confirmedBy: { type: [string, 'null'] }
+        previousEnforcedAccountId: { type: [string, 'null'], format: uuid }
+        completedOn: { type: [string, 'null'], format: date }
+        escalated: { type: boolean }
+    ProtectedAccountRequestSummary:
+      type: object
+      required: [id, partyId, status, requestedOn, dueBy, operationalDueBy, withdrawalPending, overdue]
+      properties:
+        id: { type: string, format: uuid }
+        partyId: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN]
+        requestedOn: { type: string, format: date }
+        dueBy: { type: string, format: date }
+        operationalDueBy: { type: string, format: date }
+        accountId: { type: [string, 'null'], format: uuid }
+        establishedOn: { type: [string, 'null'], format: date }
+        escalationReason:
+          type: [string, 'null']
+          enum: [COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE, null]
+        withdrawalPending: { type: boolean }
+        redesignationStatus:
+          type: [string, 'null']
+          enum: [REQUESTED, DESIGNATED, COMPLETED, null]
+        redesignationDueBy: { type: [string, 'null'], format: date }
+        overdue: { type: boolean }
+    ProtectedAccountRequestPage:
+      type: object
+      required: [items, page, size, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProtectedAccountRequestSummary'
+        page: { type: integer }
+        size: { type: integer }
+        hasMore: { type: boolean }
     ProtectedAccountRequest:
       type: object
       required: [id, partyId, status, declaredNoOtherProtectedAccount, requestedOn, dueBy, operationalDueBy,
@@ -2202,6 +2448,11 @@ components:
         escalationReason:
           type: [string, 'null']
           enum: [COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE, null]
+        redesignation:
+          description: "o.s.ř. §304c(4): the current re-designation cycle; absent or null until the first call."
+          oneOf:
+            - $ref: '#/components/schemas/ProtectedAccountRedesignation'
+            - type: 'null'
     GsftDepositRosterPage:
       type: object
       required: [data, pagination]
