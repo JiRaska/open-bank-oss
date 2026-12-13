@@ -13,6 +13,7 @@ import com.openbank.interest.application.port.`in`.ManageRateConfigUseCase
 import com.openbank.interest.application.port.out.AccountDirectoryPort
 import com.openbank.interest.application.port.out.AccountSnapshot
 import com.openbank.interest.application.port.out.CapitalizationPosting
+import com.openbank.interest.application.port.out.CapitalizationReceipt
 import com.openbank.interest.application.port.out.InterestAccrualRepository
 import com.openbank.interest.application.port.out.InterestAccrualTransaction
 import com.openbank.interest.application.port.out.InterestCapitalizationRepository
@@ -581,17 +582,19 @@ class InterestService(
                 claim(accruals, toDate, alreadyClaimed, profile, gross)
                     // Ledger SECOND, own rows THIRD (ADR-0033 §D) — see [postCreditLeg].
                     .flatMap { postCreditLeg(cap, ccy) }
-                    .flatMap { journalId ->
-                        val postedCap = cap.copy(ledgerEntryId = journalId)
+                    .flatMap { receipt ->
+                        val postedCap = cap.copy(ledgerEntryId = receipt?.journalId)
                         // ONE transaction for the whole credit: capitalization + withholding + outbox
                         // event + the status-guarded CAPITALIZING -> CAPITALIZED flip. Previously these
                         // were four separate transactions, so a crash between them could commit the
                         // capitalization while leaving the accruals claimable — a retry then re-credited
                         // the customer AND re-booked the tax.
+                        val event = withholdingRecordedEvent(postedCap, withholding)
+                            .copy(synthetic = receipt?.synthetic == true)
                         capitalizationRepo.saveWithOutbox(
                             postedCap,
                             withholding,
-                            withholdingRecordedEvent(postedCap, withholding),
+                            event,
                             accruals.map { it.id },
                             now,
                         )
@@ -665,7 +668,7 @@ class InterestService(
      * different matter entirely and never reaches here — [capitalizeSet] refuses it before the claim
      * (see [negativeGrossFailure]).
      */
-    private fun postCreditLeg(cap: InterestCapitalization, ccy: CurrencyCode): Uni<UUID?> {
+    private fun postCreditLeg(cap: InterestCapitalization, ccy: CurrencyCode): Uni<CapitalizationReceipt?> {
         val gross = Money(cap.grossAmount, ccy)
         if (gross.isZero()) return Uni.createFrom().nullItem()
         return ledgerPostingPort.postWithReceipt(

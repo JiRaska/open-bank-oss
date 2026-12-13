@@ -7,20 +7,29 @@ package com.openbank.productcatalog.contract
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.application.BacktestBusyException
+import com.openbank.productcatalog.application.CatalogConflictException
 import com.openbank.productcatalog.application.GenericCatalogService
+import com.openbank.productcatalog.application.PublishSimulationEvidence
 import com.openbank.productcatalog.application.PublishSimulationGate
 import com.openbank.productcatalog.application.ReplayPermits
+import com.openbank.productcatalog.application.port.out.GenericCatalogRepository
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
+import io.quarkus.vertx.VertxContextSupport
 import io.restassured.module.kotlin.extensions.Extract
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
+import io.smallrye.mutiny.Uni
+import io.vertx.core.Vertx
 import jakarta.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.greaterThan
@@ -30,6 +39,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.sql.DataSource
+import kotlin.coroutines.CoroutineContext
 
 /**
  * ADR-0352 §11.4 / phase 5 simulation gate over HTTP and a real database (openapi.yaml 2.25.0):
@@ -66,9 +76,17 @@ class RevisionPublishGateContractTest {
     @Inject
     lateinit var permits: ReplayPermits
 
+    @Inject
+    lateinit var repository: GenericCatalogRepository
+
     private val irJson: String = checkNotNull(javaClass.getResourceAsStream("/product-ir/savings-fixed.json"))
         .readBytes().toString(Charsets.UTF_8)
     private val raisedJson: String = irJson.replace("\"rate\": \"0.0250\"", "\"rate\": \"0.0350\"")
+
+    /** The same savings product without its `onParameterChange` hook: a change for new contracts only. */
+    private val newContractsJson: String = irJson.replace(Regex(""",\s*"onParameterChange": \[[^\]]*\]"""), "")
+    private val newContractsRaisedJson: String =
+        newContractsJson.replace("\"rate\": \"0.0250\"", "\"rate\": \"0.0350\"")
 
     @Test
     fun `a first publication records a valid FIRST_PUBLISH verdict and needs no acknowledgement`() {
@@ -193,6 +211,97 @@ class RevisionPublishGateContractTest {
     }
 
     @Test
+    fun `a change for new contracts whose outcomes differ is refused without an acknowledgement`() {
+        val (offeringId, firstId) = draftOnly(newContractsJson)
+        publish(offeringId, firstId)
+        val draftId = createRevision(offeringId, newContractsRaisedJson)
+        setMaker(draftId, "independent-ir-author")
+        publishIr(offeringId, draftId, """{"reason":"new contracts earn more"}""") Then {
+            statusCode(422)
+            body("code", equalTo("PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED"))
+        }
+        assertDraftWithoutEvidence(offeringId, draftId)
+        publishIr(
+            offeringId,
+            draftId,
+            """{"reason":"new contracts earn more","simulationAcknowledgement":{"reason":"priced for new savers"}}""",
+        ) Then {
+            statusCode(200)
+        }
+        Given { this } When {
+            get("/api/v2/offerings/$offeringId/revisions/$draftId/simulation-evidence")
+        } Then {
+            statusCode(200)
+            body("verdict.kind", equalTo("NEW_CONTRACTS"))
+            body("verdict.identical", equalTo(false))
+            body("verdict.acknowledgementRequired", equalTo(true))
+        }
+    }
+
+    @Test
+    fun `the repository refuses an IR-bearing publication without its own simulation evidence`() {
+        val (offeringId, draftId) = draftOnly(irJson)
+        setMaker(draftId, "independent-ir-author")
+        val missing = conflictOf {
+            repository.publishDraft(
+                draftId,
+                lockVersion(draftId),
+                "test-operator",
+                "direct",
+                "0".repeat(64),
+                Instant.now(),
+            )
+        }
+        assertThat(missing.message).contains("only with simulation evidence")
+        val foreign = PublishSimulationEvidence(
+            id = UUID.randomUUID(),
+            revisionId = UUID.randomUUID(),
+            verdict = gate.evaluate(offeringId, ProductIrParser.parse(irJson), null, null, "EUR"),
+            acknowledgement = null,
+            recordedAt = Instant.now(),
+        )
+        val mismatched = conflictOf {
+            repository.publishDraft(
+                draftId,
+                lockVersion(draftId),
+                "test-operator",
+                "direct",
+                "0".repeat(64),
+                Instant.now(),
+                simulation = foreign,
+            )
+        }
+        assertThat(mismatched.message).contains("does not belong to this revision")
+        assertDraftWithoutEvidence(offeringId, draftId)
+    }
+
+    @Test
+    fun `recorded evidence cannot be updated or deleted, even over a direct database session`() {
+        val (offeringId, revisionId) = draftOnly(irJson)
+        publish(offeringId, revisionId)
+        dataSource.connection.use { c ->
+            for (sql in listOf(
+                "UPDATE catalog_publish_simulation_evidence SET changed_accounts = 0 WHERE revision_id = ?",
+                "DELETE FROM catalog_publish_simulation_evidence WHERE revision_id = ?",
+            )) {
+                val failure = runCatching {
+                    c.prepareStatement(sql).use { st ->
+                        st.setObject(1, revisionId)
+                        st.executeUpdate()
+                    }
+                }.exceptionOrNull()
+                assertThat(failure).describedAs(sql).isNotNull().hasMessageContaining("append-only")
+            }
+        }
+        assertThat(acknowledgedBy(revisionId)).isNull()
+        Given { this } When {
+            get("/api/v2/offerings/$offeringId/revisions/$revisionId/simulation-evidence")
+        } Then {
+            statusCode(200)
+        }
+    }
+
+    @Test
     fun `evidence whose baseline moved before the publishing transaction is refused as stale`() {
         val (offeringId, publishedId) = publishedOffering()
         val draftId = createRevision(offeringId, raisedJson)
@@ -305,6 +414,37 @@ class RevisionPublishGateContractTest {
             get("/api/v2/offerings/${UUID.randomUUID()}/revisions/${UUID.randomUUID()}/simulation-evidence")
         } Then {
             statusCode(401)
+        }
+    }
+
+    /** Runs a suspend repository call on a duplicated Vert.x context, as a request would, and returns its conflict. */
+    private fun conflictOf(block: suspend () -> Any?): CatalogConflictException {
+        val failure = runCatching {
+            VertxContextSupport.subscribeAndAwait {
+                val context = Vertx.currentContext()
+                val onContext = object : CoroutineDispatcher() {
+                    override fun dispatch(coroutineContext: CoroutineContext, block: Runnable) {
+                        context.runOnContext { block.run() }
+                    }
+                }
+                Uni.createFrom().emitter<Any?> { emitter ->
+                    CoroutineScope(onContext).launch {
+                        runCatching { block() }.fold(emitter::complete, emitter::fail)
+                    }
+                }
+            }
+        }.exceptionOrNull()
+        return generateSequence(failure) { it.cause }.filterIsInstance<CatalogConflictException>().firstOrNull()
+            ?: throw AssertionError("expected a CatalogConflictException, got $failure", failure)
+    }
+
+    private fun lockVersion(revisionId: UUID): Long = dataSource.connection.use { c ->
+        c.prepareStatement("SELECT lock_version FROM catalog_revisions WHERE id = ?").use { st ->
+            st.setObject(1, revisionId)
+            st.executeQuery().use { rs ->
+                check(rs.next())
+                rs.getLong(1)
+            }
         }
     }
 

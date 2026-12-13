@@ -82,6 +82,9 @@ enum class ReplyRefusal {
     CLASSIFIER_IS_CHECKER,
     DUE_DATE_INVALID,
     CLASSIFICATION_INVALID,
+
+    /** A court-notification obligation already has a live (draft, approved or sent) notice. */
+    OBLIGATION_ALREADY_DRAFTED,
 }
 
 /**

@@ -253,6 +253,7 @@ class PostgresGenericCatalogRepository(
                         throw CatalogForbiddenException("maker cannot publish their own revision")
                     }
                     require(reason.isNotBlank()) { "publication reason must not be blank" }
+                    requireSimulationEvidence(draft, simulation)
                     session.find(CatalogOfferingEntity::class.java, draft.offeringId, LockMode.PESSIMISTIC_WRITE)
                         .flatMap { offering ->
                             checkNotNull(offering) { "offering ${draft.offeringId} disappeared during publication" }

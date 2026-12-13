@@ -60,7 +60,6 @@ class RecordOnlyTransactionService(
 
     companion object {
         const val IDEMPOTENCY_PREFIX = "record-only:"
-        private const val TRANSACTION_COMPLETED_EVENT = "openbank.transactions.transaction.completed"
 
         /** Union of every producer's allowed types: what the request schema can carry at all. */
         val RECORDABLE_TYPES: Set<TransactionType> = RecordOnlyProducer.entries.flatMap { it.allowedTypes }.toSet()
@@ -118,20 +117,12 @@ class RecordOnlyTransactionService(
             version = 0L,
             recordOnlyProducer = command.producer,
             ledgerJournalId = command.journalId,
+            synthetic = journal.synthetic,
             // Same derivation as TransactionService.initiate: a billing fee reversal is a reversal row.
             isReversal = command.type == TransactionType.REVERSAL,
         )
         val saved = try {
-            transactionRepository.save(
-                transaction,
-                // `completed`, never `initiated`: fraud velocity and AML consume `initiated` as a
-                // customer-initiated movement, which interest and fees are not.
-                OutboxMessage(
-                    aggregateId = transaction.id,
-                    eventType = TRANSACTION_COMPLETED_EVENT,
-                    payload = eventPublisher.completedPayload(transaction),
-                ),
-            )
+            transactionRepository.save(transaction, eventPublisher.recordOnlyCompletedMessage(transaction))
         } catch (e: PersistenceException) {
             return recoverConcurrentRace(e, key, command)
         } catch (e: PgException) {
@@ -164,6 +155,9 @@ class RecordOnlyTransactionService(
             "POSTED" -> Unit
             "PENDING" -> reject(command, RecordOnlyFailureReason.JOURNAL_NOT_POSTED, "journal is not posted yet")
             else -> reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal status is ${journal.status}")
+        }
+        if (journal.id != command.journalId) {
+            reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal id differs")
         }
         if (journal.transactionId != command.transactionId) {
             reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal transactionId differs")
@@ -271,6 +265,15 @@ class RecordOnlyTransactionService(
         throw RecordOnlyRejectedException(reason, message, cause)
     }
 }
+
+// Fraud velocity and AML treat initiated events as customer-initiated movements. Publish
+// only the completed event for record-only postings such as interest and fees.
+private fun TransactionEventPublisher.recordOnlyCompletedMessage(transaction: Transaction) = OutboxMessage(
+    aggregateId = transaction.id,
+    eventType = "openbank.transactions.transaction.completed",
+    payload = completedPayload(transaction),
+    synthetic = transaction.synthetic,
+)
 
 private const val REFERENCE_SUFFIX = 16
 

@@ -41,6 +41,8 @@ The **management interface is enabled on a separate port 8085** (`quarkus.manage
 | OTel OTLP endpoint | `http://localhost:4317` | tracing |
 | `openbank.rate-limit.max-concurrent-requests` | `200` | concurrency cap |
 | `openbank.card.pan-vault-backfill.enabled` | `true` | mint a synthetic PAN at boot for non-terminal cards issued before the vault (`pan_encrypted IS NULL`), preserving each card's displayed last 4. Idempotent, non-blocking, and never fails the boot; it logs one `[pan-vault-backfill]` summary line per start |
+| `openbank.card.envelope.bao-addr` | `https://openbao.vault.svc:8203` | OpenBao Transit for the ADR-0262 DEK unwrap; TLS only since #18710 |
+| `openbank.card.envelope.bao-ca-file` | unset | PEM CA trusted for the OpenBao leg (and nothing else); the deployment mounts the openbank-ca `ca.crt` |
 
 Security headers (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, etc.) are set globally in `application.yaml`. Logs are JSON in non-dev profiles.
 

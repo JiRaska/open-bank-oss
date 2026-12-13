@@ -10,7 +10,10 @@
 -- Rollback: append-only and read by nothing but the evidence endpoint and the gate itself. To roll
 -- back, deploy the previous image first (it never reads the table), then DROP TABLE
 -- catalog_publish_simulation_evidence. Dropping it destroys the publication evidence, so archive
--- the rows before dropping in any environment that holds real publications.
+-- the rows before dropping in any environment that holds real publications. The table is
+-- append-only in the database itself: a trigger refuses UPDATE and DELETE, so drop the trigger and
+-- its function before the table (DROP TRIGGER ... ; DROP FUNCTION
+-- forbid_publish_simulation_evidence_mutation(); DROP TABLE ...).
 
 CREATE TABLE catalog_publish_simulation_evidence (
     id                       UUID PRIMARY KEY,
@@ -39,3 +42,17 @@ CREATE TABLE catalog_publish_simulation_evidence (
 );
 
 CREATE INDEX catalog_publish_simulation_evidence_offering ON catalog_publish_simulation_evidence (offering_id);
+
+-- Evidence is written once, in the publishing transaction, and never changed: refuse every row
+-- UPDATE and DELETE at the database, whatever the client (same idiom as V12's approvals). TRUNCATE
+-- is deliberately not trapped: test fixtures reset the catalog with TRUNCATE ... CASCADE, and a
+-- statement trigger would fire on the empty table too.
+CREATE FUNCTION forbid_publish_simulation_evidence_mutation() RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'publish simulation evidence is append-only';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER publish_simulation_evidence_append_only
+    BEFORE UPDATE OR DELETE ON catalog_publish_simulation_evidence
+    FOR EACH ROW EXECUTE FUNCTION forbid_publish_simulation_evidence_mutation();

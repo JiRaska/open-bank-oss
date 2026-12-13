@@ -34,6 +34,8 @@ data class EventAddress(
     val ceType: String? = null,
     /** Durable synthetic-origin header reconstructed from the outbox entry. */
     val synthetic: Boolean = false,
+    /** `ce-id` header — the outbox event id, when the producer stamped one. */
+    val ceId: String? = null,
 ) {
     companion object {
         val NONE = EventAddress()
@@ -54,6 +56,11 @@ data class EventAddress(
                 ?.value()
                 ?.toString(Charsets.UTF_8)
                 ?.takeIf { it.isNotBlank() }
+            val ceId = record.headers
+                ?.lastHeader(OutboxKafkaHeaders.HEADER_EVENT_ID)
+                ?.value()
+                ?.toString(Charsets.UTF_8)
+                ?.takeIf { it.isNotBlank() }
             val synthetic = record.headers
                 ?.lastHeader(SyntheticTaint.KAFKA_HEADER)
                 ?.value()
@@ -65,6 +72,7 @@ data class EventAddress(
                 key = record.key?.toString()?.takeIf { it.isNotBlank() },
                 ceType = ceType,
                 synthetic = synthetic,
+                ceId = ceId,
             )
         }
     }

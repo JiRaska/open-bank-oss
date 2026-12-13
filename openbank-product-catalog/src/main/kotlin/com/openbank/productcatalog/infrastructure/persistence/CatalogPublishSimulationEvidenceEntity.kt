@@ -4,6 +4,7 @@
 
 package com.openbank.productcatalog.infrastructure.persistence
 
+import com.openbank.productcatalog.application.CatalogConflictException
 import com.openbank.productcatalog.application.PublishSimulationEvidence
 import com.openbank.productcatalog.application.PublishSimulationStaleException
 import com.openbank.productcatalog.application.PublishSimulationVerdict
@@ -168,4 +169,20 @@ internal fun Mutiny.Session.requireCurrentBaseline(
     ).setParameter("offeringId", offeringId).setParameter("at", at).setMaxResults(1).resultList.map { rows ->
         if (rows.firstOrNull()?.id != simulation.verdict.baselineRevisionId) throw PublishSimulationStaleException()
     }.replaceWithVoid()
+}
+
+/**
+ * Defence in depth for the ADR-0352 §11.4 gate: whatever path reaches this port, an IR-bearing
+ * revision is never published without the simulation evidence of that same revision, and a
+ * revision without IR never carries any. The service layer already guarantees both; this makes
+ * the guarantee hold for any future caller of the port too.
+ */
+internal fun requireSimulationEvidence(draft: CatalogRevisionEntity, simulation: PublishSimulationEvidence?) {
+    val carriesIr = draft.content.getValue("behaviour") != null
+    if (carriesIr && simulation == null) {
+        throw CatalogConflictException("revision carries product IR; it publishes only with simulation evidence")
+    }
+    if (simulation != null && (!carriesIr || simulation.revisionId != draft.id)) {
+        throw CatalogConflictException("simulation evidence does not belong to this revision")
+    }
 }
