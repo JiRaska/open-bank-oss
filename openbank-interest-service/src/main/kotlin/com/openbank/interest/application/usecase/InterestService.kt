@@ -406,27 +406,32 @@ class InterestService(
      * completing it under this `toDate` would mint a second key and post a second journal. See
      * [inFlightClaimFailure].
      */
-    override fun capitalize(accountId: UUID, productId: String, toDate: LocalDate): Uni<InterestCapitalization> =
-        accrualRepo.findClaimedForCapitalization(accountId, productId).flatMap { claimed ->
-            when {
-                claimed.isEmpty() -> claimAndCapitalize(accountId, productId, toDate)
-                claimed.all { it.claimedPeriodTo == toDate } ->
-                    capitalizeSet(accountId, productId, toDate, claimed, alreadyClaimed = true)
-                else -> Uni.createFrom().failure(inFlightClaimFailure(accountId, productId, toDate, claimed))
-            }
+    override fun capitalize(
+        accountId: UUID,
+        productId: String,
+        toDate: LocalDate,
+        synthetic: Boolean,
+    ): Uni<InterestCapitalization> = accrualRepo.findClaimedForCapitalization(accountId, productId).flatMap { claimed ->
+        when {
+            claimed.isEmpty() -> claimAndCapitalize(accountId, productId, toDate, synthetic)
+            claimed.all { it.claimedPeriodTo == toDate } ->
+                capitalizeSet(accountId, productId, toDate, claimed, true, claimed.claimSynthetic())
+            else -> Uni.createFrom().failure(inFlightClaimFailure(accountId, productId, toDate, claimed))
         }
+    }
 
     /** No claim outstanding: take a fresh `ACCRUING` set and claim it for [toDate]. */
     private fun claimAndCapitalize(
         accountId: UUID,
         productId: String,
         toDate: LocalDate,
+        synthetic: Boolean,
     ): Uni<InterestCapitalization> =
         accrualRepo.findPendingCapitalization(accountId, productId, toDate).flatMap { accruals ->
             if (accruals.isEmpty()) {
                 Uni.createFrom().failure(IllegalStateException("No pending accruals to capitalize"))
             } else {
-                capitalizeSet(accountId, productId, toDate, accruals, alreadyClaimed = false)
+                capitalizeSet(accountId, productId, toDate, accruals, false, synthetic)
             }
         }
 
@@ -481,33 +486,6 @@ class InterestService(
         )
 
     /**
-     * A negative gross is refused outright, and nothing is claimed, posted or committed.
-     *
-     * It is reachable: `interest_rate_configs.annual_rate` has no CHECK and `createConfig` does not
-     * validate, so a negative rate accrues negative interest. The old code *skipped the ledger* for
-     * a non-positive gross, which committed a capitalization row saying the customer had been
-     * charged while the GL recorded nothing at all — the exact interest-service-vs-GL divergence
-     * this class now exists to prevent. Its KDoc cited V6's `WHERE total_accrued <> 0` as authority,
-     * but V6 excludes only ZERO: it treats a negative capitalization as money-bearing and constrains
-     * it. A negative credit would be `Dr 2100 / Cr 401x` — a debit of the customer's pocket — which
-     * nothing in this service builds and which is a product decision, not a rounding detail.
-     */
-    private fun negativeGrossFailure(
-        accountId: UUID,
-        productId: String,
-        toDate: LocalDate,
-        gross: BigDecimal,
-        currency: String,
-    ) = IllegalStateException(
-        "Refusing to capitalize a NEGATIVE gross for account=$accountId product=$productId " +
-            "periodTo=$toDate: gross=$gross $currency. Charging a customer via the interest " +
-            "capitalization path is not modelled (it would reverse the ADR-0033 §D split to " +
-            "Dr deposit-control / Cr interest-expense); nothing is credited, nothing is withheld " +
-            "and the accruals stay ACCRUING. Check interest_rate_configs.annual_rate for this " +
-            "product — a negative rate is accepted by createConfig today.",
-    )
-
-    /**
      * Capitalizes one claimed-or-claimable single-currency set (ADR-0033 §B/§D).
      *
      * Rounding happens exactly ONCE, here, and to the **currency's** scale — not scale 4. This is
@@ -530,6 +508,7 @@ class InterestService(
         toDate: LocalDate,
         accruals: List<InterestAccrual>,
         alreadyClaimed: Boolean,
+        synthetic: Boolean,
     ): Uni<InterestCapitalization> {
         // Normalized so a "czk"/"CZK" mix is one currency, not two.
         val currencies = accruals.map { it.currency.uppercase() }.distinct()
@@ -579,9 +558,9 @@ class InterestService(
                     exemptCode = tax.exemptCode,
                     createdAt = now,
                 )
-                claim(accruals, toDate, alreadyClaimed, profile, gross)
+                claim(accruals, toDate, alreadyClaimed, profile, gross, synthetic)
                     // Ledger SECOND, own rows THIRD (ADR-0033 §D) — see [postCreditLeg].
-                    .flatMap { postCreditLeg(cap, ccy) }
+                    .flatMap { postCreditLeg(cap, ccy, synthetic) }
                     .flatMap { receipt ->
                         val postedCap = cap.copy(ledgerEntryId = receipt?.journalId)
                         // ONE transaction for the whole credit: capitalization + withholding + outbox
@@ -590,7 +569,7 @@ class InterestService(
                         // capitalization while leaving the accruals claimable — a retry then re-credited
                         // the customer AND re-booked the tax.
                         val event = withholdingRecordedEvent(postedCap, withholding)
-                            .copy(synthetic = receipt?.synthetic == true)
+                            .copy(synthetic = if (gross.signum() == 0) synthetic else receipt?.synthetic == true)
                         capitalizationRepo.saveWithOutbox(
                             postedCap,
                             withholding,
@@ -635,10 +614,11 @@ class InterestService(
         alreadyClaimed: Boolean,
         profile: TaxProfile,
         gross: BigDecimal,
+        synthetic: Boolean,
     ): Uni<Unit> = if (alreadyClaimed) {
         Uni.createFrom().item(Unit)
     } else {
-        accrualRepo.claimForCapitalization(accruals.map { it.id }, toDate, profile, gross)
+        accrualRepo.claimForCapitalization(accruals.map { it.id }, toDate, profile, gross, synthetic)
     }
 
     /**
@@ -668,7 +648,11 @@ class InterestService(
      * different matter entirely and never reaches here — [capitalizeSet] refuses it before the claim
      * (see [negativeGrossFailure]).
      */
-    private fun postCreditLeg(cap: InterestCapitalization, ccy: CurrencyCode): Uni<CapitalizationReceipt?> {
+    private fun postCreditLeg(
+        cap: InterestCapitalization,
+        ccy: CurrencyCode,
+        synthetic: Boolean,
+    ): Uni<CapitalizationReceipt?> {
         val gross = Money(cap.grossAmount, ccy)
         if (gross.isZero()) return Uni.createFrom().nullItem()
         return ledgerPostingPort.postWithReceipt(
@@ -679,6 +663,7 @@ class InterestService(
                 gross = gross,
                 tax = Money(cap.taxAmount, ccy),
                 net = Money(cap.netAmount, ccy),
+                synthetic = synthetic,
             ),
         )
     }
@@ -805,10 +790,11 @@ class InterestService(
                                     claimedPeriodTo,
                                     e.message,
                                 )
-                                if (e.isLedgerRejection()) {
-                                    capitalizationMetrics?.claimRecoveryRejected()
-                                } else {
-                                    capitalizationMetrics?.claimRecoveryFailed()
+                                when {
+                                    e is CapitalizationClaimProvenanceException ->
+                                        capitalizationMetrics?.claimRecoveryProvenanceBlocked()
+                                    e.isLedgerRejection() -> capitalizationMetrics?.claimRecoveryRejected()
+                                    else -> capitalizationMetrics?.claimRecoveryFailed()
                                 }
                             }
                             .onFailure().recoverWithItem { e -> RecoveryCount.failed(accountId, productId, e) }
@@ -1032,3 +1018,36 @@ class InterestService(
 
 private fun Throwable.isLedgerRejection(): Boolean =
     generateSequence(this) { it.cause.takeIf { c -> c !== it } }.any { it is LedgerPostingRejectedException }
+
+internal class CapitalizationClaimProvenanceException :
+    IllegalStateException("Capitalization claim has no consistent frozen classification; reconcile it before replay")
+
+private fun List<InterestAccrual>.claimSynthetic(): Boolean =
+    map { it.claimedSynthetic }.distinct().singleOrNull() ?: throw CapitalizationClaimProvenanceException()
+
+/**
+ * A negative gross is refused outright, and nothing is claimed, posted or committed.
+ *
+ * It is reachable: `interest_rate_configs.annual_rate` has no CHECK and `createConfig` does not
+ * validate, so a negative rate accrues negative interest. The old code *skipped the ledger* for
+ * a non-positive gross, which committed a capitalization row saying the customer had been
+ * charged while the GL recorded nothing at all — the exact interest-service-vs-GL divergence
+ * this class now exists to prevent. Its KDoc cited V6's `WHERE total_accrued <> 0` as authority,
+ * but V6 excludes only ZERO: it treats a negative capitalization as money-bearing and constrains
+ * it. A negative credit would be `Dr 2100 / Cr 401x` — a debit of the customer's pocket — which
+ * nothing in this service builds and which is a product decision, not a rounding detail.
+ */
+private fun negativeGrossFailure(
+    accountId: UUID,
+    productId: String,
+    toDate: LocalDate,
+    gross: BigDecimal,
+    currency: String,
+) = IllegalStateException(
+    "Refusing to capitalize a NEGATIVE gross for account=$accountId product=$productId " +
+        "periodTo=$toDate: gross=$gross $currency. Charging a customer via the interest " +
+        "capitalization path is not modelled (it would reverse the ADR-0033 §D split to " +
+        "Dr deposit-control / Cr interest-expense); nothing is credited, nothing is withheld " +
+        "and the accruals stay ACCRUING. Check interest_rate_configs.annual_rate for this " +
+        "product — a negative rate is accepted by createConfig today.",
+)

@@ -47,6 +47,7 @@ data class CapitalizationPosting(
     val tax: Money,
     /** What the customer actually receives (`gross − tax`). */
     val net: Money,
+    val synthetic: Boolean = false,
 ) {
     init {
         require(gross.currency == net.currency && gross.currency == tax.currency) {

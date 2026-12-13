@@ -75,11 +75,18 @@ marker for the outgoing HTTP request.
 Deploy dispatcher support across all interest replicas and verify that transaction-service
 preserves the journal's synthetic classification before enabling command creation. Verify that
 the deployed Interest principal is trusted to forward the synthetic marker to Ledger and that
-the scheduled recovery can resume a synthetic claim with its original classification. The
-scheduler currently lacks a persisted source for that marker when reposting. Ledger rejects
-a replay whose classification differs from the original journal. Keep the flag off for this
-rollout until the synthetic recovery path is verified. Keep the
-flag off until all replicas that post capitalization journals write the authenticated interest
+the scheduled recovery can resume a synthetic claim with its original classification. New
+capitalization claims freeze the authenticated request classification before the ledger call.
+Synthetic replays use Ledger's synthetic-only posting route and can proceed only when Ledger
+trusts the authenticated caller. Drain outstanding claims while booking is quiesced before
+deploying this change. Claims with absent or inconsistent frozen classification are blocked
+before any Ledger call and counted in `openbank_interest_capitalization_claims_provenance_blocked_total`.
+Reconcile such claims using independently verified original classification and existing Ledger evidence.
+Ledger rejects a replay whose classification differs from the original journal. Keep the flag off for this
+rollout until the synthetic recovery path is verified. Upgrade every Interest replica before
+allowing synthetic capitalization. Earlier binaries cannot read the frozen classification.
+
+Keep the flag off until all replicas that post capitalization journals write the authenticated interest
 origin. Reconcile all outstanding capitalization claims from before that cutover against Ledger
 by their original idempotency key and complete their recovery before enabling command creation.
 Confirm that no pre-cutover claims remain and retain an inventory of recovered, already-booked
