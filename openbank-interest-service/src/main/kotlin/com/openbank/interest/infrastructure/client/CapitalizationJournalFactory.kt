@@ -65,7 +65,13 @@ object CapitalizationJournalFactory {
      * `loan:{id}:inst:{n}:accrual`.
      */
     fun idempotencyKey(posting: CapitalizationPosting): String =
-        "interest-capitalization-${posting.accountId}-${posting.productId}-${posting.periodTo}"
+        idempotencyKey(posting.accountId, posting.productId, posting.periodTo)
+
+    private fun idempotencyKey(accountId: UUID, productId: String, periodTo: LocalDate): String =
+        "interest-capitalization-$accountId-$productId-$periodTo"
+
+    fun transactionId(accountId: UUID, productId: String, periodTo: LocalDate): UUID =
+        UUID.nameUUIDFromBytes(idempotencyKey(accountId, productId, periodTo).toByteArray(Charsets.UTF_8))
 
     /** The ledger's business-day zone: its accounting days open and cut off on Prague midnight. */
     val LEDGER_ZONE: ZoneId = ZoneId.of("Europe/Prague")
@@ -94,17 +100,18 @@ object CapitalizationJournalFactory {
         config: InterestLedgerConfig,
         bookingDate: LocalDate,
     ): PostJournalRequest {
-        val key = idempotencyKey(posting)
+        val transactionId = transactionId(posting.accountId, posting.productId, posting.periodTo)
         return PostJournalRequest(
-            idempotencyKey = key,
+            idempotencyKey = idempotencyKey(posting),
             // Deterministic in the same business identity as the key: a retry must not mint a new
             // transactionId, or the replayed entry would look like a different economic event.
-            transactionId = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8)),
+            transactionId = transactionId,
             entryDate = maxOf(posting.periodTo, bookingDate).toString(),
             valueDate = posting.periodTo.toString(),
             description = "Interest capitalization ${posting.productId} to ${posting.periodTo}",
             lines = buildLines(posting, config),
             createdBy = config.systemActorId(),
+            origin = JournalOriginInput("INTEREST_CAPITALIZATION", transactionId),
         )
     }
 
