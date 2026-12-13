@@ -359,3 +359,24 @@ test_transaction_cannot_mutate_account if {
 	not rest.allow with input as {"principal": {"service_account": true, "type": "HUMAN", "id": "service-account-openbank-transaction", "client_id": "openbank-transaction", "roles": ["ROLE_API"]}, "action": "account.update"}
 		with data.rules as rules_mock
 }
+
+# The protected-account read discloses who holds a court-designated account outside enforcement.
+# Base operator-read-any admits ROLE_OPERATOR/ROLE_ADMIN to every `*.read` unless the action is in
+# rules.yaml authz.operator_read_any_excluded_actions — so the exclusion is injected from the REAL
+# generated governance data (the runner loads it at data.authz), never a mock that could agree with
+# itself. Dropping account.protected.read from that list reddens this test.
+legal_intake := {"service_account": false, "type": "HUMAN", "id": "u-li", "roles": ["ROLE_LEGAL_INTAKE"]}
+
+test_protected_read_denied_to_operator_and_admin if {
+	not rest.allow with data.rules.authz.operator_read_any_excluded_actions as data.authz.operator_read_any_excluded_actions
+		with input as {"principal": operator, "action": "account.protected.read", "resource": "r"}
+	not rest.allow with data.rules.authz.operator_read_any_excluded_actions as data.authz.operator_read_any_excluded_actions
+		with input as {"principal": admin, "action": "account.protected.read", "resource": "r"}
+}
+
+test_protected_read_allowed_to_legal_roles if {
+	rest.allow with data.rules.authz.operator_read_any_excluded_actions as data.authz.operator_read_any_excluded_actions
+		with input as {"principal": legal_intake, "action": "account.protected.read", "resource": "r"}
+	rest.allow with data.rules.authz.operator_read_any_excluded_actions as data.authz.operator_read_any_excluded_actions
+		with input as {"principal": legal_officer, "action": "account.protected.read", "resource": "r"}
+}
