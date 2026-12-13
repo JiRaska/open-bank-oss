@@ -89,7 +89,7 @@ class RecordOnlyTransactionIT {
     )
     fun `a synthetic ledger fact taints the record-only transaction and its single completed event`() {
         val (tx, journal, pocket) = Triple(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
-        stubJournal(journal, tx, pocket, synthetic = true)
+        stubJournal(journal, tx, pocket, syntheticField = ",\"synthetic\":true")
 
         assertThat(record(tx, journal, pocket, "INTEREST").statusCode).isEqualTo(201)
         assertThat(record(tx, journal, pocket, "INTEREST").statusCode).isEqualTo(200)
@@ -97,6 +97,47 @@ class RecordOnlyTransactionIT {
         assertThat(rows(tx)).isEqualTo(1)
         assertThat(column(tx, "synthetic")).isEqualTo("true")
         assertThat(completedEventTaint(tx)).containsExactly(true)
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-interest", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "interest-sa"),
+            Claim(key = "azp", value = "openbank-interest"),
+            Claim(key = "preferred_username", value = "service-account-openbank-interest"),
+        ],
+    )
+    fun `unknown ledger classification refuses the journal until it can be verified`() {
+        val (tx, journal, pocket) = Triple(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
+        listOf("", ",\"synthetic\":null").forEach { marker ->
+            stubJournal(journal, tx, pocket, syntheticField = marker)
+            assertThat(record(tx, journal, pocket, "INTEREST").statusCode).isEqualTo(503)
+            assertThat(rows(tx)).isZero()
+            assertThat(completedEventTaint(tx)).isEmpty()
+        }
+
+        stubJournal(journal, tx, pocket, syntheticField = ",\"synthetic\":true")
+        assertThat(record(tx, journal, pocket, "INTEREST").statusCode).isEqualTo(201)
+        assertThat(completedEventTaint(tx)).containsExactly(true)
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-interest", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "interest-sa"),
+            Claim(key = "azp", value = "openbank-interest"),
+            Claim(key = "preferred_username", value = "service-account-openbank-interest"),
+        ],
+    )
+    fun `a response with another journal id cannot authorize recording`() {
+        val (tx, journal, pocket) = Triple(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
+        stubJournal(journal, tx, pocket, responseJournal = UUID.randomUUID())
+
+        assertThat(record(tx, journal, pocket, "INTEREST").statusCode).isEqualTo(422)
+        assertThat(rows(tx)).isZero()
+        assertThat(completedEventTaint(tx)).isEmpty()
     }
 
     @Test
@@ -175,13 +216,19 @@ class RecordOnlyTransactionIT {
             """.trimIndent(),
         ).post("/api/v1/transactions/record-only")
 
-    private fun stubJournal(journal: UUID, tx: UUID, pocket: UUID, synthetic: Boolean = false) {
+    private fun stubJournal(
+        journal: UUID,
+        tx: UUID,
+        pocket: UUID,
+        syntheticField: String = ",\"synthetic\":false",
+        responseJournal: UUID = journal,
+    ) {
         LedgerWireMockResource.server.stubFor(
             get(urlEqualTo("/api/v1/journals/$journal")).willReturn(
                 okJson(
                     """
-                    {"id":"$journal","transactionId":"$tx","status":"POSTED","entryDate":"$ENTRY_DATE",
-                     "valueDate":"$ENTRY_DATE","createdAt":"2026-11-30T23:00:00Z","synthetic":$synthetic,
+                    {"id":"$responseJournal","transactionId":"$tx","status":"POSTED","entryDate":"$ENTRY_DATE",
+                     "valueDate":"$ENTRY_DATE","createdAt":"2026-11-30T23:00:00Z"$syntheticField,
                      "lines":[
                       {"id":"${UUID.randomUUID()}","sequence":1,"glAccountId":"${UUID.randomUUID()}","side":"DEBIT",
                        "amount":4.20,"currencyCode":"CZK","baseAmount":4.20,"baseCurrencyCode":"CZK"},

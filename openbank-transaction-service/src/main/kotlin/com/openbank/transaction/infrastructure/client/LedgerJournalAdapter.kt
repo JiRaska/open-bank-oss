@@ -39,6 +39,8 @@ class LedgerJournalAdapter(@RestClient private val ledgerClient: LedgerRestClien
             // java.net.ConnectException and must still become the retryable answer, not a 500.
             throw LedgerJournalUnavailableException("ledger journal read failed: ${e.javaClass.simpleName}", e)
         }
+        val synthetic = entry.synthetic
+            ?: throw LedgerJournalUnavailableException("ledger journal omits synthetic classification")
         return LedgerJournalView(
             id = entry.id,
             transactionId = entry.transactionId,
@@ -47,7 +49,7 @@ class LedgerJournalAdapter(@RestClient private val ledgerClient: LedgerRestClien
             valueDate = LocalDate.parse(entry.valueDate),
             lines = entry.lines.map { LedgerJournalLineView(it.subAccountId, it.side, it.amount, it.currencyCode) },
             originSubmitter = entry.origin?.submitter?.takeIf { it.isNotBlank() },
-            synthetic = entry.synthetic,
+            synthetic = synthetic,
         )
     }
 

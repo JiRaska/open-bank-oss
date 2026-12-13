@@ -156,6 +156,9 @@ class RecordOnlyTransactionService(
             "PENDING" -> reject(command, RecordOnlyFailureReason.JOURNAL_NOT_POSTED, "journal is not posted yet")
             else -> reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal status is ${journal.status}")
         }
+        if (journal.id != command.journalId) {
+            reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal id differs")
+        }
         if (journal.transactionId != command.transactionId) {
             reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal transactionId differs")
         }
