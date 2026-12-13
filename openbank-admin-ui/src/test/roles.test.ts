@@ -12,7 +12,9 @@ describe('hasPermission', () => {
     // #16324 / ADR-0397 D5: ADMIN holds nothing in the legal area; the service denies it too.
     'legal:view', 'legal:intake', 'legal:evidence', 'legal:act', 'legal:approve', 'legal:restricted', 'legal:admin-packs-view',
     'legal:cases', 'legal:case-write', 'legal:replies', 'legal:reply-draft', 'legal:classify', 'legal:protected-read',
-    'legal:protected-record', 'legal:court-notice', 'legal:propose', 'legal:funds-request', 'legal:funds-view'])
+    'legal:protected-record', 'legal:court-notice', 'legal:propose', 'legal:funds-request', 'legal:funds-view',
+    // account-service account.protected.status / client-document: ADMIN denied (ADR-0397 D5).
+    'account:protected-status', 'account:protected-client-document'])
 
   it('returns true for admin except specialist-only treasury and pension approvals', () => {
     const admin = [ROLES.ADMIN]

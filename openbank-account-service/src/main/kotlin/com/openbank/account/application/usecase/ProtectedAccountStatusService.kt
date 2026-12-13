@@ -141,4 +141,4 @@ data class ClientDocumentInput(
 }
 
 class ProtectionSubjectNotFoundException(kind: String, id: UUID) :
-    ResourceNotFoundException("Unknown $kind: $id", code = "PROTECTION_SUBJECT_NOT_FOUND")
+    ResourceNotFoundException("Unknown $kind: $id")
