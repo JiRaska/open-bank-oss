@@ -863,7 +863,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-383ea2f9@sha256:17770d49d2027ce0bb2fe85adf13e2a76c4d599e1e6abe8ce101a5ed10a37c42
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-76c9ac4c@sha256:13fb29e5dce03dd2a777cb5389708a84f06a88a528c859f7c5fa3a7a364d48d0
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -2271,7 +2271,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: card-issuance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-40e48fb4@sha256:2ea0d99508339bc16a0e7ae0d31ea076d2e4c4d2b317ba20ad19e6411bb2699a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-76c9ac4c@sha256:36d3c7a138dc052b96ef67e7f4b98a809b120d8661e0e941e3cb1b76d116c393
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
