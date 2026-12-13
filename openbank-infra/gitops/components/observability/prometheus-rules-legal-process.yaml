@@ -230,3 +230,87 @@ spec:
             summary: "Legal reply metrics are missing: reply alerts are blind"
             description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+
+    # ADR-0397 D8 KPIs as declared metrics (SLOs-as-code), measured by LegalKpiScheduler and
+    # ReplySla from the database at startup and every 5 minutes.
+    #
+    # t=0 on a cold pod, re-derived: every gauge below is registered only after the boot-time
+    # MEASUREMENT and reads 0 for an empty queue. No Instant.EPOCH seed, so a fresh pod reports
+    # the real backlog (possibly a genuinely old receipt), never decades.
+    #
+    # Tipping-off: the only labels are the closed stage / outcome enums. Restricted receipts,
+    # cases and replies are counted in the same aggregates, never separately.
+    #
+    # Not yet measurable here, deliberately absent: served->applied latency and "restriction not
+    # released after case discharge" need the restriction emission (ADR-0397 D9 S4) and a case
+    # discharge state, neither of which exists in this service yet.
+    - name: openbank.legal_process.kpi
+      interval: 1m
+      rules:
+        # Straight-through rate: share of extracted receipts that needed no manual review.
+        - record: openbank:legal_extraction_straight_through:ratio
+          expr: |
+            sum(max by (outcome) (openbank_legal_extraction_receipts{outcome="draft"}))
+            / clamp_min(sum(max by (outcome) (openbank_legal_extraction_receipts)), 1)
+        # Extraction corrections: share of instruments whose reviewed data was revised.
+        - record: openbank:legal_instrument_corrected:ratio
+          expr: max(openbank_legal_instruments_corrected) / clamp_min(max(openbank_legal_instruments), 1)
+
+        # An open reply is due today or within two days (statutory deadline at risk, before it is
+        # a breach — the breach itself is LegalReplyOverdue).
+        - alert: LegalReplyDeadlineAtRisk
+          expr: max(openbank_legal_reply_deadline_at_risk) > 0
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            absence: "covered-by:LegalKpiMetricsAbsent"
+            summary: "{{ $value }} legal replies are due within two days"
+            description: >-
+              Open replies to authority requests fall due today or within two days. Drive each to
+              approval and sending before the statutory deadline (GET /api/v1/legal-replies).
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplydeadlineatrisk"
+
+        # A received legal document has sat unclassified, with no reply started, for over 2 days.
+        - alert: LegalIntakeUnclassifiedAged
+          expr: max(openbank_legal_backlog_oldest_age_seconds{stage="unclassified"}) > 172800
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            absence: "covered-by:LegalKpiMetricsAbsent"
+            summary: "A received legal document has waited unclassified for over 2 days"
+            description: >-
+              The oldest received legal document with no classification and no reply has waited
+              {{ $value | humanizeDuration }}. Statutory periods run from delivery, not from review.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalintakeunclassifiedaged"
+
+        # A measurement that throws stops the legal-kpi-measure heartbeat; the fleet
+        # WorkflowLivenessStale (2x the 5m interval, seeded at registration) pages on that, so the
+        # gauges cannot freeze silently at their last value.
+        #
+        # Absence companion. Both KPI sources are @Startup beans measuring at boot, so a healthy
+        # pod always reports them. Gated on openbank_legal_reply_sent_total, registered
+        # unconditionally by ReplyMetrics, so an undeployed service stays quiet. Same limits as
+        # LegalReplyMetricsAbsent (fleet-wide absent(), whole-scrape loss).
+        - alert: LegalKpiMetricsAbsent
+          expr: |
+            (
+              absent(openbank_legal_reply_deadline_at_risk)
+              or absent(openbank_legal_backlog_oldest_age_seconds{stage="unclassified"})
+              or absent(openbank_legal_extraction_receipts)
+              or absent(openbank_legal_backlog_items)
+              or absent(openbank_legal_instruments)
+              or absent(openbank_legal_instruments_corrected)
+            )
+            and on() (count(openbank_legal_reply_sent_total) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Legal KPI metrics are missing: deadline-at-risk and backlog alerts are blind"
+            description: "The legal-process service is running but a KPI gauge (deadline at risk, backlog items/age, extraction receipts, instruments or corrections) is missing, so LegalReplyDeadlineAtRisk, LegalIntakeUnclassifiedAged and the KPI ratios are blind. Check LegalKpiScheduler and ReplySla."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalkpimetricsabsent"
