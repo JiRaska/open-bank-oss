@@ -34,8 +34,8 @@
 #   and a key that no longer occurs or whose count shrank fails as stale.
 #   Contract: the baseline is SHRINK-ONLY for existing keys. It may GROW only when detection scope
 #   widens (a new entry point or form is recognised), and every key added that way must carry an
-#   inline comment naming its issue (`# #NNNN — found by ...`). The self-test fails on a baseline
-#   key with no issue reference on its line or in the BASELINE-START header comment.
+#   inline comment naming its issue (`# #NNNN — ...`). EVERY key line carries its own issue
+#   reference (no header exemption); a key without one fails the plain run and the self-test.
 #
 # EXIT CODES
 #   0  no new occurrences, no stale baseline entries
@@ -53,38 +53,38 @@ import gatelib
 
 BASELINE: dict[str, int] = {
     # BASELINE-START (generated 2026-12-13; shrink-only; migration tracked in #18759)
-    "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/CollectPolicyScanActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignEnrolmentSweepActivitiesImpl.kt|runBlockingOnWorker": 1,
-    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignJourneyActivitiesImpl.kt|runBlockingOnWorker": 1,
+    "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/CollectPolicyScanActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignEnrolmentSweepActivitiesImpl.kt|runBlockingOnWorker": 1,  # #18759 — migration tracked
+    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignJourneyActivitiesImpl.kt|runBlockingOnWorker": 1,  # #18759 — migration tracked
     "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanKeyReencryptStarter.kt|onStartup": 1,  # #18759 — found by scope widening to VertxContextSupport.subscribe
     "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanVaultBackfillStarter.kt|onStartup": 1,  # #18759 — found by scope widening to VertxContextSupport.subscribe
-    "openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/persistence/PostgresConversationStore.kt|vtx": 1,
-    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CiGateProfileActivity.kt|collectGateProfile": 1,
-    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CollectSignalsActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CpuOptimizationAdvisoryActivity.kt|runOnVertxContext": 1,
-    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-docs-truth-agent/src/main/kotlin/com/openbank/docstruth/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/usecase/PaymentHoldResolutionService.kt|record": 1,
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/DomesticPaymentActivitiesImpl.kt|vtx": 1,
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/PaymentAdmissionActivitiesImpl.kt|vtx": 1,
-    "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/CollectMetricsActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-flaky-test-hunter/src/main/kotlin/com/openbank/flakytest/application/workflow/CollectTestScanActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-fx-service/src/main/kotlin/com/openbank/fx/application/workflow/FxActivitiesImpl.kt|vtx": 1,
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/CollectMergedPrsActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DetectViolationsActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxDispatchConformanceIT.kt|onEventLoop": 1,
-    "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxRepositoryV2ConformanceIT.kt|onEventLoop": 1,
-    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/exit/temporal/ExitTemporal.kt|vtx": 1,
-    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/onboarding/temporal/PensionTemporal.kt|onWorker": 1,
-    "openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/application/workflow/CollectRepoStateActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
-    "openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/application/workflow/SepaPaymentActivitiesImpl.kt|runOnVertxContext": 1,
-    "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/LedgerSettlementActivitiesImpl.kt|runOnVertxContext": 1,
-    "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/SettlementActivitiesImpl.kt|runOnVertxContext": 1,
-    "openbank-transaction-service/src/main/kotlin/com/openbank/transaction/application/workflow/PaymentActivitiesImpl.kt|runOnVertxContext": 1,
+    "openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/persistence/PostgresConversationStore.kt|vtx": 1,  # #18759 — migration tracked
+    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CiGateProfileActivity.kt|collectGateProfile": 1,  # #18759 — migration tracked
+    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CollectSignalsActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CpuOptimizationAdvisoryActivity.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-docs-truth-agent/src/main/kotlin/com/openbank/docstruth/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/usecase/PaymentHoldResolutionService.kt|record": 1,  # #18759 — migration tracked
+    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/DomesticPaymentActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
+    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/PaymentAdmissionActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
+    "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/CollectMetricsActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-flaky-test-hunter/src/main/kotlin/com/openbank/flakytest/application/workflow/CollectTestScanActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-fx-service/src/main/kotlin/com/openbank/fx/application/workflow/FxActivitiesImpl.kt|vtx": 1,  # #18759 — migration tracked
+    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/CollectMergedPrsActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DetectViolationsActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxDispatchConformanceIT.kt|onEventLoop": 1,  # #18759 — migration tracked
+    "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxRepositoryV2ConformanceIT.kt|onEventLoop": 1,  # #18759 — migration tracked
+    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/exit/temporal/ExitTemporal.kt|vtx": 1,  # #18759 — migration tracked
+    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/onboarding/temporal/PensionTemporal.kt|onWorker": 1,  # #18759 — migration tracked
+    "openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/application/workflow/CollectRepoStateActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/application/workflow/SepaPaymentActivitiesImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/LedgerSettlementActivitiesImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/SettlementActivitiesImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
+    "openbank-transaction-service/src/main/kotlin/com/openbank/transaction/application/workflow/PaymentActivitiesImpl.kt|runOnVertxContext": 1,  # #18759 — migration tracked
     # BASELINE-END
 }
 
@@ -280,6 +280,28 @@ SELF_TEST_ALLOW = {"okHelper", "okOtherDispatcher", "commentedOut", "okLiteral",
                    "okNoSubscribeAndAwait"}
 
 
+ISSUE_REF_RE = re.compile(r"#\s*#\d{3,}")
+
+
+def baseline_block() -> str:
+    """The text between BASELINE-START and BASELINE-END in this file (key lines only)."""
+    src = pathlib.Path(__file__).read_text(encoding="utf-8")
+    block = src[src.index("# BASELINE-START"):src.index("# BASELINE-END")]
+    return "\n".join(block.splitlines()[1:]) + "\n"
+
+
+def unattributed_keys(block: str) -> list[str]:
+    """Baseline key lines that do not carry their OWN trailing `# #<issue>` comment."""
+    bad = []
+    for ln in block.splitlines():
+        if not ln.strip().startswith('"'):
+            continue
+        tail = ln.split('":', 1)[1] if '":' in ln else ""
+        if not ISSUE_REF_RE.search(tail):
+            bad.append(ln.strip())
+    return bad
+
+
 def self_test() -> int:
     findings = (list(scan_source(SELF_TEST_SOURCE, "Demo.kt")) + list(scan_source(SUBSCRIBE_SOURCE, "Starter.kt"))
                 + list(scan_source(NO_CALL_SOURCE, "Other.kt")))
@@ -306,15 +328,13 @@ def self_test() -> int:
     check(bool(evaluate(one, {"A.kt|f": 2})[0]), "ratchet: shrunk count fails as stale")
     check(bool(evaluate([], {"A.kt|f": 1})[0]), "ratchet: vanished key fails as stale")
     check(bool(evaluate(one, {})[0]), "ratchet: new key fails")
-    # contract: every baseline key is attributable to an issue
-    src = pathlib.Path(__file__).read_text(encoding="utf-8")
-    block = src[src.index("# BASELINE-START"):src.index("# BASELINE-END")]
-    header_issue = bool(re.search(r"#\d{3,}", block.splitlines()[0]))
-    unattributed = [ln.strip() for ln in block.splitlines()[1:]
-                    if ln.strip().startswith('"') and not (header_issue or re.search(r"#\d{3,}", ln))]
-    check(not unattributed, f"every baseline key references an issue {unattributed[:3]}")
-    widened = [ln for ln in block.splitlines()[1:] if ln.strip().startswith('"') and "#" in ln.split('":', 1)[1]]
-    check(all(re.search(r"#\d{3,}", ln) for ln in widened), "every scope-widening key names its issue")
+    # contract: every baseline key line names its own issue (no header exemption)
+    good = '    "a.kt|f": 1,  # #18759 — migration tracked\n'
+    check(not unattributed_keys(good), "issue-ref: an annotated key passes")
+    check(bool(unattributed_keys('    "a.kt|f": 1,\n')), "issue-ref: a bare key FAILS")
+    check(bool(unattributed_keys('    "a.kt|f": 1,  # no issue here\n')), "issue-ref: a comment without an issue FAILS")
+    check(bool(unattributed_keys(good + '    "b.kt|g": 1,\n')), "issue-ref: one bare key among annotated FAILS")
+    check(not unattributed_keys(baseline_block()), "issue-ref: the real baseline is fully annotated")
     print(f"\nself-test: {failures} failure(s)")
     return 0 if failures == 0 else 2
 
@@ -338,6 +358,7 @@ def main() -> int:
         return 0
     gatelib.subjects(walked, "non-test .kt files walked")
     errors, ok = evaluate(findings, BASELINE)
+    errors += [f"baseline key without its own issue reference: {k}" for k in unattributed_keys(baseline_block())]
     for key in ok:
         print(f"baselined {key}")
     for e in errors:
