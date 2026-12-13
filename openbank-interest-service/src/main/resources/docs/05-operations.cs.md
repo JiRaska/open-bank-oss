@@ -103,6 +103,12 @@ dispatchingu se opakují s rostoucí prodlevou. Při konečném konfliktu přejd
 Hodnota `false` zastaví vytváření nových příkazů. Existující příkazy zůstávají připravené
 k odeslání. Před návratem verze dispatcheru zkontrolujte čekající a neúspěšné příkazy.
 
+Před návratem kterékoli repliky Interest na verzi před migrací V24 zastavte ruční
+i plánovanou kapitalizaci a obnovu rozpracovaných případů. Odsouhlaste syntetické případy,
+dokud současná verze umí přečíst jejich uložené označení. Zahrňte i případy, pro které
+Ledger dosud journal nezaúčtoval. Starší verze označení ignoruje a mohla by zaúčtovat
+běžný journal. Během návratu verze ponechte sloupec i doklady o odsouhlasení.
+
 ## FinOps workload tier (ADR-0057)
 
 `interest-service` **není** money-path služba (není v `rules.yaml: money_path_services`), a proto **není T0** ve výchozím stavu. Jeho workload je směs:

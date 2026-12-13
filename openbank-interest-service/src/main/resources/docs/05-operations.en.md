@@ -101,6 +101,12 @@ failures back off and retry. Terminal conflicts go to `DEAD` and need operator i
 Set the flag to `false` to stop creating commands. Existing commands remain eligible for
 dispatch. Check for pending and failed commands before rolling back dispatcher support.
 
+Before downgrading any Interest replica across migration V24, quiesce manual capitalization,
+scheduled capitalization and claim recovery. Reconcile outstanding claims marked synthetic while
+the current version can still read their classification. Include claims whose Ledger journal
+was never posted. An older binary ignores the saved marker and could book an ordinary journal
+for one of those claims. Keep the column and the reconciliation evidence through rollback.
+
 ## FinOps workload tier (ADR-0057)
 
 `interest-service` is **not** a money-path service (not in `rules.yaml: money_path_services`) and is therefore **not T0** by default. Its workload is a mix of:
