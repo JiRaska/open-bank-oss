@@ -165,11 +165,16 @@ open class PaymentAdmissionActivitiesImpl(
             val updated = if (wantsReview) held.withHoldCaseRequested(Instant.now(clock), reasons) else held
             val events = buildList {
                 add(eventPublisher.statusChanged(payment, updated))
-                if (wantsReview) add(heldEvent(updated, result))
+                if (wantsReview) add(eventPublisher.heldEvent(updated, result, Instant.now(clock)))
             }
             writes.transition(updated, events)
         } else if (wantsReview &&
-            !writes.requestCaseWhileHeld(payment.id, heldEvent(payment, result), Instant.now(clock), reasons)
+            !writes.requestCaseWhileHeld(
+                payment.id,
+                eventPublisher.heldEvent(payment, result, Instant.now(clock)),
+                Instant.now(clock),
+                reasons,
+            )
         ) {
             // It left HELD between the read and the write; the workflow's next step reads the truth.
             log.warnf("Payment %s left HELD while its review was being requested", payment.id)
@@ -255,7 +260,7 @@ open class PaymentAdmissionActivitiesImpl(
                     payment.id,
                     fromReview = payment.holdReview,
                     reasons = next.holdCaseReasons,
-                    event = heldEvent(next, result),
+                    event = eventPublisher.heldEvent(next, result, Instant.now(clock)),
                 )
                 log.warnf(
                     "Held payment %s was released by its case, but %s was not what that case decided; " +
@@ -313,12 +318,6 @@ open class PaymentAdmissionActivitiesImpl(
         return HoldState.REJECTED
     }
 
-    private fun heldEvent(held: DomesticPayment, result: AdmissionResult) = OutboxMessage(
-        aggregateId = held.id,
-        eventType = PaymentHeldEvent.OUTBOX_EVENT_TYPE,
-        payload = eventPublisher.paymentHeldPayload(paymentHeldEvent(held, result, Instant.now(clock))),
-    )
-
     /**
      * The record of a confirmed sanctions hit, as the screening activity kept before the chain. It
      * is not the case of a hold (a rejected payment has none), so it stays a direct, best-effort
@@ -346,6 +345,13 @@ open class PaymentAdmissionActivitiesImpl(
         }
     }
 }
+
+private fun DomesticPaymentEventPublisher.heldEvent(held: DomesticPayment, result: AdmissionResult, at: Instant) =
+    OutboxMessage(
+        aggregateId = held.id,
+        eventType = PaymentHeldEvent.OUTBOX_EVENT_TYPE,
+        payload = paymentHeldPayload(paymentHeldEvent(held, result, at)),
+    )
 
 private fun DomesticPaymentEventPublisher.statusChanged(previous: DomesticPayment, current: DomesticPayment) =
     OutboxMessage(
