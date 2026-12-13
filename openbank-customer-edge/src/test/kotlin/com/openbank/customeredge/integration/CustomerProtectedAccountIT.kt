@@ -74,7 +74,7 @@ class CustomerProtectedAccountIT {
     fun `own designated account answers 200`() {
         When { get("/customer/v1/me/protected-account/accounts/$PA_OWN_ACCOUNT") } Then {
             statusCode(200)
-            body("status", equalTo("ESTABLISHED"))
+            body("status", equalTo("ACTIVE"))
         }
     }
 

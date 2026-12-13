@@ -31,9 +31,13 @@ class CustomerProtectedAccountOpenApiTest {
     @Test
     fun `the schema equals the edge's projection`() {
         val props = spec.path("components").path("schemas").path("ProtectedAccountStatus").path("properties")
-        val expected = listOf("protected") + CustomerProtectedAccountResource.SCALAR_FIELDS +
+        val expected = listOf("protected", "status") + CustomerProtectedAccountResource.SCALAR_FIELDS +
             CustomerProtectedAccountResource.MONEY_FIELDS
         assertThat(props.fieldNames().asSequence().toList()).containsExactlyInAnyOrderElementsOf(expected)
         assertThat(props.has("requestId")).isFalse()
+        assertThat(props.path("status").path("enum").map { it.asText() })
+            .containsExactlyInAnyOrderElementsOf(
+                CustomerProtectedAccountResource.CustomerProtectionStatus.entries.map { it.name },
+            )
     }
 }

@@ -16,6 +16,8 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.util.UUID
 
 class CustomerProtectedAccountResourceTest {
@@ -86,7 +88,8 @@ class CustomerProtectedAccountResourceTest {
         val out = mapper.readTree(resource().status().entity as String)
 
         assertThat(out.path("protected").asBoolean(true)).isFalse()
-        assertThat(out.size()).isEqualTo(1)
+        assertThat(out.path("status").asText()).isEqualTo("NONE")
+        assertThat(out.size()).isEqualTo(2)
     }
 
     @Test
@@ -128,5 +131,47 @@ class CustomerProtectedAccountResourceTest {
     fun `a token without a party UUID is refused`() {
         assertThatThrownBy { resource(partyClaim = null).status() }.isInstanceOf(ForbiddenException::class.java)
         assertThatThrownBy { resource(partyClaim = "nope").status() }.isInstanceOf(ForbiddenException::class.java)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "ESTABLISHED, ACTIVE",
+        "AWAITING_COURT_NOTICE, PENDING",
+        "READY, PENDING",
+        "PENDING_APPROVAL, PENDING",
+        "PROPOSED, PENDING",
+        "OPENING, PENDING",
+        "DESIGNATED, PENDING",
+        "REDESIGNATION_PENDING, PENDING",
+        "WITHDRAWAL_REQUESTED, ENDING",
+        "WITHDRAWAL_PENDING, ENDING",
+        "WITHDRAWN, NONE",
+    )
+    fun `each account-service status maps to its customer status`(raw: String, expected: String) {
+        stubOwn(body = """{"protected":true,"status":"$raw","designatedAccountId":"$ownAccount"}""")
+
+        val out = mapper.readTree(resource().status().entity as String)
+
+        assertThat(out.path("status").asText()).isEqualTo(expected)
+    }
+
+    @Test
+    fun `a missing status is NONE when not protected and ACTIVE when protected`() {
+        stubOwn(status = 404, body = "{}")
+        assertThat(mapper.readTree(resource().status().entity as String).path("status").asText()).isEqualTo("NONE")
+        stubOwn(body = """{"protected":true}""")
+        assertThat(mapper.readTree(resource().status().entity as String).path("status").asText()).isEqualTo("ACTIVE")
+    }
+
+    @Test
+    fun `an unknown status becomes PENDING and never reaches the client`() {
+        listOf("SOME_NEW_INTERNAL_STATE", "free text with $human").forEach { raw ->
+            stubOwn(body = """{"protected":true,"status":"$raw","designatedAccountId":"$ownAccount"}""")
+
+            val body = resource().status().entity as String
+
+            assertThat(mapper.readTree(body).path("status").asText()).isEqualTo("PENDING")
+            assertThat(body).doesNotContain(raw).doesNotContain(human.toString())
+        }
     }
 }

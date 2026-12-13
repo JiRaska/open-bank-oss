@@ -240,6 +240,6 @@ class CustomerEdgeDelegatedPaymentPactConsumerTest {
         val body = ObjectMapper().readTree(response.entity as String)
         assertThat(body.path("protected").asBoolean()).isTrue()
         assertThat(body.path("designatedAccountId").asText()).isEqualTo(PROTECTED_ACCOUNT_ID)
-        assertThat(body.path("status").asText()).isEqualTo("ESTABLISHED")
+        assertThat(body.path("status").asText()).isEqualTo("ACTIVE")
     }
 }

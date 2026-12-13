@@ -8798,13 +8798,17 @@ components:
 
     ProtectedAccountStatus:
       type: object
-      required: [protected]
+      required: [protected, status]
       properties:
         protected:
           type: boolean
         status:
           type: string
-          description: Request lifecycle state as account-service reports it (e.g. ESTABLISHED)
+          enum: [ACTIVE, PENDING, ENDING, NONE]
+          description: >-
+            Customer-facing state. ACTIVE = the protected account is established; PENDING = the
+            request is being processed; ENDING = a withdrawal has been requested; NONE = no
+            protected account. Internal back-office states are never exposed.
         designatedAccountId:
           type: string
           format: uuid
