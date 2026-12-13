@@ -464,6 +464,20 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `a SEND_FAILED reply whose receipt was since reclassified restricted cannot be requeued`() {
+        val reply = approved(box(14))
+        val outbox = PostgresReplyOutbox(db.dataSource, "isds:${box(14)}")
+        outbox.recordFailure(outbox.claim(Duration.ofMinutes(5), Duration.ofMinutes(10))!!, "AUTH", Duration.ZERO, 1)
+        assertEquals(1, worker(FakeIsds(), box(14)).settleParked(5))
+        store.classify(reply.receiptId, triage, true, RESTRICTED_BASES + LegalBasis.COURT_EXECUTOR, "now a police matter")
+        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = true)
+        val version = store.detail(reply.replyId, supervisor).version
+        refused(ReplyRefusal.RECLASSIFIED) { store.requeue(reply.replyId, supervisor, version, "retry") }
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+        assertEquals(0L, count("SELECT count(*) FROM legal_reply_requeue WHERE reply_id = ?", reply.replyId))
+    }
+
+    @Test
     fun `the database refuses SEND_FAILED unless the outbox is FAILED, and a requeue unless it is PENDING`() {
         val reply = approved(box(13))
         sqlRefused(
@@ -742,7 +756,7 @@ class ReplyWorkflowTest {
         val OPEN_BASES = LegalBasis.entries.filterNot { it.restricted }.toSet()
 
         fun box(n: Int) = "test-bank-$n"
-        val MAILBOXES = (0..9).map { "isds:${box(it)}" }
+        val MAILBOXES = (0..19).map { "isds:${box(it)}" }
     }
 }
 

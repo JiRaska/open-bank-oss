@@ -303,9 +303,19 @@ internal class PostgresReplyStore(
             }
             if (reply.status != ReplyStatus.SEND_FAILED) throw ReplyRefused(ReplyRefusal.NOT_SEND_FAILED)
             if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
+            // The view's `restricted` is EFFECTIVE (it already ORs in the receipt's triage), so it
+            // can never disagree with a reclassification. Compare against the STORED row, read under
+            // the row lock taken by visible(), exactly as approve() does.
+            val (storedRestricted, storedBasis) = db.query(
+                "SELECT restricted, legal_basis FROM legal_reply WHERE reply_id = ?",
+                replyId,
+            ) {
+                check(next())
+                getBoolean(1) to LegalBasis.valueOf(getString(2))
+            }
             val triage =
                 classification(db, reply.receiptId, lock = null) ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
-            if (reply.legalBasis !in triage.allowedBases || (triage.restricted && !reply.restricted)) {
+            if (storedBasis !in triage.allowedBases || (triage.restricted && !storedRestricted)) {
                 throw ReplyRefused(ReplyRefusal.RECLASSIFIED)
             }
             val rearmed = db.update(
