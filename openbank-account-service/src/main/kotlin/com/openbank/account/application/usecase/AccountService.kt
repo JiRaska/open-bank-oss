@@ -126,7 +126,7 @@ class AccountService(
         // opening before anything is written (issue #668 replaced; it used to proceed on an outage).
         val pending = passport.find(openingKey(command.idempotencyKey))
         pending?.requireSameOpening(command)
-        val pin = pending?.pin ?: freshOpeningPin(command)
+        val pin = pending?.pin ?: command.pinnedRevision?.let { preResolvedPin(command, it) } ?: freshOpeningPin(command)
         val passportOperation = pending ?: preparePassportOpening(command, pin)
 
         // #9044: a TERM_DEPOSIT must never open without a record of the terms version it was
@@ -355,6 +355,17 @@ class AccountService(
         occurredAt = clock.instant(),
         sourceService = "account-service",
     )
+
+    /**
+     * ADR-0405 D6: a caller that resolved its offering through the v2 catalog hands over the pin.
+     * Only an internal, non-passport opening may do so, and the account's product is the pinned
+     * offering itself, so the pin and the account can never name different products.
+     */
+    private fun preResolvedPin(command: OpenAccountCommand, pin: ProductRevisionPin): ProductRevisionPin {
+        require(command.passportGrantId == null) { "a pre-resolved pin cannot open a passported account" }
+        require(command.productId == pin.offeringId) { "productId must be the pinned offering" }
+        return pin.copy(pinnedAt = clock.instant())
+    }
 
     private suspend fun freshOpeningPin(command: OpenAccountCommand): ProductRevisionPin =
         productRevisionPinning.pinFor(

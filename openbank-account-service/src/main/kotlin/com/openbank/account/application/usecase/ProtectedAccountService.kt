@@ -265,7 +265,6 @@ class ProtectedAccountService(
         const val EVENT_VERSION = 1L
         const val SWEEP_BATCH = 200
         const val MULTIPLE = 2
-        const val PROTECTED_ACCOUNT_CURRENCY = "CZK"
     }
 }
 

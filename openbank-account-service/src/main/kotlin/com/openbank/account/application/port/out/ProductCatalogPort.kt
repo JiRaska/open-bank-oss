@@ -72,3 +72,30 @@ interface ProductCatalogPort {
     /** The revision of v1 product [productId] that is PUBLISHED and effective at [effectiveAt]. */
     suspend fun resolvePublishedRevision(productId: UUID, effectiveAt: Instant): RevisionResolution
 }
+
+/**
+ * One offering whose published revision declares a statutory capability in a market (ADR-0405 D6).
+ * [currency] is the revision's own `currency` attribute, never a service-local constant.
+ */
+data class QualifyingOffering(
+    val offeringCode: String,
+    val currency: String,
+    val revision: PublishedRevision,
+)
+
+/** The answer to "which published offerings carry this capability here?"; only [Answered] can open. */
+sealed interface QualifyingOfferings {
+    data class Answered(val offerings: List<QualifyingOffering>) : QualifyingOfferings
+
+    /** The catalog could not answer (outage, timeout, open circuit, 5xx, auth failure, malformed body). */
+    data object Unavailable : QualifyingOfferings
+}
+
+/**
+ * Outbound port resolving an offering by capability and market through the v2 catalog API
+ * (ADR-0405 D6). Separate from [ProductCatalogPort] because it never touches the v1 lookup.
+ * Implementations never throw for an outage; they answer [QualifyingOfferings.Unavailable].
+ */
+interface QualifyingOfferingPort {
+    suspend fun qualifying(capability: String, country: String, effectiveAt: Instant): QualifyingOfferings
+}

@@ -5,6 +5,7 @@
 package com.openbank.account.application.port.`in`
 
 import com.openbank.account.application.port.out.BalanceView
+import com.openbank.account.domain.model.ProductRevisionPin
 import com.openbank.account.domain.model.Account
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.AccountType
@@ -48,6 +49,12 @@ data class OpenAccountCommand(
     val termsUrl: String? = null,
     val termsEffectiveFrom: LocalDate? = null,
     val passportGrantId: UUID? = null,
+    /**
+     * A pin the caller already resolved through the v2 catalog (ADR-0405 D6: the protected-account
+     * opener). When set, opening records it as-is and does NOT consult the v1 product lookup, so
+     * [productId] must equal its `offeringId`. Never mapped from a public request body.
+     */
+    val pinnedRevision: ProductRevisionPin? = null,
 )
 
 data class CloseAccountCommand(val accountId: UUID, val reason: String?, val requestedBy: UUID)

@@ -358,6 +358,29 @@ class GenericCatalogResource(
     }
 
     @RolesAllowed(Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ)
+    @Authorize(action = "catalog.read")
+    override suspend fun listQualifyingOfferingsV2(
+        capability: String?,
+        country: String?,
+        effectiveAt: java.time.OffsetDateTime?,
+    ): Response {
+        val wanted = requireNotNull(capability) { "query parameter 'capability' is required" }
+        val market = requireNotNull(country) { "query parameter 'country' is required" }
+        require(CAPABILITY.matches(wanted) && wanted.length <= MAX_CAPABILITY_LENGTH) { "capability is invalid" }
+        require(COUNTRY.matches(market)) { "country must be an ISO 3166-1 alpha-2 code" }
+        val matches = service.qualifyingOfferings(wanted, market, effectiveAt?.toInstant() ?: Instant.now(clock))
+        return Response.ok(
+            matches.map { (offering, revision) ->
+                mapOf(
+                    "offeringId" to offering.id,
+                    "offeringCode" to offering.code,
+                    "revision" to revisionResponse(revision).copy(marketCountries = offering.market.countries.sorted()),
+                )
+            },
+        ).build()
+    }
+
+    @RolesAllowed(Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ)
     @Authorize(action = "catalog.read", resource = "#productId")
     override suspend fun getPublishedRevisionForLegacyProductV2(
         productId: UUID,
@@ -568,6 +591,9 @@ class GenericCatalogResource(
     }
 
     private companion object {
+        val CAPABILITY = Regex("^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
+        val COUNTRY = Regex("^[A-Z]{2}$")
+        const val MAX_CAPABILITY_LENGTH = 128
         val STRONG_ETAG = Regex("\\\"([0-9]+)\\\"")
         val DECIMAL_TEXT = Regex("^(0|[1-9][0-9]{0,19})(\\.[0-9]{1,18})?$")
         const val MAX_LOCALIZED_VALUES = 32

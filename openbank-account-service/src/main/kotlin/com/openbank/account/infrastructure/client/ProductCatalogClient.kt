@@ -58,6 +58,15 @@ interface ProductCatalogRevisionClient {
         @QueryParam("effectiveAt") effectiveAt: String,
     ): Uni<CatalogRevisionResponse>
 
+    /** Offerings whose published revision declares [capability] in [country] (ADR-0405 D6); may be empty. */
+    @GET
+    @Path("/qualifying-offerings")
+    fun qualifyingOfferings(
+        @QueryParam("capability") capability: String,
+        @QueryParam("country") country: String,
+        @QueryParam("effectiveAt") effectiveAt: String,
+    ): Uni<List<CatalogQualifyingOfferingResponse>>
+
     /**
      * One revision as raw JSON, for the product-IR onOpen shadow only (ADR-0352 §9): its `behaviour` and
      * `irSignature` are read by [RestCatalogRevisionIrPort], never on the opening path.
@@ -84,7 +93,22 @@ data class CatalogRevisionResponse(
 data class CatalogIrSignature(val revisionHash: String)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class CatalogRevisionContent(val behaviour: CatalogBehaviour? = null)
+data class CatalogRevisionContent(
+    val behaviour: CatalogBehaviour? = null,
+    /** Only the attributes the protected-account opener reads (ADR-0405 D6). */
+    val attributes: CatalogRevisionAttributes = CatalogRevisionAttributes(),
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class CatalogRevisionAttributes(val currency: String? = null, val capability: String? = null)
+
+/** One entry of `GET /api/v2/qualifying-offerings`. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class CatalogQualifyingOfferingResponse(
+    val offeringId: String,
+    val offeringCode: String,
+    val revision: CatalogRevisionResponse,
+)
 
 /** Only `irVersion` of the product IR document (ADR-0352 §1); the IR itself is read by consumers by hash. */
 @JsonIgnoreProperties(ignoreUnknown = true)

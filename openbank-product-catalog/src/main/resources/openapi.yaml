@@ -24,7 +24,7 @@ info:
   # 2.22.0 -> 2.23.0 (ADR-0352 §11.4 phase 4): additive POST .../revisions/{revisionId}/backtest, the
   # repricing backtest: canonical behaviour-diff.v1 of a revision against the published one over a
   # caller-supplied recorded portfolio. Read-only (action catalog.author); stores nothing.
-  version: 2.24.0
+  version: 2.25.0
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -563,6 +563,38 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OfferingLegalTerms' }
         '404': { $ref: '#/components/responses/CatalogNotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v2/qualifying-offerings:
+    get:
+      tags: [Catalog V2]
+      summary: Offerings whose published revision declares a capability in a market (ADR-0405)
+      description: >-
+        Every offering whose market includes `country` and whose revision PUBLISHED and effective at
+        `effectiveAt` (default now) declares attribute `capability` equal to the query value. The
+        caller decides what a count other than one means; this endpoint never picks one. Each entry
+        carries the revision itself, so the caller pins it without a second read.
+      operationId: listQualifyingOfferingsV2
+      parameters:
+        - name: capability
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$', maxLength: 128 }
+        - name: country
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[A-Z]{2}$' }
+        - { name: effectiveAt, in: query, required: false, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Qualifying offerings, possibly none
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 1000
+                items: { $ref: '#/components/schemas/QualifyingOffering' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v2/offerings/{id}/revisions:
@@ -1554,6 +1586,14 @@ components:
       required: [code]
       properties:
         code: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,31}$' }
+    QualifyingOffering:
+      type: object
+      additionalProperties: false
+      required: [offeringId, offeringCode, revision]
+      properties:
+        offeringId: { type: string, format: uuid }
+        offeringCode: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,63}$' }
+        revision: { $ref: '#/components/schemas/ProductRevision' }
     OfferingLegalTerms:
       type: object
       required: [offeringId, bound, priceRules, jurisdictions]
