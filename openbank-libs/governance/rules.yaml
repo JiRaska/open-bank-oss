@@ -4448,8 +4448,9 @@ libs_bench_alloc_baseline:
   detect: ["openbank-libs-benchmarks/src/jmh/**/*.kt", "openbank-libs-benchmarks/alloc-baseline.json"]
   require:
     - "every @Benchmark has an entry in alloc-baseline.json and every entry has a @Benchmark (scope derived, both directions)"
-    - "B/op from a JMH run (-f 1 -wi 3 -i 3 -prof gc, SerialGC, -Xmx512m) stays within max(5 %, 16 B) above the baseline"
+    - "B/op from a JMH run (-f 3 -wi 3x1s -i 3x1s -prof gc, SerialGC, -Xmx512m; set in the module's build.gradle.kts jmh block) taken as the LOWEST per-fork mean stays within max(5 %, 16 B) above the baseline"
     - "the baseline is generated from JMH by check-bench-alloc-baseline.py --write-baseline or --ratchet-baseline, never typed by hand; a selective ratchet cannot raise an existing budget"
+    - "a single key is re-baselined from the libs-bench CI artifact (results.json filtered to that benchmark): lowered with --ratchet-baseline, which refuses any increase; a deliberate increase runs --write-baseline on that artifact and reverts every other key, with the reason in the PR. A committed whole-file --write-baseline retunes unrelated keys and is never accepted"
     - "a benchmark whose B/op is bimodal across forks (the JIT decides it) is listed in the script's UNSTABLE table with the measurement: it runs and is reported, never compared; a stale UNSTABLE entry is a finding"
   gate: libs-bench-alloc-baseline
   baseline: "openbank-libs-benchmarks/alloc-baseline.json"
@@ -5863,7 +5864,7 @@ signing_algorithm_exceptions:
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt"
-    - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt"
+    - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptEnvelopes.kt"
     - "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpoch.kt"
   code_signers:
     - id: "code-signer:openbank-agent-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fagent%2Fapplication%2FAgentSvidVerifier.kt"
@@ -5929,16 +5930,22 @@ signing_algorithm_exceptions:
       reason: "ADR-0403 D3: receipt v2 verifies the ES256 and ML-DSA-87 signatures over the same JCS signing input."
       owner: platform-security
       issue: "#18533"
-    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: the receipt signer emits ES256 only until the ML-DSA-87 KMS signer lands."
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FMlDsaReceiptSigners.kt"
+      pq_status: dual
+      evidence: "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt"
+      reason: "ADR-0403 D3 step 2: the ML-DSA-87 half of receipt v2 (KMS ML_DSA_87, ML_DSA_SHAKE_256, RAW); v2 is behind openbank.delegation.receipt.format, default v1 until the operator flips it."
       owner: platform-security
       issue: "#18533"
-    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigning.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: the receipt verifier checks ES256 only until the ML-DSA half lands."
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptEnvelopes.kt"
+      pq_status: dual
+      evidence: "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptEnvelopes.kt"
+      reason: "ADR-0403 D3 step 2: builds and self-verifies receipt v2 (ES256 + ML-DSA-87 over one signing input); v2 is behind openbank.delegation.receipt.format, default v1 until the operator flips it."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt"
+      pq_status: dual
+      evidence: "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt"
+      reason: "ADR-0403 D3 step 2: the ES256 receipt signer and the format selection that pairs it with the ML-DSA-87 key for v2; default v1 until the operator flips it."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-document-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdocument%2Finfrastructure%2Frender%2FPadesSigning.kt"
