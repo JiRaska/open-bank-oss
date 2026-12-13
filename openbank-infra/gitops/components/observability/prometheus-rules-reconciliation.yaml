@@ -95,6 +95,27 @@ spec:
               release through the maker/checker endpoints only when it answers REVOKED or NONE.
               BOOKED and OPEN must stay held. REVOKED/NONE leave a Ledger tombstone that prevents
               a later posting of the released transaction, including with enforcement disabled.
+        # #18598: balance's dedicated Keycloak client (openbank-balance) is the only identity the
+        # ledger admits for restriction inspect/permit/revoke. Without its secret balance boots,
+        # exports 0 and refuses every permit before it reaches the ledger: holds stay, silently.
+        # `min` because one unconfigured canary pod already refuses its share of requests; a
+        # missing series (no pod exports it) is treated as unconfigured.
+        - alert: BalanceLedgerRestrictionIdentityMissing
+          expr: >-
+            min(openbank_balance_ledger_restriction_identity_configured) == 0
+            or absent(openbank_balance_ledger_restriction_identity_configured)
+          for: 15m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Balance has no ledger-restriction machine identity; protected-funds permits fail closed"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/balance-alerts.md#balanceledgerrestrictionidentitymissing
+            description: >-
+              Alert value {{ $value }}: 0 means a balance pod reports the ledger-restriction
+              identity unconfigured, 1 means no pod exports the gauge at all. Balance refuses every ledger restriction inspect/permit/revoke, so no
+              protected-funds permit is issued and legal holds stay. Seed the openbank-balance
+              client secret and restart balance.
 
     # ADR-0315 D7: a nostro reconciliation break (an unmatched correspondent statement line or
     # ledger line on the nostro GL) older than openbank.treasury.nostro.break-alert-age-days
