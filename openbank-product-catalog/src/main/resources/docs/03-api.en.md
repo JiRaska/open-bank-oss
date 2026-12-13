@@ -305,3 +305,17 @@ Deploy prerequisite Catalogue V19–V21 before the new V22 receipt-context funct
 400 before any write; the V23 CHECK enforces the same rule in the database. `CZ` is now an
 accepted host, so a deployment for another home country can passport into it. The service has
 no grant read route; grants are read through the `passport-grant.changed` event feed on `GET /api/v2/events`.
+
+### Statutory product terms (ADR-0405)
+
+A pack schema can declare `legalBinding` in its `pack.json`. The banking
+`org.openbank.banking.protected-account` v1 schema (the CZ protected account, o.s.r. s.304c) does:
+every market country must have a jurisdiction pack carrying `protected-account-link`, and while the
+pack carries `protected-account-fees`, a non-zero `FEE` price component (or an unclassified
+`AMOUNT`) outside cadence `USAGE` is refused with `422` at draft create, draft update and publish.
+The jurisdiction packs are bundled at build time from `openbank-libs/governance/legal-process`.
+
+`GET /api/v2/offerings/{id}/legal-terms` (`catalog.read`) returns the read-only terms for product
+studio: `bound`, the binding, and per market country the pack revision, state, manifest SHA-256,
+the selected requirements and the pack parameters. An unbound offering answers `bound: false`.
+The reference seeder creates `CZ_PROTECTED_ACCOUNT` (CZK, no fees) as a draft only.
