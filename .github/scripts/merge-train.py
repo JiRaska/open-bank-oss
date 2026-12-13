@@ -5537,6 +5537,7 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                 continue
         if not failing and pending:
             summary["in_flight"] = True
+            summary.setdefault("pending_carriers", []).append(carrier)
             if stacked_over is None and not is_expedite_carrier(gh, p):
                 pending_carrier = carrier
             if carrier_holds_strict(p):
@@ -8752,6 +8753,7 @@ def strict_lane(gh, git, base: str, strict: list, carrier_in_flight: bool, shado
         if current and state == "pending":
             log(f"#{n:>6} strict    up to date, CI running: main reserved for it")
             summary["in_flight"] = True
+            summary.setdefault("strict_reservation", n)
             updated = True  # one strict-lane PR in progress at a time: no other update while it runs
             continue
         # Pre-empted (#13400): a head that yielded to a carrier (DEFER_CONTEXT on it) and is now behind
@@ -8807,6 +8809,7 @@ def strict_lane(gh, git, base: str, strict: list, carrier_in_flight: bool, shado
                 updated = True
                 summary["in_flight"] = True  # the reservation starts now: no train is built under it
                 summary["updated"].append(n)
+                summary["strict_reservation"] = n
             else:
                 summary.setdefault("refused", []).append(n)
                 workflows = workflow_merge_blobs(git, base, head)
@@ -14121,6 +14124,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 check("reservation: a green strict PR cannot merge past another strict PR's pending reservation",
                       s["in_flight"] and gh.merged == [] and not strict_desc(36)[0],
                       f"{s} merged={gh.merged} #36={strict_desc(36)}")
+                check("settle reports the PR that holds the strict reservation",
+                      s.get("strict_reservation") == 35, repr(s))
                 gh.head_checks.clear()
                 s = settle_now()
                 check("reservation: the strict reservation holder gets served before the younger green PR",
@@ -15847,6 +15852,9 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 check("fairness: no strict-lane update-branch while a train carrier is open",
                       gh.merged == [35] and st == "published" and gh.updates == [] and s["in_flight"],
                       f"{s} st={st} merged={gh.merged} updates={gh.updates}")
+                pending_carriers = [c["number"] for c in gh.carriers.values() if c["head"]["sha"] in gh.pending_shas]
+                check("settle reports the ordinary carrier waiting for CI",
+                      bool(pending_carriers) and s.get("pending_carriers") == pending_carriers, repr(s))
                 gh.pending_shas.clear()
                 s, _st = tick()                                # the carrier is green: the train merges
                 check("fairness: the train carrier merges instead of being held and voided by a strict merge",

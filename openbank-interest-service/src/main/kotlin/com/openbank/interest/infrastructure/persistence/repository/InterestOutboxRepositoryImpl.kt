@@ -4,6 +4,8 @@
 package com.openbank.interest.infrastructure.persistence.repository
 
 import com.openbank.interest.application.port.out.InterestOutboxRepository
+import com.openbank.interest.infrastructure.outbox.InterestRecordOnlyOutbox
+import com.openbank.interest.infrastructure.outbox.TerminalRecordOnlyFailure
 import com.openbank.interest.infrastructure.persistence.entity.InterestOutboxEntity
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxFailurePolicy
@@ -61,6 +63,7 @@ class InterestOutboxRepositoryImpl(private val clock: Clock) :
                 session.createNativeQuery(CLAIM_SQL, InterestOutboxEntity::class.java)
                     .setParameter("pending", OutboxStatus.PENDING.name)
                     .setParameter("failed", OutboxStatus.FAILED.name)
+                    .setParameter("recordOnlyType", InterestRecordOnlyOutbox.EVENT_TYPE)
                     .setParameter("dispatching", OutboxStatus.DISPATCHING.name)
                     .setParameter("staleThreshold", staleThreshold)
                     .setParameter("claimLimit", limit.coerceAtLeast(1))
@@ -135,7 +138,13 @@ class InterestOutboxRepositoryImpl(private val clock: Clock) :
         e.attemptCount += 1
         e.lastError = error.take(OutboxFailurePolicy.MAX_ERROR_LEN)
         e.updatedAt = at
-        val next = OutboxFailurePolicy.statusAfterFailure(e.attemptCount)
+        val terminalRecordOnly = e.eventType == InterestRecordOnlyOutbox.EVENT_TYPE &&
+            error.startsWith(TerminalRecordOnlyFailure.PREFIX)
+        val next = if (terminalRecordOnly) {
+            OutboxStatus.DEAD
+        } else {
+            OutboxFailurePolicy.statusAfterFailure(e.attemptCount)
+        }
         e.status = next.name
         if (next == OutboxStatus.DEAD) {
             log.warnf(
@@ -164,7 +173,11 @@ class InterestOutboxRepositoryImpl(private val clock: Clock) :
             SET status = :dispatching, claimed_at = :now, updated_at = :now
             WHERE id IN (
                 SELECT id FROM interest_outbox
-                WHERE (status IN (:pending, :failed))
+                WHERE status = :pending
+                   OR (status = :failed AND (
+                       event_type <> :recordOnlyType OR
+                       updated_at + (interval '5 seconds' * power(2, least(attempt_count - 1, 6))) <= :now
+                   ))
                    OR (status = :dispatching AND claimed_at < :staleThreshold)
                 ORDER BY created_at ASC
                 LIMIT :claimLimit
