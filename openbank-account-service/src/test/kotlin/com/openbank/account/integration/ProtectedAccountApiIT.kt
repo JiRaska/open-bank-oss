@@ -91,7 +91,6 @@ class ProtectedAccountApiIT {
         override fun disableGlobalTestResources() = true
 
         override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to PRODUCT,
             "openbank.protected-account.require-verified-notice" to "true",
         )
 
@@ -119,6 +118,86 @@ class ProtectedAccountApiIT {
     fun resetCourtNoticeVerification() {
         courtNotices.result = NoticeVerification.VERIFIED
         courtNotices.evidenceVersion = TEST_EVIDENCE_VERSION
+        TestQualifyingOfferingPort.mode = TestQualifyingOfferingPort.Mode.ONE
+        TestProductCatalogPort.mode = TestProductCatalogPort.Mode.PUBLISHED
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    fun resetCatalog() {
+        TestQualifyingOfferingPort.mode = TestQualifyingOfferingPort.Mode.ONE
+        TestProductCatalogPort.mode = TestProductCatalogPort.Mode.PUBLISHED
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `approval opens under the single qualifying v2 offering and pins its revision without the v1 lookup`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        // ADR-0405 D6: the v1 product lookup is not consulted; making it unreachable proves it.
+        TestProductCatalogPort.mode = TestProductCatalogPort.Mode.CATALOG_UNREACHABLE
+
+        val done = protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200).extract().jsonPath()
+
+        assertThat(done.getString("status")).isEqualTo("ESTABLISHED")
+        val account = UUID.fromString(done.getString("accountId"))
+        val offering = TestQualifyingOfferingPort.ONE_OFFERING
+        assertThat(db.query("SELECT product_id FROM accounts WHERE id = ?", account))
+            .isEqualTo(offering.revision.offeringId.toString())
+        assertThat(db.query("SELECT currency FROM accounts WHERE id = ?", account)).isEqualTo(offering.currency)
+        assertThat(db.query("SELECT product_revision_id FROM accounts WHERE id = ?", account))
+            .isEqualTo(offering.revision.revisionId.toString())
+        assertThat(db.query("SELECT product_revision_number FROM accounts WHERE id = ?", account)).isEqualTo("3")
+        assertThat(db.query("SELECT product_revision_product_code FROM accounts WHERE id = ?", account))
+            .isEqualTo("CZ_PROTECTED_ACCOUNT")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `two qualifying offerings fail closed and open nothing`() {
+        val party = UUID.randomUUID()
+        val id = db.seedPending(party, today)
+        TestQualifyingOfferingPort.mode = TestQualifyingOfferingPort.Mode.TWO
+
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(409)
+
+        assertThat(db.status(id)).isNotEqualTo("ESTABLISHED")
+        assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("0")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-approver"),
+            Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `no qualifying offering or no catalog answer fails closed and opens nothing`() {
+        for ((mode, status) in listOf(TestQualifyingOfferingPort.Mode.NONE to 409, TestQualifyingOfferingPort.Mode.UNAVAILABLE to 503)) {
+            val party = UUID.randomUUID()
+            val id = db.seedPending(party, today)
+            TestQualifyingOfferingPort.mode = mode
+
+            protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(status)
+
+            assertThat(db.status(id)).describedAs(mode.name).isNotEqualTo("ESTABLISHED")
+            assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("0")
+        }
     }
 
     @Test
@@ -680,9 +759,7 @@ class ProtectedAccountVerifiedNoticeIT {
     class Profile : QuarkusTestProfile {
         override fun disableGlobalTestResources() = true
 
-        override fun getConfigOverrides() = mapOf(
-            "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
-        )
+        override fun getConfigOverrides() = emptyMap<String, String>()
 
         override fun getEnabledAlternatives(): MutableSet<Class<*>> =
             mutableSetOf(StubPartyDirectory::class.java, VerifiedCourtNotice::class.java)

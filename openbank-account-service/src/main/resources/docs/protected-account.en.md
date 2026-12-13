@@ -36,11 +36,19 @@ needs the debtor's signed document and is confirmed by a second identity.
 `ProtectedAccountDeadlineSweep` escalates once any unfinished request past its date
 (`COURT_NOTICE_MISSING` or `ESTABLISHMENT_OVERDUE`).
 
+## Product (ADR-0405 D6)
+
+Approval asks product-catalog `GET /api/v2/qualifying-offerings?capability=legal.protected-account&country=CZ`
+and opens the account under the single offering whose PUBLISHED revision qualifies, pinned to that
+revision and in its currency. No configuration names the product. Zero or several qualifying
+offerings answer 409 `PROTECTED_ACCOUNT_PRODUCT_NOT_UNIQUE` and open nothing; an unreachable catalog
+answers 503 `PRODUCT_CATALOG_UNAVAILABLE`. Until the CZ jurisdiction pack leaves `design` and a
+checker publishes the seeded `CZ_PROTECTED_ACCOUNT` draft, approval stays refused with 409.
+
 ## Configuration
 
 | Key | Default | Notes |
 |---|---|---|
-| `openbank.protected-account.product-id` | none | Fee-free product the account is opened under. Unset: approval fails closed. |
 | `openbank.protected-account.require-verified-notice` | `true` | `false` only in `%dev`. Never in a deployed environment. |
 | `quarkus.rest-client.legal-process-service.url` | `http://localhost:8191` | Set `LEGAL_PROCESS_SERVICE_URL` to the deployed evidence-query service; unavailable means UNVERIFIED. |
 

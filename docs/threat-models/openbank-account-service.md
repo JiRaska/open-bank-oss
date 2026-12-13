@@ -1352,9 +1352,12 @@ data class or endpoint. Residual risk: none new. Rollback: revert.
 proposal/approve, proposal/reject, withdrawal, withdrawal/confirm, withdrawal/decline), table `protected_account_requests` (V39), seven new
 outbox event types on the existing account channel, and `ProtectedAccountDeadlineSweep`.
 
-**Model.** The bank OPENS a new, dedicated, fee-free CZK account by contract (§304c(1)) under the
-configured `openbank.protected-account.product-id`, through the ordinary opening use case
-(sanctions screening, product pin, idempotency key `protected-account-<request id>`). No existing
+**Model.** The bank OPENS a new, dedicated account by contract (§304c(1)) under the single
+published catalog offering whose revision declares capability `legal.protected-account` in the CZ
+market (ADR-0405 D6, `GET /api/v2/qualifying-offerings`), pinned to that revision and in its
+currency, through the ordinary opening use case (sanctions screening, the pre-resolved v2 pin,
+idempotency key `protected-account-<request id>`). The fee-free and no-credit rules are enforced on
+the product by product-catalog (ADR-0405 D4). No existing
 account is ever re-labelled and nobody designates one, so no account already under enforcement
 can be shielded. The court's §304d(3) notice records the payer's account and the debtor's
 enforced account — the inputs the follow-up funds-routing step needs.
@@ -1371,7 +1374,9 @@ one breaches the bank's duty to the debtor.
 | Self-attested or stale court notice | The notice stores `recordedBy` and `sourceMessageId` and is checked through `CourtNoticeVerificationPort`. The legal-process adapter returns VERIFIED only for one unambiguous ISDS receipt with a latest VERIFIED message signature, verified-extraction court reference, and a human legal-intake attestation binding that receipt to this debtor. Missing evidence, a wrong reference/debtor, duplicate message ids, HTTP errors and transport failures all remain UNVERIFIED. Approval stores the opaque evidence digest after a fresh VERIFIED check. Every OPENING resume re-queries immediately before account creation and completion and requires exact digest equality; stale, missing or malformed evidence returns 409 without completing. A transient outage is recoverable by repeating approval/resume after legal-process recovers. |
 | State changes between proposal and approval | Approval re-validates under the row lock (`FOR UPDATE` + `@Version`): status, four-eyes, notice verification. Debtor eligibility beyond that is re-checked by the opening use case itself (sanctions screening of the debtor's legal name). |
 | Two concurrent openings for one debtor miss each other | Completion reads the debtor's other established protected account under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
-| Account substitution through the global idempotency namespace | The opening key is bound to a fingerprint of (request, debtor, product) — the opening use case refuses a key reused with another fingerprint — and the returned account must belong to the debtor and carry the configured product, or nothing is recorded (`ProtectedAccountApiIT` pre-seeds the key with another party's account and requires 422). The returned id is persisted (`opened_account_id`) before completion; completion and resumption use only the stored id, and a CHECK ties `account_id` to it. |
+| Account substitution through the global idempotency namespace | The opening key is bound to a fingerprint of (request, debtor, product) — the opening use case refuses a key reused with another fingerprint — and the returned account must belong to the debtor and carry the resolved offering, or nothing is recorded (`ProtectedAccountApiIT` pre-seeds the key with another party's account and requires 422). The returned id is persisted (`opened_account_id`) before completion; completion and resumption use only the stored id, and a CHECK ties `account_id` to it. |
+| The wrong or a substituted catalog product is used (ADR-0405 D6) | No config names the product. The opener requires EXACTLY one qualifying offering: zero or several answer 409 and open nothing (`ProtectedAccountApiIT`, two-offerings case); an unreachable catalog answers 503. The adapter re-checks every entry (PUBLISHED, market includes CZ, capability matches, valid currency and hashes) and treats any malformed entry as an outage, never a shortened list that could turn two into one. Currency comes from the pinned revision. |
+| A caller supplies its own pin to skip the catalog | `OpenAccountCommand.pinnedRevision` is never mapped from a request body; `AccountService` accepts it only without a passport grant and only when `productId` equals the pinned offering, so the account and its pin cannot name different products. |
 | A public caller pre-occupies the opening key | Openings use the reserved `protected-account:` key namespace; the public `POST /api/v1/accounts` refuses any Idempotency-Key with that prefix (400). |
 | Shielding the wrong source account (§304c(4)) | The debtor-named enforced account must be the debtor's own account at this bank (another party's answers 404); a debtor with several open accounts here must name one (400). Re-designation within 14 days is follow-up #18098. |
 | Screening a name the requester typed | The debtor is looked up in the party directory and must match the keyed name; screening runs on the directory's legal name. |
@@ -1398,7 +1403,7 @@ to each court (#18099, its threat model §2b).
 
 **Residual / follow-ups.** Moving funds that arrive for the debtor into the protected account by
 end of that working day (§304c(3)/(4)) using the notice's payer and enforced accounts; the §304d
-crediting rule; fee exemption in billing; the enforcement-side exclusion in libs-restriction
+crediting rule; fee exemption in billing, and the ADR-0405 usage-fee rule (`same-as-source-account`: transaction fees never worse than the source account's) which is per debtor and NOT enforced anywhere yet; the jurisdiction is fixed to CZ in `ProtectedAccountOpener` because the request carries none; the enforcement-side exclusion in libs-restriction
 (#18037); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; deployment of legal-process with the account M2M audience/authorization and operator attestation workflow; a named statutory calendar (#18068); admin-ui.
 
 
