@@ -52,21 +52,28 @@ allowed_reasons contains "operator-account-write" if {
 # identity holding two of those duties. Human-only:
 # no machine has a reason here, and the veto below keeps the matrix path shut too.
 # Not in rules.yaml role_action_matrix on purpose — a matrix line is a machine grant no policy vetoes.
+#
+# Front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) serve the debtor who ASKED for the account:
+# they read the request, file it on the client's behalf, attach the court/executor notice the
+# client brings, and record the client's withdrawal. Every DECISION (propose, approve/reject,
+# withdrawal confirm/decline) stays with the legal roles, so four-eyes is unchanged. These are
+# explicit grants: account.protected.* is excluded from operator-read-any and operator writes.
 protected_account_grants := {
-	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
 	"account.protected.read": {
 		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
-		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+		"ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_SUPERVISOR",
 	},
-	# The notice can unlock an enforcement exception, so it is recorded by intake or counsel,
-	# never by the officer who proposes (the service also refuses recorder == maker/checker).
-	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL"},
+	# The notice can unlock an enforcement exception, so it is never recorded by the officer who
+	# proposes; the service also refuses recorder == maker/checker and verifies it against the
+	# inbound data-box message before an opening can be approved.
+	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
 	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
 	# approve AND reject: both are the checker's decision on a proposal.
 	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},
 	# the debtor's signed withdrawal is recorded by intake or an officer, and confirmed or
 	# declined by an approver — a second identity (the service refuses the same person).
-	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
 	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
 }
 
@@ -252,7 +259,7 @@ allowed_reasons contains "service-account-verify-ownership" if {
 
 # ADR-0380 B2: Transaction pins account-owned immutable booking context before persistence.
 allowed_reasons contains "service-transaction-account-read" if {
-    input.principal.type == "HUMAN"
-    machine_named("service-account-openbank-transaction")
-    input.action == "account.read"
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-transaction")
+	input.action == "account.read"
 }

@@ -46,7 +46,9 @@ import java.util.UUID
  *
  * Opening a protected account is maker-checker across the ADR-0397 legal-operations roles: intake or counsel
  * records the court notice, a legal officer proposes the opening, a legal approver — a third
- * identity — approves or rejects it. Generic operator roles are not enough.
+ * identity — approves or rejects it. Front-line staff (operator, supervisor) serve the client who
+ * asked for the account: they read requests, file them, attach the client's notice and record the
+ * client's withdrawal, but every decision stays with the legal roles.
  */
 @Path("/api/v1/protected-account-requests")
 @Produces(MediaType.APPLICATION_JSON)
@@ -59,7 +61,7 @@ class ProtectedAccountResource(
 ) {
 
     @POST
-    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, Roles.OPERATOR, Roles.SUPERVISOR)
     @Authorize(action = "account.protected.request")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record a debtor's protected-account request")
@@ -85,7 +87,16 @@ class ProtectedAccountResource(
 
     @GET
     @Path("/{id}")
-    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, Roles.COMPLIANCE, Roles.AUDITOR)
+    @RolesAllowed(
+        LEGAL_INTAKE,
+        LEGAL_OFFICER,
+        LEGAL_APPROVER,
+        LEGAL_COUNSEL,
+        Roles.COMPLIANCE,
+        Roles.AUDITOR,
+        Roles.OPERATOR,
+        Roles.SUPERVISOR,
+    )
     @Authorize(action = "account.protected.read", resource = "#id")
     @Operation(summary = "Read a protected-account request")
     suspend fun get(@PathParam("id") id: UUID): ProtectedAccountRequestResponse {
@@ -95,7 +106,7 @@ class ProtectedAccountResource(
 
     @POST
     @Path("/{id}/court-notice")
-    @RolesAllowed(LEGAL_INTAKE, LEGAL_COUNSEL)
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_COUNSEL, Roles.OPERATOR, Roles.SUPERVISOR)
     @Authorize(action = "account.protected.notice", resource = "#id")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record the court's §304d(3) notice for a held request")
@@ -150,7 +161,7 @@ class ProtectedAccountResource(
 
     @POST
     @Path("/{id}/withdrawal")
-    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, Roles.OPERATOR, Roles.SUPERVISOR)
     @Authorize(action = "account.protected.withdraw", resource = "#id")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record the debtor's signed withdrawal; a second identity must confirm it")
@@ -250,12 +261,19 @@ class ProtectedAccountResource(
 }
 
 /**
- * The court notice is the evidence that makes the bank's duty arise, so only intake or counsel
- * record it — never the officer who proposes. The domain also refuses recorder == maker/checker.
+ * The court notice is the evidence that makes the bank's duty arise. The client usually brings it,
+ * so intake, counsel or the front-line staff serving the client record it — never the officer who
+ * proposes. The domain also refuses recorder == maker/checker.
  */
 private fun SecurityIdentity.requireNoticeRecorder() {
-    if (!hasRole(ProtectedAccountResource.LEGAL_INTAKE) && !hasRole(ProtectedAccountResource.LEGAL_COUNSEL)) {
-        throw ForbiddenException("a court notice is recorded by legal intake or counsel only")
+    val recorders = listOf(
+        ProtectedAccountResource.LEGAL_INTAKE,
+        ProtectedAccountResource.LEGAL_COUNSEL,
+        Roles.OPERATOR,
+        Roles.SUPERVISOR,
+    )
+    if (recorders.none { hasRole(it) }) {
+        throw ForbiddenException("a court notice is recorded by legal intake, counsel or front-line staff only")
     }
 }
 

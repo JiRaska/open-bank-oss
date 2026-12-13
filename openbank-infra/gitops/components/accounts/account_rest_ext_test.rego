@@ -320,7 +320,8 @@ test_protected_approver_establishes_but_cannot_propose if {
 test_protected_operator_and_admin_denied_writes if {
 	not rest.allow with input as {"principal": operator, "action": "account.protected.establish", "resource": "r"}
 	not rest.allow with input as {"principal": admin, "action": "account.protected.propose", "resource": "r"}
-	not rest.allow with input as {"principal": operator, "action": "account.protected.notice", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.propose", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.withdrawDecide", "resource": "r"}
 		with data.rules as rules_mock
 }
 
@@ -340,8 +341,49 @@ test_protected_notice_recorded_by_intake_never_officer if {
 test_protected_withdraw_by_officer_not_approver if {
 	rest.allow with input as {"principal": legal_officer, "action": "account.protected.withdraw", "resource": "r"}
 	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.withdraw", "resource": "r"}
-	not rest.allow with input as {"principal": operator, "action": "account.protected.withdraw", "resource": "r"}
 		with data.rules as rules_mock
+}
+
+# Front-line staff serve the debtor who asked for the account: read, file, attach the client's
+# notice, record the client's withdrawal. Never decide. Explicit grants, not operator-read-any.
+supervisor := {"service_account": false, "type": "HUMAN", "id": "u-sup", "roles": ["ROLE_SUPERVISOR"]}
+
+viewer := {"service_account": false, "type": "HUMAN", "id": "u-view", "roles": ["ROLE_VIEWER"]}
+
+# account.protected.read is withheld from operator-read-any (rules.yaml:
+# authz.operator_read_any_excluded_actions), so these tests pin that exclusion in: front-line
+# access must come from the explicit grant, and admin must stay denied (ADR-0397 D5).
+protected_read_excluded := ["account.protected.read"]
+
+frontline_actions := {"account.protected.read", "account.protected.request", "account.protected.notice", "account.protected.withdraw"}
+
+decision_actions := {"account.protected.propose", "account.protected.establish", "account.protected.withdrawDecide"}
+
+test_protected_frontline_files_and_reads if {
+	every p in [operator, supervisor] {
+		every a in frontline_actions {
+			rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+				with data.rules.authz.operator_read_any_excluded_actions as protected_read_excluded
+		}
+	}
+}
+
+test_protected_frontline_never_decides if {
+	every p in [operator, supervisor] {
+		every a in decision_actions {
+			not rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+				with data.rules.authz.operator_read_any_excluded_actions as protected_read_excluded
+		}
+	}
+}
+
+test_protected_admin_viewer_machine_denied_frontline_actions if {
+	every p in [admin, viewer, legal_machine, shared] {
+		every a in frontline_actions {
+			not rest.allow with input as {"principal": p, "action": a, "resource": "r"}
+				with data.rules.authz.operator_read_any_excluded_actions as protected_read_excluded
+		}
+	}
 }
 
 test_protected_withdrawal_decided_by_approver_only if {

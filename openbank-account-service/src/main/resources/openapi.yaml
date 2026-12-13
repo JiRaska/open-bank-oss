@@ -27,7 +27,10 @@ info:
   # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
   # 1.31 -> 1.32 (#18548): additive — AccountStanding publishes optional restrictionReason
   # for ACCOUNT_RESTRICTED and fail-closed ACCOUNT_RESTRICTION_UNKNOWN projection outcomes.
-  version: 1.32.0
+  # 1.32 -> 1.33: additive authorization — front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) may
+  # read protected-account requests, file one for the client, attach the client's court notice
+  # and record the client's withdrawal; every decision stays with the legal roles.
+  version: 1.33.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -227,11 +230,12 @@ paths:
       tags: [ProtectedAccounts]
       summary: Record a debtor's protected-account request
       description: >
-        ROLE_LEGAL_INTAKE or ROLE_LEGAL_OFFICER, interactive staff token only. Czech protected
+        ROLE_LEGAL_INTAKE, ROLE_LEGAL_OFFICER, ROLE_OPERATOR or ROLE_SUPERVISOR (front-line staff
+        filing for the client), interactive staff token only. Czech protected
         account (o.s.ř. §304c). The statutory deadline is five working days from requestedOn.
         Without the court's §304d(3) notice the request is held (AWAITING_COURT_NOTICE) and
         escalated when the deadline passes. An embedded courtNotice may only be recorded by
-        ROLE_LEGAL_INTAKE or ROLE_LEGAL_COUNSEL.
+        ROLE_LEGAL_INTAKE, ROLE_LEGAL_COUNSEL, ROLE_OPERATOR or ROLE_SUPERVISOR.
       operationId: createProtectedAccountRequest
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -262,7 +266,9 @@ paths:
     get:
       tags: [ProtectedAccounts]
       summary: Read a protected-account request
-      description: Legal roles (intake, officer, approver, counsel), compliance or auditor.
+      description: >
+        Legal roles (intake, officer, approver, counsel), compliance, auditor, or front-line
+        staff (operator, supervisor) serving the client. Interactive staff token only.
       operationId: getProtectedAccountRequest
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
@@ -284,7 +290,8 @@ paths:
       tags: [ProtectedAccounts]
       summary: Record the court's §304d(3) notice for a held request
       description: >
-        ROLE_LEGAL_INTAKE or ROLE_LEGAL_COUNSEL only; the recorder can never propose or approve.
+        ROLE_LEGAL_INTAKE, ROLE_LEGAL_COUNSEL, ROLE_OPERATOR or ROLE_SUPERVISOR (the client
+        usually brings the notice); the recorder can never propose or approve.
         The notice names the payer's account and the debtor's enforced account, and is checked
         against the inbound data-box store, which must name this debtor (VERIFIED / UNVERIFIED).
         One inbound message backs one request only (422 on reuse). A notice received
@@ -425,7 +432,8 @@ paths:
       tags: [ProtectedAccounts]
       summary: Record the debtor's signed withdrawal (pending until a second identity decides)
       description: >
-        ROLE_LEGAL_INTAKE or ROLE_LEGAL_OFFICER, never the proposer or the notice recorder. Requires
+        ROLE_LEGAL_INTAKE, ROLE_LEGAL_OFFICER, ROLE_OPERATOR or ROLE_SUPERVISOR, never the
+        proposer or the notice recorder. Confirming or declining stays ROLE_LEGAL_APPROVER. Requires
         the reference of the debtor's signed withdrawal document. While pending, the request cannot
         be proposed or approved and is still escalated when overdue.
       operationId: requestProtectedAccountWithdrawal
