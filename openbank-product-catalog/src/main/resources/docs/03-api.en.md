@@ -309,11 +309,13 @@ no grant read route; grants are read through the `passport-grant.changed` event 
 ### Statutory product terms (ADR-0405)
 
 A pack schema can declare `legalBinding` in its `pack.json`. The banking
-`org.openbank.banking.protected-account` v1 schema (the CZ protected account, o.s.r. s.304c) does:
+`org.openbank.banking.statutory-protection` v1 schema (the CZ protected account, o.s.r. s.304c) does:
 every market country must have a jurisdiction pack carrying `protected-account-link`, and while the
 pack carries `protected-account-fees`, a non-zero `FEE` price component (or an unclassified
 `AMOUNT`) outside cadence `USAGE` is refused with `422` at draft create, draft update and publish.
-The jurisdiction packs are bundled at build time from `openbank-libs/governance/legal-process`.
+While the pack list `protected-account-credit-facilities` carries `forbidden`, `features.overdraft`
+set to true is refused the same way; a debit card is allowed. Publication is refused while any
+market country's pack is still in state `design`. The jurisdiction packs are bundled at build time from `openbank-libs/governance/legal-process`.
 
 `GET /api/v2/offerings/{id}/legal-terms` (`catalog.read`) returns the read-only terms for product
 studio: `bound`, the binding, and per market country the pack revision, state, manifest SHA-256,

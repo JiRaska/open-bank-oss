@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [product-catalog, accounts, compliance]
-summary: "The protected account becomes a banking-pack catalog product. Studio owns name, market, currency, fees and features; the jurisdiction pack owns statutory terms, shown read-only and enforced at draft and publish."
+summary: "The protected account becomes a catalog product. Studio owns name, market, currency, fees and features; the jurisdiction pack owns statutory terms, enforced at draft and publish (fail closed); account-service pins a v2 offering revision."
 ---
 
 # ADR-0405 — Protected account is a catalog product whose statutory terms stay in the jurisdiction pack
@@ -47,11 +47,13 @@ Two facts from the packs constrain the design and correct a premise worth statin
 We will model the protected account as an ordinary banking-pack catalog product and split its
 parameters by owner.
 
-1. **Schema.** `org.openbank.banking.protected-account` v1 joins `catalog-packs/banking`. Its
+1. **Schema.** `org.openbank.banking.statutory-protection` v1 joins `catalog-packs/banking`. Its
    attributes are the commercial and classification surface only: `currency`, `capability`
    (`legal.protected-account`, a const), `features` (debit card, overdraft, online banking),
    `accountingClass` and `regulatoryClass` (ADR-0341). Fees are ordinary revision price
-   components (`role: FEE`).
+   components (`role: FEE`). The type is named for the statutory capability, not for an account,
+   so no pack type name puts the word `account` into the kernel's banned vocabulary and
+   `catalog-kernel-neutrality` needs no exemption for it.
 
 2. **Catalog/studio-owned (maker-checker publish, as every product).** Offering code and name per
    market, currency, fees, features and market availability (`MarketContext.countries`).
@@ -66,12 +68,41 @@ parameters by owner.
 4. **Binding is pack data, enforced by a kernel-neutral rule.** The banking `pack.json` entry for
    the schema declares `legalBinding`: the jurisdiction-pack requirement every market country must
    carry (`protected-account-link`) and price rules keyed to pack requirements
-   (`protected-account-fees` forbids non-zero `FEE` components except cadence `USAGE`). The
-   kernel interprets the binding generically (no pack vocabulary in kernel code, held by
-   `catalog-kernel-neutrality`). A draft write or a publish is REJECTED (400, schema-violation
-   shape) when a market country has no pack, its pack lacks the required requirement, or a price
-   breaks a rule. A country whose pack drops the fee requirement stops constraining fees without a
-   code change; a country whose pack never declares the product cannot list it.
+   (`protected-account-fees` forbids non-zero `FEE` components except cadence `USAGE`), attribute
+   rules keyed to pack lists (while the country's `protected-account-credit-facilities` list carries
+   `forbidden`, `features.overdraft` must not be true), and the pack states that refuse publication
+   (`design`). The kernel interprets the binding generically (no pack vocabulary in kernel code,
+   held by `catalog-kernel-neutrality`). A draft write or a publish is REJECTED (422,
+   schema-violation shape) when a market country has no pack, its pack lacks the required
+   requirement, a price or attribute breaks a rule, or, at publish only, a market country's pack is
+   still in `design`. A country whose pack drops a requirement or list entry stops constraining
+   without a code change; a country whose pack never declares the product cannot list it.
+
+   **Fees (o.s.r. s.304c(1), text as of 2026-11-01, supplied by the owner).** "Penezni ustav nema
+   pravo na uplatu za zrizeni a vedeni chraneneho uctu"; otherwise the account runs on the SAME
+   terms as the account under enforcement, and those terms must not change because of the
+   enforcement. So an establishment or maintenance fee is refused on create, update and publish;
+   transaction and payment-service fees are allowed but never worse than the source account's.
+   The second half is not a catalog value: the pack list `protected-account-usage-fees` carries
+   `same-as-source-account` (the `usageFees: SAME_AS_SOURCE_ACCOUNT` rule), and it binds the
+   per-account fee schedule at opening, which account-service and billing own, not the product.
+
+   **Card and credit (owner decision).** A debit card is allowed. An overdraft or any other credit
+   facility is forbidden: pack list `protected-account-credit-facilities` carries `forbidden` (the
+   `creditFacilities: FORBIDDEN` rule), and the schema's closed `features` object has no other
+   credit facility to set.
+
+   **Deadlines are typed in the pack.** Establishment within 5 working days of the request
+   (s.304c(1)); court notice of a second protected account within 7 days of discovery (s.304c(1));
+   the debtor names a new source account within 14 days of the bank's call (s.304c(4), s.304e(2));
+   qualifying credits to the enforced account move to the protected account by the end of the
+   working day they are credited (s.304c(3), new rule `end-of-working-day`); the non-protected
+   payout moves on the next working day after opening (s.304b(2)). The 7- and 14-day periods are
+   plain days (`calendar-days-after`); working-day rules name the `CZ-STATUTORY` calendar.
+
+   **Markets.** SK and DE stay out for now. Any country can be added later with its own pack and
+   its own, possibly different, protected-account parameters: nothing in shared code names a
+   country, a currency or a period; each comes from that country's pack or the offering.
 
 5. **Seed.** A CZ offering (`CZ_PROTECTED_ACCOUNT`, CZK, no fees) is seeded as a DRAFT by the
    existing reference-offering seeder. Publishing stays a human checker step (ADR-0257
@@ -113,17 +144,19 @@ parameters by owner.
 
 **Positive**
 - The product is visible and editable in studio; fees and currency go through maker-checker.
-- A fee on the CZ product is refused at write and at publish, and the refusal cites the pack
-  requirement, so the rule is visible where it bites.
+- A fee or an overdraft on the CZ product is refused at write and at publish, and the refusal
+  cites the pack requirement or list, so the rule is visible where it bites.
+- Nothing can be published against a `design` pack, so the statute's state of review gates sale.
 - account-service loses a config value that was unset everywhere and a currency constant.
 
 **Negative**
-- Until a human publishes the seeded draft, slice 2 resolution finds zero products and keeps
-  failing closed, which is the same deployed behaviour as today, now with a visible reason.
+- Until the CZ pack leaves `design` AND a human publishes the seeded draft, slice 2 resolution
+  finds zero products and keeps failing closed, which is the same deployed behaviour as today,
+  now with a visible reason.
 - The catalog's release axis now includes the pack JSON: a pack edit rebuilds the catalog.
-- The fee rule interprets "maintenance" as periodic fees and leaves per-use (`USAGE`) fees
-  unconstrained. That reading is a legal question (below), recorded in data so it can change
-  without code.
+- The catalog cannot enforce "usage fees no worse than the source account": that comparison is
+  per debtor, so it moves to opening (slice 2 and billing), and until then it is a pack rule with
+  no runtime enforcement.
 
 **Neutral**
 - SK and DE get no protected-account product; their packs do not declare the requirement, so the
@@ -135,24 +168,23 @@ parameters by owner.
 
 ### Open legal questions (not decided here)
 
-- Does s.304c(1) "no fee for establishment and maintenance" allow per-transaction fees on the
-  protected account (cash withdrawal, card issuance)?
-- Is an overdraft or a debit card on a protected account permitted? The pack is silent, so the
-  features stay studio-owned until it says otherwise.
-- Which re-designation or transfer deadlines beyond the typed 5-working-day establishment
-  deadline apply? `protected-transfer-deadline` is still untyped in `CZ.json`, and the
-  s.304c(4) 14-day re-designation (#18098) is not in the pack at all, so studio cannot show it
-  until the pack carries it.
+- Closed: fees (s.304c(1), above), card and credit (owner decision, above), markets (above).
+- Counsel-confirm: under s.57(2) a period ending on a Saturday, Sunday or public holiday ends on
+  the next working day. Whether that roll applies to the 7- and 14-day periods is not encoded; the
+  pack carries the plain-day count and says so.
+- The new deadlines (14 days, end of the credit day, next working day) and the credit-facility
+  rule are recorded `unverified` in `CZ.json`: their statute text was supplied by the owner and
+  has not been re-read against the source in this change.
 
 ## Delivery check
 
 - `git grep -n "openbank.protected-account.product-id" -- '*/src/main/**'` prints nothing
   (slice 2).
 - `git grep -n 'PROTECTED_ACCOUNT_CURRENCY' -- '*/src/main/**'` prints nothing (slice 2).
-- `ls openbank-product-catalog/src/main/resources/catalog-packs/banking/protected-account-v1.schema.json`
+- `ls openbank-product-catalog/src/main/resources/catalog-packs/banking/statutory-protection-v1.schema.json`
   exists and `pack.json` carries its `legalBinding` (slice 1).
-- `./gradlew :openbank-product-catalog:test --tests '*LegalBinding*'` passes, and fails when the
-  binding check in `GenericCatalogService` is removed (slice 1).
+- `./gradlew :openbank-product-catalog:test --tests '*LegalBinding*' --tests '*ProtectedAccountCatalogPack*'`
+  passes, and fails when the binding check in `GenericCatalogService` is removed (slice 1).
 
 ## Compliance impact
 

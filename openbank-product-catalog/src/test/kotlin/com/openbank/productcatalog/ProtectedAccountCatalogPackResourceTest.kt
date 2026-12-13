@@ -4,9 +4,13 @@
 
 package com.openbank.productcatalog
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.productcatalog.domain.catalog.JurisdictionPack
+import com.openbank.productcatalog.infrastructure.catalog.ClasspathLegalTerms
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Extract
@@ -14,6 +18,8 @@ import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
+import org.eclipse.microprofile.config.ConfigProvider
+import org.hamcrest.Matchers.anyOf
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
@@ -39,14 +45,106 @@ class ProtectedAccountCatalogPackResourceTest {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var mapper: ObjectMapper
+
+    /**
+     * The bundled CZ pack is a `design` pack, which refuses publication. Tests of the price and
+     * attribute rules AT publish swap in the same packs reported as `approved`, so the rule under
+     * test, not the pack state, is what refuses.
+     */
+    private fun packsApproved() {
+        val enabled = ConfigProvider.getConfig().getOptionalValue("openbank.catalog.packs", String::class.java)
+        QuarkusMock.installMockForType(
+            object : ClasspathLegalTerms(mapper, enabled) {
+                override fun pack(country: String): JurisdictionPack? = super.pack(country)?.copy(state = "approved")
+            },
+            ClasspathLegalTerms::class.java,
+        )
+    }
+
     @Test
-    fun `a fee-free CZ revision drafts and publishes`() {
+    fun `a fee-free CZ revision drafts and publishes once the pack is approved`() {
+        packsApproved()
         val offeringId = createOffering("PA_OK", listOf("CZ"))
         val revisionId = createRevision(offeringId, prices = "")
         setMaker(revisionId, "independent-protected-account-maker")
         publish(offeringId, revisionId) Then {
             statusCode(200)
             body("state", equalTo("PUBLISHED"))
+        }
+    }
+
+    @Test
+    fun `a revision cannot be published against a design-state jurisdiction pack`() {
+        val offeringId = createOffering("PA_DESIGN", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        setMaker(revisionId, "independent-protected-account-maker")
+        publish(offeringId, revisionId) Then {
+            statusCode(422)
+            body(containsString("state design"))
+        }
+        Given { this } When {
+            get("/api/v2/revisions/$revisionId")
+        } Then {
+            statusCode(200)
+            body("state", equalTo("DRAFT"))
+        }
+    }
+
+    @Test
+    fun `a debit card is allowed`() {
+        val offeringId = createOffering("PA_CARD", listOf("CZ"))
+        createRevision(offeringId, prices = "", debitCard = true)
+    }
+
+    @Test
+    fun `an overdraft is rejected at draft write`() {
+        val offeringId = createOffering("PA_OD_WRITE", listOf("CZ"))
+        Given {
+            contentType("application/json")
+            body(revisionPayload("", overdraft = true))
+        } When {
+            post("/api/v2/offerings/$offeringId/revisions")
+        } Then {
+            statusCode(422)
+            body(containsString("protected-account-credit-facilities"))
+        }
+    }
+
+    @Test
+    fun `adding an overdraft to an existing draft is rejected`() {
+        val offeringId = createOffering("PA_OD_UPDATE", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        Given {
+            contentType("application/json")
+            body(revisionPayload("", overdraft = true))
+            header("If-Match", "\"0\"")
+        } When {
+            put("/api/v2/offerings/$offeringId/revisions/$revisionId")
+        } Then {
+            statusCode(422)
+            body(containsString("protected-account-credit-facilities"))
+        }
+    }
+
+    @Test
+    fun `publishing a revision that carries an overdraft is rejected even when the draft bypassed the write check`() {
+        packsApproved()
+        val offeringId = createOffering("PA_OD_PUBLISH", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "UPDATE catalog_revisions SET maker_id = 'independent-maker', " +
+                    "content = jsonb_set(content, '{attributes,features,overdraft}', 'true'::jsonb) WHERE id = ?",
+            ).use { statement ->
+                statement.setObject(1, revisionId)
+                statement.executeUpdate()
+            }
+        }
+        publish(offeringId, revisionId) Then {
+            statusCode(422)
+            body(containsString("protected-account-credit-facilities"))
         }
     }
 
@@ -81,6 +179,7 @@ class ProtectedAccountCatalogPackResourceTest {
 
     @Test
     fun `publishing a revision that carries a fee is rejected even when the draft bypassed the write check`() {
+        packsApproved()
         val offeringId = createOffering("PA_FEE_PUBLISH", listOf("CZ"))
         val revisionId = createRevision(offeringId, prices = "")
         // Simulates a draft written before the binding existed: the fee reaches the row directly.
@@ -132,7 +231,7 @@ class ProtectedAccountCatalogPackResourceTest {
             body("priceRules[0].requirement", equalTo("protected-account-fees"))
             body("jurisdictions[0].country", equalTo("CZ"))
             body("jurisdictions[0].packPresent", equalTo(true))
-            body("jurisdictions[0].packRevision", equalTo(2))
+            body("jurisdictions[0].packRevision", equalTo(3))
             body("jurisdictions[0].packSha256", not(equalTo(null)))
             body(
                 "jurisdictions[0].requirements.id",
@@ -140,6 +239,8 @@ class ProtectedAccountCatalogPackResourceTest {
                     "protected-account-fees",
                     "protected-account-establishment",
                     "one-protected-account-per-debtor",
+                    "protected-account-credit-facilities",
+                    "protected-account-source-renomination",
                 ),
             )
             body("jurisdictions[0].requirements.id", not(hasItem("disclosure-scope")))
@@ -160,6 +261,65 @@ class ProtectedAccountCatalogPackResourceTest {
     }
 
     // --- fixtures -----------------------------------------------------------------------------
+
+    @Test
+    fun `a revision on a retired schema id with a fee is refused at publish, never waved through unbound`() {
+        packsApproved()
+        val offeringId = createOffering("PA_RETIRED_SCHEMA", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        registerRetiredSchema()
+        // A row written under the pre-rename schema id: no legal binding resolves for it.
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "UPDATE catalog_revisions SET maker_id = 'independent-maker', schema_id = ?, " +
+                    "content = jsonb_set(content, '{prices}', CAST(? AS jsonb)) WHERE id = ?",
+            ).use { statement ->
+                statement.setString(1, RETIRED_SCHEMA_ID)
+                statement.setString(2, "[$MONTHLY_FEE]")
+                statement.setObject(3, revisionId)
+                statement.executeUpdate()
+            }
+        }
+        // The schema registry is built from the packs, not the table, so a retired id resolves to
+        // nothing: publish is refused before any rule could be skipped. 404 or the binding guard's
+        // 422 are both closed; the property under test is that it never publishes.
+        publish(offeringId, revisionId) Then {
+            statusCode(anyOf(equalTo(404), equalTo(422)))
+        }
+        Given { this } When {
+            get("/api/v2/revisions/$revisionId")
+        } Then {
+            statusCode(200)
+            body("state", equalTo("DRAFT"))
+        }
+    }
+
+    @Test
+    fun `a specification cannot be created on the retired schema id even when its row survives`() {
+        registerRetiredSchema()
+        Given {
+            contentType("application/json")
+            body("""{"code":"PA_RETIRED_SPEC","schemaRef":{"id":"$RETIRED_SCHEMA_ID","version":1}}""")
+        } When {
+            post("/api/v2/specifications")
+        } Then {
+            statusCode(404)
+        }
+    }
+
+    /** The schema row a database keeps after the pack renamed the type: registered, but unbound. */
+    private fun registerRetiredSchema() = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "INSERT INTO catalog_schemas (key, schema_id, schema_version, document, sha256, registered_at) " +
+                "SELECT ? || '@1', ?, 1, document, sha256, registered_at FROM catalog_schemas " +
+                "WHERE schema_id = ? AND schema_version = 1 ON CONFLICT DO NOTHING",
+        ).use { statement ->
+            statement.setString(1, RETIRED_SCHEMA_ID)
+            statement.setString(2, RETIRED_SCHEMA_ID)
+            statement.setString(3, SCHEMA_ID)
+            statement.executeUpdate()
+        }
+    }
 
     private fun publish(offeringId: UUID, revisionId: UUID) = Given {
         contentType("application/json")
@@ -202,10 +362,10 @@ class ProtectedAccountCatalogPackResourceTest {
         },
     )
 
-    private fun createRevision(offeringId: UUID, prices: String): UUID = UUID.fromString(
+    private fun createRevision(offeringId: UUID, prices: String, debitCard: Boolean = false): UUID = UUID.fromString(
         Given {
             contentType("application/json")
-            body(revisionPayload(prices))
+            body(revisionPayload(prices, debitCard = debitCard))
         } When {
             post("/api/v2/offerings/$offeringId/revisions")
         } Then {
@@ -216,10 +376,10 @@ class ProtectedAccountCatalogPackResourceTest {
         },
     )
 
-    private fun revisionPayload(prices: String): String =
+    private fun revisionPayload(prices: String, debitCard: Boolean = false, overdraft: Boolean = false): String =
         """{"schemaRef":{"id":"$SCHEMA_ID","version":1},"name":{"en":"Protected account"},""" +
             """"attributes":{"currency":"CZK","capability":"legal.protected-account",""" +
-            """"features":{"debitCard":false,"overdraft":false,"onlineBanking":true},""" +
+            """"features":{"debitCard":$debitCard,"overdraft":$overdraft,"onlineBanking":true},""" +
             """"accountingClass":"CUSTOMER_DEPOSIT_DEMAND",""" +
             """"regulatoryClass":{"finrepInstrument":"DEPOSITS_OVERNIGHT","counterpartySector":"HOUSEHOLDS"}},""" +
             """"prices":[$prices]}"""
@@ -235,7 +395,8 @@ class ProtectedAccountCatalogPackResourceTest {
     }
 
     private companion object {
-        const val SCHEMA_ID = "org.openbank.banking.protected-account"
+        const val SCHEMA_ID = "org.openbank.banking.statutory-protection"
+        const val RETIRED_SCHEMA_ID = "org.openbank.banking.protected-account"
         const val MONTHLY_FEE = """{"code":"MAINTENANCE","kind":"AMOUNT","value":"49.00","currency":"CZK",""" +
             """"unit":"CZK","cadence":"MONTHLY","taxTreatment":"UNSPECIFIED","role":"FEE"}"""
     }

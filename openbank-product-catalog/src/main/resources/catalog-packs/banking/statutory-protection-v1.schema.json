@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:catalog-schema:org.openbank.banking.protected-account:1",
+  "$id": "urn:catalog-schema:org.openbank.banking.statutory-protection:1",
   "$comment": "ADR-0405: the commercial surface of a statutory protected account. Statutory terms (amounts, deadlines, one-per-debtor, notification duties, fee restriction) are NOT attributes: they belong to the jurisdiction pack named by legalBinding in pack.json and are enforced there.",
   "type": "object",
   "additionalProperties": false,

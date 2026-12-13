@@ -34,6 +34,7 @@ import com.openbank.productcatalog.domain.catalog.SchemaRef
 import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import com.openbank.productcatalog.domain.catalog.catalogPrincipalKey
+import com.openbank.productcatalog.domain.catalog.publishViolations
 import com.openbank.productcatalog.domain.catalog.violations
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import com.openbank.productcatalog.infrastructure.catalog.toPlainTree
@@ -261,7 +262,7 @@ class GenericCatalogService(
         validateOrThrow(draft.schemaRef, draft.content.attributes)
         // Re-checked at publication: the offering's market, or the bundled pack, may have changed
         // since the draft was written (ADR-0405).
-        requireLegalBinding(findOffering(draft.offeringId), draft.schemaRef, draft.content)
+        requireLegalBinding(findOffering(draft.offeringId), draft.schemaRef, draft.content, publishing = true)
         val publicationAt = Instant.now(clock)
         requirePublishableBundleComponents(draft, draft.effectiveFrom ?: publicationAt)
         val hash = catalogJson.sha256(catalogJson.toContentNode(draft.content))
@@ -395,10 +396,38 @@ class GenericCatalogService(
                     ?.let { offering to it }
             }
 
-    private fun requireLegalBinding(offering: ProductOffering, schemaRef: SchemaRef, content: RevisionContent) {
-        val binding = legalTerms.binding(schemaRef) ?: return
-        val violations = binding.violations(offering.market.countries, content.prices, legalTerms::pack)
+    private fun requireLegalBinding(
+        offering: ProductOffering,
+        schemaRef: SchemaRef,
+        content: RevisionContent,
+        publishing: Boolean = false,
+    ) {
+        val binding = legalTerms.binding(schemaRef) ?: return requireUnboundCapabilityAbsent(schemaRef, content)
+        val countries = offering.market.countries
+        val written = binding.violations(countries, content.prices, legalTerms::pack, content.attributes)
+        val published = if (publishing) binding.publishViolations(countries, legalTerms::pack) else emptyList()
+        val violations = written + published
         if (violations.isNotEmpty()) throw CatalogValidationException(violations)
+    }
+
+    /**
+     * Fail closed (ADR-0405 D4): content that declares a statutory `legal.*` capability is only
+     * accepted under a schema the pack binds to legal terms. A revision on a renamed, retired or
+     * unknown schema id would otherwise skip every fee, credit and market check.
+     */
+    private fun requireUnboundCapabilityAbsent(schemaRef: SchemaRef, content: RevisionContent) {
+        val capability = (content.attributes.values[CAPABILITY_ATTRIBUTE] as? CatalogValue.TextValue)?.value ?: return
+        if (!capability.startsWith(LEGAL_CAPABILITY_PREFIX)) return
+        throw CatalogValidationException(
+            listOf(
+                SchemaViolation(
+                    "/attributes/$CAPABILITY_ATTRIBUTE",
+                    "#/legalBinding",
+                    "legalBinding",
+                    "capability $capability requires a legally bound schema; ${schemaRef.id} v${schemaRef.version} has none",
+                ),
+            ),
+        )
     }
 
     private fun requireExpected(revision: ProductRevision, expected: Long) {
@@ -410,8 +439,9 @@ class GenericCatalogService(
     }
 
     private companion object {
-        const val CAPABILITY_ATTRIBUTE = "capability"
         const val MAX_APPROVAL_REASON_LENGTH = 4_096
+        const val CAPABILITY_ATTRIBUTE = "capability"
+        const val LEGAL_CAPABILITY_PREFIX = "legal."
     }
 
     /**

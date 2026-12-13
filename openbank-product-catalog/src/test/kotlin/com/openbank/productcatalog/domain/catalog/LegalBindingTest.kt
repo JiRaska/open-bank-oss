@@ -96,6 +96,49 @@ class LegalBindingTest {
         role = PriceRole.FEE,
     )
 
+    private val creditRule = binding.copy(
+        attributeRules = listOf(LegalAttributeRule("credit", "forbidden", listOf("/features/overdraft"))),
+        refusePublishInPackStates = setOf("design"),
+    )
+
+    private fun features(overdraft: Boolean, card: Boolean = true) = CatalogValue.ObjectValue(
+        mapOf(
+            "features" to CatalogValue.ObjectValue(
+                mapOf(
+                    "overdraft" to CatalogValue.BooleanValue(overdraft),
+                    "debitCard" to CatalogValue.BooleanValue(card),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun `an overdraft is rejected where the pack list forbids credit facilities, a debit card is not`() {
+        val forbidding = mapOf("AA" to feeFreePack.copy(lists = mapOf("credit" to listOf("forbidden"))))
+        assertThat(creditRule.violations(setOf("AA"), emptyList(), forbidding::get, features(overdraft = true)))
+            .singleElement().satisfies({
+                assertThat(it.instancePath).isEqualTo("/attributes/features/overdraft")
+                assertThat(it.message).contains("credit").contains("AA")
+            })
+        assertThat(
+            creditRule.violations(setOf("AA"), emptyList(), forbidding::get, features(overdraft = false)),
+        ).isEmpty()
+    }
+
+    @Test
+    fun `a pack without the list entry does not constrain the attribute`() {
+        assertThat(creditRule.violations(setOf("AA"), emptyList(), packs::get, features(overdraft = true))).isEmpty()
+    }
+
+    @Test
+    fun `publication is refused while a market pack is in a refused state, and allowed once approved`() {
+        assertThat(creditRule.publishViolations(setOf("AA"), packs::get)).singleElement().satisfies({
+            assertThat(it.message).contains("state design")
+        })
+        val approved = mapOf("AA" to feeFreePack.copy(state = "approved"))
+        assertThat(creditRule.publishViolations(setOf("AA"), approved::get)).isEmpty()
+    }
+
     private fun pack(country: String, vararg requirements: String) = JurisdictionPack(
         country = country,
         revision = 1,

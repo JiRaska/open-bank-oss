@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.productcatalog.application.port.out.LegalTermsPort
 import com.openbank.productcatalog.domain.catalog.JurisdictionPack
 import com.openbank.productcatalog.domain.catalog.JurisdictionRequirement
+import com.openbank.productcatalog.domain.catalog.LegalAttributeRule
 import com.openbank.productcatalog.domain.catalog.LegalBinding
 import com.openbank.productcatalog.domain.catalog.LegalPriceRule
 import com.openbank.productcatalog.domain.catalog.PriceCadence
@@ -69,6 +70,22 @@ class ClasspathLegalTerms(
                 )
             },
             terms = node.path("terms").map(JsonNode::asText),
+            attributeRules = node.path("attributeRules").map { rule ->
+                LegalAttributeRule(
+                    list = rule.path("list").asText().also {
+                        require(it.isNotBlank()) { "$resource: attribute rule needs a list" }
+                    },
+                    entry = rule.path("entry").asText().also {
+                        require(it.isNotBlank()) { "$resource: attribute rule needs an entry" }
+                    },
+                    forbidTrue = rule.path("forbidTrue").map(JsonNode::asText).also {
+                        require(it.isNotEmpty() && it.all { p -> p.startsWith("/") }) {
+                            "$resource: attribute rule needs JSON pointers in forbidTrue"
+                        }
+                    },
+                )
+            },
+            refusePublishInPackStates = node.path("refusePublishInPackStates").map(JsonNode::asText).toSet(),
         )
     }
 
@@ -95,6 +112,9 @@ class ClasspathLegalTerms(
                     )
                 },
                 parameters = document.path("parameters").map { mapper.convertValue(it, MAP) },
+                lists = document.path("lists").associate { list ->
+                    list.path("id").asText() to list.path("entries").map(JsonNode::asText)
+                },
             )
         }
     }
