@@ -99,6 +99,24 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
 }
 
+// The rail-to-AML journey launches a second Quarkus app on the same isolated broker and database server.
+tasks.named<Test>("test") { exclude("**/PaymentHoldAmlJourneyIT.class") }
+
+val paymentHoldAmlIT = tasks.register<Test>("paymentHoldAmlIT") {
+    description = "Verify the domestic payment hold through real Kafka and AML four-eyes endpoints"
+    group = "verification"
+    dependsOn(tasks.named("testClasses"), ":openbank-aml-service:quarkusBuild")
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    include("**/PaymentHoldAmlJourneyIT.class")
+    val amlRunner = project(":openbank-aml-service").layout.buildDirectory.dir("quarkus-app")
+    inputs.dir(amlRunner).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("openbank.test.aml.runner", amlRunner.get().file("quarkus-run.jar").asFile.absolutePath)
+}
+
+tasks.named("check") { dependsOn(paymentHoldAmlIT) }
+
 // Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
 // pitest.yml, advisory — never a per-PR gate. Per-service plugin pin on purpose (rules.yaml
 // money_path_depth): keeping it out of the shared version catalog avoids a fleet-wide rebuild.

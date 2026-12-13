@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.domestic.integration
+
+import com.openbank.domestic.application.workflow.PaymentHoldPolicy
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
+import io.restassured.RestAssured.given
+import jakarta.inject.Inject
+import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
+import java.sql.ResultSet
+import java.time.Duration
+import java.util.UUID
+import javax.sql.DataSource
+
+private const val PAYMENT_OPERATOR = "00000000-0000-0000-0000-000000000099"
+
+/**
+ * Both services write and dispatch their own outboxes on one Kafka broker. No test publishes a
+ * hold or a decision. Screening and scheme calls are fixtures, and the domestic Temporal worker
+ * uses the test server so a 48-hour hold can expire during the test.
+ */
+@QuarkusTest
+@TestProfile(PaymentHoldAmlJourneyIT.Profile::class)
+@TestSecurity(user = PAYMENT_OPERATOR, roles = ["ROLE_PAYMENTS", "ROLE_OPERATOR"])
+@OidcSecurity(
+    claims = [
+        Claim(key = "azp", value = "openbank-admin-ui"),
+        Claim(key = "sub", value = PAYMENT_OPERATOR),
+        Claim(key = "preferred_username", value = PAYMENT_OPERATOR),
+    ],
+)
+@Timeout(120)
+class PaymentHoldAmlJourneyIT {
+    class Profile : QuarkusTestProfile {
+        // Other domestic test resources replace events-out with an in-memory connector.
+        override fun disableGlobalTestResources() = true
+
+        override fun testResources(): List<QuarkusTestProfile.TestResourceEntry> = listOf(
+            QuarkusTestProfile.TestResourceEntry(PaymentHoldAmlResource::class.java),
+            QuarkusTestProfile.TestResourceEntry(HeldPaymentBalanceHttpResource::class.java),
+        )
+
+        override fun getConfigOverrides(): Map<String, String> =
+            PaymentAdmissionJourneyIT.Profile().getConfigOverrides() + mapOf(
+                "quarkus.scheduler.enabled" to "true",
+                "openbank.outbox.dispatch-enabled" to "true",
+                "openbank.outbox.poll-interval" to "1s",
+                "openbank.outbox.initial-delay" to "1s",
+            )
+
+        override fun getEnabledAlternatives(): Set<Class<*>> =
+            PaymentAdmissionJourneyIT.Profile().getEnabledAlternatives()
+    }
+
+    @Inject
+    lateinit var world: AdmissionWorld
+
+    @Inject
+    lateinit var runtime: AdmissionJourneyRuntime
+
+    @Inject
+    lateinit var dataSource: DataSource
+
+    @ConfigProperty(name = "openbank.test.aml.url")
+    lateinit var amlUrl: String
+
+    @ConfigProperty(name = "openbank.test.aml.proposer")
+    lateinit var proposer: String
+
+    @ConfigProperty(name = "openbank.test.aml.confirmer")
+    lateinit var confirmer: String
+
+    @Test
+    fun `one AML case is cleared by two analysts and its payment submits once`() {
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Holdings")
+        val caseId = awaitCase(payment)
+        assertThat(world.submissions(payment)).isZero()
+
+        assertThat(decide(caseId, "CLEAR")).isEqualTo("CLEARED")
+
+        await("payment $payment to settle") { paymentStatus(payment) == "SETTLED" }
+        assertThat(world.submissions(payment)).isEqualTo(1)
+        assertThat(cases(payment)).hasSize(1)
+    }
+
+    @Test
+    fun `one AML case is blocked by two analysts and its payment never submits`() {
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Holdings")
+        val caseId = awaitCase(payment)
+
+        assertThat(decide(caseId, "BLOCK")).isEqualTo("BLOCKED")
+
+        await("payment $payment to reject") { paymentStatus(payment) == "REJECTED" }
+        assertThat(world.submissions(payment)).isZero()
+        assertThat(cases(payment)).hasSize(1)
+    }
+
+    @Test
+    fun `one undecided AML case leaves its payment to expire without scheme submission`() {
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Holdings")
+        awaitCase(payment)
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "UPDATE domestic_payments SET held_at = now() - interval '49 hours' WHERE payment_id = ?",
+            ).use { statement ->
+                statement.setObject(1, payment)
+                assertThat(statement.executeUpdate()).isEqualTo(1)
+            }
+        }
+        runtime.advance(PaymentHoldPolicy.HOLD_CHECK_INTERVAL.plusMinutes(1))
+
+        await("payment $payment to expire") { paymentStatus(payment) == "REJECTED" }
+        assertThat(world.submissions(payment)).isZero()
+        assertThat(cases(payment).single()["status"]).isEqualTo("UNDER_REVIEW")
+    }
+
+    private fun awaitCase(payment: UUID): String {
+        await("the AML case for held payment $payment") { cases(payment).size == 1 }
+        assertThat(paymentStatus(payment)).isEqualTo("HELD")
+        val case = cases(payment).single()
+        assertThat(case["status"]).isEqualTo("UNDER_REVIEW")
+        assertThat(case["alertCode"]).isEqualTo("PAYMENT_HELD")
+        return case.getValue("id")
+    }
+
+    private fun cases(payment: UUID): List<Map<String, String>> =
+        given().baseUri(amlUrl).auth().oauth2(proposer).get("/api/v1/aml/cases")
+            .then().statusCode(200).extract().jsonPath().getList<Map<String, String>>("")
+            .filter { it["idempotencyKey"] == PaymentHoldPolicy.caseKey(payment) }
+
+    private fun decide(caseId: String, outcome: String): String {
+        val path = "/api/v1/aml/cases/$caseId/hold-decision"
+        val decision = mapOf("outcome" to outcome, "reason" to "Synthetic AML case review")
+        given().baseUri(amlUrl).auth().oauth2(proposer).contentType("application/json").body(decision)
+            .post("$path/proposal").then().log().ifValidationFails().statusCode(201)
+        return given().baseUri(amlUrl).auth().oauth2(confirmer).contentType("application/json").body(decision)
+            .post("$path/confirmation").then().log().ifValidationFails().statusCode(200).extract().path("status")
+    }
+
+    private fun paymentStatus(payment: UUID): String? = dataSource.connection.use { connection ->
+        connection.prepareStatement("SELECT status FROM domestic_payments WHERE payment_id = ?").use { statement ->
+            statement.setObject(1, payment)
+            statement.executeQuery().use { rows -> rows.takeIf(ResultSet::next)?.getString("status") }
+        }
+    }
+
+    private fun await(description: String, condition: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos()
+        while (System.nanoTime() < deadline) {
+            if (condition()) return
+            Thread.sleep(100)
+        }
+        error("Timed out waiting for $description")
+    }
+}
