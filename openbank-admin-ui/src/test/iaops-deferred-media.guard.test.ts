@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync(path.resolve(__dirname, '../app/iaops/page.tsx'), 'utf8')
+const source = readFileSync(path.resolve(__dirname, '../app/iaops/IAOpsDashboard.tsx'), 'utf8')
 
 describe('IAOps post-data media boundary', () => {
   it('keeps educational and findings panels out of the initial auth/loading bundle', () => {
