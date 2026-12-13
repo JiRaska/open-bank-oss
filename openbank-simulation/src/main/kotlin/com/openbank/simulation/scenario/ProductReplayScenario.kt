@@ -4,8 +4,8 @@
 
 package com.openbank.simulation.scenario
 
-import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.WaiveOperator
 import com.openbank.libs.product.ir.AccountingClass
 import com.openbank.libs.product.ir.Action
