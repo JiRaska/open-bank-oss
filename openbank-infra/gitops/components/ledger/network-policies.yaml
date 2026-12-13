@@ -56,6 +56,9 @@ spec:
               kubernetes.io/metadata.name: interest
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: legal-process
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: lending
         - namespaceSelector:
             matchLabels:

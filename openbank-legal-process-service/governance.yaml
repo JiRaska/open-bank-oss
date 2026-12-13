@@ -18,3 +18,12 @@ lineage:
       relationType: api
       description: Czech data-box (ISDS) SOAP web services — lists received messages and downloads
         signed originals and signed delivery info for one configured mailbox
+  downstream:
+    - serviceName: ledger-service
+      relationType: api
+      description: PUT /api/v1/ledger/restrictions/{id} — projects four-eyes confirmed legal
+        restriction revisions into the posting fence as its own identity (ADR-0397 D5)
+    - serviceName: account-service
+      relationType: topic
+      description: openbank.restriction.snapshots — stripped restriction snapshots and RELEASE
+        tombstones for account-service's standing read model (ADR-0397 D2)
