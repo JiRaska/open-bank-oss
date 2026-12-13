@@ -40,8 +40,8 @@ open class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
             put("quarkus.oidc-client.ledger-restriction.discovery-enabled", "false")
             put("quarkus.oidc-client.ledger-restriction.token-path", "/token")
             put("quarkus.oidc-client.ledger-restriction.credentials.secret", if (configureSecret) TEST_SECRET else "")
-            // The relay is driven explicitly by the tests.
-            put("legal.restriction.relay.every", "1h")
+            // Tests drive the relay directly. An interval trigger can fire as soon as the scheduler starts.
+            put("legal.restriction.relay.every", "off")
         }
     }
 
