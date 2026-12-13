@@ -245,7 +245,8 @@ equal strength only by agreement with GSFT).
 - the ZIP is deterministic (decree file order DIW, DIC, DIA, DIL, DII; entry time fixed at the ZIP
   epoch), so its SHA-256 can be attested before encryption;
 - PGP is binary OpenPGP, AES-256 with an integrity packet, to the first encryption key of GSFT's
-  ASCII-armoured public key ring;
+  ASCII-armoured public key ring. The key must be active and encryption-capable. When its
+  signatures declare key usage, at least one must allow communications or storage encryption;
 - the key comes from configuration (`openbank.gsft.pgp-public-key`, `Optional`) and is never
   committed; tests generate a throwaway key per run.
 
