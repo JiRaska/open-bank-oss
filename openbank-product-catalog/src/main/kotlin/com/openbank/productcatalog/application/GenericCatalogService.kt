@@ -35,6 +35,7 @@ import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import com.openbank.productcatalog.domain.catalog.catalogPrincipalKey
 import com.openbank.productcatalog.domain.catalog.publishViolations
+import com.openbank.productcatalog.domain.catalog.unboundStatutoryViolations
 import com.openbank.productcatalog.domain.catalog.violations
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import com.openbank.productcatalog.infrastructure.catalog.toPlainTree
@@ -391,24 +392,9 @@ class GenericCatalogService(
         if (violations.isNotEmpty()) throw CatalogValidationException(violations)
     }
 
-    /**
-     * Fail closed (ADR-0405 D4): content that declares a statutory `legal.*` capability is only
-     * accepted under a schema the pack binds to legal terms. A revision on a renamed, retired or
-     * unknown schema id would otherwise skip every fee, credit and market check.
-     */
     private fun requireUnboundCapabilityAbsent(schemaRef: SchemaRef, content: RevisionContent) {
-        val capability = (content.attributes.values[CAPABILITY_ATTRIBUTE] as? CatalogValue.TextValue)?.value ?: return
-        if (!capability.startsWith(LEGAL_CAPABILITY_PREFIX)) return
-        throw CatalogValidationException(
-            listOf(
-                SchemaViolation(
-                    "/attributes/$CAPABILITY_ATTRIBUTE",
-                    "#/legalBinding",
-                    "legalBinding",
-                    "capability $capability requires a legally bound schema; ${schemaRef.id} v${schemaRef.version} has none",
-                ),
-            ),
-        )
+        val violations = unboundStatutoryViolations(schemaRef, content.attributes)
+        if (violations.isNotEmpty()) throw CatalogValidationException(violations)
     }
 
     private fun requireExpected(revision: ProductRevision, expected: Long) {
@@ -421,8 +407,6 @@ class GenericCatalogService(
 
     private companion object {
         const val MAX_APPROVAL_REASON_LENGTH = 4_096
-        const val CAPABILITY_ATTRIBUTE = "capability"
-        const val LEGAL_CAPABILITY_PREFIX = "legal."
     }
 
     /**
