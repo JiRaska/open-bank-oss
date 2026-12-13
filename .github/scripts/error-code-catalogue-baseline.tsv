@@ -33,6 +33,9 @@ PRODUCT_IR_REJECTED	RULE_VIOLATION	false	The product's opening rules refused thi
 PRODUCT_IR_UNAVAILABLE	UNAVAILABLE	true	The product's opening rules are temporarily unavailable
 PRODUCT_IR_UNDECIDABLE	RULE_VIOLATION	false	The product's opening rules cannot decide this opening
 PRODUCT_NOT_FOUND	NOT_FOUND	false	The product does not exist
+PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED	RULE_VIOLATION	false	The publish simulation changed outcomes and requires an acknowledgement
+PRODUCT_SIMULATION_INVALID	RULE_VIOLATION	false	The revision's publish simulation is not valid
+PRODUCT_SIMULATION_STALE	CONFLICT	false	The publish simulation's baseline is no longer current
 PROPOSAL_MANDATE_REFUSED	RULE_VIOLATION	false	Refused by the customer's spending mandate
 RATE_LIMIT_EXCEEDED	RATE_LIMITED	true	Too many requests
 RECORD_ONLY_FACT_MISMATCH	CONFLICT	false	The transaction id is recorded with different facts
