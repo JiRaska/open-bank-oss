@@ -11,13 +11,13 @@ import com.openbank.interest.domain.model.InterestCapitalization
 import com.openbank.interest.infrastructure.client.CapitalizationJournalFactory
 import com.openbank.interest.infrastructure.client.RecordOnlyTransactionClient
 import com.openbank.interest.infrastructure.client.RecordOnlyTransactionRequest
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.rest.client.inject.RestClient
-import java.util.UUID
 
 @ApplicationScoped
 class InterestRecordOnlyOutbox(
@@ -36,7 +36,7 @@ class InterestRecordOnlyOutbox(
             description = "Interest capitalization ${cap.periodFrom} to ${cap.periodTo}",
         )
         return OutboxMessage(
-            eventId = UUID.randomUUID(),
+            eventId = Ids.newId(),
             aggregateId = cap.id,
             eventType = EVENT_TYPE,
             payload = objectMapper.writeValueAsString(request),
