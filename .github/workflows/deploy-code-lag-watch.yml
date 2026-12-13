@@ -87,8 +87,11 @@ jobs:
       - name: Report deployed code lag
         id: probe
         run: |
+          # Checkout with fetch-depth: 0 provides the deploy/sandbox tracking ref.
+          components="$RUNNER_TEMP/sandbox-components"
+          bash .github/scripts/render-sandbox-watch-components.sh origin/deploy/sandbox "$components"
           set +e
-          bash .github/scripts/deploy-code-lag-report.sh 6 | tee /tmp/code-lag.json
+          bash .github/scripts/deploy-code-lag-report.sh 6 "$components" | tee /tmp/code-lag.json
           code=${PIPESTATUS[0]}
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -148,11 +151,11 @@ jobs:
             const lagging = report.entries
             const bodyFor = e => [
               markerFor(e.service),
-              `## Code on main is not running: \`${e.service}\``,
+              `## Sandbox GitOps pin is behind main: \`${e.service}\``,
               '',
               `| | |`,
               `|---|---|`,
-              `| deployed | \`${e.deployed_tag}\` (pin \`${e.pinned_commit}\`) |`,
+              `| sandbox pin | \`${e.deployed_tag}\` (pin \`${e.pinned_commit}\`) |`,
               `| oldest undeployed src commit | \`${e.oldest_src_commit}\` — **${e.oldest_src_age_hours}h** on main |`,
               `| threshold | ${report.threshold_hours}h |`,
               `| money-path | ${e.money_path ? 'yes' : 'no'} |`,
@@ -180,7 +183,7 @@ jobs:
               `_Automated: \`${context.workflow}\` run ${context.runId}, threshold ${report.threshold_hours}h. Refreshed in place while the lag persists._`,
             ].join('\n')
             const titleFor = e =>
-              `deploy-code-lag: ${e.blocker === 'stale-hold' ? '[STALE hold] ' : e.holds.length ? '[held] ' : (e.escalate ? '[money-path, unexplained] ' : '')}${e.service} has src ${e.oldest_src_age_hours}h on main, sandbox runs ${e.deployed_tag}`
+              `deploy-code-lag: ${e.blocker === 'stale-hold' ? '[STALE hold] ' : e.holds.length ? '[held] ' : (e.escalate ? '[money-path, unexplained] ' : '')}${e.service} has src ${e.oldest_src_age_hours}h on main, sandbox pins ${e.deployed_tag}`
 
             // One open issue per lagging service — refreshed, never stacked; a recently
             // hand-closed issue for a service that still lags is reopened, not duplicated

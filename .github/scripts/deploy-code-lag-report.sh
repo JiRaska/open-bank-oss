@@ -26,7 +26,7 @@
 # disagree with the pipeline about what is stale, then each service is aged by its oldest
 # own-source commit in pin..HEAD.
 #
-# Usage: deploy-code-lag-report.sh [threshold-hours]
+# Usage: deploy-code-lag-report.sh [threshold-hours] [gitops-components-root]
 #   default threshold: 6 hours
 # Env: NOW_EPOCH (clock override, tests), GH-agnostic — pure git + jq.
 set -euo pipefail
@@ -39,7 +39,7 @@ PROBE="${SCRIPT_DIR}/auto-deploy-reconcile-lag.sh"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" \
   || { echo "::error::not inside a git checkout" >&2; exit 2; }
 cd "$REPO_ROOT"
-GITOPS_ROOT="openbank-infra/gitops/components"
+GITOPS_ROOT="${2:-openbank-infra/gitops/components}"
 [ -d "$GITOPS_ROOT" ] || { echo "::error::${GITOPS_ROOT} is not a directory" >&2; exit 2; }
 
 threshold_seconds=$(( THRESHOLD_HOURS * 3600 ))
