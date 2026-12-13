@@ -58,6 +58,14 @@ být uložen jako `COMPLETED`. Teprve poté se vydá outbox událost `SignatureC
 `SignatureCeremonyEntity` nese sloupec `@Version` (optimistické zamykání), takže dvě souběžná rozhodnutí
 nad stejnou ceremonií nahlas kolidují (422) místo tichého přepsání.
 
+## Transport k OpenBao pro klientské podpisy
+
+`OpenBaoClientSignatureAdapter` získává jednorázový certifikát pro klientský podpis z PKI enginu
+`pki-document-signing` v OpenBao výhradně přes TLS (#18710): `openbank.signature.client-pki.bao-addr`
+má výchozí hodnotu `https://openbao.vault.svc:8203` a `openbank.signature.client-pki.bao-ca-file`
+určuje PEM CA, kterému se věří jen pro toto spojení (nasazení ukazuje na `ca.crt` z openbank-ca, který
+už má připojený). Nastavený, ale chybějící soubor CA shodí podpisové volání, ne start služby.
+
 ## Perzistence
 
 Repository používají Hibernate Reactive. JDBC datasource zůstává dostupný pro startovní migrace Flyway,

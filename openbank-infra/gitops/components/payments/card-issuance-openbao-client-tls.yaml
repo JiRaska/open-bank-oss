@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# #18710 (after ADR-0352): card-issuance-service's leg to OpenBao's TLS listener (openbao.vault.svc:8203). card-issuance has
+# no other private-CA certificate, so this one exists for its `ca.crt` — the openbank-ca root the
+# ADR-0262 Transit DEK unwrapper trusts (and nothing else). The leaf itself is a client
+# identity that OpenBao does not currently require (kubernetes-auth authenticates the call).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: card-issuance-openbao-client-tls
+  namespace: payments
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: card-issuance-openbao-client-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  commonName: card-issuance-service.payments.svc
+  dnsNames:
+    - card-issuance-service.payments.svc
+  usages:
+    - digital signature
+    - client auth
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io

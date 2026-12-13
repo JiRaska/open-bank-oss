@@ -47,7 +47,7 @@ export const CLUSTER_INFRA: InfraDef[] = [
   { id: 'clickhouse',      probe: { kind: 'configured-tcp', urlEnv: 'CLICKHOUSE_URL' } },
   { id: 'kafka',           probe: { kind: 'tcp',  host: 'openbank-cluster-kafka-bootstrap.messaging.svc',    port: 9093 } },
   { id: 'keycloak',        probe: { kind: 'http', url: 'http://keycloak.iam.svc:8080/realms/master', okCodes: [200] } },
-  { id: 'openbao',         probe: { kind: 'http', url: 'http://openbao.vault.svc:8200/v1/sys/health', okCodes: [200, 429, 472, 473] } },
+  { id: 'openbao',         probe: { kind: 'http', url: 'https://openbao.vault.svc:8203/v1/sys/health', okCodes: [200, 429, 472, 473] } },
   // The accounts NetworkPolicy intentionally admits Redis only from its own namespace.
   // Read its kube-state-metrics readiness instead of probing across that boundary.
   { id: 'valkey',          probe: { kind: 'prometheus-deployment', namespace: 'accounts', deployment: 'redis' } },

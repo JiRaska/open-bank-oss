@@ -165,6 +165,25 @@ retry request, inspect the actual run state before sending another request; a
 transport timeout does not prove that GitHub rejected it. Other workflow retries
 retain their own dependency rules.
 
+### Turn CI history into a verified regression
+
+When developer-memory recalls an earlier CI failure, use its run, commit and
+fingerprint to locate the evidence. Open the referenced run, identify the same
+observable symptom, then replay it against the current source with the smallest
+deterministic check for that path. Record the exact revision, command and named test
+or self-test case with the lesson in `dev_memory_add`, including the symptom, cause
+and fix. A passing replay verifies the current guard. Confirm the named case fails on
+the pre-fix revision and passes after the fix to verify the regression. Keep
+run-specific details out of public fixtures. Public examples should link to public
+CI artifacts and use synthetic, non-sensitive data.
+
+Public merge-train run [49061751362](https://github.com/JiRaska/open-bank-oss/actions/runs/49061751362)
+logged an up-to-date strict PR reserving `main` while reporting `in_flight`. Re-run
+the scenario with `python3 .github/scripts/merge-train-stall-watch.py --self-test`.
+Its `strict PR reservation replay identifies the holder and skipped build` case
+uses the public log shape and asserts the holder is named. The deterministic
+self-test runs without GitHub credentials or live repository state.
+
 ### Run admin-ui locally
 
 ```bash

@@ -2356,8 +2356,11 @@ spec:
             # it here (rather than relying only on the @ConfigProperty code default) is what makes
             # gen-network-policies.py emit the payments -> vault egress edge, same pattern as
             # document-service's OPENBANK_SIGNATURE_CLIENT_PKI_BAO_ADDR.
+            # #18710: OpenBao's TLS listener (8203, CA openbank-ca from card-issuance-openbao-client-tls).
             - name: OPENBANK_CARD_ENVELOPE_BAO_ADDR
-              value: http://openbao.vault.svc:8200
+              value: https://openbao.vault.svc:8203
+            - name: OPENBANK_CARD_ENVELOPE_BAO_CA_FILE
+              value: /mnt/openbao-tls/ca.crt
             - name: PRODUCT_CATALOG_SERVICE_URL
               value: http://keda-add-ons-http-interceptor-proxy.keda:8080
             # ADR-0083 T1 re-entry: the interceptor dispatches on Host (see account-service).
@@ -2411,6 +2414,9 @@ spec:
               readOnly: true
             - name: msg-override
               mountPath: /mnt/msg-config
+              readOnly: true
+            - name: openbao-tls
+              mountPath: /mnt/openbao-tls
               readOnly: true
           resources:
             requests:
@@ -2504,6 +2510,13 @@ spec:
         - name: kafka-truststore
           secret:
             secretName: kafka-cluster-ca-truststore
+        # #18710: openbank-ca root for OpenBao's TLS listener — only ca.crt is projected.
+        - name: openbao-tls
+          secret:
+            secretName: card-issuance-openbao-client-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
         - name: msg-override
           configMap:
             name: card-issuance-service-msg-override
