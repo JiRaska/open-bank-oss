@@ -59,6 +59,29 @@ revision and lets a consumer load it only after verification.
   CA, `OpenBaoTransport.pemTrustSslContext(caFile)` builds an `SSLContext` that
   trusts only the CA certificates in that PEM file; hostname verification stays
   on. Each service passes it through its optional `...openbao.ca-file` setting.
+- ML-DSA-87 half (ADR-0403 D5). `MlDsaIrSignature(keyId, signature)` is an
+  additive second signature over the same envelope. The signature is base64 of
+  the raw 4627-byte pure ML-DSA-87 signature with an empty context.
+  `OpenBaoTransitMlDsaIrSigner` signs with an OpenBao Transit `mldsa-87` key
+  (OpenBao 2.7.0+). It sends no `hash_algorithm` and uses no prehash. Before
+  returning a half, it checks that the half is exactly 4627 bytes and that it
+  verifies under the public key from configuration. `bootProbe()` signs a
+  domain-separated probe the same way, which proves the key type with a
+  sign-only policy. `IrMlDsa87.publicKey` accepts the raw 2592-byte key that
+  Transit reports, or an SPKI. It refuses any key that is not ML-DSA-87.
+  `LocalMlDsaIrSigner` holds an in-memory key pair, for dev and test only.
+- `DualIrSignatureVerifier` checks the classical half as before. If an ML-DSA
+  half is present, it must verify under a key from the configured trusted set,
+  even when the classical half is valid. A missing half is broken in two cases.
+  The first is when the classical key is in the dual-required set (the key
+  marker). The second is when an earlier revision of the same product is dual
+  (`IrMlDsaCutover`, the data-derived cutover). Revisions signed before the
+  cutover still verify. A revision with no signature at all is
+  `BROKEN_UNSIGNED`. Every verdict is its own `DualIrVerdict` value.
+  `ObservedIrMlDsaCutover` is in memory and empty on every boot, so the key
+  marker from configuration is the mandatory control; a consumer with a store
+  should derive the cutover from it. No consumer calls this verifier yet:
+  billing, interest and simulation verify the classical half only (#18533).
 - `HmacIrSigner` (HMAC-SHA256) is for development and tests only. A shared
   secret cannot show who signed, so a deployment must use the Transit signer.
 - `PinnedRevisionLoader.load(pin)` loads a revision by its full
@@ -99,7 +122,7 @@ what the legacy code decided.
 | `openbank_product_shadow_inputs_total` | inputs queued, counted after the authoritative transaction commits |
 | `openbank_product_shadow_compared_total` | inputs where the IR result was compared with the authoritative one |
 | `openbank_product_shadow_diverged_total` | comparisons that disagreed |
-| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, or IR evaluation failed |
+| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it). A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
@@ -230,6 +253,16 @@ the field and the limit:
 | `MAX_POSTINGS_PER_ACCOUNT` | 1 000 per account. The document bound below caps the account count and the posting total |
 | `MAX_DOCUMENT_CHARS` | 262 144 characters, counted by the parser on both surfaces. Before that, obp and MCP refuse anything over the `MAX_DOCUMENT_CEILING` of 4 × that without parsing it, both as an `inputError` (exit 65 for obp). obp measures the file in bytes and MCP the argument in characters, so the ceiling message names its unit |
 | decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
+
+Recorded history reaches it through `RecordedPortfolio.parse` (`openbank-libs-domain`, package
+`com.openbank.libs.product.toolkit`). It reads the `obp simulate` fixture grammar as a
+`ReplayPortfolio` with a null `seed`, enforces caller-given budgets before any replay, and is strict where the golden
+fixture grammar is lenient: a step is exactly `{at, hook: "prePosting", posting: {kind, direction,
+amount}}` inside the range, the amount is strictly positive, and the kind is a customer movement
+(`RecordedPortfolio.CUSTOMER_KINDS`), because `INTEREST`, `FEE` and `PENALTY` are posted by the
+replay itself. Anything else is refused, never dropped or read as zero. The product catalog
+serves it as the repricing backtest, `POST /api/v2/offerings/{o}/revisions/{r}/backtest`, which
+diffs a revision against the currently effective published one for the Studio approval panel.
 
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible
 portfolio for it. The balances are skewed like a retail book. It adds accounts a cent either side

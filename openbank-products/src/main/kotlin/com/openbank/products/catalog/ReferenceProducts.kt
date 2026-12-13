@@ -7,8 +7,11 @@ package com.openbank.products.catalog
 import com.openbank.libs.product.WaiveAttribute
 import com.openbank.libs.product.WaiveOperator
 import com.openbank.libs.product.ir.Cadence
+import com.openbank.libs.product.ir.CapitalisationRounding
 import com.openbank.libs.product.ir.EventKind
+import com.openbank.libs.product.ir.FinalResidue
 import com.openbank.libs.product.ir.IrDayCount
+import com.openbank.libs.product.ir.IrVersion
 import com.openbank.libs.product.ir.MaturityAction
 import com.openbank.libs.product.ir.PostingAttribute
 import com.openbank.products.dsl.ProductDefinition
@@ -21,7 +24,8 @@ import com.openbank.products.dsl.product
 
 /**
  * The public reference product library (ADR-0352 §11.3): savings, current account, term deposit, and
- * the CZK savings shape the interest-service shadow is held to.
+ * the CZK savings shape the interest-service shadow is held to, and two IR v2 (#14210) shapes — the
+ * same documents as openbank-libs-testing's v2 goldens, authored through the DSL.
  * Each compiles to `ir/<name>.json` (committed; `ReferenceProductsTest` fails on drift) and has a
  * golden scenario under `product-golden/` that doubles as a public conformance vector.
  *
@@ -163,7 +167,48 @@ object ReferenceProducts {
         }
     }
 
-    val all: List<ProductDefinition> = listOf(savingsFixed, currentAccount, termDeposit, savingsCzk)
+    /**
+     * IR v2: capitalisation truncated to whole cents (`DOWN`) and the residue written off on the final
+     * capitalisation (`onClose`). The revision of libs-testing's `v2-capitalisation-down-and-final-residue`.
+     */
+    val savingsV2Capitalisation: ProductDefinition =
+        product("savings-v2-capitalisation", "SAV-GOLD-V2-CAP", "EUR", irVersion = IrVersion.V2) {
+            interest("interest.base") {
+                rate = "0.0250"
+                dayCount = IrDayCount.ACT_365_FIXED
+                accrualCadence = Cadence.DAILY
+                capitalisationCadence = Cadence.MONTHLY
+                capitalisationRounding = CapitalisationRounding.DOWN
+                finalResidue = FinalResidue.WRITE_OFF
+            }
+            onOpen {
+                schedule("open.schedule-capitalisation", tag = "CAPITALISATION", cadence = Cadence.MONTHLY)
+            }
+            scheduled {
+                capitaliseInterest("scheduled.capitalise", trigger = "CAPITALISATION")
+            }
+            onClose {
+                capitaliseInterest("close.capitalise", trigger = null)
+            }
+        }
+
+    /**
+     * IR v2: a monthly fee bounded by a `0.00` floor, so a dormant account is never taken below zero.
+     * The revision of libs-testing's `v2-fee-floor-dormant-account`.
+     */
+    val savingsV2FeeFloor: ProductDefinition =
+        product("savings-v2-fee-floor", "SAV-GOLD-V2-FEE", "EUR", irVersion = IrVersion.V2) {
+            fee("fee.maintenance", feeCode = "MAINT", amount = "2.00", cadence = Cadence.MONTHLY, floor = "0.00")
+            onOpen {
+                schedule("open.schedule-fee", tag = "FEE_MAINT", cadence = Cadence.MONTHLY)
+            }
+            scheduled {
+                chargeFee("scheduled.fee", trigger = "FEE_MAINT", feeRuleId = "fee.maintenance")
+            }
+        }
+
+    val all: List<ProductDefinition> =
+        listOf(savingsFixed, currentAccount, termDeposit, savingsCzk, savingsV2Capitalisation, savingsV2FeeFloor)
 
     fun byName(name: String): ProductDefinition? = all.firstOrNull { it.name == name }
 }

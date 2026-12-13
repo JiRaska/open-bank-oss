@@ -143,7 +143,8 @@ class ProductFormalPropertiesTest {
     // `from - 0.01`, `to` and interior points, so every tier and every edge is reached.
     @TestFactory
     fun `reference products - a higher balance never gets a lower tier rate or accrual`() =
-        reference.filter { (_, rev) -> rev.interest != null }.map { (name, rev) ->
+        // A product with no accrue rule (savings-v2-capitalisation only capitalises) has no accrual to compare.
+        reference.filter { (_, rev) -> rev.interest != null && accrueRule(rev) != null }.map { (name, rev) ->
             DynamicTest.dynamicTest(name) {
                 SAMPLE_DAYS.forEach { assertMonotoneTiers(rev, it, checkRates = true) }
             }

@@ -14,6 +14,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -38,6 +39,7 @@ class ProposalServiceTest {
         id: UUID = UUID.randomUUID(),
         state: ProposalState = ProposalState.PROPOSED,
         proposedBy: String = "ui-assistant",
+        metadata: Map<String, String> = emptyMap(),
     ) = AgentProposal(
         id = id,
         title = "raise the fee cap",
@@ -51,6 +53,7 @@ class ProposalServiceTest {
         decisionReason = null,
         modelId = null,
         correlationId = null,
+        metadata = metadata,
     )
 
     private fun captureAudit(): MutableList<AuditEvent> {
@@ -131,6 +134,25 @@ class ProposalServiceTest {
         assertThatThrownBy { service.decide(row.id, true, "alice", null) }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("approver must differ")
+    }
+
+    @Test
+    fun `the principal that emitted a finding cannot approve or reject it`() {
+        captureAudit()
+        val row = proposal(proposedBy = "redteam-router", metadata = mapOf("emitted_by" to "operator-1"))
+        every { repository.findById(row.id) } returns row
+        every { repository.compareAndSetDecision(row.id, any(), any(), any(), any()) } returns true
+
+        assertThatThrownBy { service.decide(row.id, true, "operator-1", null) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("approver must differ")
+        assertThatThrownBy { service.decide(row.id, false, "operator-1", null) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("approver must differ")
+        verify(exactly = 0) { repository.compareAndSetDecision(any(), any(), any(), any(), any()) }
+
+        // A different operator is still allowed.
+        assertThat(service.decide(row.id, true, "operator-2", null)!!.state).isEqualTo(ProposalState.APPROVED)
     }
 
     @Test

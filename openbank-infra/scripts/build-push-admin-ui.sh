@@ -356,7 +356,7 @@ fi
 
 # Customer-app dossier provenance (ADR-0074). UNLIKE the generators above, this
 # artefact is NOT regenerated here: its source lives in a SEPARATE repo
-# (JiRaska/openbank-app), so app-status.json is a COMMITTED, cross-repo transported
+# (a private repository), so app-status.json is a COMMITTED, cross-repo transported
 # artefact (produced + published by openbank-app CI, invariant 3). The image bakes
 # the committed copy the same way it bakes the ADR/threat-model corpora — the build
 # never reaches across a filesystem to a sibling checkout. Here we only GUARD the
@@ -369,7 +369,7 @@ echo "==> verify customer-app dossier artefact (ADR-0074 transport)"
 if node -e "const d=JSON.parse(require('fs').readFileSync('${AS_OUT}','utf8'));process.exit(Array.isArray(d.capabilities)?0:1)" 2>/dev/null; then
   echo "    committed app-status.json is valid; baking as-is (transported from openbank-app)."
 else
-  echo '{"schema":"openbank.appstatus/v1","app":{"name":"openbank-app"},"asOf":null,"appRepo":"JiRaska/openbank-app","derived":{"sourceAvailable":false},"capabilities":[],"summary":{"total":0,"byStatus":{},"decisionMissing":[]},"gaps":["app-status.json missing or unreadable at build time"],"available":false}' > "${AS_OUT}"
+  echo '{"schema":"openbank.appstatus/v1","app":{"name":"openbank-app"},"asOf":null,"appRepo":"customer-app","derived":{"sourceAvailable":false},"capabilities":[],"summary":{"total":0,"byStatus":{},"decisionMissing":[]},"gaps":["app-status.json missing or unreadable at build time"],"available":false}' > "${AS_OUT}"
   echo "    WARN: app-status.json missing/garbled; baked available:false stub." >&2
 fi
 

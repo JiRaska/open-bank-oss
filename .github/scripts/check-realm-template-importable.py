@@ -46,6 +46,8 @@
 #         client-jwt` — it authenticates with its pinned key set and presents no secret. Any
 #         other client-jwt client still needs a placeholder secret. The dedicated, disabled
 #         MCP read delegation client in the customers realm uses client-x509 and no secret.
+#         A bearer-only resource client with every token-minting flow off presents no secret
+#         either: it only names an audience and a role container.
 #     R4  a `secret` or `credentials[].value` that is NOT a `__PLACEHOLDER__` token. This repo is
 #         PUBLIC; a literal secret in a realm template is a disclosure, not a style problem.
 #     R5  a login-capable user missing `firstName`/`lastName`/`email` — Keycloak 26 answers
@@ -164,6 +166,13 @@ LEGAL_ROLE_CLIENTS = {"openbank-admin-ui"}
 # hold only widens what the client's tokens could carry if the account were ever granted more.
 # A role added to the service account without the mapping (or the reverse) is flagged.
 SA_SCOPED_M2M_CLIENTS = {"openbank-balance"}
+# Least privilege for a login client whose backend reads a FIXED set of realm roles: its scope
+# mapping must equal exactly that set. developer-memory's console authorizes on ROLE_VIEWER,
+# ROLE_OPERATOR, ROLE_AUDITOR and ROLE_ADMIN only (plus its own memory:* client roles), so every
+# other realm role in its token is exposure with no reader. Change the set only with the backend.
+BACKEND_SCOPED_LOGIN_CLIENTS = {
+    "developer-memory-console": ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER"],
+}
 
 
 class DuplicateKey(ValueError):
@@ -231,6 +240,10 @@ def check_realm(name, realm):
             elif ("secret" not in c and name == "openbank-customers" and cid == "openbank-mcp-read-delegation"
                   and c.get("clientAuthenticatorType") == "client-x509" and c.get("enabled") is False):
                 pass  # R3 carve-out: the dormant MCP workload must authenticate with a TLS certificate
+            elif ("secret" not in c and c.get("bearerOnly") is True and c.get("serviceAccountsEnabled") is not True
+                  and c.get("standardFlowEnabled") is not True and c.get("directAccessGrantsEnabled") is not True
+                  and c.get("implicitFlowEnabled") is not True):
+                pass  # R3 carve-out: a bearer-only resource client never obtains a token, so no secret is presented
             elif "secret" not in c:
                 findings.append(
                     f"[{name}] confidential client `{cid}` declares no `secret` (R3) — Keycloak "
@@ -340,6 +353,13 @@ def check_realm(name, realm):
                 f"declare (R11)."
             )
         if cid in MCP_SCOPED_M2M_CLIENTS:
+            continue
+        if cid in BACKEND_SCOPED_LOGIN_CLIENTS:  # any realm: a renamed realm must not skip the check
+            if sorted(m.get("roles") or []) != BACKEND_SCOPED_LOGIN_CLIENTS[cid]:
+                findings.append(
+                    f"[{name}] scopeMappings for `{cid}` must equal the realm roles its backend reads "
+                    f"{BACKEND_SCOPED_LOGIN_CLIENTS[cid]}, got {sorted(m.get('roles') or [])} (R11, least privilege)."
+                )
             continue
         if cid in SA_SCOPED_M2M_CLIENTS:
             sa_roles = [
@@ -483,6 +503,26 @@ def self_test():
 
     d = _clean()
     del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=False, standardFlowEnabled=False,
+                           directAccessGrantsEnabled=False)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 secret-less bearer-only resource client NOT flagged", not any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=True)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 bearer-only client that can still mint tokens is flagged", any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
+    d["clients"][1].update(bearerOnly=True, serviceAccountsEnabled=False, standardFlowEnabled=False,
+                           directAccessGrantsEnabled=False, implicitFlowEnabled=True)
+    f, _ = check_realm("t", d)
+    cases.append(("R3 bearer-only client with implicit flow on is flagged", any("declares no" in x for x in f), f))
+
+    d = _clean()
+    del d["clients"][1]["secret"]
     d["clients"][1]["clientAuthenticatorType"] = "client-jwt"
     f, _ = check_realm("t", d)
     cases.append(("R3 secret-less client-jwt client WITHOUT the MCP marker still flagged", any("declares no" in x for x in f), f))
@@ -605,6 +645,23 @@ def self_test():
     d["authenticationFlows"][0]["authenticationExecutions"][0]["flowAlias"] = "ghost"
     f, _ = check_realm("t", d)
     cases.append(("R10 dangling sub-flow flagged", any("R10" in x and "sub-flow" in x for x in f), f))
+
+    # R11, backend-scoped login client: exact set passes, extra or missing role flagged.
+    for label, roles, bad in (("exact", ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER"], False),
+                              ("extra", ["ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_VIEWER", "ROLE_API"], True),
+                              ("missing", ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_VIEWER"], True)):
+        d = _clean()
+        d["clients"].append({"clientId": "developer-memory-console", "publicClient": True})
+        d["scopeMappings"] = [{"client": "developer-memory-console", "roles": roles}]
+        f, _ = check_realm("openbank", d)
+        hit = any("developer-memory-console" in x and "(R11" in x for x in f)
+        cases.append((f"R11 backend-scoped login client {label} set {'flagged' if bad else 'passes'}", hit == bad, f))
+    d = _clean()
+    d["clients"].append({"clientId": "developer-memory-console", "publicClient": True})
+    d["scopeMappings"] = [{"client": "developer-memory-console", "roles": ["ROLE_ADMIN", "ROLE_API"]}]
+    f, _ = check_realm("openbank-renamed", d)
+    cases.append(("R11 backend-scoped login client still checked in a renamed realm",
+                  any("developer-memory-console" in x and "(R11" in x for x in f), f))
 
     # R11, both directions.
     sm = _clean()

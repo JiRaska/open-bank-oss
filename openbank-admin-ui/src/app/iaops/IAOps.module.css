@@ -1,6 +1,17 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0. */
 
+.sectionNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.sectionAnchor {
+  scroll-margin-top: 80px;
+}
+
 .crewHero {
   position: relative;
   display: grid;
