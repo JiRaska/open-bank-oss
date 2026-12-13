@@ -75,6 +75,13 @@ internal data class ReplyView(
 internal class ReplyMissing : RuntimeException()
 
 /**
+ * A draft made to discharge a statutory obligation rather than to answer the receipt: its
+ * deadline comes from the obligation (not counted from the receipt), the recipient is always the
+ * verified sender (no override), and [link] runs in the draft's own transaction.
+ */
+internal class StatutoryDraft(val dueDate: LocalDate, val link: (Connection, UUID) -> Unit)
+
+/**
  * Reply drafts and approval. Every method is one short JDBC transaction; every read and write is
  * audited in that same transaction. A restricted reply is indistinguishable from a missing one to
  * an actor without restricted clearance (404, no audit row naming them as a reader).
@@ -86,79 +93,134 @@ internal class PostgresReplyStore(
     private val verifier: IsdsSignatureVerifier,
     private val settings: ReplySettings,
 ) {
-    @Suppress("LongMethod", "MagicNumber")
-    fun create(receiptId: UUID, actor: ReplyActor, input: ReplyDraftInput, override: RecipientOverride?): ReplyView {
+    fun create(
+        receiptId: UUID,
+        actor: ReplyActor,
+        input: ReplyDraftInput,
+        override: RecipientOverride?,
+        statutory: StatutoryDraft? = null,
+    ): ReplyView = transaction { db -> create(db, receiptId, actor, input, override, statutory) }
+
+    /** [create] inside a caller's transaction, so an obligation can lock its row first. */
+    internal fun create(
+        db: Connection,
+        receiptId: UUID,
+        actor: ReplyActor,
+        input: ReplyDraftInput,
+        override: RecipientOverride?,
+        statutory: StatutoryDraft?,
+    ): ReplyView {
+        // Every entry point validates here, not only the HTTP path (attachment, field and scope limits).
+        validate(input, override, statutory)
+        val receipt = receipt(db, receiptId, actor)
+        val restricted = restricted(db, receiptId, actor, input)
+        val pinned = IsdsEnvelopeExtraction.senderBox(receipt.signed, receipt.deliveryId, verifier)
+        val (recipient, source) = ReplyRules.recipient(pinned, override?.databoxId, override?.reason, actor.supervisor)
+        val due = due(input, receipt.start, statutory)
+        val replyId = Ids.randomId()
+        insert(
+            db,
+            NewReply(replyId, receiptId, input, restricted, recipient to source, override?.reason, due, actor.subject),
+        )
+        audit(db, replyId, actor.subject, "CREATE", 0)
+        if (source == RecipientSource.SUPERVISOR_OVERRIDE) audit(db, replyId, actor.subject, "RECIPIENT_OVERRIDE", 0)
+        statutory?.link?.invoke(db, replyId)
+        return view(db, replyId)
+    }
+
+    private class ReceiptSource(val deliveryId: String, val signed: ByteArray, val start: LocalDate)
+
+    private class NewReply(
+        val replyId: UUID,
+        val receiptId: UUID,
+        val input: ReplyDraftInput,
+        val restricted: Boolean,
+        val recipient: Pair<String, RecipientSource>,
+        val overrideReason: String?,
+        val due: ReplyDueDate,
+        val maker: String,
+    )
+
+    private fun validate(input: ReplyDraftInput, override: RecipientOverride?, statutory: StatutoryDraft?) {
         ReplyRules.validateDraft(input)
-        return transaction { db ->
-            val receipt = db.query(RECEIPT, mailboxes(db, actor), receiptId) {
-                if (!next()) throw ReplyMissing()
-                Triple(getString("delivery_id"), getBytes("signed_message"), startDate())
+        val statutoryMisuse = statutory != null && (override != null || input.dueDate != null)
+        if (statutoryMisuse) throw ReplyRefused(ReplyRefusal.FIELD_INVALID)
+    }
+
+    private fun receipt(db: Connection, receiptId: UUID, actor: ReplyActor): ReceiptSource =
+        db.query(RECEIPT, mailboxes(db, actor), receiptId) {
+            if (!next()) throw ReplyMissing()
+            ReceiptSource(getString("delivery_id"), getBytes("signed_message"), startDate())
+        }
+
+    /** Triage decides the class; a restricted draft needs clearance. */
+    private fun restricted(db: Connection, receiptId: UUID, actor: ReplyActor, input: ReplyDraftInput): Boolean {
+        val restricted = ReplyRules.classified(
+            classification(db, receiptId, lock = "FOR SHARE"),
+            input.legalBasis,
+            input.restricted,
+            actor.subject,
+            classifiers(db, receiptId),
+        )
+        if (restricted && !actor.restrictedClearance) throw ReplyRefused(ReplyRefusal.RESTRICTED_CLEARANCE)
+        return restricted
+    }
+
+    private fun due(input: ReplyDraftInput, start: LocalDate, statutory: StatutoryDraft?): ReplyDueDate =
+        if (statutory != null) {
+            ReplyDueDate(statutory.dueDate, DueDateSource.STATUTORY)
+        } else {
+            settings.dueDates.due(input.dueDate, start).also {
+                ReplyRules.dueDate(it.date, start, ReplyDueDates.MAX_DAYS)
             }
-            val restricted = ReplyRules.classified(
-                classification(db, receiptId, lock = "FOR SHARE"),
-                input.legalBasis,
-                input.restricted,
-                actor.subject,
-                classifiers(db, receiptId),
+        }
+
+    @Suppress("MagicNumber")
+    private fun insert(db: Connection, r: NewReply) {
+        val input = r.input
+        val digest = ReplyRules.contentDigest(
+            r.recipient.first,
+            input.legalBasis,
+            input.disclosedFields,
+            input.annotation,
+            input.toHands,
+            input.recipientRefNumber,
+            input.senderRefNumber,
+            r.due.date,
+            input.attachments.map { it.fileName to it.sha256 },
+        )
+        db.prepareStatement(INSERT).use { sql ->
+            sql.setObject(1, r.replyId)
+            sql.setObject(2, r.receiptId)
+            sql.setString(3, input.legalBasis.name)
+            sql.setArray(4, db.createArrayOf("text", input.disclosedFields.map { it.name }.sorted().toTypedArray()))
+            sql.setBoolean(5, r.restricted)
+            sql.setString(6, r.recipient.first)
+            sql.setString(7, r.recipient.second.name)
+            sql.setString(8, r.overrideReason?.trim())
+            sql.setString(9, input.annotation)
+            sql.setString(10, input.toHands)
+            sql.setString(11, input.recipientRefNumber)
+            sql.setString(12, input.senderRefNumber)
+            sql.setString(13, senderIdent(r.replyId))
+            sql.setString(14, digest)
+            sql.setObject(15, r.due.date)
+            sql.setString(16, r.due.source.name)
+            sql.setString(17, r.maker)
+            check(sql.executeUpdate() == 1)
+        }
+        input.attachments.forEachIndexed { position, file ->
+            db.update(
+                "INSERT INTO legal_reply_attachment (reply_id, position, file_name, mime_type, disclosed_size, " +
+                    "content, content_sha256) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                r.replyId,
+                position.toShort(),
+                file.fileName,
+                file.mimeType,
+                file.content.size,
+                file.content,
+                file.sha256,
             )
-            if (restricted && !actor.restrictedClearance) throw ReplyRefused(ReplyRefusal.RESTRICTED_CLEARANCE)
-            val pinned = IsdsEnvelopeExtraction.senderBox(receipt.second, receipt.first, verifier)
-            val (recipient, source) =
-                ReplyRules.recipient(pinned, override?.databoxId, override?.reason, actor.supervisor)
-            val due = settings.dueDates.due(input.dueDate, receipt.third)
-            ReplyRules.dueDate(due.date, receipt.third, ReplyDueDates.MAX_DAYS)
-            val replyId = Ids.randomId()
-            val digest = ReplyRules.contentDigest(
-                recipient,
-                input.legalBasis,
-                input.disclosedFields,
-                input.annotation,
-                input.toHands,
-                input.recipientRefNumber,
-                input.senderRefNumber,
-                due.date,
-                input.attachments.map { it.fileName to it.sha256 },
-            )
-            db.prepareStatement(INSERT).use { sql ->
-                sql.setObject(1, replyId)
-                sql.setObject(2, receiptId)
-                sql.setString(3, input.legalBasis.name)
-                sql.setArray(4, db.createArrayOf("text", input.disclosedFields.map { it.name }.sorted().toTypedArray()))
-                sql.setBoolean(5, restricted)
-                sql.setString(6, recipient)
-                sql.setString(7, source.name)
-                sql.setString(8, override?.reason?.trim())
-                sql.setString(9, input.annotation)
-                sql.setString(10, input.toHands)
-                sql.setString(11, input.recipientRefNumber)
-                sql.setString(12, input.senderRefNumber)
-                sql.setString(13, senderIdent(replyId))
-                sql.setString(14, digest)
-                sql.setObject(15, due.date)
-                sql.setString(16, due.source.name)
-                sql.setString(17, actor.subject)
-                check(sql.executeUpdate() == 1)
-            }
-            input.attachments.forEachIndexed { position, file ->
-                db.update(
-                    "INSERT INTO legal_reply_attachment (reply_id, position, file_name, mime_type, disclosed_size, " +
-                        "content, content_sha256) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    replyId,
-                    position.toShort(),
-                    file.fileName,
-                    file.mimeType,
-                    file.content.size,
-                    file.content,
-                    file.sha256,
-                )
-            }
-            audit(db, replyId, actor.subject, "CREATE", 0)
-            if (source ==
-                RecipientSource.SUPERVISOR_OVERRIDE
-            ) {
-                audit(db, replyId, actor.subject, "RECIPIENT_OVERRIDE", 0)
-            }
-            view(db, replyId)
         }
     }
 
@@ -448,7 +510,7 @@ internal class PostgresReplyStore(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun <T> transaction(run: (Connection) -> T): T = dataSource.connection.use { db ->
+    internal fun <T> transaction(run: (Connection) -> T): T = dataSource.connection.use { db ->
         db.transactionIsolation = Connection.TRANSACTION_READ_COMMITTED
         db.autoCommit = false
         try {

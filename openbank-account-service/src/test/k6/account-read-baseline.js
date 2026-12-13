@@ -38,8 +38,11 @@ http.setResponseCallback(http.expectedStatuses(200));
 const BASE_URL = __ENV.BASE_URL || "http://localhost:8100";
 // PERF_READ_TOKEN is injected by the scheduled workflow from an environment secret.
 // Deliberately no default; never logged, never used as a k6 tag.
-const readHeaders = { Authorization: `Bearer ${__ENV.PERF_READ_TOKEN || ""}` };
 const PARTY_ID = __ENV.PERF_PARTY_ID || "00000000-0000-0000-0000-000000000001";
+const readHeaders = {
+  Authorization: `Bearer ${__ENV.PERF_READ_TOKEN || ""}`,
+  "X-Customer-Party-Id": PARTY_ID,
+};
 const ACCOUNT_ID = __ENV.PERF_ACCOUNT_ID || "00000000-0000-0000-0000-000000000002";
 
 const listMs = new Trend("account_list_ms", true);

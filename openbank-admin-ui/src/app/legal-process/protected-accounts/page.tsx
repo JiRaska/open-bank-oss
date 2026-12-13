@@ -13,7 +13,7 @@ import { z } from 'zod'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useAuth } from '@/lib/auth/useAuth'
 import { PageHeader } from '@/components/ui'
-import { postJson, protectedActions, refusalText, type ProtectedAction } from '@/lib/legal/ui'
+import { postJson, protectedActions, refusalText, protectedFailureText, type ProtectedAction } from '@/lib/legal/ui'
 import { protectedRequestSchema, type ProtectedRequest } from '@/lib/legal/types'
 
 const base = '/api/legal-protected-accounts'
@@ -60,8 +60,8 @@ export default function ProtectedAccountsPage() {
       const res = await postJson(path, body, crypto.randomUUID())
       if (res.ok) { setRequest(protectedRequestSchema.parse(await res.json())); setMessage(done); setReason(''); setDocumentReference('') }
       else {
-        const relay = await res.json().catch(() => ({})) as { refusal?: string }
-        setMessage(res.status === 403 ? refusalText(t, 'MAKER_IS_CHECKER') : refusalText(t, relay.refusal))
+        const relay = await res.json().catch(() => ({})) as { refusal?: string; code?: string }
+        setMessage(protectedFailureText(t, res.status, relay))
       }
     } catch {
       setMessage(refusalText(t))

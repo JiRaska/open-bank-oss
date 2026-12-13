@@ -3,6 +3,7 @@
 package com.openbank.interest.infrastructure.client
 
 import com.openbank.interest.application.port.out.CapitalizationPosting
+import com.openbank.interest.application.port.out.CapitalizationReceipt
 import com.openbank.libs.domain.money.Money
 import io.mockk.every
 import io.mockk.mockk
@@ -42,23 +43,33 @@ class CapitalizationReceiptTest {
     fun confirmedReceiptPreservesActualJournalWithoutSecondPost() {
         every { guard.postJournal(any()) } answers {
             val request = firstArg<PostJournalRequest>()
-            Uni.createFrom().item(JournalResponse(journalId, request.transactionId, "POSTED"))
+            Uni.createFrom().item(JournalResponse(journalId, request.transactionId, "POSTED", synthetic = true))
         }
-        assertEquals(journalId, adapter().postWithReceipt(posting).await().indefinitely())
+        assertEquals(CapitalizationReceipt(journalId, true), adapter().postWithReceipt(posting).await().indefinitely())
         verify(exactly = 1) { guard.postJournal(any()) }
     }
 
     @Test
     fun unrelatedReceiptCannotBindCapitalization() {
         every { guard.postJournal(any()) } returns
-            Uni.createFrom().item(JournalResponse(journalId, accountId, "POSTED"))
+            Uni.createFrom().item(JournalResponse(journalId, accountId, "POSTED", synthetic = false))
+        assertThrows(IllegalStateException::class.java) { adapter().postWithReceipt(posting).await().indefinitely() }
+    }
+
+    @Test
+    fun receiptWithoutClassificationCannotPretendOrdinary() {
+        every { guard.postJournal(any()) } answers {
+            val request = firstArg<PostJournalRequest>()
+            Uni.createFrom().item(JournalResponse(journalId, request.transactionId, "POSTED", synthetic = null))
+        }
         assertThrows(IllegalStateException::class.java) { adapter().postWithReceipt(posting).await().indefinitely() }
     }
 
     @Test
     fun reversedReceiptCannotPretendPosted() {
         every { guard.postJournal(any()) } answers {
-            Uni.createFrom().item(JournalResponse(journalId, firstArg<PostJournalRequest>().transactionId, "REVERSED"))
+            val request = firstArg<PostJournalRequest>()
+            Uni.createFrom().item(JournalResponse(journalId, request.transactionId, "REVERSED", synthetic = false))
         }
         assertThrows(IllegalStateException::class.java) { adapter().postWithReceipt(posting).await().indefinitely() }
     }

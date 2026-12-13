@@ -1,0 +1,60 @@
+# Kafka mTLS identity + ACLs for openbank-legal-process-service (ADR-0137).
+#
+# One identity, two flows. The ACL set is the whole statement of what this identity can do.
+#   Consumes: the account outbox topic, for the protected-account events that oblige the bank to
+#             notify courts (o.s.ř. §304c(1), #18099); failed records go to its dead-letter topic.
+#   Produces: openbank.restriction.snapshots (restriction-snapshots-out, ADR-0397 D2) — stripped,
+#             four-eyes confirmed LEGAL restriction snapshots and RELEASE tombstones, keyed by
+#             restrictionId, relayed from the transactional outbox (legal_restriction_outbox). A
+#             producer has no failure-strategy: delivery failures stay in the outbox row and alert.
+#             Readers (threat model): account-service only (Read ACL in kafka-account-mtls.yaml).
+#
+# The Strimzi User Operator mints the per-user Secret of the same name in `messaging`; ESO
+# projects it into `legal-process` (kafka-mtls-externalsecrets.yaml).
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+  name: legal-process-service
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  authentication:
+    type: tls
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: openbank.accounts.account.created
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      # The effective consumer group is `openbank-legal-process-service`: application.yaml omits
+      # `group.id` as a YAML key (SmallRye's dotted-key footgun, #686), so the fallback,
+      # quarkus.application.name, is what Kafka sees.
+      - resource:
+          type: group
+          name: openbank-legal-process-service
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      # Dead-letter topic for `court-notification-events-in` (failure-strategy: dead-letter-queue,
+      # nested topic key in application.yaml; KafkaTopic CR in components/kafka/kafka-dlq-topics.yaml).
+      # Without Write the DLQ send itself fails and the consumer wedges on the record it should park.
+      - resource:
+          type: topic
+          name: openbank.dlq.legal-process.court-notification-events-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      # ADR-0397 D2 producer: restriction snapshots for account-service.
+      - resource:
+          type: topic
+          name: openbank.restriction.snapshots
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"

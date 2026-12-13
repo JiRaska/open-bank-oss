@@ -91,3 +91,18 @@ export function refusalText(t: (cs: string, en: string) => string, refusal?: str
       return t('Akci se nepodařilo provést.', 'The action could not be completed.')
   }
 }
+
+/**
+ * A failed protected-account action. Only account-service's four-eyes refusal
+ * (ApiError code FOUR_EYES_SAME_IDENTITY) is a maker/checker conflict; any other 403 — missing role,
+ * non-interactive identity, court-notice recorder — is a plain forbidden.
+ */
+export function protectedFailureText(
+  t: (cs: string, en: string) => string,
+  status: number,
+  relay: { refusal?: string; code?: string },
+): string {
+  if (relay.code === 'FOUR_EYES_SAME_IDENTITY') return refusalText(t, 'MAKER_IS_CHECKER')
+  if (status === 403) return t('K této akci nemáte oprávnění.', 'You are not permitted to take this action.')
+  return refusalText(t, relay.refusal)
+}

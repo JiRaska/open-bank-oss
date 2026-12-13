@@ -378,7 +378,7 @@ class RevisionBacktestContractTest {
         setMaker(revisionId, "independent-ir-author")
         Given {
             contentType("application/json")
-            body("""{"reason":"baseline for backtest"}""")
+            body("""{"reason":"baseline for backtest","simulationAcknowledgement":{"reason":"backtest fixture"}}""")
             header("If-Match", "\"0\"")
         } When {
             post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir")

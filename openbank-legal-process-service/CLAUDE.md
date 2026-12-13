@@ -1,8 +1,8 @@
 # openbank-legal-process-service — agent notes
 
 Intake of legal-process documents from the bank's Czech data box (ISDS), an operator review
-queue, and four-eyes replies to the requesting authority over ISDS CreateMessage. Port **8191**. Blocking JDBC (Agroal) + Flyway; no reactive Panache. **Publishes no legal
-effect** — it records, verifies and routes for human review only.
+queue, and four-eyes replies to the requesting authority over ISDS CreateMessage. Port **8191**. Blocking JDBC (Agroal) + Flyway; no reactive Panache. It never freezes and never
+posts; the only effect it projects is a **four-eyes confirmed restriction** (ADR-0397 D2/D5).
 
 ## Invariants (do not weaken)
 
@@ -18,6 +18,17 @@ effect** — it records, verifies and routes for human review only.
   window is halved and the run's window narrowed. Never reintroduce a "saturated → throw forever".
 - **Every read is audited** in the same transaction as the read.
 - Logs: mailbox key, run id, failure kind only.
+
+## Restriction-effect invariants (do not weaken)
+
+- **Nothing leaves before a second human confirms the digest.** Maker ≠ checker and no
+  `service-account-*` confirmer in the domain AND as table CHECKs; terms frozen by trigger.
+- **The outbox row is written in the confirming transaction**, relayed without a JDBC connection
+  across the call. Do not "fix" a stuck projection by editing outbox rows: both receivers are
+  idempotent per `(restrictionId, revision)`; propose and confirm a new revision instead.
+- **The wire snapshot is built from `Restriction`, never from the case** — no reason code, case,
+  authority or party data. Ledger calls use ONLY the named oidc-client `ledger-restriction`
+  (`openbank-legal-process`); absent credential ⇒ the ledger lane is not attempted.
 
 ## Reply invariants (do not weaken)
 
@@ -46,6 +57,30 @@ Reply config: `legal.reply.send.enabled` (default false), `legal.reply.default-d
 `legal.reply.retention-years` (10), `legal.reply.jurisdiction-pack-path` (optional),
 `legal.worm.backend` (`POSTGRES` | `S3_OBJECT_LOCK`), `legal.worm.s3.bucket` / `.region` /
 `.prefix`. Sending uses the same `legal.isds.*` mailbox and authentication as the intake.
+
+## Court notifications (o.s.ř. §304c(1), #18099)
+
+`CourtNotificationConsumer` reads `openbank.accounts.account.created` (channel
+`court-notification-events-in`, DLQ `openbank.dlq.legal-process.court-notification-events-in`) and
+records one obligation per court for the account-service protected-account established and
+duplicate-detected events.
+
+- **Courts = verified, attested court notices for the debtor** younger than
+  `notice-max-age-days`, one obligation per distinct verified sender box (newest notice pins it).
+  Nothing else is ever a recipient. None found ⇒ a durable `UNMATCHED` obligation (receipt NULL)
+  that the sweep re-matches once a notice is attested; never drop it.
+- **The notice IS a reply** (`StatutoryDraft`): same four-eyes, outbox, exactly-once send and WORM
+  evidence; due source `STATUTORY`, no recipient override. One live notice per obligation.
+- **Discharged only by delivery** (ACCEPTED/FICTION), never by "sent". UNDELIVERABLE, or pending
+  past `redraft-after-days`, may be redrafted. Sweep escalates once.
+- Idempotent on `ce-id` and on (request, kind, other account); synthetic records create no obligation.
+
+**Open legal questions:** is "every court enforcing against the debtor" fully covered by attested
+ISDS notices; the establishment notice's deadline (`legal.court-notification.established-days`,
+default 7 calendar days, not fixed by the statute text we model); whether a court notice still
+means active proceedings (no termination signal is modelled, only an age limit, default 1095
+days); the redraft timeout (30 days); whether the notices must be
+restricted (today they inherit the receipt's triage); calendar vs working days.
 
 ## Configuration
 

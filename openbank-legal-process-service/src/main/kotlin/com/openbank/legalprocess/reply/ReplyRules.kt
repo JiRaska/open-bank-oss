@@ -89,6 +89,9 @@ enum class ReplyRefusal {
     CLASSIFICATION_INVALID,
     NOT_SEND_FAILED,
     REQUEUE_REASON_MISSING,
+
+    /** A court-notification obligation already has a live (draft, approved or sent) notice. */
+    OBLIGATION_ALREADY_DRAFTED,
 }
 
 /**

@@ -629,3 +629,147 @@ test_ai_agent_cannot_touch_cases if {
 		not allow with input as legal_req(agent, action)
 	}
 }
+
+test_legal_court_notification_browse_allows_role_legal_officer if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_OFFICER"]), "legal.court-notification.browse")
+}
+
+test_legal_court_notification_browse_allows_role_legal_approver if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_APPROVER"]), "legal.court-notification.browse")
+}
+
+test_legal_court_notification_browse_allows_role_legal_counsel if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_COUNSEL"]), "legal.court-notification.browse")
+}
+
+test_legal_court_notification_browse_allows_role_legal_supervisor if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_SUPERVISOR"]), "legal.court-notification.browse")
+}
+
+test_legal_court_notification_browse_denies_role_legal_intake if {
+	not allow with input as legal_req(staff(["ROLE_LEGAL_INTAKE"]), "legal.court-notification.browse")
+}
+
+test_legal_court_notification_browse_denies_operator_without_legal_role if {
+	not allow with input as legal_req(staff(["ROLE_OPERATOR", "ROLE_ADMIN"]), "legal.court-notification.browse")
+}
+
+test_legal_court_notification_browse_denies_machine_with_role if {
+	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_OFFICER", "ROLE_OPERATOR"]), "legal.court-notification.browse")
+}
+
+test_legal_court_notification_inspect_allows_role_legal_officer if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_OFFICER"]), "legal.court-notification.inspect")
+}
+
+test_legal_court_notification_inspect_allows_role_legal_approver if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_APPROVER"]), "legal.court-notification.inspect")
+}
+
+test_legal_court_notification_inspect_allows_role_legal_counsel if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_COUNSEL"]), "legal.court-notification.inspect")
+}
+
+test_legal_court_notification_inspect_allows_role_legal_supervisor if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_SUPERVISOR"]), "legal.court-notification.inspect")
+}
+
+test_legal_court_notification_inspect_denies_role_legal_intake if {
+	not allow with input as legal_req(staff(["ROLE_LEGAL_INTAKE"]), "legal.court-notification.inspect")
+}
+
+test_legal_court_notification_inspect_denies_operator_without_legal_role if {
+	not allow with input as legal_req(staff(["ROLE_OPERATOR", "ROLE_ADMIN"]), "legal.court-notification.inspect")
+}
+
+test_legal_court_notification_inspect_denies_machine_with_role if {
+	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_OFFICER", "ROLE_OPERATOR"]), "legal.court-notification.inspect")
+}
+
+test_legal_court_notification_draft_allows_role_legal_officer if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_OFFICER"]), "legal.court-notification.draft")
+}
+
+test_legal_court_notification_draft_allows_role_legal_approver if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_APPROVER"]), "legal.court-notification.draft")
+}
+
+test_legal_court_notification_draft_allows_role_legal_counsel if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_COUNSEL"]), "legal.court-notification.draft")
+}
+
+test_legal_court_notification_draft_allows_role_legal_supervisor if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_SUPERVISOR"]), "legal.court-notification.draft")
+}
+
+test_legal_court_notification_draft_denies_role_legal_intake if {
+	not allow with input as legal_req(staff(["ROLE_LEGAL_INTAKE"]), "legal.court-notification.draft")
+}
+
+test_legal_court_notification_draft_denies_operator_without_legal_role if {
+	not allow with input as legal_req(staff(["ROLE_OPERATOR", "ROLE_ADMIN"]), "legal.court-notification.draft")
+}
+
+test_legal_court_notification_draft_denies_machine_with_role if {
+	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_OFFICER", "ROLE_OPERATOR"]), "legal.court-notification.draft")
+}
+
+test_legal_court_notification_unmatched_read_allows_supervisor if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_SUPERVISOR"]), "legal.court-notification.unmatched.read")
+}
+
+test_legal_court_notification_unmatched_read_allows_counsel if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_COUNSEL"]), "legal.court-notification.unmatched.read")
+}
+
+test_legal_court_notification_unmatched_read_denies_officer if {
+	not allow with input as legal_req(staff(["ROLE_LEGAL_OFFICER"]), "legal.court-notification.unmatched.read")
+}
+
+test_legal_court_notification_unmatched_read_denies_approver if {
+	not allow with input as legal_req(staff(["ROLE_LEGAL_APPROVER"]), "legal.court-notification.unmatched.read")
+}
+
+test_legal_court_notification_unmatched_read_denies_machine_with_role if {
+	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_SUPERVISOR"]), "legal.court-notification.unmatched.read")
+}
+
+# --- Restriction effects (ADR-0397 D2/D5) ---
+
+restriction_actions := {"legal.restriction.inspect", "legal.restriction.propose", "legal.restriction.confirm"}
+
+test_officer_may_propose_but_not_confirm_a_restriction if {
+	allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_OFFICER"]}), "action": "legal.restriction.propose"}
+	not allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_OFFICER"]}), "action": "legal.restriction.confirm"}
+}
+
+test_approver_may_confirm_but_not_propose_a_restriction if {
+	allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_APPROVER"]}), "action": "legal.restriction.confirm"}
+	not allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_APPROVER"]}), "action": "legal.restriction.propose"}
+}
+
+test_counsel_reads_but_never_moves_a_restriction if {
+	p := object.union(human, {"roles": ["ROLE_LEGAL_COUNSEL"]})
+	allow with input as {"principal": p, "action": "legal.restriction.inspect"}
+	not allow with input as {"principal": p, "action": "legal.restriction.propose"}
+	not allow with input as {"principal": p, "action": "legal.restriction.confirm"}
+}
+
+# ADR-0397 D5: no service account may emit, release or confirm a legal restriction, whatever roles
+# its client carries. The legal-process identity itself included.
+test_no_machine_reaches_a_restriction_action if {
+	lp := {"type": "HUMAN", "id": "service-account-openbank-legal-process", "service_account": true, "client_id": "openbank-legal-process", "roles": ["ROLE_API", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_SUPERVISOR"]}
+	every p in [case_machine, lp] {
+		every action in restriction_actions {
+			not allow with input as {"principal": p, "action": action}
+		}
+	}
+}
+
+test_generic_staff_cannot_touch_restrictions if {
+	every role in ["ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_LEGAL_INTAKE"] {
+		every action in restriction_actions {
+			not allow with input as legal_req(staff([role]), action)
+		}
+	}
+}

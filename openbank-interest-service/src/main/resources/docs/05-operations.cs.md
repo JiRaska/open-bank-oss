@@ -61,6 +61,40 @@ Všechna odchozí volání mezi službami (ledger, transaction-service, account-
 
 Flyway běží `migrate-at-start` s `connect-retries: 10` (interval 2s), takže pod při studeném startu počká na DB.
 
+## Záznam kapitalizovaných úroků pro výpisy (ADR-0392)
+
+`openbank.interest.record-only-enabled` má výchozí hodnotu `false`. Po zapnutí zapisuje
+kapitalizace se zaúčtovaným journalem a kladnou čistou částkou interní příkaz
+`interest.record-only.command.v1` do outboxu ve stejné databázové transakci jako kapitalizaci
+a srážkovou daň. Dispatcher pod stávající identitou interest služby požádá transaction-service
+o záznam čisté částky k zaúčtovanému journalu. Transaction-service ověří journal a použije jeho
+stabilní identifikátor transakce, aby opakované doručení vytvořilo jedinou položku. Interest
+uloží označení syntetických dat z úspěšného potvrzení Ledgeru. Dispatcher přenese uložené
+označení do odchozího HTTP požadavku.
+
+Před zapnutím nasaďte podporu dispatchingu na všechny repliky služby a ověřte, že
+transaction-service přebírá z journalu označení syntetických dat. Ověřte, že používaná
+identita služby Interest smí předávat označení syntetických dat Ledgeru a že plánovaná
+obnova dokáže dokončit syntetický případ s původním označením. Plánovač při opakovaném
+požadavku v současnosti nemá uložený zdroj tohoto označení. Ledger odmítne opakování,
+jehož označení se liší od původního journalu. Příznak při tomto nasazení ponechte vypnutý,
+dokud neověříte obnovu syntetického případu. Příznak ponechte vypnutý,
+dokud všechny repliky účtující kapitalizaci nezapisují ověřený původ služby interest. Všechny
+neuzavřené případy kapitalizace z doby před tímto přechodem porovnejte s Ledgerem podle
+původního klíče idempotence a dokončete jejich obnovu před zapnutím vytváření příkazů.
+Ověřte, že žádný takový případ nezůstal otevřený, a uschovejte seznam obnovených a již
+zaúčtovaných journalů pro odsouhlasení výpisů. Opakování vrátí původní journal a nedoplní
+chybějící původ. Vyžaduje-li obnovené zaúčtování položku ve výpisu, řešte ji schválenou
+výjimkou s doložením vlastníka journalu a stávajícího zaúčtování.
+
+Po zapnutí ověřte v sandboxu
+kapitalizaci, odpovídající položku transakce a shodu výpisu se zůstatkem. Přechodná selhání
+dispatchingu se opakují s rostoucí prodlevou. Při konečném konfliktu přejde příkaz do stavu
+`DEAD` k prověření operátorem.
+
+Hodnota `false` zastaví vytváření nových příkazů. Existující příkazy zůstávají připravené
+k odeslání. Před návratem verze dispatcheru zkontrolujte čekající a neúspěšné příkazy.
+
 ## FinOps workload tier (ADR-0057)
 
 `interest-service` **není** money-path služba (není v `rules.yaml: money_path_services`), a proto **není T0** ve výchozím stavu. Jeho workload je směs:
