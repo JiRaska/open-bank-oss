@@ -338,4 +338,11 @@ class CatalogRevisionIrSignatureEntity {
 
     @Column(name = "signed_at")
     lateinit var signedAt: Instant
+
+    /** ADR-0403 D5 (V25): the additive ML-DSA-87 half; null on a classical-only revision. */
+    @Column(name = "ml_dsa_key_id")
+    var mlDsaKeyId: String? = null
+
+    @Column(name = "ml_dsa_signature")
+    var mlDsaSignature: String? = null
 }

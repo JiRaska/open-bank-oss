@@ -35,6 +35,7 @@ tool_tiers:
   - product.lint
   - product.compile
   - product.simulate
+  - product.diff
   - product.explain
   - markets.list_grants
   - markets.get_grant
@@ -126,6 +127,7 @@ agents:
     - product.lint
     - product.compile
     - product.simulate
+    - product.diff
     - product.explain
     - product.propose
     deny:

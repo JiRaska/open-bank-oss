@@ -1,7 +1,7 @@
 # Threat Model — CI Metrics OTLP Ingest Gateway
 
 **Component:** authenticated public OTLP/HTTP ingest (`ci-metrics.open-bank.tech`) that lets GitHub Actions
-in `JiRaska/openbank-app` push CI quality gauges into the sandbox Prometheus.
+in the private customer-app repository push CI quality gauges into the sandbox Prometheus.
 **ADRs:** ADR-0077 (observability three-pillar strategy), ADR-0324 (shared Envoy Gateway edge), ADR-0234 (ungated machine callers declaration), ADR-0030 (threat-model discipline);
 pattern: [`rum-ingest-gateway.md`](rum-ingest-gateway.md).
 **Status:** Draft — controls are built in gitops, pending live verification on first deploy.
