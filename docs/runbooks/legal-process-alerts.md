@@ -100,3 +100,45 @@ then propose and confirm a NEW revision under four eyes. Do not reset the failed
 The KV entry `keycloak/legal-process-service` (`client_secret` of Keycloak client
 `openbank-legal-process`) is not seeded. Seed it (runbook 0009, "Per-service M2M client"); the
 pod picks it up after the ExternalSecret refresh and a restart.
+
+## ADR-0397 D8 KPIs
+
+Measured from the service's own database at startup and every 5 minutes (`LegalKpiScheduler`,
+`ReplySla`); never seeded, 0 for an empty queue. Labels are closed enums only: restricted
+receipts, cases and replies are counted inside the same aggregates and never separately
+(tipping-off).
+
+| Metric | Meaning |
+|---|---|
+| `openbank_legal_backlog_items{stage}` / `openbank_legal_backlog_oldest_age_seconds{stage}` | work queue by stage: `unclassified` (from receipt), `reply_draft` (from draft), `reply_approved` (from approval) |
+| `openbank_legal_reply_deadline_at_risk` | open replies due today or within two days |
+| `openbank_legal_reply_overdue` | open replies past their due date (the breach; `LegalReplyOverdue`) |
+| `openbank_legal_extraction_receipts{outcome}` → `openbank:legal_extraction_straight_through:ratio` | share of extractions needing no manual review |
+| `openbank_legal_instruments` / `..._corrected` → `openbank:legal_instrument_corrected:ratio` | share of instruments whose reviewed data was revised |
+
+Not measured yet: served→applied latency and restrictions left unreleased after case discharge.
+Both need restriction emission from this service (ADR-0397 D9 S4) and a discharge state, which
+do not exist yet; a metric for them now would report a constant 0 that reads as "healthy".
+
+## LegalReplyDeadlineAtRisk
+
+An open reply (draft or approved) is due today or within two days. Open the reply queue
+(`GET /api/v1/legal-replies`, ordered by due date), get the draft approved by a second person,
+and confirm the send outbox is draining. If nothing is done it becomes `LegalReplyOverdue`.
+
+## LegalIntakeUnclassifiedAged
+
+A received legal document has had no classification and no reply for over two days. Statutory
+periods run from delivery, not from when someone looked: open the legal inbox, classify the
+receipt (or start the reply) and assign it.
+
+## LegalKpiMetricsAbsent
+
+The service is running (its reply counters are scraped) but at least one KPI gauge is missing,
+so `LegalReplyDeadlineAtRisk`, `LegalIntakeUnclassifiedAged` and the KPI ratios cannot change.
+Both sources are `@Startup` beans that measure at boot and a failing boot measurement stops the
+pod, so a Ready pod without them almost always means the meter registry is not wired, or a
+metric was renamed without updating the rule. A measurement that fails LATER does not remove
+the gauges, it freezes them; that case is `WorkflowLivenessStale{workflow="legal-kpi-measure"}`.
+Check the pod log for `LegalKpiScheduler` / `ReplySla` errors and `/q/metrics` for
+`openbank_legal_`.

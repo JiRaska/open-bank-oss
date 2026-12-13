@@ -131,7 +131,7 @@ describe('agent operating diagnostics', () => {
     expect(screen.getByText('1 chartered specialist')).toBeInTheDocument()
     expect(screen.getByText(/Actual runtime admission is controlled by the coordinator allowlist/)).toBeInTheDocument()
     expect(screen.getByText('Declared classes (not runtime state)')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /How the swarm works/ })).toHaveAttribute('href', '/iaops#ai-swarm')
+    expect(screen.getByRole('link', { name: /How the swarm works/ })).toHaveAttribute('href', '/iaops/governance#ai-swarm')
     expect(screen.queryByText(/connected specialists/i)).not.toBeInTheDocument()
   })
 

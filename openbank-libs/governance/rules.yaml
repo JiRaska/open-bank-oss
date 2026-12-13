@@ -4446,8 +4446,9 @@ libs_bench_alloc_baseline:
   detect: ["openbank-libs-benchmarks/src/jmh/**/*.kt", "openbank-libs-benchmarks/alloc-baseline.json"]
   require:
     - "every @Benchmark has an entry in alloc-baseline.json and every entry has a @Benchmark (scope derived, both directions)"
-    - "B/op from a JMH run (-f 1 -wi 3 -i 3 -prof gc, SerialGC, -Xmx512m) stays within max(5 %, 16 B) above the baseline"
+    - "B/op from a JMH run (-f 3 -wi 3x1s -i 3x1s -prof gc, SerialGC, -Xmx512m; set in the module's build.gradle.kts jmh block) taken as the LOWEST per-fork mean stays within max(5 %, 16 B) above the baseline"
     - "the baseline is generated from JMH by check-bench-alloc-baseline.py --write-baseline or --ratchet-baseline, never typed by hand; a selective ratchet cannot raise an existing budget"
+    - "a single key is re-baselined from the libs-bench CI artifact (results.json filtered to that benchmark): lowered with --ratchet-baseline, which refuses any increase; a deliberate increase runs --write-baseline on that artifact and reverts every other key, with the reason in the PR. A committed whole-file --write-baseline retunes unrelated keys and is never accepted"
     - "a benchmark whose B/op is bimodal across forks (the JIT decides it) is listed in the script's UNSTABLE table with the measurement: it runs and is reported, never compared; a stale UNSTABLE entry is a finding"
   gate: libs-bench-alloc-baseline
   baseline: "openbank-libs-benchmarks/alloc-baseline.json"
@@ -5572,6 +5573,7 @@ catalog_kernel_neutrality:
     - {path: com/openbank/productcatalog/domain/ProductSeed.kt, reason: "v1 seed data"}
     - {path: com/openbank/productcatalog/domain/ProductValidation.kt, reason: "v1 validation"}
     - {path: com/openbank/productcatalog/domain/FeeRuleEvaluator.kt, reason: "v1 fee rules"}
+    - {path: com/openbank/productcatalog/infrastructure/replay/ReplayArithmeticProducer.kt, reason: "ADR-0352 §11.4 backtest: binds the production libs-finance arithmetic; the kernel sees only the ProductArithmetic port"}
     - {path: com/openbank/productcatalog/application/ProductCatalogService.kt, reason: "v1 use cases"}
     - {path: com/openbank/productcatalog/application/port/out/ProductRepository.kt, reason: "v1 port"}
     - {path: com/openbank/productcatalog/infrastructure/ProductReflectionRegistration.kt, reason: "v1 native-image registration"}
@@ -5861,7 +5863,7 @@ signing_algorithm_exceptions:
     - "openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/signing/MlDsaAnchorSigners.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/domain/model/ApprovalReceipt.kt"
     - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt"
-    - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt"
+    - "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptEnvelopes.kt"
     - "openbank-libs-fincrime/src/main/kotlin/com/openbank/libs/fincrime/pack/CountShadowEpoch.kt"
   code_signers:
     - id: "code-signer:openbank-agent-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fagent%2Fapplication%2FAgentSvidVerifier.kt"
@@ -5927,16 +5929,22 @@ signing_algorithm_exceptions:
       reason: "ADR-0403 D3: receipt v2 verifies the ES256 and ML-DSA-87 signatures over the same JCS signing input."
       owner: platform-security
       issue: "#18533"
-    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: the receipt signer emits ES256 only until the ML-DSA-87 KMS signer lands."
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FMlDsaReceiptSigners.kt"
+      pq_status: dual
+      evidence: "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt"
+      reason: "ADR-0403 D3 step 2: the ML-DSA-87 half of receipt v2 (KMS ML_DSA_87, ML_DSA_SHAKE_256, RAW); v2 is behind openbank.delegation.receipt.format, default v1 until the operator flips it."
       owner: platform-security
       issue: "#18533"
-    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigning.kt"
-      pq_status: pending-dual
-      review_date: "2027-03-31"
-      reason: "ADR-0403 D5: the receipt verifier checks ES256 only until the ML-DSA half lands."
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptEnvelopes.kt"
+      pq_status: dual
+      evidence: "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptEnvelopes.kt"
+      reason: "ADR-0403 D3 step 2: builds and self-verifies receipt v2 (ES256 + ML-DSA-87 over one signing input); v2 is behind openbank.delegation.receipt.format, default v1 until the operator flips it."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt"
+      pq_status: dual
+      evidence: "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt"
+      reason: "ADR-0403 D3 step 2: the ES256 receipt signer and the format selection that pairs it with the ML-DSA-87 key for v2; default v1 until the operator flips it."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-document-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdocument%2Finfrastructure%2Frender%2FPadesSigning.kt"
@@ -6145,6 +6153,51 @@ signing_algorithm_exceptions:
       reason: "Signs IR revisions only through HmacIrSigner (HMAC-SHA256, offline test secret); it never calls the OpenBao Transit signer, so there is no asymmetric signature to dual-sign."
       owner: platform-security
       issue: "#18533"
+
+crypto_inventory_exceptions:
+  # CNSA 2.0 inventory for key exchange / TLS and encryption at rest (#18710). Derived by
+  # .github/scripts/gen-crypto-inventory.py -> openbank-admin-ui/crypto-inventory.json. Every
+  # key-exchange or at-rest row whose cnsaStatus is `gap` or `unknown-default` must match an
+  # acknowledgement here (kind + status, optional `files` regex on the row's file). The gate also
+  # fails on a STALE acknowledgement (matches no row) and on a passed review_after, so this list
+  # can only shrink by being noticed. Integrity-hash rows are listed in the inventory, never gated.
+  # Signatures are NOT here: they live in signing_algorithm_exceptions above.
+  # Read by no .rego (not part of the OPA data subset), so editing it restamps no bundle.
+  gate: crypto-inventory-exceptions
+  enforced: false
+  ci_producer: ".github/scripts/gen-crypto-inventory.py --gate"
+  acknowledged:
+    - kind: cert-manager-certificate
+      status: gap
+      reason: "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-06-30"
+    - kind: openbao-listener
+      status: gap
+      files: "^openbank-infra/gitops/apps/openbao\\.yaml$"
+      reason: "Listener 8200 is plaintext inside the cluster (ESO and rotation jobs). The TLS listener 8203 exists for clients that refuse http. Moving the remaining clients is tracked in the issue."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-03-31"
+    - kind: openbao-listener
+      status: unknown-default
+      reason: "TLS listener 8203 leaves group selection to OpenBao's Go crypto/tls defaults. Not pinned in the repo and not yet measured live."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-03-31"
+    - kind: postgres-server
+      status: unknown-default
+      reason: "No CNPG cluster sets ssl_groups or ssl_ecdh_curve, so the server build's default group list decides. Not yet measured live."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-03-31"
+    - kind: kafka-listener
+      status: unknown-default
+      reason: "The Strimzi mTLS listener pins no group or cipher. The broker image's JVM decides, and the repo does not pin it."
+      owner: platform-security
+      issue: "#18710"
+      review_after: "2027-03-31"
 
 # ---------------------------------------------------------------------------------------------
 # Red-team finding routing (ADR-0404). Single source read by BOTH the router workflow

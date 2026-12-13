@@ -132,7 +132,7 @@ private const val BALANCE_HISTORY = "BALANCE_HISTORY"
 private const val POSTING = "POSTING"
 
 /** Every fact the billing-relevant parts of the IR can read: scheduled guards, fee waivers, interest bonus. */
-private fun ProductRevisionIr.billingFacts(): Set<String> {
+internal fun ProductRevisionIr.billingFacts(): Set<String> {
     val predicates = hooks[Hook.SCHEDULED].orEmpty().mapNotNull { it.whenPredicate } +
         fees.mapNotNull { it.waiver } + listOfNotNull(interest?.bonus?.predicate)
     return predicates.flatMapTo(mutableSetOf()) { it.attributes() }
