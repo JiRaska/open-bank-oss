@@ -35,6 +35,9 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `NOT_FOUND` | `NOT_FOUND` | false | The resource does not exist | openbank-libs-domain.PlatformErrorCode |
 | `POLICY_DECISION_POINT_UNAVAILABLE` | `UNAVAILABLE` | true | Authorization is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
 | `PRODUCT_CODE_ALREADY_EXISTS` | `CONFLICT` | false | The product code already exists | openbank-product-catalog.CatalogErrorCode |
+| `PRODUCT_IR_REJECTED` | `RULE_VIOLATION` | false | The product's opening rules refused this opening | openbank-account-service.ProductIrOpeningErrorCode |
+| `PRODUCT_IR_UNAVAILABLE` | `UNAVAILABLE` | true | The product's opening rules are temporarily unavailable | openbank-account-service.ProductIrOpeningErrorCode |
+| `PRODUCT_IR_UNDECIDABLE` | `RULE_VIOLATION` | false | The product's opening rules cannot decide this opening | openbank-account-service.ProductIrOpeningErrorCode |
 | `PRODUCT_NOT_FOUND` | `NOT_FOUND` | false | The product does not exist | openbank-product-catalog.CatalogErrorCode |
 | `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED` | `RULE_VIOLATION` | false | The publish simulation changed outcomes and requires an acknowledgement | openbank-product-catalog.CatalogErrorCode |
 | `PRODUCT_SIMULATION_INVALID` | `RULE_VIOLATION` | false | The revision's publish simulation is not valid | openbank-product-catalog.CatalogErrorCode |

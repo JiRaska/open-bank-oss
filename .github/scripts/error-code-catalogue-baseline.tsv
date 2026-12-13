@@ -29,6 +29,9 @@ MCP_MANDATE_GRANT_NOT_FOUND	NOT_FOUND	false	MCP grant not found
 NOT_FOUND	NOT_FOUND	false	The resource does not exist
 POLICY_DECISION_POINT_UNAVAILABLE	UNAVAILABLE	true	Authorization is temporarily unavailable
 PRODUCT_CODE_ALREADY_EXISTS	CONFLICT	false	The product code already exists
+PRODUCT_IR_REJECTED	RULE_VIOLATION	false	The product's opening rules refused this opening
+PRODUCT_IR_UNAVAILABLE	UNAVAILABLE	true	The product's opening rules are temporarily unavailable
+PRODUCT_IR_UNDECIDABLE	RULE_VIOLATION	false	The product's opening rules cannot decide this opening
 PRODUCT_NOT_FOUND	NOT_FOUND	false	The product does not exist
 PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED	RULE_VIOLATION	false	The publish simulation changed outcomes and requires an acknowledgement
 PRODUCT_SIMULATION_INVALID	RULE_VIOLATION	false	The revision's publish simulation is not valid
