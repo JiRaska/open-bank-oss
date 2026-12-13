@@ -287,8 +287,8 @@ export const PERMISSIONS = {
   "legal:reply-draft":      [ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR],
   "legal:classify":         [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
   // Protected-account requests (account-service ProtectedAccountResource). Front-line staff
-  // (operator, supervisor) serve the debtor who asked for the account: they read, file, attach
-  // record the client's withdrawal. Recording the court notice (evidence) and every decision
+  // (operator, supervisor) serve the debtor who asked for the account: they read requests, file them
+  // and record the client's withdrawal. Recording the court notice (evidence) and every decision
   // stay legal-only.
   "legal:protected-read":   [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.OPERATOR, ROLES.SUPERVISOR],
   "legal:protected-record": [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.OPERATOR, ROLES.SUPERVISOR],

@@ -350,10 +350,9 @@ supervisor := {"service_account": false, "type": "HUMAN", "id": "u-sup", "roles"
 
 viewer := {"service_account": false, "type": "HUMAN", "id": "u-view", "roles": ["ROLE_VIEWER"]}
 
-# account.protected.read is withheld from operator-read-any (rules.yaml:
-# authz.operator_read_any_excluded_actions), so these tests pin that exclusion in: front-line
-# access must come from the explicit grant, and admin must stay denied (ADR-0397 D5).
-protected_read_excluded := ["account.protected.read"]
+# These read the real generated governance data: account.protected.read must be withheld from
+# operator-read-any (rules.yaml: authz.operator_read_any_excluded_actions), so front-line access
+# comes from the explicit grant and admin stays denied (ADR-0397 D5).
 
 frontline_actions := {"account.protected.read", "account.protected.request", "account.protected.withdraw"}
 
@@ -363,7 +362,6 @@ test_protected_frontline_files_and_reads if {
 	every p in [operator, supervisor] {
 		every a in frontline_actions {
 			rest.allow with input as {"principal": p, "action": a, "resource": "r"}
-				with data.rules.authz.operator_read_any_excluded_actions as protected_read_excluded
 		}
 	}
 }
@@ -372,7 +370,6 @@ test_protected_frontline_never_decides if {
 	every p in [operator, supervisor] {
 		every a in decision_actions {
 			not rest.allow with input as {"principal": p, "action": a, "resource": "r"}
-				with data.rules.authz.operator_read_any_excluded_actions as protected_read_excluded
 		}
 	}
 }
@@ -381,7 +378,6 @@ test_protected_admin_viewer_machine_denied_frontline_actions if {
 	every p in [admin, viewer, legal_machine, shared] {
 		every a in frontline_actions {
 			not rest.allow with input as {"principal": p, "action": a, "resource": "r"}
-				with data.rules.authz.operator_read_any_excluded_actions as protected_read_excluded
 		}
 	}
 }
