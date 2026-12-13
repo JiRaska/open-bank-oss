@@ -23,6 +23,10 @@ The Gradle `verifyServiceDocs` task checks the packaged build facts and runs thr
 
 Services use their own `version.txt` and release-please configuration. Do not infer a service release version from the shared library module version. Inspect `/api/v1/info`, `/q/openbank/docs`, and `/q/openbank/docs/_meta` on the deployed service to identify the running version, source commit, and document digest. A document unavailable in Admin UI can mean the service is not deployed or its endpoint is unreachable; it does not prove that the source tree lacks documentation.
 
+## Telemetry after the Quarkus 4 upgrade
+
+Prometheus scrapes Micrometer metrics and Alloy collects JSON console logs. OpenTelemetry still exports traces over OTLP. Shared build-time defaults keep OpenTelemetry metrics and log export disabled, preserving the signal routing from Quarkus 3.40. A service can opt in to either signal explicitly before its image build.
+
 ## Startup warm-up and readiness (#11890)
 
 Every service built on `openbank-libs-runtime` warms the JVM before it reports ready. After `StartupEvent`, `StartupWarmup` runs on its own thread: Jackson round-trips, a `select 1` on the reactive pool if present, and self-calls to `/api/v1/info` and to `openbank.warmup.protected-path` without a token (a 401 in production, which still exercises the security filters). `WarmupReadinessCheck` stays DOWN until it finishes and reports UP after `openbank.warmup.max-duration` (default 20s) in every case, so Argo Rollouts routes traffic only to a warm pod and never holds one out forever.
