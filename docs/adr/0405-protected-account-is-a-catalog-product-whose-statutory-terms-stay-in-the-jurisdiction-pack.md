@@ -86,6 +86,8 @@ parameters by owner.
    The second half is not a catalog value: the pack list `protected-account-usage-fees` carries
    `same-as-source-account` (the `usageFees: SAME_AS_SOURCE_ACCOUNT` rule), and it binds the
    per-account fee schedule at opening, which account-service and billing own, not the product.
+   Enforcement in billing is not built yet and is tracked in #18804; until it lands the rule is
+   declared, not applied.
 
    **Card and credit (owner decision).** A debit card is allowed. An overdraft or any other credit
    facility is forbidden: pack list `protected-account-credit-facilities` carries `forbidden` (the

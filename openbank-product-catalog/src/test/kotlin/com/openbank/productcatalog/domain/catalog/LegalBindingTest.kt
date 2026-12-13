@@ -20,6 +20,23 @@ class LegalBindingTest {
     private val packs = listOf(feeFreePack, linkOnlyPack, unrelatedPack).associateBy { it.country }
 
     @Test
+    fun `a legal capability under a schema with no binding is refused, other capabilities are not`() {
+        val unbound = SchemaRef("org.openbank.banking.protected-account", 1)
+        fun attrs(capability: String?) = CatalogValue.ObjectValue(
+            capability?.let { mapOf("capability" to CatalogValue.TextValue(it)) } ?: emptyMap(),
+        )
+
+        assertThat(unboundStatutoryViolations(unbound, attrs("legal.protected-account")))
+            .singleElement()
+            .satisfies({
+                assertThat(it.instancePath).isEqualTo("/attributes/capability")
+                assertThat(it.message).contains("requires a legally bound schema")
+            })
+        assertThat(unboundStatutoryViolations(unbound, attrs("retail.savings"))).isEmpty()
+        assertThat(unboundStatutoryViolations(unbound, attrs(null))).isEmpty()
+    }
+
+    @Test
     fun `a fee-free product with no prices is accepted`() {
         assertThat(binding.violations(setOf("AA"), emptyList(), packs::get)).isEmpty()
     }
