@@ -37,3 +37,14 @@ A follow-up against the same migration set passed the HTTP day-close participant
 tests (8 cases). All used PostgreSQL and completed without skips. The results verify
 behavior on those paths with the guards present. The suite durations include fixture
 startup and do not provide guard-on versus guard-off latency for those workflows.
+
+Repeating the same script after the local integration runs finished produced 300 more
+successful commits. The 500-line guarded means came within 1.15 ms of each other and
+exceeded both control means. Additional measurements are still needed to estimate
+typical overhead at representative concurrency.
+
+| Journals per transaction | Lines per journal | Guards on, ms | Control, ms |
+| ---: | ---: | ---: | ---: |
+| 30 | 2 | 39.932, 12.518 | 15.802, 11.000 |
+| 10 | 20 | 30.495, 22.374 | 10.403, 8.569 |
+| 1 | 500 | 85.322, 84.176 | 36.237, 12.067 |
