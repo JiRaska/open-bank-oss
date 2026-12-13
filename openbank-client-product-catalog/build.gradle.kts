@@ -98,6 +98,7 @@ openApiGenerate {
                 "PriceComponent",
                 "ProductRevision",
                 "PublishRequest",
+                "PublishSimulationAcknowledgement",
                 "RevisionApprovalPolicy",
                 "RevisionApprovalRole",
                 "RevisionRequest",
