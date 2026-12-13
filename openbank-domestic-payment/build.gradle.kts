@@ -99,20 +99,24 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
 }
 
-// The rail-to-AML journey launches a second Quarkus app on the same isolated broker and database server.
+// The rail-to-AML journey launches its peers on the same isolated broker and database server.
 tasks.named<Test>("test") { exclude("**/PaymentHoldAmlJourneyIT.class") }
 
 val paymentHoldAmlIT = tasks.register<Test>("paymentHoldAmlIT") {
     description = "Verify the domestic payment hold through real Kafka and AML four-eyes endpoints"
     group = "verification"
-    dependsOn(tasks.named("testClasses"), ":openbank-aml-service:quarkusBuild")
+    dependsOn(tasks.named("testClasses"))
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform()
     include("**/PaymentHoldAmlJourneyIT.class")
-    val amlRunner = project(":openbank-aml-service").layout.buildDirectory.dir("quarkus-app")
-    inputs.dir(amlRunner).withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("openbank.test.aml.runner", amlRunner.get().file("quarkus-run.jar").asFile.absolutePath)
+    listOf("aml", "account", "balance").forEach { name ->
+        val service = project(":openbank-$name-service")
+        val runner = service.layout.buildDirectory.dir("quarkus-app")
+        dependsOn("${service.path}:quarkusBuild")
+        inputs.dir(runner).withPathSensitivity(PathSensitivity.RELATIVE)
+        systemProperty("openbank.test.$name.runner", runner.get().file("quarkus-run.jar").asFile.absolutePath)
+    }
 }
 
 tasks.named("check") { dependsOn(paymentHoldAmlIT) }
