@@ -131,6 +131,35 @@ class MapperRatchetTest(unittest.TestCase):
         current, _ = checker.scan(self.root)
         self.assertEqual([], current)
 
+    def test_same_name_server_mappers_each_need_a_baseline_row(self) -> None:
+        self.write(
+            "class A {\n    @ServerExceptionMapper\n    fun notFound(e: X) = 1\n}\n"
+            "class B {\n    @ServerExceptionMapper\n    fun notFound(e: Y) = 2\n}\n"
+        )
+        current, _ = checker.scan(self.root)
+        names = [key.split("\t")[2] for key in current]
+        self.assertEqual(["server-mapper:notFound", "server-mapper:notFound#2"], names)
+        self.assertEqual(1, len(checker.evaluate(current, {current[0]})))
+
+    def test_server_mapper_after_another_annotation_on_the_same_line(self) -> None:
+        self.write('class R {\n    @Suppress("x") @ServerExceptionMapper fun probe(e: X) = 1\n}\n')
+        current, _ = checker.scan(self.root)
+        self.assertEqual(["server-mapper:probe"], [key.split("\t")[2] for key in current])
+
+    def test_server_mapper_inside_strings_is_not_counted(self) -> None:
+        self.write(
+            'val doc = """\n@ServerExceptionMapper\nfun inRaw() = 1\n"""\n'
+            'val plain = "x \\" @ServerExceptionMapper fun inPlain() = 1"\n'
+            "class Clean\n"
+        )
+        current, _ = checker.scan(self.root)
+        self.assertEqual([], current)
+
+    def test_char_literal_quote_does_not_hide_a_following_server_mapper(self) -> None:
+        self.write("val q = '\"'\nclass R {\n    @ServerExceptionMapper\n    fun after(e: X) = 1\n}\n")
+        current, _ = checker.scan(self.root)
+        self.assertEqual(["server-mapper:after"], [key.split("\t")[2] for key in current])
+
     def test_no_sources_is_reported_by_the_subject_count(self) -> None:
         current, subjects = checker.scan(self.root)
         self.assertEqual([], current)
