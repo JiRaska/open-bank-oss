@@ -151,7 +151,6 @@ openbank-product-catalog	openbank-product-catalog/src/main/kotlin/com/openbank/p
 openbank-product-catalog	openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/rest/ProductCatalogExceptionMappers.kt	CatalogPreconditionRequiredExceptionMapper
 openbank-product-catalog	openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/rest/ProductCatalogExceptionMappers.kt	CatalogPreconditionFailedExceptionMapper
 openbank-product-catalog	openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/rest/ProductCatalogExceptionMappers.kt	CatalogForbiddenExceptionMapper
-openbank-product-catalog	openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/rest/RevisionBacktestResource.kt	server-mapper:busy
 openbank-referral-service	openbank-referral-service/src/main/kotlin/com/openbank/referral/infrastructure/rest/ReferralExceptionMappers.kt	ReferralConflictMapper
 openbank-referral-service	openbank-referral-service/src/main/kotlin/com/openbank/referral/infrastructure/rest/ReferralExceptionMappers.kt	ReferralNotFoundMapper
 openbank-referral-service	openbank-referral-service/src/main/kotlin/com/openbank/referral/infrastructure/rest/ReferralExceptionMappers.kt	ReferralValidationMapper
