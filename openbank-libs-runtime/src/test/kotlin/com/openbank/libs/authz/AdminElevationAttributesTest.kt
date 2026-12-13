@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+
+package com.openbank.libs.authz
+
+import io.quarkus.security.runtime.QuarkusSecurityIdentity
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.security.Principal
+
+class AdminElevationAttributesTest {
+    private fun identity(attribute: Any?) = QuarkusSecurityIdentity.builder()
+        .setPrincipal(Principal { "admin" })
+        .addRole("ROLE_ADMIN")
+        .apply { if (attribute != null) addAttribute(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE, attribute) }
+        .build()
+
+    @Test
+    fun `no elevation attribute adds no keys`() {
+        assertEquals(emptyMap<String, Any?>(), adminElevationAttributes(identity(null)))
+        assertEquals(emptyMap<String, Any?>(), adminElevationAttributes(null))
+    }
+
+    @Test
+    fun `a live elevation is forwarded with id expiry roles and access`() {
+        val attrs = adminElevationAttributes(
+            identity(
+                mapOf(
+                    "id" to "e-1",
+                    "expires_at" to 1_900_000_000L,
+                    "roles" to listOf("ROLE_LEGAL_OFFICER"),
+                    "access" to "READ",
+                ),
+            ),
+        )
+        assertEquals("e-1", attrs["admin_elevation_id"])
+        assertEquals(1_900_000_000L, attrs["admin_elevation_expires_at"])
+        assertEquals(listOf("ROLE_LEGAL_OFFICER"), attrs["admin_elevation_roles"])
+        assertEquals("READ", attrs["admin_elevation_access"])
+    }
+
+    @Test
+    fun `a malformed attribute still marks the request elevated but carries no expiry, so policy denies`() {
+        val attrs = adminElevationAttributes(identity(mapOf("expires_at" to "soon")))
+        assertTrue(attrs.containsKey("admin_elevation_id"))
+        assertFalse(attrs.containsKey("admin_elevation_expires_at"))
+    }
+}

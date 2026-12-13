@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+
+package com.openbank.legalprocess.elevation
+
+import jakarta.enterprise.context.ApplicationScoped
+import java.security.MessageDigest
+import java.sql.Connection
+import java.sql.ResultSet
+import java.sql.Timestamp
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+import javax.sql.DataSource
+
+internal class ElevationConflictException(message: String) : RuntimeException(message)
+
+/**
+ * Server-side elevation records (ADR-0406 D3) and their hash-chained, append-only log (D4). Every
+ * lifecycle change and every request made under an elevation appends one log row in the same
+ * transaction; a row's `record_hash` covers its fields and the previous row's hash, so a deleted or
+ * rewritten row breaks the chain ([verifyChain]).
+ */
+@Suppress("TooManyFunctions", "MagicNumber", "NestedBlockDepth")
+@ApplicationScoped
+internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
+    /** Replaced only by tests that need to move time past an expiry. */
+    internal var clock: Clock = Clock.systemUTC()
+
+    fun request(subject: String, request: ElevationRequest, requireApproval: Boolean, ttl: Duration): AdminElevation =
+        transaction { db ->
+            if (open(db, subject) != null) throw ElevationConflictException("an elevation is already open")
+            val now = Instant.now(clock)
+            val id = UUID.randomUUID()
+            val granted = if (requireApproval) null else now
+            db.prepareStatement(
+                """
+                INSERT INTO legal_admin_elevation
+                  (elevation_id, subject, roles, access, reason, ticket_ref, status, requested_at, granted_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, id)
+                it.setString(2, subject)
+                it.setArray(3, db.createArrayOf("text", request.roles.toTypedArray()))
+                it.setString(4, request.access.name)
+                it.setString(5, request.reason)
+                it.setString(6, request.ticketRef)
+                it.setString(
+                    7,
+                    if (requireApproval) ElevationStatus.PENDING_APPROVAL.name else ElevationStatus.ACTIVE.name,
+                )
+                it.setTimestamp(8, Timestamp.from(now))
+                it.setTimestamp(9, granted?.let(Timestamp::from))
+                it.setTimestamp(10, granted?.plus(ttl)?.let(Timestamp::from))
+                it.executeUpdate()
+            }
+            val created = byId(db, id)!!
+            append(db, created, "REQUESTED", subject)
+            if (!requireApproval) append(db, created, "GRANTED", subject)
+            created
+        }
+
+    fun approve(id: UUID, approver: String, ttl: Duration): AdminElevation = transaction { db ->
+        val pending = byId(db, id, forUpdate = true) ?: throw NoSuchElementException()
+        if (pending.status !=
+            ElevationStatus.PENDING_APPROVAL
+        ) {
+            throw ElevationConflictException("elevation is not pending")
+        }
+        if (pending.subject ==
+            approver
+        ) {
+            throw ElevationConflictException("the requester cannot approve their own elevation")
+        }
+        val now = Instant.now(clock)
+        db.prepareStatement(
+            "UPDATE legal_admin_elevation SET status = 'ACTIVE', approved_by = ?, granted_at = ?, expires_at = ? WHERE elevation_id = ?",
+        ).use {
+            it.setString(1, approver)
+            it.setTimestamp(2, Timestamp.from(now))
+            it.setTimestamp(3, Timestamp.from(now.plus(ttl)))
+            it.setObject(4, id)
+            it.executeUpdate()
+        }
+        val active = byId(db, id)!!
+        append(db, active, "APPROVED", approver)
+        append(db, active, "GRANTED", approver)
+        active
+    }
+
+    /** The subject's open (pending or active) elevation; an ACTIVE one past expiry is closed first. */
+    fun current(subject: String): AdminElevation? = transaction { db -> open(db, subject) }
+
+    fun end(subject: String): AdminElevation? = transaction { db ->
+        val open = open(db, subject) ?: return@transaction null
+        close(db, open, subject)
+    }
+
+    /** The live elevation for [subject], or null. Read-only: the augmentor calls this per request. */
+    fun live(subject: String): AdminElevation? = dataSource.connection.use { db ->
+        db.prepareStatement(
+            "SELECT * FROM legal_admin_elevation WHERE subject = ? AND status = 'ACTIVE' AND expires_at > ?",
+        ).use {
+            it.setString(1, subject)
+            it.setTimestamp(2, Timestamp.from(Instant.now(clock)))
+            it.executeQuery().use { rs -> if (rs.next()) row(rs) else null }
+        }
+    }
+
+    /** Appends one REQUEST row for a call made under [elevation]. Throws on failure (caller fails closed). */
+    fun recordUse(elevation: AdminElevation, method: String, path: String) {
+        transaction { db -> append(db, elevation, "REQUEST", elevation.subject, method, path.take(MAX_PATH)) }
+    }
+
+    /** Recomputes every hash; returns the seq of the first broken row, or null when intact. */
+    fun verifyChain(): Long? = dataSource.connection.use { db ->
+        db.createStatement().use { st ->
+            st.executeQuery("SELECT * FROM legal_admin_elevation_log ORDER BY seq").use { rs ->
+                var prev = GENESIS
+                while (rs.next()) {
+                    val expected = hash(
+                        prev,
+                        listOf(
+                            rs.getString("elevation_id"), rs.getString("event"), rs.getString("actor_subject"),
+                            rs.getString("http_method").orEmpty(), rs.getString("path").orEmpty(),
+                            (rs.getArray("roles").array as Array<*>).joinToString(","), rs.getString("access"),
+                            rs.getString("reason"), rs.getString("ticket_ref"),
+                            rs.getTimestamp("expires_at")?.toInstant()?.toString().orEmpty(),
+                            rs.getTimestamp("recorded_at").toInstant().toString(),
+                        ),
+                    )
+                    if (rs.getString("prev_hash") != prev ||
+                        rs.getString("record_hash") != expected
+                    ) {
+                        return@use rs.getLong("seq")
+                    }
+                    prev = expected
+                }
+                null
+            }
+        }
+    }
+
+    private fun open(db: Connection, subject: String): AdminElevation? {
+        val row = db.prepareStatement(
+            "SELECT * FROM legal_admin_elevation WHERE subject = ? AND status IN ('PENDING_APPROVAL', 'ACTIVE') FOR UPDATE",
+        ).use {
+            it.setString(1, subject)
+            it.executeQuery().use { rs -> if (rs.next()) row(rs) else null }
+        } ?: return null
+        if (row.status == ElevationStatus.ACTIVE && !row.liveAt(Instant.now(clock))) {
+            close(db, row, "system:expiry")
+            return null
+        }
+        return row
+    }
+
+    private fun close(db: Connection, elevation: AdminElevation, actor: String): AdminElevation {
+        db.prepareStatement(
+            "UPDATE legal_admin_elevation SET status = 'ENDED', ended_at = ? WHERE elevation_id = ?",
+        ).use {
+            it.setTimestamp(1, Timestamp.from(Instant.now(clock)))
+            it.setObject(2, elevation.id)
+            it.executeUpdate()
+        }
+        val ended = byId(db, elevation.id)!!
+        append(db, ended, "ENDED", actor)
+        return ended
+    }
+
+    private fun byId(db: Connection, id: UUID, forUpdate: Boolean = false): AdminElevation? = db.prepareStatement(
+        "SELECT * FROM legal_admin_elevation WHERE elevation_id = ?" + if (forUpdate) " FOR UPDATE" else "",
+    ).use {
+        it.setObject(1, id)
+        it.executeQuery().use { rs -> if (rs.next()) row(rs) else null }
+    }
+
+    private fun append(
+        db: Connection,
+        e: AdminElevation,
+        event: String,
+        actor: String,
+        method: String? = null,
+        path: String? = null,
+    ) {
+        // Serialise appenders so two transactions never chain off the same predecessor.
+        db.createStatement().use { it.execute("SELECT pg_advisory_xact_lock(hashtext('legal_admin_elevation_log'))") }
+        val prev = db.createStatement().use { st ->
+            st.executeQuery("SELECT record_hash FROM legal_admin_elevation_log ORDER BY seq DESC LIMIT 1").use { rs ->
+                if (rs.next()) rs.getString(1) else GENESIS
+            }
+        }
+        // Microsecond precision so the hashed instant equals what Postgres stores and returns.
+        val recordedAt = Instant.now(clock).truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+        val expires = e.expiresAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+        val recordHash = hash(
+            prev,
+            listOf(
+                e.id.toString(), event, actor, method.orEmpty(), path.orEmpty(),
+                e.roles.joinToString(
+                    ",",
+                ),
+                e.access.name,
+                e.reason, e.ticketRef, expires?.toString().orEmpty(), recordedAt.toString(),
+            ),
+        )
+        db.prepareStatement(
+            """
+            INSERT INTO legal_admin_elevation_log
+              (elevation_id, event, actor_subject, http_method, path, roles, access, reason, ticket_ref, expires_at, recorded_at, prev_hash, record_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use {
+            it.setObject(1, e.id)
+            it.setString(2, event)
+            it.setString(3, actor)
+            it.setString(4, method)
+            it.setString(5, path)
+            it.setArray(6, db.createArrayOf("text", e.roles.toTypedArray()))
+            it.setString(7, e.access.name)
+            it.setString(8, e.reason)
+            it.setString(9, e.ticketRef)
+            it.setTimestamp(10, expires?.let(Timestamp::from))
+            it.setTimestamp(11, Timestamp.from(recordedAt))
+            it.setString(12, prev)
+            it.setString(13, recordHash)
+            it.executeUpdate()
+        }
+    }
+
+    private fun row(rs: ResultSet) = AdminElevation(
+        id = rs.getObject("elevation_id", UUID::class.java),
+        subject = rs.getString("subject"),
+        roles = (rs.getArray("roles").array as Array<*>).map { it.toString() },
+        access = ElevationAccess.valueOf(rs.getString("access")),
+        reason = rs.getString("reason"),
+        ticketRef = rs.getString("ticket_ref"),
+        status = ElevationStatus.valueOf(rs.getString("status")),
+        requestedAt = rs.getTimestamp("requested_at").toInstant(),
+        approvedBy = rs.getString("approved_by"),
+        grantedAt = rs.getTimestamp("granted_at")?.toInstant(),
+        expiresAt = rs.getTimestamp("expires_at")?.toInstant(),
+    )
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun <T> transaction(run: (Connection) -> T): T = dataSource.connection.use { db ->
+        db.autoCommit = false
+        try {
+            run(db).also { db.commit() }
+        } catch (e: Throwable) {
+            db.rollback()
+            throw e
+        }
+    }
+
+    private companion object {
+        const val MAX_PATH = 512
+        val GENESIS = "0".repeat(64)
+
+        fun hash(prev: String, fields: List<String>): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update(prev.toByteArray(Charsets.UTF_8))
+            // Length-prefixed fields: no separator can make two different rows hash alike.
+            fields.forEach { f ->
+                val bytes = f.toByteArray(Charsets.UTF_8)
+                digest.update("${bytes.size}:".toByteArray(Charsets.UTF_8))
+                digest.update(bytes)
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+    }
+}

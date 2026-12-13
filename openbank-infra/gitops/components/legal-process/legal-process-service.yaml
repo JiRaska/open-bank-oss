@@ -61,6 +61,9 @@ spec:
             - {name: QUARKUS_HTTP_SSL_CLIENT_AUTH, value: required}
             - {name: QUARKUS_HTTP_SSL_PROTOCOLS, value: TLSv1.3}
             - {name: AUTHZ_ENFORCE, value: "true"}
+            # ADR-0406: sandbox only. Single-admin sandbox, so no second-person approval here.
+            - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
+            - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_REQUIRE_APPROVAL, value: "false"}
             # Disabled intake/replies need no ISDS credentials. The enablement change adds the
             # ExternalSecret and these references only after legal operations seeds OpenBao.
             - {name: LEGAL_ISDS_POLL_ENABLED, value: "false"}

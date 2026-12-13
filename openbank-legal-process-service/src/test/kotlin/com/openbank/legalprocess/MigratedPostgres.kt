@@ -50,6 +50,7 @@ class MigratedPostgres : AutoCloseable {
             "V7__court_notice_attestation.sql",
             "V8__legal_case_core.sql",
             "V9__court_notification_obligation.sql",
+            "V12__admin_legal_elevation.sql",
         )
     }
 }

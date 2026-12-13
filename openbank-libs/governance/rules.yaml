@@ -1951,6 +1951,38 @@ four_eyes_enforcement:
       expires: "2027-01-29"
       reason: "treasury.deal.settle/reverse: no shared ApprovalStore wired (deal approval is its own in-service four-eyes); enforcing answers 503 on settle and reverse."
 
+# JIT admin elevation into the ADR-0397 legal roles (ADR-0406). An ADMIN is denied legal data by
+# default; openbank.authz.admin-elevation.enabled (true in the sandbox gitops only, refused in prod by
+# the admin-elevation-prod-disabled gate and at service startup) lets one take over named legal roles
+# for a fixed TTL with a reason and a ticket. rest.rego READS read_actions and excluded_actions.
+admin_elevation:
+  gate: admin-elevation-prod-disabled
+  ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
+  flag: openbank.authz.admin-elevation.enabled
+  ttl_minutes: 60
+  # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
+  sandbox_manifests:
+    - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+  # A READ elevation reaches only these actions; anything unlisted counts as a write (fail closed).
+  read_actions:
+    - legal.inbox.runs.inspect
+    - legal.inbox.browse
+    - legal.inbox.receipt.inspect
+    - legal.inbox.evidence.download
+    - legal.reply.browse
+    - legal.reply.inspect
+    - legal.reply.attachment.download
+    - legal.court-notification.browse
+    - legal.court-notification.inspect
+    - legal.case.browse
+    - legal.case.inspect
+    - legal.case.timeline.inspect
+    - account.protected.read
+  # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
+  # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+  excluded_actions:
+    - legal.court-notification.unmatched.read
+
 # ---------------------------------------------------------------------------------------
 # Staff step-up authentication (ADR-0399, proposed; #16327). A listed action is allowed only when
 # the caller's access token carries `acr == step_up.acr` and an `auth_time` no older than

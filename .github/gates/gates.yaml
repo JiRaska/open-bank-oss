@@ -4586,6 +4586,24 @@ gates:
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-step-up-actions.py"]
 
+  # JIT admin elevation into the legal roles (ADR-0406 D5). The flag is ON only in the declared
+  # sandbox manifests: a service default of true, a %prod profile enabling it, or any other gitops
+  # file enabling it fails. The service also refuses to start with it on against production ISDS.
+  - id: admin-elevation-prod-disabled
+    name: "admin legal elevation is off outside the declared sandbox manifests (ADR-0406, enforced)"
+    group: registry
+    mode: enforced
+    rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the flag is the only thing keeping that a sandbox-only debugging aid."
+    review_after: "2027-06-30"
+    verified: "2026-12-13 — real tree green; self-test 8 cases incl. default true, %prod profile, undeclared manifest (flow and block env styles), missing sandbox manifest, no declaring service; negative: flipping legal-process's default to true reddens the real tree."
+    budget_seconds: 20
+    min_subjects: 1                      # application.yaml files declaring the flag, 1 at introduction (legal-process)
+    run: |
+      python3 .github/scripts/check-admin-elevation-prod-disabled.py
+    selftest: python3 .github/scripts/check-admin-elevation-prod-disabled.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-admin-elevation-prod-disabled.py"]
+
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose
   # plus machine-checkable repo facts (agents.yaml, prompt-registry coverage, evals

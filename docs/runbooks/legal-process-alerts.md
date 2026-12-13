@@ -143,3 +143,15 @@ case file and notify them by hand.
 A `ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` record could not be read and
 was dead-lettered to `openbank.dlq.legal-process.court-notification-events-in`; no obligation
 exists at all. Fix the cause and replay the record (the consumer is idempotent on the event id).
+
+## LegalAdminElevationInUse
+
+An ADMIN took over legal roles (ADR-0406) and is making requests under that elevation. This is
+expected only during debugging or repair, and only where the flag is on (the sandbox).
+
+1. Find the elevation: `SELECT * FROM legal_admin_elevation WHERE status = 'ACTIVE'` in the
+   legal-process database. It names the actor, roles, READ/WRITE access, reason, ticket and expiry.
+2. Confirm the ticket exists and matches the reason. If it does not, end the elevation
+   (`POST /api/v1/admin-elevations/current/end` as that admin, or set the status to `ENDED`) and
+   escalate as a possible misuse.
+3. Every request is in `legal_admin_elevation_log` (append-only, hash-chained); keep it.

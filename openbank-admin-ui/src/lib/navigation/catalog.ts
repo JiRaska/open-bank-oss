@@ -291,6 +291,7 @@ export const sysNav: NavItem[] = [
   { nameCs: 'Připravenost prod',nameEn: 'Prod Readiness',  href: '/system/readiness', icon: ClipboardCheck,    permission: 'system:view' },
   { nameCs: 'Konfigurace',      nameEn: 'Configuration',   href: '/system/config',    icon: SlidersHorizontal, permission: 'system:config' },
   { nameCs: 'Agent (MCP)',      nameEn: 'Agent (MCP)',     href: '/system/agent',     icon: Bot,               permission: 'agent:view' },
+  { nameCs: 'Převzetí práv. oprávnění', nameEn: 'Legal take-over', href: '/system/legal-elevation', icon: ShieldAlert, permission: 'legal:elevate' },
   { nameCs: 'Nastavení',        nameEn: 'Settings',        href: '/settings',         icon: Settings, lockedPermission: 'settings:view' },
 ]
 

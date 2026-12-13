@@ -138,6 +138,14 @@ openbank:
   authz:
     opa-pdp-producer:
       enabled: true
+    # ADR-0406 JIT admin elevation into the legal roles. OFF unless the deployment sets
+    # OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED=true (sandbox gitops only; the
+    # admin-elevation-prod-disabled gate refuses it elsewhere, and the service refuses to start
+    # with it on against production ISDS). Approval by a second ADMIN is on unless turned off.
+    admin-elevation:
+      enabled: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}
+      require-approval: ${OPENBANK_AUTHZ_ADMIN_ELEVATION_REQUIRE_APPROVAL:true}
+      ttl: PT60M
 
 "%test":
   mp:

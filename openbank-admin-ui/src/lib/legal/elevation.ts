@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Admin just-in-time legal elevation (ADR-0397 D5 exception; legal-process-service
+// AdminElevationResource). ADMIN holds no legal permission. While the service reports an ACTIVE,
+// unexpired elevation for this admin, the console treats the elevated legal roles as held, so the
+// legal screens render. This is UX only: legal-process-service re-derives the elevation from its
+// own record on every request, OPA checks it, and audits each call. Nothing here grants anything
+// when there is no active elevation, and an expired one grants nothing even before it is re-read.
+
+import { z } from 'zod'
+import { ROLES } from '@/lib/auth/roles'
+
+export const ELEVATABLE_ROLES = [
+  ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR,
+] as const
+
+export const TICKET_REF = /^(#[0-9]+|[A-Z][A-Z0-9]+-[0-9]+)$/
+export const MIN_REASON = 20
+
+export const elevationSchema = z.object({
+  id: z.string(),
+  subject: z.string(),
+  roles: z.array(z.string()),
+  access: z.enum(['READ', 'WRITE']),
+  reason: z.string(),
+  ticketRef: z.string(),
+  status: z.enum(['ACTIVE', 'PENDING_APPROVAL']),
+  grantedAt: z.string().nullable().optional(),
+  expiresAt: z.string(),
+})
+export type Elevation = z.infer<typeof elevationSchema>
+
+export const elevationConfigSchema = z.object({
+  enabled: z.boolean(),
+  requireApproval: z.boolean(),
+  ttlMinutes: z.number(),
+  elevatableRoles: z.array(z.string()),
+})
+export type ElevationConfig = z.infer<typeof elevationConfigSchema>
+
+export type ElevationRequest = { reason: string; ticketRef: string; roles: string[]; access: 'READ' | 'WRITE' }
+export type ElevationRequestError = 'reason' | 'ticket' | 'roles' | 'access'
+
+/** Client-side mirror of the service's 400 rules; the service validates again. */
+export function validateElevationRequest(r: ElevationRequest): ElevationRequestError[] {
+  const errors: ElevationRequestError[] = []
+  if (r.reason.trim().length < MIN_REASON) errors.push('reason')
+  if (!TICKET_REF.test(r.ticketRef.trim())) errors.push('ticket')
+  if (r.roles.length === 0 || r.roles.some(role => !(ELEVATABLE_ROLES as readonly string[]).includes(role))) errors.push('roles')
+  if (r.access !== 'READ' && r.access !== 'WRITE') errors.push('access')
+  return errors
+}
+
+/** True only for an ACTIVE elevation whose expiry is still in the future. */
+export function isLive(elevation: Elevation | null | undefined, now: number = Date.now()): elevation is Elevation {
+  if (!elevation || elevation.status !== 'ACTIVE') return false
+  const expires = Date.parse(elevation.expiresAt)
+  return Number.isFinite(expires) && expires > now
+}
+
+/**
+ * The roles the console gates on: the session's own, plus the elevated legal roles for a human
+ * ADMIN with a live elevation. Only elevatable roles are ever added (never legal:restricted's
+ * holders' extra clearance by another route), and nothing is added for a non-admin.
+ */
+export function effectiveRoles(roles: string[], elevation: Elevation | null | undefined, now: number = Date.now()): string[] {
+  if (!roles.includes(ROLES.ADMIN) || !isLive(elevation, now)) return roles
+  const added = elevation.roles.filter(r => (ELEVATABLE_ROLES as readonly string[]).includes(r) && !roles.includes(r))
+  return [...roles, ...added]
+}
+
+export function remainingMs(elevation: Elevation, now: number = Date.now()): number {
+  return Math.max(0, Date.parse(elevation.expiresAt) - now)
+}
+
+export function formatCountdown(ms: number): string {
+  const total = Math.floor(ms / 1000)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+
+/** BFF allow-list onto AdminElevationResource; anything else is a 404. */
+export function resolveElevationPath(method: string, s: string[]): { path: string; body: boolean } | null {
+  const base = '/api/v1/admin-elevations'
+  if (method === 'GET' && s.length === 1 && (s[0] === 'config' || s[0] === 'current')) return { path: `${base}/${s[0]}`, body: false }
+  if (method !== 'POST') return null
+  if (s.length === 0) return { path: base, body: true }
+  if (s.length === 2 && s[0] === 'current' && s[1] === 'end') return { path: `${base}/current/end`, body: false }
+  if (s.length === 2 && UUID.test(s[0]) && s[1] === 'approve') return { path: `${base}/${s[0]}/approve`, body: false }
+  return null
+}
+

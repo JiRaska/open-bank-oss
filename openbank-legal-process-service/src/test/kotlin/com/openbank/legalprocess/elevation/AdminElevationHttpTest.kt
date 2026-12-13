@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+
+package com.openbank.legalprocess.elevation
+
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.legalprocess.LegalInboxDatabase
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.common.http.TestHTTPResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
+import jakarta.inject.Inject
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Clock
+import java.time.Duration
+import javax.sql.DataSource
+
+/** Flag ON, no second-person approval (the sandbox shape). */
+class ElevationEnabledProfile : QuarkusTestProfile {
+    override fun getConfigOverrides() = mapOf(
+        "openbank.authz.admin-elevation.enabled" to "true",
+        "openbank.authz.admin-elevation.require-approval" to "false",
+    )
+}
+
+private const val ADMIN = "elevation-admin"
+private const val VALID_BODY =
+    """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#18800","roles":["ROLE_LEGAL_OFFICER"],"access":"WRITE"}"""
+
+@QuarkusTest
+@TestProfile(ElevationEnabledProfile::class)
+@QuarkusTestResource(
+    value = LegalInboxDatabase::class,
+    restrictToAnnotatedClass = true,
+    initArgs = [ResourceArg(name = "db", value = "openbank_legal_process")],
+)
+class AdminElevationHttpTest {
+    @Inject
+    internal lateinit var store: PostgresAdminElevationStore
+
+    @Inject
+    lateinit var dataSource: DataSource
+
+    @TestHTTPResource("/api/v1")
+    lateinit var api: URI
+
+    private val client = HttpClient.newHttpClient()
+    private val json = jacksonObjectMapper()
+
+    @AfterEach
+    fun reset() {
+        store.clock = Clock.systemUTC()
+        dataSource.connection.use { db ->
+            db.createStatement().use {
+                it.execute(
+                    "UPDATE legal_admin_elevation SET status = 'ENDED', ended_at = now() WHERE status <> 'ENDED'",
+                )
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "sub", value = "admin-sub"), Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `admin is denied legal data until elevated, then reaches it, and every request is chained in the log`() {
+        assertEquals(403, get("/legal-cases").statusCode(), "plain ADMIN must stay denied (ADR-0397 D5)")
+        assertEquals(204, get("/admin-elevations/current").statusCode())
+
+        val created = post("/admin-elevations", VALID_BODY)
+        assertEquals(201, created.statusCode(), created.body())
+        val record = json.readTree(created.body())
+        assertEquals("ACTIVE", record["status"].asText())
+        assertEquals(listOf("ROLE_LEGAL_OFFICER"), record["roles"].map { it.asText() })
+        val ttl = Duration.between(
+            java.time.Instant.parse(record["grantedAt"].asText()),
+            java.time.Instant.parse(record["expiresAt"].asText()),
+        )
+        assertEquals(Duration.ofMinutes(60), ttl)
+
+        assertEquals(200, get("/legal-cases").statusCode(), "a live elevation grants the legal role")
+        assertEquals(409, post("/admin-elevations", VALID_BODY).statusCode(), "one open elevation per admin")
+
+        val uses =
+            scalar(
+                "SELECT count(*) FROM legal_admin_elevation_log WHERE event = 'REQUEST' AND path LIKE '%legal-cases%'",
+            )
+        assertEquals(1L, uses, "the elevated legal read is audited")
+        assertNull(store.verifyChain(), "hash chain intact")
+
+        assertEquals(200, post("/admin-elevations/current/end", "").statusCode())
+        assertEquals(403, get("/legal-cases").statusCode(), "ended elevation grants nothing")
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "sub", value = "admin-sub"), Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `an expired elevation is a deny`() {
+        assertEquals(201, post("/admin-elevations", VALID_BODY).statusCode())
+        store.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(61))
+        assertEquals(403, get("/legal-cases").statusCode())
+        assertEquals(204, get("/admin-elevations/current").statusCode(), "reading current closes the expired record")
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "sub", value = "admin-sub"), Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `missing reason, short reason, bad ticket, unknown or restricted role and bad access are 400`() {
+        listOf(
+            """{"ticketRef":"#1","roles":["ROLE_LEGAL_OFFICER"],"access":"READ"}""",
+            """{"reason":"too short","ticketRef":"#1","roles":["ROLE_LEGAL_OFFICER"],"access":"READ"}""",
+            """{"reason":"Repair a stuck legal case for issue triage","roles":["ROLE_LEGAL_OFFICER"],"access":"READ"}""",
+            """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"see slack","roles":["ROLE_LEGAL_OFFICER"],"access":"READ"}""",
+            """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#1","roles":[],"access":"READ"}""",
+            """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#1","roles":["legal:restricted"],"access":"READ"}""",
+            """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#1","roles":["ROLE_ADMIN"],"access":"READ"}""",
+            """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#1","roles":["ROLE_LEGAL_OFFICER"],"access":"ALL"}""",
+            "",
+        ).forEach { body -> assertEquals(400, post("/admin-elevations", body).statusCode(), body) }
+        assertEquals(0L, scalar("SELECT count(*) FROM legal_admin_elevation WHERE status <> 'ENDED'"))
+    }
+
+    @Test
+    @TestSecurity(
+        user = "service-account-openbank-services",
+        roles = [ROLE_ADMIN],
+        augmentors = [AdminElevationAugmentor::class],
+    )
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-services"), Claim(key = "sub", value = "m2m-sub"),
+            Claim(key = "preferred_username", value = "service-account-openbank-services"),
+        ],
+    )
+    fun `a machine principal can never elevate, even holding ROLE_ADMIN`() {
+        assertEquals(403, post("/admin-elevations", VALID_BODY).statusCode())
+        assertEquals(
+            0L,
+            scalar("SELECT count(*) FROM legal_admin_elevation WHERE subject = 'service-account-openbank-services'"),
+        )
+    }
+
+    @Test
+    @TestSecurity(user = "legal-officer", roles = ["ROLE_LEGAL_OFFICER"], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "sub", value = "o-sub"), Claim(key = "preferred_username", value = "legal-officer"),
+        ],
+    )
+    fun `a non-admin cannot request an elevation`() {
+        assertEquals(403, post("/admin-elevations", VALID_BODY).statusCode())
+    }
+
+    private fun scalar(sql: String): Long = dataSource.connection.use { db ->
+        db.createStatement().use { st ->
+            st.executeQuery(sql).use {
+                it.next()
+                it.getLong(1)
+            }
+        }
+    }
+
+    private fun get(path: String) =
+        client.send(HttpRequest.newBuilder(URI.create("$api$path")).GET().build(), HttpResponse.BodyHandlers.ofString())
+
+    private fun post(path: String, body: String): HttpResponse<String> = client.send(
+        HttpRequest.newBuilder(URI.create("$api$path"))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build(),
+        HttpResponse.BodyHandlers.ofString(),
+    )
+}

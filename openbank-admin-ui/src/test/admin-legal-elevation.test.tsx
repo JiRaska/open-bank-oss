@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0
+// Admin just-in-time legal elevation (ADR-0397 D5 exception): permission matrix, role widening only
+// for a live ACTIVE elevation of an ADMIN, form validation, banner countdown and expiry, BFF allow-list.
+
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import React from 'react'
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { LanguageProvider } from '@/lib/i18n/LanguageContext'
+import { hasPermission, pathAllowedByRoles, PERMISSIONS, ROLES } from '@/lib/auth/roles'
+import {
+  effectiveRoles, resolveElevationPath, validateElevationRequest, type Elevation,
+} from '@/lib/legal/elevation'
+import { AdminElevationBannerView } from '@/components/legal/AdminElevationBanner'
+import { AdminElevationRequest } from '@/components/legal/AdminElevationRequest'
+
+const NOW = Date.parse('2026-12-13T10:00:00Z')
+const elevation = (over: Partial<Elevation> = {}): Elevation => ({
+  id: '11111111-1111-4111-8111-111111111111', subject: 'admin', roles: [ROLES.LEGAL_OFFICER], access: 'READ',
+  reason: 'repair stuck reply outbox row', ticketRef: '#1234', status: 'ACTIVE',
+  grantedAt: '2026-12-13T09:30:00Z', expiresAt: '2026-12-13T10:01:05Z', ...over,
+})
+const wrap = (node: React.ReactNode) => render(<LanguageProvider>{node}</LanguageProvider>)
+
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+describe('permission matrix', () => {
+  it('gives legal:elevate to ADMIN only', () => {
+    const holders = Object.values(ROLES).filter(r => hasPermission([r], 'legal:elevate'))
+    expect(holders).toEqual([ROLES.ADMIN])
+  })
+  it('gives ADMIN no legal data permission without an elevation', () => {
+    const data = Object.keys(PERMISSIONS).filter(p => p.startsWith('legal:') && p !== 'legal:elevate') as (keyof typeof PERMISSIONS)[]
+    expect(data.length).toBeGreaterThan(5)
+    for (const p of data) expect(hasPermission(effectiveRoles([ROLES.ADMIN], null, NOW), p), p).toBe(false)
+    expect(pathAllowedByRoles('/legal-process/cases', [ROLES.ADMIN])).toBe(false)
+  })
+})
+
+describe('effectiveRoles', () => {
+  it('widens a live ACTIVE admin elevation', () => {
+    const roles = effectiveRoles([ROLES.ADMIN], elevation(), NOW)
+    expect(roles).toContain(ROLES.LEGAL_OFFICER)
+    expect(pathAllowedByRoles('/legal-process/cases', roles)).toBe(true)
+  })
+  it('adds nothing when expired, pending, for a non-admin, or for a non-elevatable role', () => {
+    expect(effectiveRoles([ROLES.ADMIN], elevation({ expiresAt: '2026-12-13T09:59:59Z' }), NOW)).toEqual([ROLES.ADMIN])
+    expect(effectiveRoles([ROLES.ADMIN], elevation({ status: 'PENDING_APPROVAL' }), NOW)).toEqual([ROLES.ADMIN])
+    expect(effectiveRoles([ROLES.OPERATOR], elevation(), NOW)).toEqual([ROLES.OPERATOR])
+    expect(effectiveRoles([ROLES.ADMIN], elevation({ roles: [ROLES.COMPLIANCE] }), NOW)).toEqual([ROLES.ADMIN])
+  })
+})
+
+describe('request validation', () => {
+  const ok = { reason: 'repair stuck reply outbox row #1234', ticketRef: '#1234', roles: [ROLES.LEGAL_OFFICER], access: 'READ' as const }
+  it('accepts a complete request', () => { expect(validateElevationRequest(ok)).toEqual([]) })
+  it('rejects a missing reason, a bad ticket and no roles', () => {
+    expect(validateElevationRequest({ ...ok, reason: '' })).toEqual(['reason'])
+    expect(validateElevationRequest({ ...ok, ticketRef: 'see slack' })).toEqual(['ticket'])
+    expect(validateElevationRequest({ ...ok, roles: [] })).toEqual(['roles'])
+  })
+  it('never submits from the form without a reason or with a bad ticket', () => {
+    const onSubmit = vi.fn(async () => null)
+    wrap(<AdminElevationRequest config={{ enabled: true, requireApproval: false, ttlMinutes: 60, elevatableRoles: [ROLES.LEGAL_OFFICER] }} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.change(screen.getByLabelText(/Ticket|Tiket/), { target: { value: 'nope' } })
+    fireEvent.click(screen.getByRole('button', { name: /Take over|Převzít/ }))
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+})
+
+describe('banner', () => {
+  it('counts down and disappears at expiry', () => {
+    const { rerender } = wrap(<AdminElevationBannerView elevation={elevation()} now={NOW} onEnd={() => {}} />)
+    expect(screen.getByTestId('admin-elevation-countdown').textContent).toContain('1:05')
+    rerender(<LanguageProvider><AdminElevationBannerView elevation={elevation()} now={NOW + 60_000} onEnd={() => {}} /></LanguageProvider>)
+    expect(screen.getByTestId('admin-elevation-countdown').textContent).toContain('0:05')
+    rerender(<LanguageProvider><AdminElevationBannerView elevation={elevation()} now={NOW + 65_000} onEnd={() => {}} /></LanguageProvider>)
+    expect(screen.queryByTestId('admin-elevation-banner')).toBeNull()
+  })
+  it('shows pending approval without a countdown, and ends on click', async () => {
+    const onEnd = vi.fn()
+    wrap(<AdminElevationBannerView elevation={elevation({ status: 'PENDING_APPROVAL' })} now={NOW} onEnd={onEnd} />)
+    expect(screen.queryByTestId('admin-elevation-countdown')).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button')) })
+    expect(onEnd).toHaveBeenCalledOnce()
+  })
+  it('renders nothing without an elevation', () => {
+    wrap(<AdminElevationBannerView elevation={null} now={NOW} onEnd={() => {}} />)
+    expect(screen.queryByTestId('admin-elevation-banner')).toBeNull()
+  })
+})
+
+describe('BFF allow-list', () => {
+  it('maps only the five endpoints', () => {
+    expect(resolveElevationPath('GET', ['config'])?.path).toBe('/api/v1/admin-elevations/config')
+    expect(resolveElevationPath('GET', ['current'])?.path).toBe('/api/v1/admin-elevations/current')
+    expect(resolveElevationPath('POST', [])).toEqual({ path: '/api/v1/admin-elevations', body: true })
+    expect(resolveElevationPath('POST', ['current', 'end'])?.path).toBe('/api/v1/admin-elevations/current/end')
+    expect(resolveElevationPath('POST', ['11111111-1111-4111-8111-111111111111', 'approve'])?.path).toContain('/approve')
+    expect(resolveElevationPath('POST', ['../x', 'approve'])).toBeNull()
+    expect(resolveElevationPath('DELETE', ['current'])).toBeNull()
+    expect(resolveElevationPath('GET', ['other'])).toBeNull()
+  })
+})

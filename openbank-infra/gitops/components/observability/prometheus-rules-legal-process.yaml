@@ -395,3 +395,25 @@ spec:
             summary: "Court-notification metrics are missing: their alerts are blind"
             description: "The court-notification sweep is registered but openbank_legal_court_notification_overdue, ..._unmatched or the events counter is missing, so LegalCourtNotificationOverdue, LegalCourtNotificationUnmatched or LegalCourtNotificationEventMalformed cannot fire. Check CourtNotificationMetrics wiring and the boot-time measurement."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+
+    # ADR-0406 JIT admin elevation into the legal roles. t=0 on a cold pod: the counter is
+    # registered at 0 for both access values at boot (AdminElevationMetrics is @Startup), so the
+    # first elevated request is an increase from 0, never a series that appears already at 1.
+    - name: openbank.legal_process.admin_elevation
+      interval: 1m
+      rules:
+        # Every use alerts: an elevation is a deliberate bypass of ADR-0397 D5, and the person who
+        # takes it is not the person who should be the only one to know.
+        - alert: LegalAdminElevationInUse
+          expr: sum by (access) (increase(openbank_legal_admin_elevation_requests_total[5m])) > 0
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            absence: "not-applicable:use-alert; no traffic is the healthy state and the counter is pre-registered at 0"
+            summary: "An ADMIN is acting under a legal elevation ({{ $labels.access }})"
+            description: >-
+              {{ $value }} legal-process request(s) were served in the last 5 minutes under an
+              ADR-0406 admin elevation with {{ $labels.access }} access. Reason, ticket, actor and
+              expiry are in legal_admin_elevation_log; confirm the ticket is real.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationinuse"

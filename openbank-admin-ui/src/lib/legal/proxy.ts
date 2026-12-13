@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
 import { serverSvcUrl } from '@/lib/services/bff'
+import { serverEffectiveRoles } from '@/lib/legal/elevation-server'
 
 export const LEGAL_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 
@@ -51,7 +52,8 @@ export async function legalForward(
   const session = await auth()
   const token = session?.user?.error === 'RefreshAccessTokenError' ? undefined : session?.user?.accessToken
   if (!token) return json('unauthorized', 401)
-  const roles = session?.user?.roles ?? []
+  // A live admin elevation widens the roles for this request only; the service re-checks it.
+  const roles = await serverEffectiveRoles(session?.user?.roles ?? [], token)
   if (!hasPermission(roles, 'legal:view')) return json('forbidden', 403)
 
   const route = resolve(req.method, segments, req.nextUrl.searchParams)
