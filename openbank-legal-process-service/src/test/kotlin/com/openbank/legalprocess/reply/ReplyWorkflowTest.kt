@@ -413,6 +413,72 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `a parked reply with no ISDS copy becomes SEND_FAILED, is counted, and can be redrafted`() {
+        val reply = approved(box(11))
+        val isds = FakeIsds()
+        isds.failBeforeAccept = true
+        repeat(3) {
+            makeDue(reply.replyId)
+            worker(isds, box(11)).drain(1)
+        }
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+        assertEquals(ReplyStatus.APPROVED, store.detail(reply.replyId, approver).status)
+        assertEquals(1, worker(isds, box(11)).settleParked(5))
+        val failed = store.detail(reply.replyId, approver)
+        assertEquals(ReplyStatus.SEND_FAILED, failed.status)
+        assertNull(failed.isdsMessageId)
+        assertTrue(failed.sendFailedAt != null)
+        assertTrue("SEND_FAILED" in audit(reply.replyId))
+        assertEquals(0, isds.created.size)
+        // Settled once: a second pass finds nothing left to settle.
+        assertEquals(0, worker(isds, box(11)).settleParked(5))
+        val measured = ReplyMetrics(null)
+        ReplySla(db.dataSource).measure(measured)
+        assertTrue(measured.value(ReplyMetrics.SEND_FAILED_CURRENT)!! >= 1.0)
+        // A replacement reply can be drafted on the same receipt.
+        val redraft = store.create(failed.receiptId, officer, input(), null)
+        assertEquals(ReplyStatus.DRAFT, redraft.status)
+    }
+
+    @Test
+    fun `negative - a parked reply ISDS did accept is recovered as SENT and never becomes SEND_FAILED`() {
+        val reply = approved(box(12))
+        val isds = FakeIsds()
+        isds.failAfterAccept = true
+        worker(isds, box(12)).drain(1)
+        isds.truncatedScan = true
+        repeat(2) {
+            makeDue(reply.replyId)
+            worker(isds, box(12)).drain(1)
+        }
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+        // A scan that cannot answer leaves it APPROVED; nothing is declared failed on a guess.
+        worker(isds, box(12)).settleParked(5)
+        assertEquals(ReplyStatus.APPROVED, store.detail(reply.replyId, approver).status)
+        isds.truncatedScan = false
+        worker(isds, box(12)).settleParked(5)
+        val settled = store.detail(reply.replyId, approver)
+        assertEquals(ReplyStatus.SENT, settled.status)
+        assertEquals(isds.created.single(), settled.isdsMessageId)
+        assertTrue("SEND_FAILED" !in audit(reply.replyId))
+    }
+
+    @Test
+    fun `the database refuses SEND_FAILED unless the outbox is FAILED, and a requeue unless it is PENDING`() {
+        val reply = approved(box(13))
+        sqlRefused(
+            "UPDATE legal_reply SET status = 'SEND_FAILED', send_failed_at = now() WHERE reply_id = ?",
+            reply.replyId,
+        )
+        val outbox = PostgresReplyOutbox(db.dataSource, "isds:${box(13)}")
+        outbox.recordFailure(outbox.claim(Duration.ofMinutes(5), Duration.ofMinutes(10))!!, "AUTH", Duration.ZERO, 1)
+        assertTrue(outbox.markSendFailed(reply.replyId))
+        assertTrue(!outbox.markSendFailed(reply.replyId), "settled twice")
+        sqlRefused("UPDATE legal_reply SET status = 'APPROVED' WHERE reply_id = ?", reply.replyId)
+        sqlRefused("UPDATE legal_reply SET status = 'SENT' WHERE reply_id = ?", reply.replyId)
+    }
+
+    @Test
     fun `sent and received evidence are archived and the delivery receipt is appended`() {
         val reply = approved(box(5))
         val isds = FakeIsds()

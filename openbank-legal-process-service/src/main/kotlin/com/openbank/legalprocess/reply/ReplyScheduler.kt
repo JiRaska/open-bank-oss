@@ -34,24 +34,27 @@ internal class ReplySla(private val source: DataSource) {
             """
             SELECT
               (SELECT count(*) FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date),
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() -
                    ((min(due_date) + 1)::timestamp AT TIME ZONE 'Europe/Prague'))
                  FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date), 0),
-              COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(created_at))
-                 FROM legal_reply_outbox WHERE state IN ('PENDING', 'FAILED')), 0),
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date), 0),
+              COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(o.created_at))
+                 FROM legal_reply_outbox o JOIN legal_reply r USING (reply_id)
+                 WHERE o.state = 'PENDING' OR (o.state = 'FAILED' AND r.status = 'APPROVED')), 0),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(sent_at))
                  FROM legal_reply WHERE status = 'SENT' AND signed_message_key IS NULL), 0),
               (SELECT count(*) FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED')
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED')
                    AND due_date BETWEEN (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date
-                                    AND (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date + $AT_RISK_DAYS)
+                                    AND (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date + $AT_RISK_DAYS),
+              (SELECT count(*) FROM legal_reply WHERE status = 'SEND_FAILED')
             """.trimIndent(),
         ) {
             check(next())
             metrics.measured(getLong(1), getDouble(2), getDouble(3), getDouble(4))
             metrics.atRisk(getLong(5))
+            metrics.sendFailedNow(getLong(6))
         }
     }
 }
@@ -140,6 +143,7 @@ internal class ReplyScheduler(
     @Scheduled(every = "15m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     fun followUp() {
         val sender = worker ?: return
+        sender.settleParked(BATCH)
         sender.archiveSent(BATCH)
         sender.trackDelivery(BATCH)
     }

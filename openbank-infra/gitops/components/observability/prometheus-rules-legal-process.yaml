@@ -123,7 +123,8 @@ spec:
               (GET /api/v1/legal-replies, ordered by due date) and drive each to approval.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyoverdue"
 
-        # An approved reply has not left for an hour (or was parked FAILED after its retries).
+        # An approved reply has not left for an hour (or was parked FAILED after its retries and
+        # not yet settled). A reply settled SEND_FAILED is LegalReplySendFailed's, not this one's.
         - alert: LegalReplySendStuck
           expr: max(openbank_legal_reply_outbox_oldest_pending_age_seconds) > 3600
           for: 10m
@@ -137,6 +138,25 @@ spec:
               The oldest approved-but-unsent legal reply has waited {{ $value | humanizeDuration }}.
               Check legal_reply_outbox.last_failure_kind and the reply send failure counters.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysendstuck"
+
+        # A reply was settled SEND_FAILED (#18747): the sender gave up after its retries and a final
+        # ISDS reconciliation found no accepted copy. It will not leave unless a supervisor
+        # requeues it or a new reply is drafted. Measured from the database (count, 0 when none),
+        # so it keeps firing until someone acts, and a cold pod reads the real count, never a seed.
+        # LegalReplySendStuck no longer counts these rows, so the two alerts never double-page.
+        - alert: LegalReplySendFailed
+          expr: max(openbank_legal_reply_send_failed_current) > 0
+          for: 5m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
+            summary: "A legal reply failed to send and will not leave without action"
+            description: >-
+              {{ $value }} legal replies are SEND_FAILED. Requeue each (legal supervisor, with a
+              reason) or draft a replacement reply before its statutory due date.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysendfailed"
 
         # ISDS holds two messages for one reply. Must never happen; page immediately.
         - alert: LegalReplyDuplicateSend
@@ -211,6 +231,7 @@ spec:
                 absent(openbank_legal_reply_overdue)
                 or absent(openbank_legal_reply_outbox_oldest_pending_age_seconds)
                 or absent(openbank_legal_reply_signed_copy_missing_oldest_age_seconds)
+                or absent(openbank_legal_reply_send_failed_current)
               )
               and on() (count(openbank_legal_reply_sent_total) > 0)
             )
@@ -228,7 +249,7 @@ spec:
             team: legal
           annotations:
             summary: "Legal reply metrics are missing: reply alerts are blind"
-            description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
+            description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplySendFailed, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
 
     # ADR-0397 D8 KPIs as declared metrics (SLOs-as-code), measured by LegalKpiScheduler and

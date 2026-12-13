@@ -11,12 +11,14 @@ import com.openbank.legalprocess.LegalInboxDatabase
 import com.openbank.legalprocess.PostgresLegalDeliveryInbox
 import com.openbank.legalprocess.TestPki
 import com.openbank.legalprocess.isds.IsdsImport
+import com.openbank.legalprocess.isds.IsdsOutbound
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
 import com.openbank.legalprocess.review.InboxOperator
 import com.openbank.legalprocess.review.LEGAL_APPROVER
 import com.openbank.legalprocess.review.LEGAL_INTAKE
 import com.openbank.legalprocess.review.LEGAL_OFFICER
+import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.common.http.TestHTTPResource
@@ -31,6 +33,8 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Instant
+import java.time.LocalDate
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -199,6 +203,67 @@ class LegalReplyHttpTest {
     }
 
     @Test
+    @TestSecurity(user = "supervisor-subject", roles = [LEGAL_SUPERVISOR])
+    fun `a reply whose send failed shows SEND_FAILED over REST and a supervisor requeues it with a reason`() {
+        val draft = draftAs("officer-subject", import())
+        store.approve(draft.replyId, approverActor(), draft.version, draft.contentSha256)
+        parkAndSettle(draft.replyId)
+
+        val read = send("GET", "/legal-replies/${draft.replyId}", null, "readLegalReply")
+        assertEquals(200, read.status)
+        assertEquals("SEND_FAILED", read.body["status"].asText())
+        assertTrue(!read.body["sendFailedAt"].isNull)
+        assertReplySchema(read.body)
+        val queue = send("GET", "/legal-replies", null, "listOpenLegalReplies")
+        assertTrue(
+            queue.body["items"].any {
+                it["replyId"].asText() == draft.replyId.toString() && it["status"].asText() == "SEND_FAILED"
+            },
+            "a SEND_FAILED reply is missing from the open-reply queue",
+        )
+
+        val version = read.body["version"].asInt()
+        val blank = send("POST", "/legal-replies/${draft.replyId}/requeue", requeue(version, " "), "requeueLegalReply")
+        assertEquals(400, blank.status)
+        assertEquals("REQUEUE_REASON_MISSING", blank.body["refusal"].asText())
+        val stale = send("POST", "/legal-replies/${draft.replyId}/requeue", requeue(version + 7), "requeueLegalReply")
+        assertEquals(409, stale.status)
+        assertEquals("VERSION_CONFLICT", stale.body["refusal"].asText())
+
+        val ok = send("POST", "/legal-replies/${draft.replyId}/requeue", requeue(version), "requeueLegalReply")
+        assertEquals(200, ok.status)
+        assertEquals("APPROVED", ok.body["status"].asText())
+        assertReplySchema(ok.body)
+        assertEquals(
+            listOf("PENDING", "0"),
+            rows("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", draft.replyId) +
+                rows("SELECT attempts::text FROM legal_reply_outbox WHERE reply_id = ?", draft.replyId),
+        )
+        assertEquals(
+            listOf("supervisor-subject|ISDS outage resolved"),
+            rows(
+                "SELECT actor_subject || '|' || reason FROM legal_reply_requeue WHERE reply_id = ?",
+                draft.replyId,
+            ),
+        )
+        assertTrue("REQUEUE" in rows("SELECT action FROM legal_reply_audit WHERE reply_id = ?", draft.replyId))
+        val again = send("POST", "/legal-replies/${draft.replyId}/requeue", requeue(version + 1), "requeueLegalReply")
+        assertEquals(409, again.status)
+        assertEquals("NOT_SEND_FAILED", again.body["refusal"].asText())
+    }
+
+    @Test
+    @TestSecurity(user = "approver-subject", roles = [LEGAL_OFFICER, LEGAL_APPROVER])
+    fun `only a supervisor may requeue a SEND_FAILED reply`() {
+        val draft = draftAs("officer-subject", import())
+        store.approve(draft.replyId, approverActor("other-approver"), draft.version, draft.contentSha256)
+        parkAndSettle(draft.replyId)
+        val refused = send("POST", "/legal-replies/${draft.replyId}/requeue", requeue(2), "requeueLegalReply")
+        assertEquals(403, refused.status)
+        assertEquals(1L, count("SELECT count(*) FROM legal_reply WHERE reply_id = ? AND status = 'SEND_FAILED'", draft.replyId))
+    }
+
+    @Test
     @TestSecurity(user = "admin-subject", roles = ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_AUDITOR", "ROLE_COMPLIANCE"])
     fun `admin operator auditor and compliance are refused`() {
         assertEquals(403, send("GET", "/legal-replies", null, "listOpenLegalReplies").status)
@@ -244,6 +309,53 @@ class LegalReplyHttpTest {
         return """{"legalBasis":"$basis","disclosedFields":[$fields],"restricted":$restricted,
             "annotation":"Sdělení k žádosti","toHands":"JUDr. Test",
             "attachments":[{"fileName":"odpoved.pdf","mimeType":"application/pdf","contentBase64":"$pdf"}]$extra}"""
+    }
+
+    private fun requeue(version: Int, reason: String = "ISDS outage resolved") =
+        """{"expectedVersion":$version,"reason":"$reason"}"""
+
+    private fun approverActor(subject: String = "approver-subject") =
+        ReplyActor(InboxOperator(subject, listOf("isds:synthetic-inbox")), supervisor = false, restrictedClearance = false)
+
+    /** Drives the real outbox to FAILED and lets the real sender settle it against an ISDS holding no copy. */
+    private fun parkAndSettle(replyId: UUID) {
+        // Exactly what recordFailure leaves after the last allowed attempt.
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                "UPDATE legal_reply_outbox SET state = 'FAILED', attempts = 8, last_failure_kind = 'TRANSPORT', " +
+                    "lease_holder = NULL, lease_expires_at = NULL WHERE reply_id = ? AND state = 'PENDING'",
+            ).use {
+                it.setObject(1, replyId)
+                assertEquals(1, it.executeUpdate())
+            }
+        }
+        val outbox = PostgresReplyOutbox(dataSource, "isds:synthetic-inbox")
+        val nobodyHasIt = object : IsdsOutbound {
+            override fun createMessage(request: ByteArray): String = error("must not send")
+
+            override fun sentMessageBySenderIdent(from: Instant, to: Instant, senderIdent: String): String? = null
+
+            override fun signedSentMessage(messageId: String): ByteArray = error("unused")
+
+            override fun deliveryInfo(messageId: String): ByteArray = error("unused")
+        }
+        val unusedStore = object : com.openbank.legalprocess.worm.EvidenceObjectStore {
+            override val storageEnforcedImmutability = true
+
+            override fun put(key: String, bytes: ByteArray, retainUntil: LocalDate) = error("unused")
+
+            override fun get(key: String, expectedSha256: String): ByteArray? = null
+        }
+        ReplySendWorker(
+            outbox,
+            nobodyHasIt,
+            unusedStore,
+            com.openbank.legalprocess.worm.EvidenceBackend.POSTGRES,
+            verifier,
+            ReplyMetrics(null),
+            10,
+            "legal-reply-10y",
+        ).settleParked(50)
     }
 
     private fun approval(reply: ReplyView) =

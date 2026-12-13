@@ -5,7 +5,7 @@ metadata:
   name: legal-process-opa-bundle
   namespace: legal-process
   annotations:
-    openbank.tech/policy-checksum: "b47e1bb76da902c7"
+    openbank.tech/policy-checksum: "4e9d212badcc1003"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -971,6 +971,8 @@ data:
     	"legal.reply.attachment.download": legal_reply_roles,
     	"legal.reply.approve": legal_reply_roles,
     	"legal.reply.withdraw": legal_reply_roles,
+    	# Re-releasing a SEND_FAILED reply (#18747) is a supervisor decision only.
+    	"legal.reply.requeue": {"ROLE_LEGAL_SUPERVISOR"},
     	"legal.case.browse": legal_case_read_roles,
     	"legal.case.inspect": legal_case_read_roles,
     	"legal.case.timeline.inspect": legal_case_read_roles,

@@ -141,6 +141,42 @@ internal class ReplySendWorker(
     }
 
     /**
+     * Settles replies whose outbox row is parked FAILED (#18747). Before declaring a send failed,
+     * any reply that ever STARTED an attempt is looked up in ISDS by its dmSenderIdent: a copy
+     * ISDS accepted is recorded as RECOVERED and the reply becomes SENT, never SEND_FAILED. A
+     * scan that cannot answer leaves the reply APPROVED for the next run.
+     */
+    fun settleParked(limit: Int): Int {
+        val parked = outbox.parkedApproved(limit)
+        parked.forEach { claim ->
+            try {
+                val payload = outbox.payload(claim.replyId)
+                val first = payload.firstStartedAt
+                val last = payload.lastStartedAt
+                val found = if (first != null && last != null) {
+                    isds.sentMessageBySenderIdent(
+                        first.minus(timing.reconcileSkew),
+                        last.plus(timing.leaseTtl).plus(timing.reconcileSkew),
+                        payload.message.senderIdent,
+                    )
+                } else {
+                    null
+                }
+                if (found != null) {
+                    record(claim, found, recovered = true)
+                } else if (outbox.markSendFailed(claim.replyId)) {
+                    LOG.errorf("Legal reply send failed terminally: attempts=%d", claim.attempt)
+                    metrics.sendFailed()
+                }
+            } catch (failure: IsdsCallException) {
+                LOG.warnf("Legal reply settlement scan failed: kind=%s", failure.kind)
+                metrics.failure(failure.kind.name)
+            }
+        }
+        return parked.size
+    }
+
+    /**
      * Archives the signed sent message (ZFO) and the inbound original it answers into WORM
      * storage. Retry-safe: every write is idempotent by key and digest.
      */

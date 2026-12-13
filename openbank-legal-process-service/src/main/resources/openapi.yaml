@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.6.0
+  version: 1.7.0
 security:
   - operatorToken: []
 paths:
@@ -278,7 +278,7 @@ paths:
   /api/v1/legal-replies:
     get:
       operationId: listOpenLegalReplies
-      summary: Open replies (draft or approved) ordered by due date; the read is audited
+      summary: Open replies (draft, approved or SEND_FAILED) ordered by due date; the read is audited
       parameters:
         - name: offset
           in: query
@@ -399,6 +399,45 @@ paths:
         "404": {description: Reply unavailable to this operator}
         "409":
           description: Not a draft or version changed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+  /api/v1/legal-replies/{replyId}/requeue:
+    parameters:
+      - $ref: '#/components/parameters/ReplyId'
+    post:
+      operationId: requeueLegalReply
+      summary: Re-release a SEND_FAILED reply for sending (legal supervisor, with a reason); the sender reconciles with ISDS before any resend
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, reason]
+              properties:
+                expectedVersion: {type: integer, minimum: 0}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        "200":
+          description: Requeued; the reply is APPROVED again with a fresh send budget
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reply'}
+        "400":
+          description: Missing or invalid requeue, a blank reason, or the receipt was reclassified
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "401": {description: Authentication required}
+        "403":
+          description: Not a legal supervisor, a machine identity, or the receipt is untriaged
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "404": {description: Reply unavailable to this operator}
+        "409":
+          description: Not SEND_FAILED or version changed
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
@@ -751,7 +790,7 @@ components:
             OVERRIDE_REASON_MISSING, ATTACHMENT_INVALID, ATTACHMENTS_TOO_LARGE, FIELD_INVALID, MAKER_IS_CHECKER,
             MACHINE_PRINCIPAL, NOT_A_DRAFT, VERSION_CONFLICT, CONTENT_CHANGED, RESTRICTED_CLEARANCE, NOT_MAKER,
             UNCLASSIFIED, BASIS_NOT_ALLOWED, RECLASSIFIED, CLASSIFIER_IS_MAKER, DUE_DATE_INVALID,
-            CLASSIFICATION_INVALID, CLASSIFIER_IS_CHECKER]
+            CLASSIFICATION_INVALID, CLASSIFIER_IS_CHECKER, NOT_SEND_FAILED, REQUEUE_REASON_MISSING]
     CreateReply:
       type: object
       additionalProperties: false
@@ -799,12 +838,15 @@ components:
       required: [replyId, receiptId, version, status, legalBasis, disclosedFields, restricted, recipientBox,
         recipientSource, annotation, toHands, recipientRefNumber, senderRefNumber, contentSha256, dueDate,
         dueSource, makerSubject, approverSubject, createdAt, approvedAt, isdsMessageId, sentAt, deliveryBasis,
-        deliveryTime, acceptanceTime, attachments]
+        deliveryTime, acceptanceTime, sendFailedAt, attachments]
       properties:
         replyId: {type: string, format: uuid}
         receiptId: {type: string, format: uuid}
         version: {type: integer, minimum: 0}
-        status: {type: string, enum: [DRAFT, APPROVED, SENT, WITHDRAWN]}
+        status:
+          description: SEND_FAILED means the sender gave up and ISDS holds no copy; it is never a kind of SENT.
+          type: string
+          enum: [DRAFT, APPROVED, SENT, WITHDRAWN, SEND_FAILED]
         legalBasis: {$ref: '#/components/schemas/LegalBasis'}
         disclosedFields:
           type: array
@@ -834,6 +876,10 @@ components:
           enum: [PENDING, ACCEPTED, FICTION, UNDELIVERABLE, UNVERIFIED, null]
         deliveryTime: {type: [string, "null"], format: date-time}
         acceptanceTime: {type: [string, "null"], format: date-time}
+        sendFailedAt:
+          description: When the reply was last settled SEND_FAILED; kept after a requeue as history.
+          type: [string, "null"]
+          format: date-time
         attachments:
           type: array
           items:

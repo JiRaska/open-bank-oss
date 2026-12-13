@@ -50,6 +50,8 @@ legal_staff_action_roles := {
 	"legal.reply.attachment.download": legal_reply_roles,
 	"legal.reply.approve": legal_reply_roles,
 	"legal.reply.withdraw": legal_reply_roles,
+	# Re-releasing a SEND_FAILED reply (#18747) is a supervisor decision only.
+	"legal.reply.requeue": {"ROLE_LEGAL_SUPERVISOR"},
 	"legal.case.browse": legal_case_read_roles,
 	"legal.case.inspect": legal_case_read_roles,
 	"legal.case.timeline.inspect": legal_case_read_roles,

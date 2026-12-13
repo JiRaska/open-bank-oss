@@ -553,6 +553,24 @@ test_legal_reply_withdraw_denies_anonymous if {
 	not allow with input as legal_req({"type": "ANONYMOUS", "id": "anonymous", "service_account": false, "roles": []}, "legal.reply.withdraw")
 }
 
+test_legal_reply_requeue_allows_role_legal_supervisor if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_SUPERVISOR"]), "legal.reply.requeue")
+}
+
+test_legal_reply_requeue_denies_other_legal_roles if {
+	every role in ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_INTAKE"] {
+		not allow with input as legal_req(staff([role]), "legal.reply.requeue")
+	}
+}
+
+test_legal_reply_requeue_denies_non_legal_roles if {
+	not allow with input as legal_req(staff(["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_COMPLIANCE"]), "legal.reply.requeue")
+}
+
+test_legal_reply_requeue_denies_machine_with_role if {
+	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_SUPERVISOR", "ROLE_OPERATOR"]), "legal.reply.requeue")
+}
+
 case_read_actions := {"legal.case.browse", "legal.case.inspect", "legal.case.timeline.inspect"}
 case_write_actions := {"legal.case.create", "legal.case.assign", "legal.case.instrument.revise"}
 case_machine := object.union(machine, {"roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"]})
