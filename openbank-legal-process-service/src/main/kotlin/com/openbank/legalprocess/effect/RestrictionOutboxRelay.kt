@@ -3,7 +3,6 @@
 
 package com.openbank.legalprocess.effect
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
@@ -13,6 +12,7 @@ import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.concurrent.atomic.AtomicReference
 
 /**

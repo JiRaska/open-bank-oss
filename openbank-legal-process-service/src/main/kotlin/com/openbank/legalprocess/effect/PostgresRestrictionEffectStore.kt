@@ -3,7 +3,6 @@
 
 package com.openbank.legalprocess.effect
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.case.LegalCaseActor
 import com.openbank.legalprocess.case.LegalInstrumentKind
 import com.openbank.libs.domain.identifiers.Ids
@@ -15,6 +14,7 @@ import com.openbank.libs.restriction.RevisionOutcome
 import com.openbank.libs.restriction.TippingOffClass
 import jakarta.enterprise.context.ApplicationScoped
 import org.postgresql.util.PGobject
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.sql.Connection
 import java.sql.PreparedStatement

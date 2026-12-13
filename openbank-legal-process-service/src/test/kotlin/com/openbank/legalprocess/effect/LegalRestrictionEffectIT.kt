@@ -3,8 +3,6 @@
 
 package com.openbank.legalprocess.effect
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import com.github.tomakehurst.wiremock.client.WireMock.put
@@ -41,6 +39,8 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 import java.net.URI
 import java.net.http.HttpClient
@@ -148,7 +148,7 @@ class LegalRestrictionEffectIT {
         val ledgerCall = wiremock.findAll(putRequestedFor(urlEqualTo("/api/v1/ledger/restrictions/$id"))).single()
         assertEquals("Bearer ${LedgerWireMockResource.TOKEN}", ledgerCall.getHeader("Authorization"))
         val ledgerBody = json.readTree(ledgerCall.bodyAsString)
-        assertEquals(LEDGER_FIELDS, ledgerBody.fieldNames().asSequence().toSet())
+        assertEquals(LEDGER_FIELDS, ledgerBody.propertyNames().asSequence().toSet())
         assertEquals("LEGAL", ledgerBody["source"].asText())
         assertEquals("ENFORCEMENT", ledgerBody["legalKind"].asText())
         assertEquals("HOLD", ledgerBody["disposition"].asText())
@@ -159,7 +159,7 @@ class LegalRestrictionEffectIT {
         val key = record.getMetadata(OutgoingKafkaRecordMetadata::class.java).orElseThrow().key
         assertEquals(id.toString(), key, "keyed by restrictionId for compaction and per-restriction order")
         val snapshot = json.readTree(record.payload)
-        assertEquals(LEDGER_FIELDS + setOf("restrictionId", "watermark"), snapshot.fieldNames().asSequence().toSet())
+        assertEquals(LEDGER_FIELDS + setOf("restrictionId", "watermark"), snapshot.propertyNames().asSequence().toSet())
         assertNoCaseData(snapshot)
         assertEquals(1, snapshot["schemaVersion"].asInt())
         assertEquals(1L, snapshot["revision"].asLong())
