@@ -383,8 +383,8 @@ With no v2 key present, each must emit the same canonical instructions once
 `v2-fee-floor-dormant-account` and `v2-capitalisation-down-and-final-residue`.
 The running-state difference below is listed and has its own test.
 
-This PR does not cover the monotonicity question for v2 (comment on #14210) or the
-`ProductReplayScenario` switch from the `v1-capitalisation-residue` bound to an
+The monotonicity question for v2 is answered below ("Monotonicity under IR v2").
+This PR does not cover the `ProductReplayScenario` switch from the `v1-capitalisation-residue` bound to an
 exact-zero closure check for v2 revisions. Both are follow-ups.
 
 ## Testing
@@ -407,14 +407,22 @@ Its golden fixtures are indexed by `product-golden/index.txt`.
 ## Known v1 language limitation: accrual is not guaranteed monotone
 
 IR v1 does not guarantee that a higher balance accrues at least as much
-interest. Three constructs are legal in v1 and can each make accrual *fall*
+interest. These constructs are legal in v1 and can each make accrual *fall*
 as the balance rises:
 
-- a tier whose rate is lower than the rate of the tier below it;
+- a `Reject` on the same hook as an accrual, gated by a predicate that can
+  switch on as the balance rises. A rejected evaluation emits the `Reject`
+  alone, so the accrual is discarded above the threshold;
 - a bonus gated by a balance-reading predicate that can turn false as the
   balance rises, such as `BALANCE LT x`, `not (BALANCE GTE x)`, an `EQ`/`NEQ`
   comparison, or `balanceMin(window) LT x`;
 - an accrue rule whose `when` gate has the same shape.
+
+A tier whose rate is lower than the rate of the tier below it is also
+flagged, conservatively, but it cannot make accrual fall. Tiered accrual is
+marginal: each band earns its own rate on the part of the balance inside it
+(`DepositInterest.tieredDailyAccrual`), so a lower higher-band rate only makes
+accrual grow more slowly.
 
 v1 semantics are frozen, so none of these is rejected. Instead,
 `ProductMonotonicity.findings(revision)` in `com.openbank.libs.product.ir`
@@ -422,4 +430,64 @@ flags each one statically. The check is conservative: under `or` or `not` it
 flags any leaf that could fall. `ProductFormalPropertiesTest` holds the
 monotone-accrual property for every revision the check passes. `obp lint` and
 the MCP lint tool should report the same findings once the shared toolkit
-lands (#14205). Whether IR v2 forbids these constructs is tracked in #14210.
+lands (#14205).
+
+### Monotonicity under IR v2 (#14210, answered)
+
+IR v2 guarantees monotone accrual on the same condition as v1: a revision
+accrues at least as much on a higher balance when
+`ProductMonotonicity.findings(revision)` is empty. Without that, there is no
+guarantee. The v2 parser accepts every falling construct. The check is advice,
+not validation. As in v1, a falling tier rate cannot reduce accrual under
+marginal bands; it is flagged only conservatively. A balance-gated `Reject`
+on a `prePosting` hook that also accrues is flagged in every irVersion.
+
+v2 adds one construct the check must know about. A v2 accrual is computed on
+the snapshot balance plus whatever the same evaluation has already moved into
+or out of the deposit. So a rule that runs earlier on the same hook and
+trigger feeds its own gate into the accrual base. For v2 revisions the check
+also flags:
+
+- a `CHARGE_FEE` or early-withdrawal penalty before an accrual, when its `when`
+  can switch on as the balance rises, or its fee's waiver can switch off
+  (for example a fee waived by `BALANCE LT 40000.00`);
+- a `CAPITALISE_INTEREST` before an accrual, when its `when` can switch off as
+  the balance rises.
+
+v1 accrues on the snapshot and is not affected.
+
+Pinned counterexamples (stub arithmetic, `ProductIrV2MonotonicityTest`):
+
+- a 1% bonus gated by `BALANCE LT 40000.00` accrues less at 40 000.00 than at
+  39 999.99. Per day the loss is at most the gated bonus accrual on the
+  balance.
+- onClose `[CHARGE_FEE, ACCRUE_INTEREST]` with the fee waived below 40 000.00:
+  above the threshold the fee lowers the accrual base. Per day the loss is at
+  most the accrual on the fee amount.
+
+The v2 constructs are monotone themselves:
+
+- **Capitalisation.** Under `HALF_UP` and `DOWN`, the posted amount is
+  non-decreasing in the accrued amount. `DOWN` posts at most what has accrued,
+  and leaves less than one minor unit behind. A final `WRITE_OFF`
+  capitalisation leaves accrued interest at exactly zero.
+- **Fee floor.** Without a waiver, the post-fee balance is non-decreasing in
+  the pre-fee balance and never below `min(balance, floor)`.
+
+`ProductIrV2MonotonicityPropertyTest` (openbank-libs-finance) holds all of
+this on the production arithmetic. It generates v2 revisions with:
+
+- tiers in any rate order and bonus gates;
+- every fixed-scale accrual rounding policy and day count, with generated days;
+- both capitalisation rounding modes and both residue rules;
+- one evaluation running capitalise, charge-fee and accrue in any order, each
+  optionally gated;
+- fees of any amount with a non-zero floor and an optional waiver.
+
+Gates are `and` / `or` / `not` trees over `BALANCE` (all six operators) and
+`balanceMin`. A `prePosting` evaluation adds an optionally gated `Reject`.
+Balances range from overdrawn to positive (an overdrawn balance accrues
+nothing, so it is monotone trivially), and the pairs include each threshold's
+own edges. The test also
+requires the same generator to find falling revisions, and every one of them
+must be flagged, so the accrual property cannot pass vacuously.
