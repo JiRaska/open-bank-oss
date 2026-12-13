@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.3.0...legal-process-service-v0.4.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** measure ADR-0397 D8 legal KPIs and alert on deadline risk ([#18737](https://github.com/JiRaska/open-bank-oss/issues/18737)) ([a971ce9](https://github.com/JiRaska/open-bank-oss/commit/a971ce964da782348a6663985b703935f3eba5ca))
+
 ## [0.3.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.2.2...legal-process-service-v0.3.0) (2026-12-12)
 
 

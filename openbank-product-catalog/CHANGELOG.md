@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.17.0...product-catalog-v1.18.0) (2026-12-13)
+
+
+### Features
+
+* **product-catalog:** add repricing backtest over recorded history ([#18648](https://github.com/JiRaska/open-bank-oss/issues/18648)) ([c5233fd](https://github.com/JiRaska/open-bank-oss/commit/c5233fdd1e70c492ce154a6c7ae959bcc1c2a80d))
+
 ## [1.17.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.16.1...product-catalog-v1.17.0) (2026-12-12)
 
 
