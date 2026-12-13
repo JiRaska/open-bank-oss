@@ -17,6 +17,7 @@ import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.error.UpstreamFailure
 import com.openbank.libs.domain.error.ValidationFailure
 import com.openbank.libs.domain.error.Violation
+import com.openbank.libs.json.WireDefaults
 import io.micrometer.core.instrument.Metrics
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
@@ -27,6 +28,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonMapperBuilder
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Duration
 import java.time.Instant
@@ -148,6 +150,86 @@ class DomainExceptionMapperTest {
         assertThat(conflict.error).isEqualTo("duplicate widget")
         assertThat(conflict.code).isEqualTo("CONFLICT")
         assertThat(conflict.message).isEqualTo("Widget already exists")
+    }
+
+    @Test
+    fun `typed violations retain the complete serialised body`() {
+        val json = jacksonMapperBuilder().also { WireDefaults.apply(it) }.build()
+        val tree = json.readTree(
+            json.writeValueAsString(body(ValidationFailure("bad", listOf(Violation("amount", "must be positive"))))),
+        )
+
+        assertThat(tree.propertyNames().asSequence().toList()).containsExactly(
+            "type", "title", "status", "detail", "instance", "code", "correlationId", "retryable",
+            "violations", "traceId", "message", "timestamp", "details",
+        )
+        assertThat(tree["violations"][0].isObject).isTrue()
+        assertThat(tree["violations"][0]["field"].asText()).isEqualTo("amount")
+        assertThat(tree["details"][0].isObject).isTrue()
+        assertThat(tree.has("legacyViolations")).isFalse()
+    }
+
+    @Test
+    fun `a validation legacy error is opt-in and does not invent violations`() {
+        val exception = ValidationFailure(clientMessage = "bad", legacyError = "legacy bad")
+        val json = jacksonMapperBuilder().also { WireDefaults.apply(it) }.build()
+        val tree = json.readTree(json.writeValueAsString(body(exception)))
+
+        assertThat(exception.legacyError).isEqualTo("legacy bad")
+        assertThat(exception.legacyViolations).isNull()
+        assertThat(tree["error"].asText()).isEqualTo("legacy bad")
+        assertThat(tree["detail"].asText()).isEqualTo("bad")
+        assertThat(tree.has("violations")).isFalse()
+        assertThat(tree.has("details")).isFalse()
+        assertThat(tree.has("legacyViolations")).isFalse()
+    }
+
+    @Test
+    fun `legacy validation violations serialize as strings without fabricated typed details`() {
+        val exception = ValidationFailure(
+            clientMessage = "style text rejected by lint",
+            legacyError = "style text rejected by lint",
+            legacyViolations = listOf("instruction-override in tone", "pan-shaped in signature"),
+            internalDetail = "style text rejected by lint: instruction-override in tone; pan-shaped in signature",
+        )
+        val problem = body(exception)
+        val json = jacksonMapperBuilder().also { WireDefaults.apply(it) }.build()
+        val tree = json.readTree(json.writeValueAsString(problem))
+
+        assertThat(exception.message).isEqualTo(
+            "style text rejected by lint: instruction-override in tone; pan-shaped in signature",
+        )
+        assertThat(problem.violations).isNull()
+        assertThat(tree["error"].asText()).isEqualTo("style text rejected by lint")
+        assertThat(tree["violations"].values().map { it.asText() }).containsExactly(
+            "instruction-override in tone",
+            "pan-shaped in signature",
+        )
+        assertThat(tree["violations"].values().all { it.isString }).isTrue()
+        assertThat(tree.has("details")).isFalse()
+        assertThat(tree.has("legacyViolations")).isFalse()
+    }
+
+    @Test
+    fun `mixed violation representations become an internal error without leaking either form`() {
+        val mixed = object : DomainException(
+            category = ErrorCategory.VALIDATION,
+            errorCode = PlatformErrorCode.VALIDATION_ERROR,
+            clientMessage = "typed secret",
+            violations = listOf(Violation("field", "typed violation")),
+            legacyError = "legacy secret",
+        ) {
+            override val legacyViolations: List<String> = listOf("legacy violation")
+        }
+        val json = jacksonMapperBuilder().also { WireDefaults.apply(it) }.build()
+        val tree = json.readTree(json.writeValueAsString(body(mixed)))
+
+        assertThat(tree["status"].asInt()).isEqualTo(500)
+        assertThat(tree["code"].asText()).isEqualTo("INTERNAL_ERROR")
+        assertThat(tree.has("error")).isFalse()
+        assertThat(tree.has("violations")).isFalse()
+        assertThat(tree.has("details")).isFalse()
+        assertThat(tree.toString()).doesNotContain("secret", "violation")
     }
 
     @Test

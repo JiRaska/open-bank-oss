@@ -29,6 +29,9 @@ enum class RouteOutcome {
     /** Routing is not configured (no GitHub token/repo) — fail-closed, nothing was sent. */
     NOT_CONFIGURED,
 
+    /** The finding was already dispatched successfully; a repeat call never dispatches again. */
+    ALREADY_ROUTED,
+
     /** The proposal exists but has not been accepted by a human yet. */
     NOT_APPROVED,
 

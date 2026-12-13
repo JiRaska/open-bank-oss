@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.36.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.35.0...agent-service-v1.36.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** add product_diff MCP tool over the canonical behavioural diff ([#18635](https://github.com/JiRaska/open-bank-oss/issues/18635)) ([643140e](https://github.com/JiRaska/open-bank-oss/commit/643140e76fc6292be3b437fa8df49ee7f0cb36c0))
+
+## [1.35.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.34.2...agent-service-v1.35.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** emit red-team findings as security-finding proposals (ADR-0404) ([#18627](https://github.com/JiRaska/open-bank-oss/issues/18627)) ([627770a](https://github.com/JiRaska/open-bank-oss/commit/627770ac42eb5c125dc2c0b4aa5ebacb812618b8))
+
 ## [1.34.2](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.34.1...agent-service-v1.34.2) (2026-12-08)
 
 

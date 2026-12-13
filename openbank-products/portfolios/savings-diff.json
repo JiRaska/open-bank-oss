@@ -1,0 +1,28 @@
+{
+  "range": { "from": "2026-01-01", "to": "2026-03-31", "zone": "UTC" },
+  "materialityThreshold": "1.00",
+  "accounts": [
+    {
+      "id": "acc-low-balance",
+      "initialState": { "currency": "EUR", "balance": "500.00", "accruedInterest": "0.000000", "openedOn": "2026-01-01" },
+      "postings": [
+        { "on": "2026-01-15", "kind": "DEPOSIT", "direction": "CREDIT", "amount": "100.00" }
+      ]
+    },
+    {
+      "id": "acc-high-balance",
+      "initialState": { "currency": "EUR", "balance": "20000.00", "accruedInterest": "0.000000", "openedOn": "2026-01-01" },
+      "postings": [
+        { "on": "2026-02-10", "kind": "WITHDRAWAL", "direction": "DEBIT", "amount": "1500.00" }
+      ]
+    },
+    {
+      "id": "acc-new-saver",
+      "initialState": { "currency": "EUR", "balance": "0.00", "accruedInterest": "0.000000", "openedOn": "2026-02-01" },
+      "postings": [
+        { "on": "2026-02-01", "kind": "DEPOSIT", "direction": "CREDIT", "amount": "2500.00" },
+        { "on": "2026-03-01", "kind": "DEPOSIT", "direction": "CREDIT", "amount": "250.00" }
+      ]
+    }
+  ]
+}

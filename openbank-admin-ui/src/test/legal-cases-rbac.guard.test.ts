@@ -6,7 +6,9 @@ import { hasPermission, pathAllowedByRoles, PERMISSIONS, ROLES } from '@/lib/aut
 import { navigationAreas, visibleNavigation } from '@/lib/navigation/catalog'
 
 const LEGAL = [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR]
-const PATHS = ['/legal-process', '/legal-process/inbox', '/legal-process/connectors', '/api/legal-inbox', '/api/legal-inbox/isds-runs']
+const PATHS = ['/legal-process', '/legal-process/inbox', '/legal-process/connectors', '/api/legal-inbox', '/api/legal-inbox/isds-runs',
+  '/api/legal-process/cases', '/api/legal-protected-accounts', '/api/legal-funds/disbursements']
+const SCREENS = ['/legal-process/cases', '/legal-process/replies', '/legal-process/protected-accounts', '/legal-process/funds-release']
 
 describe('legal cases access (#16324)', () => {
   it('admits every legal role to the legal area', () => {
@@ -30,9 +32,13 @@ describe('legal cases access (#16324)', () => {
   })
   // Declared for the ADR-0397 operating model, gating no screen yet. A permission leaves this set
   // in the PR that first uses it; one that is neither used nor listed fails below.
-  const PENDING_LEGAL_PERMISSIONS = new Set(['legal:act', 'legal:approve', 'legal:restricted', 'legal:admin-packs-view'])
+  const PENDING_LEGAL_PERMISSIONS = new Set(['legal:act', 'legal:admin-packs-view'])
   it('uses every declared legal permission in a gate, or lists it as pending', () => {
-    const sources = ['src/lib/auth/roles.ts', 'src/app/api/legal-inbox/[[...segments]]/route.ts', 'src/app/legal-process/inbox/page.tsx']
+    const sources = ['src/lib/auth/roles.ts', 'src/app/api/legal-inbox/[[...segments]]/route.ts', 'src/app/legal-process/inbox/page.tsx',
+      'src/app/api/legal-process/[[...segments]]/route.ts', 'src/app/api/legal-protected-accounts/[[...segments]]/route.ts',
+      'src/app/api/legal-funds/[[...segments]]/route.ts', 'src/components/legal/ReceiptTriage.tsx', 'src/lib/legal/ui.ts',
+      'src/app/legal-process/cases/page.tsx', 'src/app/legal-process/replies/page.tsx',
+      'src/app/legal-process/protected-accounts/page.tsx', 'src/app/legal-process/funds-release/page.tsx']
       .map(f => readFileSync(resolve(process.cwd(), f), 'utf8').replace(/^\s*"legal:[^"]+":.*$/gm, '')).join('\n')
     for (const p of Object.keys(PERMISSIONS).filter(k => k.startsWith('legal:'))) {
       const used = sources.includes(`'${p}'`)
@@ -49,7 +55,34 @@ describe('legal cases access (#16324)', () => {
     const areas = navigationAreas([ROLES.LEGAL_OFFICER], {})
     // 'system' carries only the always-present, permission-locked Settings entry.
     expect(areas.map(a => a.id)).toEqual(['legal', 'system'])
-    expect(areas[0].items.map(i => i.href)).toEqual(['/legal-process/inbox', '/legal-process/connectors'])
+    expect(areas[0].items.map(i => i.href)).toEqual(['/legal-process/inbox', '/legal-process/connectors', '/legal-process/cases', '/legal-process/replies', '/legal-process/protected-accounts'])
     expect(visibleNavigation([ROLES.VIEWER]).some(i => i.href.startsWith('/legal-process'))).toBe(false)
+  })
+  it('gates each new legal screen to exactly the roles its API admits, never non-legal roles', () => {
+    const expected: Record<string, string[]> = {
+      '/legal-process/cases': [ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
+      '/legal-process/replies': [ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
+      '/legal-process/protected-accounts': [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL],
+      '/legal-process/funds-release': [ROLES.LEGAL_APPROVER, ROLES.LEGAL_SUPERVISOR],
+    }
+    for (const path of SCREENS) {
+      expect(Object.values(ROLES).filter(r => pathAllowedByRoles(path, [r])).sort(), path).toEqual([...expected[path]].sort())
+    }
+  })
+  it('mirrors the service role sets for every legal action', () => {
+    const holders = (p: keyof typeof PERMISSIONS) => LEGAL.filter(r => hasPermission([r], p))
+    expect(holders('legal:case-write')).toEqual([ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR])
+    expect(holders('legal:reply-draft')).toEqual([ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR])
+    expect(holders('legal:classify')).toEqual([ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL])
+    expect(holders('legal:protected-record')).toEqual([ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER])
+    expect(holders('legal:court-notice')).toEqual([ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL])
+    expect(holders('legal:propose')).toEqual([ROLES.LEGAL_OFFICER])
+    expect(holders('legal:funds-request')).toEqual([ROLES.LEGAL_SUPERVISOR])
+    expect(holders('legal:approve')).toEqual([ROLES.LEGAL_APPROVER])
+  })
+  it('no maker permission shares a role with legal:approve', () => {
+    for (const maker of ['legal:propose', 'legal:funds-request', 'legal:reply-draft', 'legal:protected-record'] as const) {
+      for (const role of LEGAL) expect(hasPermission([role], maker) && hasPermission([role], 'legal:approve'), `${maker} ${role}`).toBe(false)
+    }
   })
 })

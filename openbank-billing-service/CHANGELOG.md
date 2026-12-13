@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.19.0...billing-service-v0.20.0) (2026-12-12)
+
+
+### Features
+
+* **billing:** let the verified product IR decide fees under decision-mode ir ([#18613](https://github.com/JiRaska/open-bank-oss/issues/18613)) ([b6693e8](https://github.com/JiRaska/open-bank-oss/commit/b6693e83d31bd240aaa6d3874d8dcefbb44c6c42))
+
 ## [0.19.0](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.18.0...billing-service-v0.19.0) (2026-11-09)
 
 

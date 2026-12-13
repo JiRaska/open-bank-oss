@@ -86,6 +86,8 @@ tasks.configureEach {
 
 dependencies {
     implementation(project(":openbank-libs-market"))
+    // ADR-0352 §11.4 repricing backtest: the production interest arithmetic the replay evaluates with.
+    implementation(project(":openbank-libs-finance"))
     // Resource-server auth (issue #401): validate caller tokens for @Authenticated / @RolesAllowed.
     // The @Authorize interceptor, Roles and the Authorize annotation already arrive transitively via
     // :openbank-libs (which api-exports :openbank-libs-runtime + :openbank-libs-domain).

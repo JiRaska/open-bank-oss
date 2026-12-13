@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 
-// E2E evidence for the IAOps landing page (/iaops): the governance payload render, the
-// degradation contract (finops panels are optional reads that must never take the page
-// down), the governance-level failure state, and the HolmesGPT RCA form. Complements
-// flaky-test-hunter-evidence.spec.ts (#12874): together they give the iaops route group
-// coverage of both its surfaces.
+// Browser evidence for the IAOps roster, section navigation and RCA workflow.
 
 import { expect, test } from './helpers/test'
 import { signInAsOperator } from './helpers/auth'
@@ -89,44 +85,43 @@ test.beforeEach(async ({ context, baseURL, page }) => {
   await stubFinops(page)
 })
 
-test('governance payload renders headline, roadmap, roster and audit trail', async ({ page }) => {
+test('profiles appear on entry and governance opens from the section navigation', async ({ page }) => {
   await page.goto('/iaops')
 
-  await expect(page.getByRole('heading', { name: 'Agent Control Room' })).toBeVisible()
-  // Headline stats come from the same payload the sections expand.
+  await expect(page.getByRole('heading', { name: 'Agent profiles' })).toBeVisible()
+  await expect(page.getByText('sentinel').first()).toBeVisible()
+  await expect(page.getByText('sre-helper').first()).toBeVisible()
+  const sections = page.getByRole('navigation', { name: 'IAOps sections' })
+  await expect(sections.getByRole('link', { name: 'Agent profiles' })).toHaveAttribute('aria-current', 'page')
+  await sections.getByRole('link', { name: 'Governance', exact: true }).click()
+  await expect(page).toHaveURL(/\/iaops\/governance$/)
+  await expect(sections.getByRole('link', { name: 'Governance', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByText('Governance controls').first()).toBeVisible()
   await expect(page.getByText('3/5').first()).toBeVisible()
   await expect(page.getByText('Assisted operation').first()).toBeVisible()
-  // Agent roster lists both chartered agents with their planes.
-  await expect(page.getByText('sentinel').first()).toBeVisible()
-  await expect(page.getByText('sre-helper').first()).toBeVisible()
   // Audit trail renders capture chips and the pipeline chain.
   await expect(page.getByText('prompt', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('seal', { exact: true }).first()).toBeVisible()
 })
 
-test('failed finops reads degrade silently and never take the governance page down', async ({ page }) => {
+test('profiles remain available when the optional cost read fails', async ({ page }) => {
   await page.unroute(AI_COSTS_URL)
   await page.route(AI_COSTS_URL, route => route.fulfill({ status: 500, body: 'boom' }))
-  await page.unroute(ANOMALIES_URL)
-  await page.route(ANOMALIES_URL, route => route.fulfill({ status: 500, body: 'boom' }))
-
   await page.goto('/iaops')
 
-  // The page is one governance read plus two OPTIONAL reads; the optionals failing must
-  // leave every governance section intact.
-  await expect(page.getByRole('heading', { name: 'Agent Control Room' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Agent profiles' })).toBeVisible()
   await expect(page.getByText('sentinel').first()).toBeVisible()
   await expect(page.getByText(/Failed to load|not responding/)).toHaveCount(0)
 })
 
-test('a failed governance read replaces the whole page with the unavailable state', async ({ page }) => {
+test('a failed governance read keeps navigation available and hides unvalidated profiles', async ({ page }) => {
   await page.unroute(GOVERNANCE_URL)
   await page.route(GOVERNANCE_URL, route => route.fulfill({ status: 500, body: 'boom' }))
 
   await page.goto('/iaops')
 
-  await expect(page.getByText(/Failed to load: AI governance|is not responding|is not deployed/)).toBeVisible()
+  await expect(page.getByText(/Failed to load: Agent profiles|is not responding|is not deployed/)).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'IAOps sections' })).toBeVisible()
   // Half-rendered governance sections would imply controls that were never validated.
   await expect(page.getByText('sentinel')).toHaveCount(0)
   await expect(page.getByText('Governance controls')).toHaveCount(0)
@@ -144,7 +139,7 @@ test('RCA form posts the alert description and renders the investigation result'
     })
   })
 
-  await page.goto('/iaops')
+  await page.goto('/iaops/investigation')
   await page.getByLabel('Alert description for RCA').fill('PodCrashLooping in payments, OOMKilled 8x in 15 minutes')
   await page.getByRole('button', { name: /Investigate/ }).click()
 
@@ -159,7 +154,7 @@ test('an RCA failure renders the error, never a stale result', async ({ page }) 
     body: JSON.stringify({ error: 'holmes gateway timeout' }),
   }))
 
-  await page.goto('/iaops')
+  await page.goto('/iaops/investigation')
   await page.getByLabel('Alert description for RCA').fill('payments pods restarting')
   await page.getByRole('button', { name: /Investigate/ }).click()
 

@@ -483,6 +483,8 @@ class GenericCatalogResource(
                 algorithm = it.algorithm,
                 signature = it.signature,
                 signedAt = it.signedAt.atOffset(ZoneOffset.UTC),
+                mlDsaKeyId = it.mlDsaKeyId,
+                mlDsaSignature = it.mlDsaSignature,
             )
         },
     )
