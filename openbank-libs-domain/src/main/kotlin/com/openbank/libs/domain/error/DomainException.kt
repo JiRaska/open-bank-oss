@@ -36,12 +36,17 @@ abstract class DomainException(
     val retryAfter: Duration? = null,
     internalDetail: String? = null,
     cause: Throwable? = null,
-    val legacyError: String? = null,
+    open val legacyError: String? = null,
 ) : RuntimeException(internalDetail ?: clientMessage, cause) {
 
-    /** True when [errorCode] is well-formed and belongs to this exception's [category]. */
+    /** Explicit legacy string violations; null keeps the ordinary typed representation. */
+    open val legacyViolations: List<String>? get() = null
+
+    /** True when [errorCode] is well-formed, belongs to this exception's [category], and wire forms do not mix. */
     val isConsistent: Boolean
-        get() = errorCode.category == category && ErrorCode.isWellFormed(errorCode.code)
+        get() = errorCode.category == category &&
+            ErrorCode.isWellFormed(errorCode.code) &&
+            (legacyViolations == null || violations.isEmpty())
 }
 
 /** The request is malformed or fails validation. */
@@ -58,7 +63,29 @@ open class ValidationFailure(
     violations,
     internalDetail = internalDetail,
     cause = cause,
-)
+) {
+    private var compatibilityError: String? = null
+    private var compatibilityViolations: List<String>? = null
+
+    override val legacyError: String? get() = compatibilityError
+    override val legacyViolations: List<String>? get() = compatibilityViolations
+
+    /**
+     * Opt-in compatibility for a legacy `error` and, when supplied, a string-valued `violations` array.
+     * The distinct parameter order preserves the existing primary constructor's JVM descriptor.
+     */
+    constructor(
+        clientMessage: String,
+        legacyError: String,
+        legacyViolations: List<String>? = null,
+        errorCode: ErrorCode = PlatformErrorCode.VALIDATION_ERROR,
+        internalDetail: String? = null,
+        cause: Throwable? = null,
+    ) : this(clientMessage, emptyList(), errorCode, internalDetail, cause) {
+        compatibilityError = legacyError
+        compatibilityViolations = legacyViolations
+    }
+}
 
 /** No valid credentials. The default message says nothing about which check failed. */
 open class AuthenticationRequired(

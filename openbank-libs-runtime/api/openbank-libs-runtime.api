@@ -246,6 +246,7 @@ public final class com/openbank/libs/api/error/ProblemDetail {
 	public final fun getDetails ()Ljava/util/List;
 	public final fun getError ()Ljava/lang/String;
 	public final fun getInstance ()Ljava/lang/String;
+	public final fun getLegacyViolations ()Ljava/util/List;
 	public final fun getMessage ()Ljava/lang/String;
 	public final fun getRetryable ()Z
 	public final fun getStatus ()I
