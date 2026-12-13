@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
-import com.openbank.productcatalog.application.BacktestBusyException
 import com.openbank.productcatalog.application.CatalogForbiddenException
 import com.openbank.productcatalog.application.ExplainCommand
 import com.openbank.productcatalog.application.RevisionBacktestService
@@ -24,7 +23,6 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import org.jboss.resteasy.reactive.server.ServerExceptionMapper
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.UUID
@@ -60,13 +58,6 @@ class RevisionExplainResource(
         return Response.ok(service.explain(command(offeringId, revisionId, request)), MediaType.APPLICATION_JSON)
             .build()
     }
-
-    @ServerExceptionMapper
-    fun busy(e: BacktestBusyException): Response = Response.status(TOO_MANY_REQUESTS)
-        .header("Retry-After", RETRY_AFTER_SECONDS)
-        .type(MediaType.APPLICATION_JSON)
-        .entity(mapOf("error" to "TOO_MANY_REQUESTS", "message" to (e.message ?: "busy")))
-        .build()
 
     private fun command(offeringId: UUID, revisionId: UUID, request: JsonNode?): ExplainCommand {
         val body = requireNotNull(request) { "request body is required" }
@@ -108,8 +99,6 @@ class RevisionExplainResource(
     }
 
     companion object {
-        private const val TOO_MANY_REQUESTS = 429
-        private const val RETRY_AFTER_SECONDS = "5"
         private val MEMBERS = setOf("portfolio", "from", "to", "accountId")
     }
 }

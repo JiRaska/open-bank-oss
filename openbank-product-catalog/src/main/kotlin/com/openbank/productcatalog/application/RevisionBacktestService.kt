@@ -5,6 +5,7 @@
 package com.openbank.productcatalog.application
 
 import com.openbank.libs.audit.CanonicalJson
+import com.openbank.libs.domain.error.RateLimitExceeded
 import com.openbank.libs.product.ir.Instruction
 import com.openbank.libs.product.ir.InstructionCanonical
 import com.openbank.libs.product.ir.ProductArithmetic
@@ -15,6 +16,8 @@ import com.openbank.libs.product.replay.DiffOptions
 import com.openbank.libs.product.replay.ProductBehaviourDiff
 import com.openbank.libs.product.replay.ProductReplay
 import com.openbank.libs.product.replay.ReplayListener
+import com.openbank.libs.product.replay.ReplayPortfolio
+import com.openbank.libs.product.replay.ReplayRange
 import com.openbank.libs.product.toolkit.ProductToolkit
 import com.openbank.libs.product.toolkit.RecordedPortfolio
 import com.openbank.productcatalog.domain.catalog.ProductRevision
@@ -26,6 +29,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -54,8 +58,22 @@ data class ExplainCommand(
     val portfolioJson: String,
 )
 
-/** Every backtest permit is in use; the caller retries later (429 + Retry-After). */
-class BacktestBusyException : RuntimeException("backtest capacity exhausted")
+/**
+ * Every replay permit (backtest or explain) is in use; the caller retries later. Rendered by libs-runtime's
+ * `DomainExceptionMapper` (#526): 429 with `Retry-After`, and the legacy `error` member the wire has
+ * always carried.
+ */
+class BacktestBusyException :
+    RateLimitExceeded(
+        clientMessage = "backtest capacity exhausted",
+        retryAfter = Duration.ofSeconds(RETRY_AFTER_SECONDS),
+    ) {
+    override val legacyError: String get() = "TOO_MANY_REQUESTS"
+
+    companion object {
+        const val RETRY_AFTER_SECONDS: Long = 5
+    }
+}
 
 /**
  * The repricing backtest (ADR-0352 §11.4, phase 4): replays a recorded portfolio under the baseline
@@ -93,6 +111,15 @@ class RevisionBacktestService(
 
     internal var engine: Engine = Engine { a, b, input, options, listener ->
         diff.diff(a, b, input.portfolio, input.range, options, listener).canonicalJson
+    }
+
+    /** The explain replay. A seam for tests that must hold a permit; production never replaces it. */
+    fun interface ExplainEngine {
+        fun run(ir: ProductRevisionIr, portfolio: ReplayPortfolio, range: ReplayRange, listener: ReplayListener)
+    }
+
+    internal var explainEngine: ExplainEngine = ExplainEngine { ir, portfolio, range, listener ->
+        replay.run(ir, portfolio, range, listener)
     }
 
     /** Free permits right now; for tests asserting that a failed run gave its permit back. */
@@ -162,7 +189,7 @@ class RevisionBacktestService(
 
                     override fun onDayEnd(on: LocalDate) = job.ensureActive()
                 }
-                replay.run(ir, parsed.portfolio.copy(accounts = listOf(account)), parsed.range, listener)
+                explainEngine.run(ir, parsed.portfolio.copy(accounts = listOf(account)), parsed.range, listener)
                 CanonicalJson.write(
                     mapOf(
                         "schema" to EXPLAIN_SCHEMA,

@@ -4,10 +4,13 @@
 
 package com.openbank.productcatalog.contract
 
+import com.openbank.libs.audit.CanonicalJson
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.Instruction
+import com.openbank.libs.product.ir.InstructionCanonical
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrParser
+import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.product.replay.ProductReplay
 import com.openbank.libs.product.replay.ReplayListener
 import com.openbank.libs.product.toolkit.ProductToolkit
@@ -31,6 +34,9 @@ import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /**
@@ -59,6 +65,9 @@ import javax.sql.DataSource
     ],
 )
 class RevisionExplainContractTest {
+
+    @Inject
+    lateinit var backtests: RevisionBacktestService
 
     @Inject
     lateinit var dataSource: DataSource
@@ -95,15 +104,55 @@ class RevisionExplainContractTest {
             body("revisionHash", equalTo(ProductIrParser.parse(raisedJson).revisionHash))
         } Extract { body().asString() }
 
-        // The expected rule set comes from the library's own replay of the same input, not from here.
+        val ir = ProductIrParser.parse(raisedJson)
+        val paths = ProductToolkit.ruleIdPaths(ir)
+        val (expectedTrace, fired) = libraryTrace(ir)
+        // Non-vacuous: the replay really emitted interest postings and schedules, on real days.
+        assertThat(fired.keys).contains("interest.base", "open.schedule-accrual")
+        assertThat(expectedTrace.map { it["on"] }).contains("2026-01-01", "2026-01-31")
+        // The whole document, byte for byte: every `on` date, instruction type, amount and pointer.
+        val expected = CanonicalJson.write(
+            mapOf(
+                "schema" to RevisionBacktestService.EXPLAIN_SCHEMA,
+                "productCode" to ir.productCode,
+                "revisionHash" to ir.revisionHash,
+                "accountId" to "acct-1",
+                "from" to "2026-01-01",
+                "to" to "2026-03-31",
+                "trace" to expectedTrace,
+                "rules" to fired,
+            ),
+        )
+        assertThat(body).isEqualTo(expected)
+        assertThat(body).doesNotContain("acct-2")
+
+        val json = JsonPath.from(body)
+        val instructions = json.getList<Map<String, Any?>>("trace.instructions.flatten()")
+        assertThat(instructions).isNotEmpty()
+        assertThat(instructions.map { it["type"] }).contains("POST", "SCHEDULE")
+        assertThat(instructions.filter { it["type"] == "POST" }.flatMap { it["lines"] as List<*> })
+            .allSatisfy { assertThat((it as Map<*, *>)["amount"] as String).matches("^-?[0-9]+\\.[0-9]{12}$") }
+        instructions.forEach {
+            val pointer = it["irPath"]
+            assertThat(pointer).describedAs("irPath of ${it["ruleId"]}").isNotNull().isEqualTo(paths[it["ruleId"]])
+            assertThat(pointer as String).startsWith("/")
+        }
+        json.getMap<String, String?>("rules").forEach { (rule, pointer) ->
+            assertThat(pointer).describedAs(rule).isNotNull().isEqualTo(paths[rule])
+        }
+    }
+
+    /** The trace the library's own replay produces for acct-1 of [portfolio]: never re-derived here. */
+    private fun libraryTrace(ir: ProductRevisionIr): Pair<List<Map<String, Any?>>, Map<String, String?>> {
         val parsed = RecordedPortfolio.parse(
             portfolio,
             LocalDate.parse("2026-01-01"),
             LocalDate.parse("2026-03-31"),
             RevisionBacktestService.LIMITS,
         )
-        val ir = ProductIrParser.parse(raisedJson)
-        val fired = sortedSetOf<String>()
+        val paths = ProductToolkit.ruleIdPaths(ir)
+        val expectedTrace = mutableListOf<Map<String, Any?>>()
+        val fired = sortedMapOf<String, String?>()
         ProductReplay(ProductInterpreter(FinanceProductArithmetic)).run(
             ir,
             parsed.portfolio.copy(accounts = parsed.portfolio.accounts.filter { it.id == "acct-1" }),
@@ -115,21 +164,64 @@ class RevisionExplainContractTest {
                     currency: String,
                     instructions: List<Instruction>,
                 ) {
-                    instructions.forEach { fired += it.ruleId }
+                    if (instructions.isEmpty()) return
+                    expectedTrace += mapOf(
+                        "on" to on.toString(),
+                        "instructions" to instructions.map {
+                            fired[it.ruleId] = paths[it.ruleId]
+                            InstructionCanonical.tree(it) + ("irPath" to paths[it.ruleId])
+                        },
+                    )
                 }
             },
         )
-        assertThat(fired).contains("interest.base", "open.schedule-accrual")
-        val paths = ProductToolkit.ruleIdPaths(ir)
-        val rules = JsonPath.from(body).getMap<String, String?>("rules")
-        assertThat(rules.keys).containsExactlyElementsOf(fired)
-        fired.forEach { assertThat(rules[it]).describedAs(it).isEqualTo(paths[it]).isNotNull() }
-        assertThat(body).doesNotContain("acct-2")
-        // Every traced instruction names its rule and that rule's pointer.
-        val instructions = JsonPath.from(body).getList<Map<String, Any?>>("trace.instructions.flatten()")
-        assertThat(instructions).isNotEmpty()
-        instructions.forEach { assertThat(it["irPath"]).isEqualTo(paths[it["ruleId"]]) }
+        return expectedTrace to fired
     }
+
+    @Test
+    fun `a third concurrent explain is answered 429 with Retry-After by the shared mapper`() {
+        val (offeringId, _) = publishedOffering()
+        val draftId = createRevision(offeringId, raisedJson)
+        val entered = CountDownLatch(RevisionBacktestService.MAX_CONCURRENT)
+        val release = CountDownLatch(1)
+        val original = backtests.explainEngine
+        backtests.explainEngine = RevisionBacktestService.ExplainEngine { _, _, _, _ ->
+            entered.countDown()
+            check(release.await(60, TimeUnit.SECONDS)) { "test latch never released" }
+        }
+        val pool = Executors.newFixedThreadPool(RevisionBacktestService.MAX_CONCURRENT)
+        try {
+            val held = List(RevisionBacktestService.MAX_CONCURRENT) {
+                pool.submit<Int> { explainStatus(offeringId, draftId) }
+            }
+            assertThat(entered.await(60, TimeUnit.SECONDS)).isTrue()
+            Given {
+                contentType("application/json")
+                body(explainBody())
+            } When {
+                post("/api/v2/offerings/$offeringId/revisions/$draftId/explain")
+            } Then {
+                statusCode(429)
+                header("Retry-After", equalTo("5"))
+                body("error", equalTo("TOO_MANY_REQUESTS"))
+                body("code", equalTo("RATE_LIMIT_EXCEEDED"))
+            }
+            release.countDown()
+            assertThat(held.map { it.get(60, TimeUnit.SECONDS) }).containsOnly(200)
+        } finally {
+            release.countDown()
+            backtests.explainEngine = original
+            pool.shutdownNow()
+        }
+        assertThat(backtests.availablePermits).isEqualTo(RevisionBacktestService.MAX_CONCURRENT)
+    }
+
+    private fun explainStatus(offeringId: UUID, draftId: UUID): Int = Given {
+        contentType("application/json")
+        body(explainBody())
+    } When {
+        post("/api/v2/offerings/$offeringId/revisions/$draftId/explain")
+    } Extract { statusCode() }
 
     @Test
     fun `explain refuses an unknown account, an unknown member and a missing account id with 400`() {
@@ -141,6 +233,16 @@ class RevisionExplainContractTest {
             """{"portfolio":$portfolio,"from":"2026-01-01","to":"2026-03-31"}""",
             explainBody(accountId = ""),
             explainBody(portfolio.replace("DEPOSIT", "INTEREST")),
+            // The backtest's negatives: missing portfolio, malformed or missing dates, non-object body.
+            """{"accountId":"acct-1","from":"2026-01-01","to":"2026-03-31"}""",
+            """{"portfolio":[],"accountId":"acct-1","from":"2026-01-01","to":"2026-03-31"}""",
+            """{"portfolio":$portfolio,"accountId":"acct-1","to":"2026-03-31"}""",
+            """{"portfolio":$portfolio,"accountId":"acct-1","from":"2026-01-01"}""",
+            """{"portfolio":$portfolio,"accountId":"acct-1","from":"01/01/2026","to":"2026-03-31"}""",
+            """{"portfolio":$portfolio,"accountId":"acct-1","from":"2026-01-01","to":"31.03.2026"}""",
+            """{"portfolio":$portfolio,"accountId":7,"from":"2026-01-01","to":"2026-03-31"}""",
+            "[]",
+            "\"explain\"",
         )
         for (b in bodies) {
             Given {
@@ -151,6 +253,34 @@ class RevisionExplainContractTest {
             } Then {
                 statusCode(400)
             }
+        }
+    }
+
+    @Test
+    fun `explain enforces the backtest's budgets at their real limits with 400`() {
+        val (offeringId, _) = publishedOffering()
+        val draftId = createRevision(offeringId, raisedJson)
+        fun account(i: Int) =
+            """{"id":"a$i","state":{"currency":"EUR","balance":"1.00","openedOn":"2026-01-01"},"steps":[]}"""
+        fun book(vararg accounts: String) = """{"zone":"UTC","accounts":[${accounts.joinToString(",")}]}"""
+        fun body(portfolio: String, to: String) =
+            """{"portfolio":$portfolio,"accountId":"a0","from":"2026-01-01","to":"$to"}"""
+        val oversized = book(account(0)).replace("\"UTC\"", "\"UTC\",\"pad\":\"${"x".repeat(262_144)}\"")
+        val cases = mapOf(
+            "262144" to body(oversized, "2026-03-31"),
+            "3660" to body(book(account(0)), "2036-12-31"),
+            "200000 account-days" to body(book(*Array(60) { account(it) }), "2036-01-07"),
+        )
+        for ((expected, b) in cases) {
+            val message = Given {
+                contentType("application/json")
+                body(b)
+            } When {
+                post("/api/v2/offerings/$offeringId/revisions/$draftId/explain")
+            } Then {
+                statusCode(400)
+            } Extract { body().asString() }
+            assertThat(message).describedAs(expected).contains(expected)
         }
     }
 
