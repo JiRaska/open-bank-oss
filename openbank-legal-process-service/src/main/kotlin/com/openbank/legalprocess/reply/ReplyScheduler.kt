@@ -6,6 +6,7 @@
 
 package com.openbank.legalprocess.reply
 
+import com.openbank.legalprocess.courtnotification.PostgresCourtNotifications
 import com.openbank.legalprocess.isds.IsdsAuthMode
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
@@ -33,25 +34,30 @@ internal class ReplySla(private val source: DataSource) {
         db.query(
             """
             SELECT
-              (SELECT count(*) FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date),
+              (SELECT count(*) FROM legal_reply r
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND ${PostgresCourtNotifications.ACTIONABLE_REPLY}
+                   AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() -
                    ((min(due_date) + 1)::timestamp AT TIME ZONE 'Europe/Prague'))
-                 FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date), 0),
-              COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(created_at))
-                 FROM legal_reply_outbox WHERE state IN ('PENDING', 'FAILED')), 0),
+                 FROM legal_reply r
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND ${PostgresCourtNotifications.ACTIONABLE_REPLY}
+                   AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date), 0),
+              COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(o.created_at))
+                 FROM legal_reply_outbox o JOIN legal_reply r USING (reply_id)
+                 WHERE o.state = 'PENDING' OR (o.state = 'FAILED' AND r.status = 'APPROVED')), 0),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(sent_at))
                  FROM legal_reply WHERE status = 'SENT' AND signed_message_key IS NULL), 0),
-              (SELECT count(*) FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED')
+              (SELECT count(*) FROM legal_reply r
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND ${PostgresCourtNotifications.ACTIONABLE_REPLY}
                    AND due_date BETWEEN (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date
-                                    AND (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date + $AT_RISK_DAYS)
+                                    AND (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date + $AT_RISK_DAYS),
+              (SELECT count(*) FROM legal_reply r WHERE status = 'SEND_FAILED' AND ${PostgresCourtNotifications.ACTIONABLE_REPLY})
             """.trimIndent(),
         ) {
             check(next())
             metrics.measured(getLong(1), getDouble(2), getDouble(3), getDouble(4))
             metrics.atRisk(getLong(5))
+            metrics.sendFailedNow(getLong(6))
         }
     }
 }
@@ -91,6 +97,13 @@ internal class ReplyScheduler(
                 "legal-reply-send",
                 SEND_INTERVAL,
             )
+        } else {
+            null
+        }
+
+    private val followUpLiveness =
+        if (settings.policy.sendEnabled) {
+            domainMetrics.registerWorkflowLiveness("legal-reply-follow-up", FOLLOW_UP_INTERVAL)
         } else {
             null
         }
@@ -140,8 +153,9 @@ internal class ReplyScheduler(
     @Scheduled(every = "15m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     fun followUp() {
         val sender = worker ?: return
-        sender.archiveSent(BATCH)
-        sender.trackDelivery(BATCH)
+        sender.followUp(BATCH)
+        // Only a pass that completed end to end counts: a throw above leaves the age growing.
+        followUpLiveness?.recordSuccess()
     }
 
     @Scheduled(every = "5m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
@@ -150,5 +164,6 @@ internal class ReplyScheduler(
     private companion object {
         const val BATCH = 20
         val SEND_INTERVAL: Duration = Duration.ofMinutes(1)
+        val FOLLOW_UP_INTERVAL: Duration = Duration.ofMinutes(15)
     }
 }
