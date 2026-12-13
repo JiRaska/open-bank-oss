@@ -36,6 +36,7 @@ on:
     paths:
       - "openbank-infra/gitops/components/**/*.yaml"
       - ".github/scripts/check-deploy-drift.py"
+      - ".github/scripts/render-sandbox-watch-components.sh"
       - ".github/workflows/deploy-drift-watch.yml"
   workflow_dispatch:
 
@@ -80,8 +81,11 @@ jobs:
         env:
           DRIFT_DAYS: "7"
         run: |
+          # Checkout with fetch-depth: 0 provides the deploy/sandbox tracking ref.
+          components="$RUNNER_TEMP/sandbox-components"
+          bash .github/scripts/render-sandbox-watch-components.sh origin/deploy/sandbox "$components"
           set +e
-          python3 .github/scripts/check-deploy-drift.py --root . \
+          python3 .github/scripts/check-deploy-drift.py --root . --components-root "$components" \
             --days "$DRIFT_DAYS" --json /tmp/deploy-drift.json | tee /tmp/drift.txt
           code=${PIPESTATUS[0]}
           set -e
@@ -117,11 +121,11 @@ jobs:
             const drifted = report.entries.filter(e => e.status !== 'ok')
             const bodyFor = e => [
               markerFor(e.service),
-              `## Deployed != main: \`${e.service}\``,
+              `## Sandbox GitOps pin differs from main: \`${e.service}\``,
               '',
               `| | |`,
               `|---|---|`,
-              `| deployed | \`${e.deployed_version ?? 'unknown'}\` (tag \`${e.tag}\`${e.age_days != null ? `, ${e.age_days}d old` : ''}) |`,
+              `| sandbox pin | \`${e.deployed_version ?? 'unknown'}\` (tag \`${e.tag}\`${e.age_days != null ? `, ${e.age_days}d old` : ''}) |`,
               `| main | \`${e.main_version}\` |`,
               `| status | ${e.status} |`,
               `| manifest | \`${e.manifest}\` |`,
@@ -137,7 +141,7 @@ jobs:
               `_Automated: \`${context.workflow}\` run ${context.runId}, threshold ${report.threshold_days}d. Refreshed in place while the drift persists._`,
             ].join('\n')
             const titleFor = e =>
-              `deploy-drift: ${e.service} runs ${e.deployed_version ?? e.tag}, main is ${e.main_version}`
+              `deploy-drift: ${e.service} pins ${e.deployed_version ?? e.tag}, main is ${e.main_version}`
 
             // One open issue per drifted service — refreshed, never stacked. A watch
             // that spams a new issue per day trains people to filter it. A hand-closed

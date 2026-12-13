@@ -74,6 +74,58 @@ legal:
     backend: ${LEGAL_WORM_BACKEND:POSTGRES}
     # legal.worm.s3.bucket / legal.worm.s3.region (optional): required only for S3_OBJECT_LOCK.
 
+  # §304c(1) court notifications (#18099). Calendar days after a protected account is established
+  # within which the enforcing courts are notified. The statute fixes 7 days only for the
+  # duplicate-account notice (taken from the event's courtsNotifyBy); this default awaits counsel.
+  court-notification:
+    established-days: ${LEGAL_COURT_NOTIFICATION_ESTABLISHED_DAYS:7}
+    # A SENT notice still not ACCEPTED/FICTION after this many days may be replaced by a new draft.
+    redraft-after-days: ${LEGAL_COURT_NOTIFICATION_REDRAFT_AFTER_DAYS:30}
+    # Court notices older than this are not treated as a still-enforcing court (no "proceedings
+    # active" signal exists yet; counsel question).
+    notice-max-age-days: ${LEGAL_COURT_NOTIFICATION_NOTICE_MAX_AGE_DAYS:1095}
+
+# Read by the Kafka connector as the default broker config; the deployed value (Strimzi mTLS
+# bootstrap) comes from KAFKA_BOOTSTRAP_SERVERS in the gitops manifest.
+kafka:
+  bootstrap:
+    servers: localhost:9092
+
+mp:
+  messaging:
+    # mTLS to Strimzi (ADR-0137). PLAINTEXT locally; the Deployment sets KAFKA_* for mTLS.
+    connector:
+      smallrye-kafka:
+        security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+        ssl.keystore.location: ${KAFKA_SSL_KEYSTORE_LOCATION:}
+        ssl.keystore.type: ${KAFKA_SSL_KEYSTORE_TYPE:PKCS12}
+        ssl.keystore.password: ${KAFKA_SSL_KEYSTORE_PASSWORD:}
+        ssl.truststore.location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
+        ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
+        ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+    incoming:
+      # Protected-account events (ProtectedAccountEstablished / ...DuplicateDetected) on the account
+      # outbox topic; every other type is ignored (CourtNotificationConsumer). The consumer group is
+      # quarkus.application.name (openbank-legal-process-service): group.id is deliberately NOT a
+      # YAML key (SmallRye quotes dotted leaf keys, #686). auto.offset.reset stays the connector
+      # default (latest): obligations start from the deploy, never a replay of the whole topic.
+      # A failed or unreadable record is RETHROWN and parked on the explicit, NESTED dead-letter
+      # topic (#5752); its KafkaTopic CR and the KafkaUser Write ACL are in openbank-infra.
+      court-notification-events-in:
+        connector: smallrye-kafka
+        topic: openbank.accounts.account.created
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.legal-process.court-notification-events-in
+          key:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
 # OPA sidecar (ADR-0034). Advisory until the legal-inbox policy has run its shadow window.
 opa:
   url: ${OPA_URL:http://localhost:8181}
@@ -88,7 +140,15 @@ openbank:
       enabled: true
 
 "%test":
+  mp:
+    messaging:
+      incoming:
+        court-notification-events-in:
+          connector: smallrye-in-memory
   quarkus:
+    kafka:
+      devservices:
+        enabled: false
     oidc:
       enabled: false
     management:

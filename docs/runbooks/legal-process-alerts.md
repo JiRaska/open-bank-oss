@@ -75,3 +75,71 @@ evidence, not a missing disclosure.
 A sent reply has had no verified signed copy for six hours. Follow-up runs every 15 minutes and
 retries; see the alert above for verification failures, or the failure counters for `AUTH` /
 `TRANSPORT`. ISDS deletes messages 90 days after delivery: the copy must be secured before then.
+
+## ADR-0397 D8 KPIs
+
+Measured from the service's own database at startup and every 5 minutes (`LegalKpiScheduler`,
+`ReplySla`); never seeded, 0 for an empty queue. Labels are closed enums only: restricted
+receipts, cases and replies are counted inside the same aggregates and never separately
+(tipping-off).
+
+| Metric | Meaning |
+|---|---|
+| `openbank_legal_backlog_items{stage}` / `openbank_legal_backlog_oldest_age_seconds{stage}` | work queue by stage: `unclassified` (from receipt), `reply_draft` (from draft), `reply_approved` (from approval) |
+| `openbank_legal_reply_deadline_at_risk` | open replies due today or within two days |
+| `openbank_legal_reply_overdue` | open replies past their due date (the breach; `LegalReplyOverdue`) |
+| `openbank_legal_extraction_receipts{outcome}` → `openbank:legal_extraction_straight_through:ratio` | share of extractions needing no manual review |
+| `openbank_legal_instruments` / `..._corrected` → `openbank:legal_instrument_corrected:ratio` | share of instruments whose reviewed data was revised |
+
+Not measured yet: served→applied latency and restrictions left unreleased after case discharge.
+Both need restriction emission from this service (ADR-0397 D9 S4) and a discharge state, which
+do not exist yet; a metric for them now would report a constant 0 that reads as "healthy".
+
+## LegalReplyDeadlineAtRisk
+
+An open reply (draft or approved) is due today or within two days. Open the reply queue
+(`GET /api/v1/legal-replies`, ordered by due date), get the draft approved by a second person,
+and confirm the send outbox is draining. If nothing is done it becomes `LegalReplyOverdue`.
+
+## LegalIntakeUnclassifiedAged
+
+A received legal document has had no classification and no reply for over two days. Statutory
+periods run from delivery, not from when someone looked: open the legal inbox, classify the
+receipt (or start the reply) and assign it.
+
+## LegalKpiMetricsAbsent
+
+The service is running (its reply counters are scraped) but at least one KPI gauge is missing,
+so `LegalReplyDeadlineAtRisk`, `LegalIntakeUnclassifiedAged` and the KPI ratios cannot change.
+Both sources are `@Startup` beans that measure at boot and a failing boot measurement stops the
+pod, so a Ready pod without them almost always means the meter registry is not wired, or a
+metric was renamed without updating the rule. A measurement that fails LATER does not remove
+the gauges, it freezes them; that case is `WorkflowLivenessStale{workflow="legal-kpi-measure"}`.
+Check the pod log for `LegalKpiScheduler` / `ReplySla` errors and `/q/metrics` for
+`openbank_legal_`.
+
+## LegalCourtNotificationOverdue
+
+A §304c(1) court-notification obligation (protected account established, or a second protected
+account discovered) is past its date without a delivered notice. Open
+`GET /api/v1/legal-court-notifications` (ordered by due date). An `OPEN` obligation needs an officer
+to draft the notice (`POST /api/v1/legal-court-notifications/{id}/notice`, PDF/A attachment); a
+`DRAFTED` one needs an approver who is not its maker (`/api/v1/legal-replies/{replyId}/approval`);
+a `SENT` one waits for ISDS delivery. The recipient is always the sender of the court's verified
+notice and cannot be overridden here. The sweep has already escalated each overdue obligation once
+(`escalated_at`). Counts only: the alert never names a court, debtor or account.
+
+## LegalCourtNotificationUnmatched
+
+A §304c(1) duty has no known court: the protected-account event matched no court notice attested
+for that debtor with a verified signature (within `legal.court-notification.notice-max-age-days`).
+The duty is a durable `UNMATCHED` obligation, listed only in `GET /api/v1/legal-court-notifications/unmatched` (supervisor or counsel holding `legal:restricted`: it reveals that the debtor holds a protected account), and fires
+until resolved. Either attest the court's ISDS notice for the debtor (the 15-minute sweep then
+re-matches it into per-court obligations, same due date), or identify the enforcing courts from the
+case file and notify them by hand.
+
+## LegalCourtNotificationEventMalformed
+
+A `ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` record could not be read and
+was dead-lettered to `openbank.dlq.legal-process.court-notification-events-in`; no obligation
+exists at all. Fix the cause and replay the record (the consumer is idempotent on the event id).

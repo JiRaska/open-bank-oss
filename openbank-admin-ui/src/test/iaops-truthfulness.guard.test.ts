@@ -7,7 +7,7 @@ import path from 'path'
 
 describe('IAOps agent capability truthfulness', () => {
   it('does not expose a fake interactive HITL trigger', () => {
-    const source = readFileSync(path.resolve(__dirname, '../app/iaops/page.tsx'), 'utf8')
+    const source = readFileSync(path.resolve(__dirname, '../app/iaops/IAOpsDashboard.tsx'), 'utf8')
 
     expect(source).toContain('Analysis is not connected to the HITL backend yet')
     expect(source).toContain('Analýza zatím není připojená k HITL backendu')
@@ -16,7 +16,7 @@ describe('IAOps agent capability truthfulness', () => {
   })
 
   it('does not imply an unconfigured monthly budget or hide burn-rate semantics', () => {
-    const source = readFileSync(path.resolve(__dirname, '../app/iaops/page.tsx'), 'utf8')
+    const source = readFileSync(path.resolve(__dirname, '../app/iaops/IAOpsDashboard.tsx'), 'utf8')
     const costsRoute = readFileSync(path.resolve(__dirname, '../app/api/finops/ai-costs/route.ts'), 'utf8')
 
     expect(source).toContain("Cost / Budget status")
@@ -28,7 +28,7 @@ describe('IAOps agent capability truthfulness', () => {
   })
 
   it('labels partial Prometheus windows and does not invent provider placement', () => {
-    const iaops = readFileSync(path.resolve(__dirname, '../app/iaops/page.tsx'), 'utf8')
+    const iaops = readFileSync(path.resolve(__dirname, '../app/iaops/IAOpsDashboard.tsx'), 'utf8')
     const finops = readFileSync(path.resolve(__dirname, '../app/finops/page.tsx'), 'utf8')
     const costsRoute = readFileSync(path.resolve(__dirname, '../app/api/finops/ai-costs/route.ts'), 'utf8')
 

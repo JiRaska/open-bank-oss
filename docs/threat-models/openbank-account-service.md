@@ -1393,13 +1393,13 @@ sets `courtsNotifyBy = discovery + 7 calendar days`.
 **Out of scope — court notifications.** This service does not SEND the statutory notices (that a
 protected account was established, and the 7-day duplicate notice of §304c(1)); it records the
 obligation (`ProtectedAccountEstablished`, `ProtectedAccountDuplicateDetected` with
-`courtsNotifyBy`) for the legal-process outbound consumer, tracked in #18099. Until that lands a
-human must act on the events.
+`courtsNotifyBy`). legal-process-service consumes both events and drives the four-eyes ISDS notice
+to each court (#18099, its threat model §2b).
 
 **Residual / follow-ups.** Moving funds that arrive for the debtor into the protected account by
 end of that working day (§304c(3)/(4)) using the notice's payer and enforced accounts; the §304d
 crediting rule; fee exemption in billing; the enforcement-side exclusion in libs-restriction
-(#18037); sending the court notifications (#18099); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; deployment of legal-process with the account M2M audience/authorization and operator attestation workflow; a named statutory calendar (#18068); admin-ui.
+(#18037); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; deployment of legal-process with the account M2M audience/authorization and operator attestation workflow; a named statutory calendar (#18068); admin-ui.
 
 
 ## 2026-12-08 — ADR-0355 transaction worker environment preparation

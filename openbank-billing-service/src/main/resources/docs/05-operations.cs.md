@@ -80,6 +80,16 @@ Každý IR `Post` se před porovnáním kontroluje na zachování peněz; nevyv�
 
 Chybějící zůstatek se při vyhodnocení plánovaného triggeru závislého na zůstatku nikdy nenahrazuje naměřenou nulou. Takový poplatek zaznamená `input_unknown` v čítači neporovnatelných vstupů a stav fronty `INPUT_UNKNOWN`, bez zvýšení čítačů porovnání či odchylek. Poplatky, jejichž trigger zůstatek nepotřebuje, zůstávají porovnatelné.
 
+### Signál před přepnutím ve shadow: nepodporovaná fakta
+
+V `decision-mode: shadow` se pinnutá revize, jejíž pravidla billingu čtou fakt, pro který billing nemá
+čtecí port (měsíční obrat, zůstatek kapes, segment, historie událostí či zůstatků, zaúčtování),
+nepřirovnává a počítá se jako
+`openbank_product_shadow_not_comparable_total{consumer="billing",reason="ir_fact_unsupported"}`. Jde o
+totéž odmítnutí, které předem provede `decision-mode: ir`; nenulová hodnota tedy znamená, že by přepnutí
+taková vyúčtování odmítlo. Série se registruje s hodnotou 0 při startu: chybějící série znamená, že
+shadow služba neběží, 0 znamená, že ji žádná revize nespustila.
+
 ## Účast na uzávěrce dne (ADR-0342, #13167)
 
 Billing hlásí každý dokončený účetní den (pražský čas) do ledger-service jako účastník `billing`

@@ -24,6 +24,11 @@ import javax.sql.DataSource
 
 /** Measures the reply SLA straight from the database: a measurement, never a seeded value. */
 internal class ReplySla(private val source: DataSource) {
+    private companion object {
+        /** Open replies due today or within this many days are "at risk" (ADR-0397 D8). */
+        const val AT_RISK_DAYS = 2
+    }
+
     fun measure(metrics: ReplyMetrics) = source.connection.use { db ->
         db.query(
             """
@@ -37,11 +42,16 @@ internal class ReplySla(private val source: DataSource) {
               COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(created_at))
                  FROM legal_reply_outbox WHERE state IN ('PENDING', 'FAILED')), 0),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(sent_at))
-                 FROM legal_reply WHERE status = 'SENT' AND signed_message_key IS NULL), 0)
+                 FROM legal_reply WHERE status = 'SENT' AND signed_message_key IS NULL), 0),
+              (SELECT count(*) FROM legal_reply
+                 WHERE status IN ('DRAFT', 'APPROVED')
+                   AND due_date BETWEEN (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date
+                                    AND (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date + $AT_RISK_DAYS)
             """.trimIndent(),
         ) {
             check(next())
             metrics.measured(getLong(1), getDouble(2), getDouble(3), getDouble(4))
+            metrics.atRisk(getLong(5))
         }
     }
 }

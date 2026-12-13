@@ -42,6 +42,7 @@ github:
       - AGENT_MUTATING_WORKERS_ENABLED
       - AGENT_REVIEW_API_ENABLED
       - AGENT_SERVICE_URL
+      - APP_REPO
       - CI_ARTIFACT_MIRROR_ALIAS
       - CI_ARTIFACT_MIRROR_ROLE_ARN
       - DECEPTION_DRILL_ROLE_ARN
@@ -375,7 +376,7 @@ generated:
   - secret: observability/ci-metrics-ingest
     generator: Password ci-metrics-ingest-token (refreshPolicy CreatedOnce)
     holders:
-      - "GitHub secret CI_METRICS_TOKEN in JiRaska/openbank-app (copied by the owner, #16205)"
+      - "GitHub secret CI_METRICS_TOKEN in the private customer-app repository (copied by the owner, #16205)"
   - secret: platform/mcp-service-account-ref
     generator: Password mcp-service-account-ref-key (refreshPolicy CreatedOnce)
     holders:
