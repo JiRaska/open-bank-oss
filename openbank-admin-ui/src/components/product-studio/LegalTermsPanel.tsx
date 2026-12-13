@@ -51,8 +51,8 @@ export function LegalTermsPanel({ offeringId, t }: { offeringId: string; t: (cs:
         </div>
         <table style={{ fontSize: 11, width: '100%' }}>
           <thead><tr><th scope="col">{t('Požadavek', 'Requirement')}</th><th scope="col">{t('Ustanovení', 'Provision')}</th><th scope="col">{t('Lhůta', 'Deadline')}</th></tr></thead>
-          <tbody>{jurisdiction.requirements.map(row => <tr key={row.id} title={row.expected}>
-            <td>{row.id}</td><td>{row.provision ?? '—'}</td>
+          <tbody>{jurisdiction.requirements.map(row => <tr key={row.id} data-requirement={row.id}>
+            <td title={row.id}>{row.expected}</td><td>{row.provision ?? '—'}</td>
             <td>{row.deadline ? `${String(row.deadline.rule)} ${String(row.deadline.amount)}` : '—'}</td>
           </tr>)}</tbody>
         </table>

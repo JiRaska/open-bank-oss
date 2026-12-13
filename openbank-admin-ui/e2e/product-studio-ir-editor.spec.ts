@@ -40,6 +40,9 @@ test('Studio IR editor: server lint gates the DRAFT save, and nothing publishes 
     if (url.pathname.endsWith('/api/v2/product-types')) return json([])
     if (url.pathname.endsWith('/api/v2/specifications')) return json([SPEC])
     if (url.pathname.endsWith('/api/v2/offerings')) return json([OFFERING])
+    if (url.pathname.endsWith(`/offerings/${OFFERING.id}/legal-terms`)) {
+      return json({ offeringId: OFFERING.id, bound: false, requiredRequirement: null, priceRules: [], jurisdictions: [] })
+    }
     if (url.pathname.endsWith(`/offerings/${OFFERING.id}/revisions`)) return json([current])
     if (method === 'PUT' && url.pathname.endsWith(`/revisions/${REVISION.id}`)) {
       current = { ...REVISION, revision: REVISION.revision + 1, content: { ...REVISION.content, behaviour: (payload as { behaviour: typeof IR }).behaviour } }
@@ -91,6 +94,9 @@ test('an IR save does not silently discard unsaved Expert edits', async ({ page 
     if (url.pathname.endsWith('/api/v2/product-types')) return json([])
     if (url.pathname.endsWith('/api/v2/specifications')) return json([SPEC])
     if (url.pathname.endsWith('/api/v2/offerings')) return json([OFFERING])
+    if (url.pathname.endsWith(`/offerings/${OFFERING.id}/legal-terms`)) {
+      return json({ offeringId: OFFERING.id, bound: false, requiredRequirement: null, priceRules: [], jurisdictions: [] })
+    }
     if (url.pathname.endsWith(`/offerings/${OFFERING.id}/revisions`)) return json([current])
     if (method === 'PUT' && url.pathname.endsWith(`/revisions/${REVISION.id}`)) {
       current = { ...REVISION, revision: REVISION.revision + 1, content: { ...REVISION.content, behaviour: (payload as { behaviour: typeof IR }).behaviour } }
