@@ -25,7 +25,6 @@ import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.Clock
@@ -89,14 +88,12 @@ class RevisionBacktestService(
     private val catalog: GenericCatalogService,
     private val clock: Clock,
     arithmetic: ProductArithmetic,
+    private val permits: ReplayPermits,
 ) {
 
     private val diff = ProductBehaviourDiff(ProductInterpreter(arithmetic))
 
     private val replay = ProductReplay(ProductInterpreter(arithmetic))
-
-    /** At most [MAX_CONCURRENT] replays at once per replica; a request beyond that is refused, never queued. */
-    private val permits = Semaphore(MAX_CONCURRENT)
 
     /** The replay itself. A seam for tests that must hold a permit; production never replaces it. */
     fun interface Engine {
@@ -123,7 +120,7 @@ class RevisionBacktestService(
     }
 
     /** Free permits right now; for tests asserting that a failed run gave its permit back. */
-    internal val availablePermits: Int get() = permits.availablePermits
+    internal val availablePermits: Int get() = permits.available
 
     /** Throws [BacktestBusyException] when every permit is in use. */
     suspend fun backtest(command: BacktestCommand): String {
@@ -134,7 +131,7 @@ class RevisionBacktestService(
         val irA = irOf(baseline, "baseline")
         val irB = irOf(candidate, "candidate")
         val options = command.materialityThreshold?.let(::DiffOptions) ?: DiffOptions()
-        if (!permits.tryAcquire()) throw BacktestBusyException()
+        permits.acquire()
         try {
             return withContext(Dispatchers.Default) {
                 // Parse and replay both run here, off the event loop: each is proportional to the input.
@@ -160,7 +157,7 @@ class RevisionBacktestService(
     suspend fun explain(command: ExplainCommand): String {
         val revision = revisionOf(command.offeringId, command.revisionId)
         val ir = irOf(revision, "explained")
-        if (!permits.tryAcquire()) throw BacktestBusyException()
+        permits.acquire()
         try {
             return withContext(Dispatchers.Default) {
                 val parsed = RecordedPortfolio.parse(command.portfolioJson, command.from, command.to, LIMITS)
@@ -235,7 +232,7 @@ class RevisionBacktestService(
          * Request budget. Same order as the agent-side diff tool: ten years of days, and a total of
          * account-days that keeps one request to seconds of CPU on one core.
          */
-        const val MAX_CONCURRENT: Int = 2
+        const val MAX_CONCURRENT: Int = ReplayPermits.MAX_CONCURRENT
 
         const val EXPLAIN_SCHEMA: String = "openbank.product-explain.v1"
 

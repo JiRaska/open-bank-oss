@@ -6,6 +6,7 @@ package com.openbank.productcatalog.application
 
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
@@ -64,6 +65,7 @@ class GenericCatalogService(
     private val clock: Clock,
     private val irSigner: IrSignerPort,
     private val irMlDsa: IrMlDsaSigning,
+    private val simulationGate: PublishSimulationGate,
 ) {
     suspend fun listSchemas(): List<CatalogSchema> = repository.listSchemas()
 
@@ -143,6 +145,15 @@ class GenericCatalogService(
     suspend fun findRevision(id: UUID): ProductRevision = repository.findRevision(id)
         ?: throw CatalogNotFoundException("revision $id not found")
 
+    /**
+     * Runs between the simulation verdict and the publishing transaction. A seam for the test that
+     * proves stale evidence is refused when the baseline moves in that window; production never sets it.
+     */
+    internal var beforePublishTransaction: suspend () -> Unit = {}
+
+    suspend fun findSimulationEvidence(revisionId: UUID): PublishSimulationEvidence? =
+        repository.findSimulationEvidence(revisionId)
+
     suspend fun listRevisions(offeringId: UUID): List<ProductRevision> {
         findOffering(offeringId)
         return repository.listRevisions(offeringId)
@@ -200,10 +211,29 @@ class GenericCatalogService(
         expectedRevision: Long,
         checkerId: String,
         reason: String,
+        acknowledgementReason: String? = null,
     ): ProductRevision {
         val draft = findRevision(revisionId)
         val ir = parseBehaviour(draft.content)
             ?: throw CatalogConflictException("revision carries no product IR; publish it through publish")
+        // ADR-0352 §11.4 simulation gate: refused here, before anything is signed; the verdict is
+        // recorded (and its baseline re-checked) inside the publishing transaction.
+        val verdict = simulate(draft, ir)
+        val acknowledgement = simulationGate.admit(
+            verdict,
+            acknowledgementReason?.let {
+                require(it.isNotBlank()) { "simulationAcknowledgement.reason must not be blank" }
+                SimulationAcknowledgement(checkerId, it)
+            },
+        )
+        beforePublishTransaction()
+        val simulation = PublishSimulationEvidence(
+            id = Ids.newId(),
+            revisionId = draft.id,
+            verdict = verdict,
+            acknowledgement = acknowledgement,
+            recordedAt = Instant.now(clock),
+        )
         // Transit `sign` is a blocking HTTP call (and may log in first); never on the event loop.
         val signature = try {
             // ADR-0352 §4: the signature binds the whole revision identity, not the bare hash, so it
@@ -234,7 +264,33 @@ class GenericCatalogService(
             mlDsaKeyId = mlDsa?.keyId,
             mlDsaSignature = mlDsa?.signature,
         )
-        return publishChecked(draft, expectedRevision, checkerId, reason, evidence)
+        return publishChecked(draft, expectedRevision, checkerId, reason, evidence, simulation)
+    }
+
+    /** The instant the gate's baseline is read at: the draft's effective start, or now if it has none. */
+    fun baselineInstant(draft: ProductRevision): Instant = draft.effectiveFrom ?: Instant.now(clock)
+
+    /**
+     * The gate's verdict for [draft] against the offering's currently effective published revision:
+     * read-only, and the same computation publish-ir runs. A baseline without IR is no IR baseline.
+     */
+    suspend fun simulate(draft: ProductRevision, ir: ProductRevisionIr): PublishSimulationVerdict {
+        // The baseline is the revision the draft will SUPERSEDE: the one effective at the draft's own
+        // start, which is exactly the predecessor preparePublication truncates. Choosing "effective
+        // now" would let a future-dated draft skip a revision scheduled between now and its start.
+        val baseline = repository.findPublished(draft.offeringId, baselineInstant(draft))
+        val baselineIr = baseline?.let {
+            try {
+                parseBehaviour(it.content)
+            } catch (e: ProductIrValidationException) {
+                throw CatalogConflictException("published revision ${it.id} carries IR that no longer parses", e)
+            }
+        }
+        val currency = (draft.content.attributes.values[CURRENCY_ATTRIBUTE] as? CatalogValue.TextValue)?.value
+            ?: DEFAULT_SIMULATION_CURRENCY
+        return withContext(Dispatchers.Default) {
+            simulationGate.evaluate(draft.offeringId, ir, baseline?.id, baselineIr, currency)
+        }
     }
 
     private suspend fun publishChecked(
@@ -243,6 +299,7 @@ class GenericCatalogService(
         checkerId: String,
         reason: String,
         irSignature: RevisionIrSignature?,
+        simulation: PublishSimulationEvidence? = null,
     ): ProductRevision {
         requireExpected(draft, expectedRevision)
         if (draft.state != RevisionState.DRAFT) {
@@ -264,6 +321,7 @@ class GenericCatalogService(
             contentHash = hash,
             at = publicationAt,
             irSignature = irSignature,
+            simulation = simulation,
         )
     }
 
@@ -362,6 +420,10 @@ class GenericCatalogService(
 
     private companion object {
         const val MAX_APPROVAL_REASON_LENGTH = 4_096
+
+        /** The attribute the simulated holdings take their currency from; the gate's default otherwise. */
+        const val CURRENCY_ATTRIBUTE = "currency"
+        const val DEFAULT_SIMULATION_CURRENCY = "EUR"
     }
 
     /**

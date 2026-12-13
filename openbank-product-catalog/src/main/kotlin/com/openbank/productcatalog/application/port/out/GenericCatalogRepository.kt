@@ -4,6 +4,7 @@
 
 package com.openbank.productcatalog.application.port.out
 
+import com.openbank.productcatalog.application.PublishSimulationEvidence
 import com.openbank.productcatalog.domain.catalog.CatalogSchema
 import com.openbank.productcatalog.domain.catalog.ProductOffering
 import com.openbank.productcatalog.domain.catalog.ProductRevision
@@ -48,7 +49,16 @@ interface GenericCatalogRepository {
         at: Instant,
         /** ADR-0352 §4: present only for an IR-bearing revision published through `publish-ir`; stored as evidence. */
         irSignature: RevisionIrSignature? = null,
+        /**
+         * ADR-0352 §11.4 simulation gate evidence, recorded in the same transaction. The repository
+         * refuses it as stale when the offering's effective published revision is no longer the
+         * verdict's baseline.
+         */
+        simulation: PublishSimulationEvidence? = null,
     ): ProductRevision
+
+    /** The simulation evidence recorded when [revisionId] was published, or null. */
+    suspend fun findSimulationEvidence(revisionId: UUID): PublishSimulationEvidence?
     suspend fun findPublished(offeringId: UUID, effectiveAt: Instant): ProductRevision?
 
     /** The published revision of the offering the v1 banking product [productId] is mapped to (ADR-0341). */

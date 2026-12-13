@@ -165,7 +165,7 @@ LEGAL_ROLE_CLIENTS = {"openbank-admin-ui"}
 # human's roles on a login client; a service account logs nobody in, so mapping roles it does not
 # hold only widens what the client's tokens could carry if the account were ever granted more.
 # A role added to the service account without the mapping (or the reverse) is flagged.
-SA_SCOPED_M2M_CLIENTS = {"openbank-balance"}
+SA_SCOPED_M2M_CLIENTS = {"openbank-balance", "openbank-legal-process"}
 # Least privilege for a login client whose backend reads a FIXED set of realm roles: its scope
 # mapping must equal exactly that set. developer-memory's console authorizes on ROLE_VIEWER,
 # ROLE_OPERATOR, ROLE_AUDITOR and ROLE_ADMIN only (plus its own memory:* client roles), so every

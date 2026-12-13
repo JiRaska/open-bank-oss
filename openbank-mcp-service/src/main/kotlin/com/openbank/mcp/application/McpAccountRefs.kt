@@ -136,6 +136,8 @@ class McpAccountRefs(
     }
 
     companion object {
+        private val random = SecureRandom()
+
         const val REF_FIELD = "accountRef"
         const val IBAN_FIELD = "iban"
         const val MIN_KEY_BYTES = 32
@@ -156,6 +158,6 @@ class McpAccountRefs(
          * registry built by hand (unit tests); the CDI bean always takes the configured key.
          */
         fun ephemeral(onUnavailable: (String) -> Unit = {}): McpAccountRefs =
-            McpAccountRefs(ByteArray(MIN_KEY_BYTES).also { SecureRandom().nextBytes(it) }, onUnavailable)
+            McpAccountRefs(ByteArray(MIN_KEY_BYTES).also { random.nextBytes(it) }, onUnavailable)
     }
 }

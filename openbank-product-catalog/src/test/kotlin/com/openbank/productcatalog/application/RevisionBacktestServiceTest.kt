@@ -45,7 +45,7 @@ class RevisionBacktestServiceTest {
         every { c.parseBehaviour(any()) } returns ir
     }
     private val clock = Clock.fixed(Instant.parse("2026-06-01T00:00:00Z"), ZoneOffset.UTC)
-    private val service = RevisionBacktestService(catalog, clock, FinanceProductArithmetic)
+    private val service = RevisionBacktestService(catalog, clock, FinanceProductArithmetic, ReplayPermits())
 
     private val command = BacktestCommand(
         offeringId = offeringId,

@@ -3,8 +3,8 @@
 `com.openbank.libs.json.WireDefaults` (libs-runtime) restates the Jackson 2 value of every feature
 whose Jackson 3 default would change the wire format (issue #17914). Under Quarkus 4,
 `WireDefaultsObjectMapperCustomizer` applies the shared settings to the immutable Jackson 3
-`JsonMapper.Builder` before ordinary service-local customizers. Quarkus configuration owns the two
-settings exposed as `quarkus.jackson.*` keys below; standalone mapper builders receive both pins.
+`JsonMapper.Builder` before ordinary service-local customizers. Quarkus configuration owns the seven settings exposed as `quarkus.jackson.*` keys below.
+Standalone mapper builders receive every pin.
 
 The pins keep the Quarkus 4 / Jackson 3 upgrade from silently changing what services accept and emit.
 
@@ -46,14 +46,16 @@ of the three changes what goes over the wire, so they are left at Jackson 3's de
 builder customizer pins it to Jackson 2's `false`, so integer-valued `java.time.Month` decoding does
 not shift by one month.
 
-`fail-on-empty-beans` and `write-durations-as-timestamps` are also set as `quarkus.jackson.*` keys
-in libs-runtime's `META-INF/microprofile-config.properties` (ordinal 100, so a service's own config
-still overrides). The Quarkus customizer leaves these two settings to Quarkus configuration.
-Standalone callers using `WireDefaults.apply` still get both pins.
+The `quarkus.jackson.*` keys in libs-runtime's `META-INF/microprofile-config.properties`
+pin `fail-on-trailing-tokens`, `fail-on-null-for-primitives`, `fail-on-empty-beans`,
+`write-durations-as-timestamps`, `default-view-inclusion`, `use-getters-as-setters`, and
+`allow-final-fields-as-mutators`. They have ordinal 100 so a service can override them. The
+shared customizer leaves these settings to Quarkus configuration. `WireDefaults.apply` applies
+the full set when building a standalone mapper.
 
 Changing any of these values is a versioned API decision. Do not let it arrive with a framework
 upgrade.
 
 `WireDefaultsJacksonTest` asserts each pinned value against Jackson 3's changed default, verifies
-that the standalone applicator sets every pin, and checks that the CDI customizer preserves the two
-Quarkus-managed values while still applying `ONE_BASED_MONTHS=false`.
+that the standalone applicator sets every pin, and checks that the CDI customizer preserves all
+seven Quarkus-managed values while still applying `ONE_BASED_MONTHS=false`.

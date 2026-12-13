@@ -1179,3 +1179,22 @@ without evidence.
 - **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
 
 Rollback: revert the platform port; no schema, topic or stored-data change is involved.
+
+## 2026-12-12 — legal-process granted `ledger.restriction.apply` (ADR-0397 D5, #16324)
+
+**What changed.** `ledger_rest_ext.rego` gains `service-legal-process-restriction-apply`, admitting
+`ledger.restriction.apply` for one principal: `service-account-openbank-legal-process` (Keycloak
+client `openbank-legal-process`, ROLE_API only, `SA_SCOPED_M2M_CLIENTS`), bound through
+`machine_named`. This is the single machine exception ADR-0397 D5 records; before it no principal
+was admitted and the rego test asserted that.
+
+**Spoofing / elevation.** Rego tests assert the rule fires for that principal (removing it reddens
+the suite), and deny the shared client, Balance, other service accounts, staff, an anonymous
+caller, a human token named like the account, and the legal-process id under another client id
+(empty, `openbank-services`, `openbank-balance`). The identity reaches no other ledger action
+(permit, inspect, revoke, journal, close). `apply` is not a four-eyes verb, so no exemption is
+added: the four eyes happen in legal-process before the call.
+
+**Effect today.** `openbank.ledger.restriction.legal-enforcement-enabled` stays `false`, so an
+enrolled LEGAL restriction blocks nothing at the ledger until S2b; the projection exercises the
+path and the revision fence only.
