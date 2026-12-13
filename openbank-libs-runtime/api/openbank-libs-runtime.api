@@ -1805,8 +1805,8 @@ public final class com/openbank/libs/productrevision/OpenBaoTransitIrSigner$Comp
 }
 
 public final class com/openbank/libs/productrevision/OpenBaoTransitMlDsaIrSigner : com/openbank/libs/productrevision/MlDsaIrSignerPort {
-	public fun <init> (Lcom/openbank/libs/security/OpenBaoTransport;Ljava/lang/String;Lcom/openbank/libs/security/OpenBaoTokenSource;Ljava/security/PublicKey;Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;)V
-	public synthetic fun <init> (Lcom/openbank/libs/security/OpenBaoTransport;Ljava/lang/String;Lcom/openbank/libs/security/OpenBaoTokenSource;Ljava/security/PublicKey;Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/openbank/libs/security/OpenBaoTransport;Ljava/lang/String;Lcom/openbank/libs/security/OpenBaoTokenSource;Ljava/security/PublicKey;Ljava/lang/String;Ltools/jackson/databind/ObjectMapper;)V
+	public synthetic fun <init> (Lcom/openbank/libs/security/OpenBaoTransport;Ljava/lang/String;Lcom/openbank/libs/security/OpenBaoTokenSource;Ljava/security/PublicKey;Ljava/lang/String;Ltools/jackson/databind/ObjectMapper;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun bootProbe ()V
 	public fun signMlDsa (Lcom/openbank/libs/productrevision/RevisionIdentity;)Lcom/openbank/libs/productrevision/MlDsaIrSignature;
 }

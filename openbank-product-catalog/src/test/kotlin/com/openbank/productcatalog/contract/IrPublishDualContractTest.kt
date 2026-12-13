@@ -4,7 +4,6 @@
 
 package com.openbank.productcatalog.contract
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.productrevision.DualIrSignatureVerifier
 import com.openbank.libs.productrevision.DualIrVerdict
@@ -32,6 +31,7 @@ import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.util.Base64
 import java.util.UUID
 import javax.sql.DataSource
