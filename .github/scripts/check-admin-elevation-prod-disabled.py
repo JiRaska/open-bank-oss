@@ -34,16 +34,24 @@ import yaml
 RULES = "openbank-libs/governance/rules.yaml"
 ENV = "OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED"
 PROP = "openbank.authz.admin-elevation.enabled"
-TRUE = {"true", "yes", "on", "1"}
+# Every spelling SmallRye Config converts to boolean true (case-insensitive).
+TRUE = {"true", "yes", "y", "on", "1"}
 
 DEFAULT_PREFIX = "${"
-MAX_DEPTH = 6
+# Only a guard against pathological self-referencing nesting; hitting it is a FINDING (fail closed),
+# never a silent "off". A real Deployment's env sits ~8 levels deep.
+MAX_DEPTH = 64
 
 
 def truthy(value) -> bool:
+    """SmallRye semantics: any non-null, non-false scalar, rendered as text, in TRUE."""
+    if value is None or value is False:
+        return False
     if value is True:
         return True
-    return isinstance(value, str) and value.strip().strip("\"'").lower() in TRUE
+    if isinstance(value, (dict, list)):
+        return False
+    return str(value).strip().strip("\"'").lower() in TRUE
 
 
 def parse_documents(text: str) -> list | None:
@@ -76,7 +84,7 @@ def enables(node, depth: int = 0) -> bool:
     string value that is itself a YAML or properties document doing one of those (an embedded
     application.yaml / application.properties in a ConfigMap)."""
     if depth > MAX_DEPTH:
-        return False
+        return True  # fail closed: too deep to decide is treated as enabling
     if isinstance(node, dict):
         if node.get("name") == ENV and truthy(node.get("value")):
             return True
@@ -137,12 +145,12 @@ def check(root: Path) -> list[str]:
         value = flag_value(doc)
         if value is not None:
             declared += 1
-            if effective_default(value) in TRUE:
+            if truthy(effective_default(value)):
                 findings.append(f"{rel}: {PROP} defaults to true (must default to false)")
         for profile, body in doc.items():
             if isinstance(profile, str) and profile.startswith("%") and "prod" in profile:
                 pv = flag_value(body)
-                if pv is not None and effective_default(pv) in TRUE:
+                if pv is not None and truthy(effective_default(pv)):
                     findings.append(f"{rel}: profile {profile} enables {PROP}")
     if declared == 0:
         findings.append(f"no application.yaml declares {PROP}: the gate would check nothing")
@@ -165,7 +173,28 @@ def check(root: Path) -> list[str]:
     return findings
 
 
+DEPLOYMENT = f"""apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: x}}
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          image: x
+          env:
+            - {{name: OTHER, value: "a"}}
+            - name: {ENV}
+              value: "true"
+"""
+
+REAL_SANDBOX_PATH = "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+
+
 def self_test() -> int:
+    global REAL_SANDBOX
+    real = Path(__file__).resolve().parents[2] / REAL_SANDBOX_PATH
+    REAL_SANDBOX = real.read_text() if real.is_file() else DEPLOYMENT
     rules = {"admin_elevation": {"sandbox_manifests": ["openbank-infra/gitops/sandbox.yaml"]}}
     app_ok = {"openbank": {"authz": {"admin-elevation": {"enabled": "${OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED:false}"}}}}
     sandbox = f'env:\n  - {{name: {ENV}, value: "true"}}\n'
@@ -204,6 +233,25 @@ def self_test() -> int:
         ("unparseable file naming the flag fails closed", rules, app_ok,
          {"openbank-infra/gitops/sandbox.yaml": sandbox,
           "openbank-infra/gitops/bad.yaml": f"env: [{{name: {ENV}\n"}, 1),
+        ("application.yaml default `enabled: 1` fails", rules,
+         {"openbank": {"authz": {"admin-elevation": {"enabled": 1}}}},
+         {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
+        ("env value: 1 (int) fails", rules, app_ok,
+         {"openbank-infra/gitops/sandbox.yaml": sandbox,
+          "openbank-infra/gitops/prod.yaml": f"env:\n  - name: {ENV}\n    value: 1\n"}, 1),
+        ("env value: \"Y\" fails", rules, app_ok,
+         {"openbank-infra/gitops/sandbox.yaml": sandbox,
+          "openbank-infra/gitops/prod.yaml": f'env:\n  - name: {ENV}\n    value: "Y"\n'}, 1),
+        ("full Deployment with env deep in the pod template fails", rules, app_ok,
+         {"openbank-infra/gitops/sandbox.yaml": sandbox,
+          "openbank-infra/gitops/deploy.yaml": DEPLOYMENT}, 1),
+        ("copy of the real sandbox manifest at a non-allowlisted path fails", rules, app_ok,
+         {"openbank-infra/gitops/sandbox.yaml": sandbox,
+          "openbank-infra/gitops/prod/legal-process-service.yaml": REAL_SANDBOX}, 1),
+        ("absurdly deep nesting fails closed", rules, app_ok,
+         {"openbank-infra/gitops/sandbox.yaml": sandbox,
+          "openbank-infra/gitops/deep.yaml": "a:\n" + "".join("  " * (i + 1) + "a:\n" for i in range(70))
+          + "  " * 72 + f"{ENV}: \"false\"\n"}, 1),
         ("missing declared sandbox manifest fails", rules, app_ok, {}, 1),
         ("no application.yaml declares the flag fails", rules, {"quarkus": {}},
          {"openbank-infra/gitops/sandbox.yaml": sandbox}, 1),
