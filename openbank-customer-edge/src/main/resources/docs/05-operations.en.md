@@ -107,6 +107,10 @@ The edge carries `quarkus-opentelemetry`, so each inbound request opens a server
 
 Every custom Micrometer counter is registered with the `openbank.` prefix (the `metric-name-prefix` CI gate rejects a new unprefixed name). Prometheus scrapes dots as underscores and appends `_total` to counters: `openbank_onboarding_funnel_events_total{step,action}`, `openbank_credit_funnel_events_total{step,action}`, `openbank_feedback_submissions_total` and `openbank_feedback_emit_failures_total`. Older unprefixed names (`onboarding_funnel_events_total`, `credit_funnel_events_total`, `feedback_submissions_total`, `feedback_emit_failures_total`) are no longer emitted once this version is deployed, so dashboards and alerts must use the prefixed names; the in-repo PrometheusRules already do.
 
+## Analytics event ids
+
+The onboarding funnel, feedback and credit funnel events now carry a producer-minted UUIDv7 `eventId`. It is minted once per event and serialised into the single body that is sent, so a broker-level resend carries the same id. It is the analytics-sink dedup key: bronze deduplicates on `(aggregate_type, aggregate_id, event_id)`, so a redelivery no longer writes a second row. The field is optional and additive in the events AsyncAPI contract (version 1.1.0). A client-side HTTP retry is a new event and gets a new id. The audit event does not carry one yet.
+
 ## Deploy / release
 
 - Per-service path-scoped CI builds only when `openbank-customer-edge/src/main/**` changes; version is managed by release-please (`version.txt` = `0.9.0`; do not hand-edit).
