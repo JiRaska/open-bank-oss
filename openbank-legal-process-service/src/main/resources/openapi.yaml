@@ -437,7 +437,7 @@ paths:
               schema: {$ref: '#/components/schemas/Refusal'}
         "404": {description: Reply unavailable to this operator}
         "409":
-          description: Not SEND_FAILED or version changed
+          description: Reply is no longer SEND_FAILED, its version changed, or a replacement court notice exists
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
@@ -514,7 +514,7 @@ paths:
       summary: >-
         Draft the notice discharging an obligation, to the verified sender of the court notice with
         the obligation's statutory due date. Approval and sending use the legal-replies endpoints.
-        A linked SEND_FAILED notice remains reserved for supervisor requeue of that same reply.
+        A failed notice can be replaced while it remains SEND_FAILED. Superseded notices cannot be requeued.
       requestBody:
         required: true
         content:

@@ -551,6 +551,15 @@ class ReplyWorkflowTest {
         assertTrue(!outbox.markSendFailed(reply.replyId), "settled twice")
         sqlRefused("UPDATE legal_reply SET status = 'APPROVED' WHERE reply_id = ?", reply.replyId)
         sqlRefused("UPDATE legal_reply SET status = 'SENT' WHERE reply_id = ?", reply.replyId)
+        sqlRefused(
+            "UPDATE legal_reply SET send_failed_at = send_failed_at - interval '1 day' WHERE reply_id = ?",
+            reply.replyId,
+        )
+        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = false)
+        val failed = store.detail(reply.replyId, supervisor)
+        val requeued = store.requeue(reply.replyId, supervisor, failed.version, "ISDS outage resolved")
+        assertEquals(failed.sendFailedAt, requeued.sendFailedAt)
+        sqlRefused("UPDATE legal_reply SET send_failed_at = NULL WHERE reply_id = ?", reply.replyId)
     }
 
     @Test

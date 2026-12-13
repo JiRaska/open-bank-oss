@@ -65,11 +65,10 @@ statutory due date keeps running (it still counts in `LegalReplyOverdue`). Read
   `POST /api/v1/legal-replies/{replyId}/requeue` with `expectedVersion` and a `reason`. The
   reason is stored in `legal_reply_requeue`. The reply goes back to `APPROVED` with a new attempt
   budget, and the sender reconciles with ISDS again before any resend; or
-- **Replace** it: draft a new reply on the same receipt, which goes through four-eyes approval
-  as usual. The `SEND_FAILED` reply stays as evidence.
+- **Replace a court notice**: draft a new notice from the obligation. It goes through four-eyes
+  approval. The previous `SEND_FAILED` reply stays as evidence and can no longer be requeued.
 
-Open replies, including `SEND_FAILED` ones, are listed by `GET /api/v1/legal-replies`. The alert
-gives only a count, never a reply id.
+Find actionable replies with `GET /api/v1/legal-replies`. The alert gives only a count.
 
 ## LegalReplyDuplicateSend
 

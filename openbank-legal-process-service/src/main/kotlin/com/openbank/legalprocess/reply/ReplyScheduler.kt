@@ -6,6 +6,7 @@
 
 package com.openbank.legalprocess.reply
 
+import com.openbank.legalprocess.courtnotification.PostgresCourtNotifications
 import com.openbank.legalprocess.isds.IsdsAuthMode
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
@@ -33,22 +34,24 @@ internal class ReplySla(private val source: DataSource) {
         db.query(
             """
             SELECT
-              (SELECT count(*) FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date),
+              (SELECT count(*) FROM legal_reply r
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND ${PostgresCourtNotifications.ACTIONABLE_REPLY}
+                   AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() -
                    ((min(due_date) + 1)::timestamp AT TIME ZONE 'Europe/Prague'))
-                 FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date), 0),
+                 FROM legal_reply r
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND ${PostgresCourtNotifications.ACTIONABLE_REPLY}
+                   AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date), 0),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(o.created_at))
                  FROM legal_reply_outbox o JOIN legal_reply r USING (reply_id)
                  WHERE o.state = 'PENDING' OR (o.state = 'FAILED' AND r.status = 'APPROVED')), 0),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(sent_at))
                  FROM legal_reply WHERE status = 'SENT' AND signed_message_key IS NULL), 0),
-              (SELECT count(*) FROM legal_reply
-                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED')
+              (SELECT count(*) FROM legal_reply r
+                 WHERE status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND ${PostgresCourtNotifications.ACTIONABLE_REPLY}
                    AND due_date BETWEEN (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date
                                     AND (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date + $AT_RISK_DAYS),
-              (SELECT count(*) FROM legal_reply WHERE status = 'SEND_FAILED')
+              (SELECT count(*) FROM legal_reply r WHERE status = 'SEND_FAILED' AND ${PostgresCourtNotifications.ACTIONABLE_REPLY})
             """.trimIndent(),
         ) {
             check(next())

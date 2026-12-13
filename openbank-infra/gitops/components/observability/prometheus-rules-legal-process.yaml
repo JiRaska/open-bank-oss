@@ -222,6 +222,7 @@ spec:
         #     same class unconditionally.
         #   * the send-path counters are gated on the legal-reply-send liveness gauge, registered
         #     only when legal.reply.send.enabled=true.
+        # The SEND_FAILED gauge is expected once the terminal counter identifies a compatible image.
         # Limits: absent() is fleet-wide, so with several replicas a metric lost on only one of
         # them (rollout skew) stays silent; losing the WHOLE scrape drops the gate series too,
         # which belongs to the fleet scrape/target alerts.
@@ -232,9 +233,13 @@ spec:
                 absent(openbank_legal_reply_overdue)
                 or absent(openbank_legal_reply_outbox_oldest_pending_age_seconds)
                 or absent(openbank_legal_reply_signed_copy_missing_oldest_age_seconds)
-                or absent(openbank_legal_reply_send_failed_current)
               )
               and on() (count(openbank_legal_reply_sent_total) > 0)
+            )
+            or
+            (
+              absent(openbank_legal_reply_send_failed_current)
+              and on() (count(openbank_legal_reply_send_failed_terminal_total) > 0)
             )
             or
             (

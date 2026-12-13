@@ -6,6 +6,7 @@
 
 package com.openbank.legalprocess.reply
 
+import com.openbank.legalprocess.courtnotification.PostgresCourtNotifications
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.PRAGUE
 import com.openbank.legalprocess.isds.query
@@ -251,7 +252,7 @@ internal class PostgresReplyStore(
         val ids = db.query(
             "SELECT r.reply_id FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
                 "WHERE r.status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND i.source_namespace = ANY(?) " +
-                "AND (? OR NOT $EFFECTIVE_RESTRICTED) " +
+                "AND (? OR NOT $EFFECTIVE_RESTRICTED) AND ${PostgresCourtNotifications.ACTIONABLE_REPLY} " +
                 "ORDER BY r.due_date, r.reply_id LIMIT 51 OFFSET ?",
             mailboxes(db, actor),
             actor.restrictedClearance,
@@ -355,13 +356,16 @@ internal class PostgresReplyStore(
      * reconciles with ISDS (dmSenderIdent) before any resend, so a lost acceptance is recovered.
      */
     fun requeue(replyId: UUID, actor: ReplyActor, expectedVersion: Int, reason: String): ReplyView = transaction { db ->
-        val reply = visible(db, replyId, actor, lock = true)
+        // Authorize visibility before touching the related obligation, then lock it before the reply.
+        visible(db, replyId, actor, lock = false)
         if (actor.machine) throw ReplyRefused(ReplyRefusal.MACHINE_PRINCIPAL)
         if (!actor.supervisor) throw ReplyRefused(ReplyRefusal.NOT_MAKER)
         val trimmed = reason.trim()
         if (trimmed.isEmpty() || trimmed.length > REQUEUE_REASON_LIMIT) {
             throw ReplyRefused(ReplyRefusal.REQUEUE_REASON_MISSING)
         }
+        PostgresCourtNotifications.lockCurrentReply(db, replyId)
+        val reply = visible(db, replyId, actor, lock = true)
         if (reply.status != ReplyStatus.SEND_FAILED) throw ReplyRefused(ReplyRefusal.NOT_SEND_FAILED)
         if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
         // The view's `restricted` is EFFECTIVE (it already ORs in the receipt's triage), so it
@@ -375,7 +379,7 @@ internal class PostgresReplyStore(
             getBoolean(1) to LegalBasis.valueOf(getString(2))
         }
         val triage =
-            classification(db, reply.receiptId, lock = null) ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
+            classification(db, reply.receiptId, lock = "FOR SHARE") ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
         if (storedBasis !in triage.allowedBases || (triage.restricted && !storedRestricted)) {
             throw ReplyRefused(ReplyRefusal.RECLASSIFIED)
         }

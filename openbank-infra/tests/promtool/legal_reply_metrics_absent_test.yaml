@@ -98,8 +98,25 @@ tests:
         alertname: LegalReplyMetricsAbsent
         exp_alerts: []
   - interval: 1m
+    name: "older image without SEND_FAILED metrics stays silent during rollout"
+    input_series:
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_overdue'
+        values: "0x90"
+      - series: 'openbank_legal_reply_outbox_oldest_pending_age_seconds'
+        values: "0x90"
+      - series: 'openbank_legal_reply_signed_copy_missing_oldest_age_seconds'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: LegalReplyMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
     name: "send-failed gauge missing, everything else reported -> fires"
     input_series:
+      - series: 'openbank_legal_reply_send_failed_terminal_total'
+        values: "0x90"
       - series: 'openbank_legal_reply_sent_total{outcome="duplicate"}'
         values: "0x90"
       - series: 'openbank_legal_reply_overdue'

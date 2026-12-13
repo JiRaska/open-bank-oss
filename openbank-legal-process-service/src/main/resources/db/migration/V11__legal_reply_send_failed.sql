@@ -12,8 +12,10 @@
 --
 -- SEND_FAILED is its own value and is never treated as sent: isds_message_id stays NULL.
 --
--- Rollback: additive. Before reverting the writer, requeue or leave every SEND_FAILED reply;
--- the old guard would refuse to move them, which is safe (they stay visible as SEND_FAILED).
+-- Rollback: retain this schema and its evidence. Stop new settlement and check that
+-- SELECT count(*) FROM legal_reply WHERE status = 'SEND_FAILED' returns zero before reverting
+-- the application. Older versions cannot decode SEND_FAILED. If any remain, keep a compatible
+-- version or roll forward. Requeue only with a supervisor decision to retry the actual notice.
 -- Never delete legal_reply_requeue rows: they are evidence of who re-released a reply and why.
 
 ALTER TABLE legal_reply DROP CONSTRAINT legal_reply_status_check;
@@ -60,6 +62,10 @@ BEGIN
         IF OLD.status = 'SEND_FAILED' AND outbox_state IS DISTINCT FROM 'PENDING' THEN
             RAISE EXCEPTION 'legal_reply can only be requeued once its outbox row is PENDING again';
         END IF;
+    END IF;
+    IF NEW.send_failed_at IS DISTINCT FROM OLD.send_failed_at
+       AND NOT (OLD.status = 'APPROVED' AND NEW.status = 'SEND_FAILED') THEN
+        RAISE EXCEPTION 'legal_reply failure timestamp only changes during settlement';
     END IF;
     IF (OLD.approver_subject IS NOT NULL AND NEW.approver_subject IS DISTINCT FROM OLD.approver_subject)
        OR (OLD.approved_at IS NOT NULL AND NEW.approved_at IS DISTINCT FROM OLD.approved_at)

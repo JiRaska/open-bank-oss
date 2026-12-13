@@ -89,7 +89,8 @@ flowchart LR
 - **Failed sends are visible.** When the outbox gives up, the sender searches ISDS once more; if
   no copy was accepted the reply becomes `SEND_FAILED` (its own state, never a kind of `SENT`),
   stays in the open-reply queue and raises `LegalReplySendFailed`. A legal supervisor requeues it
-  with a reason (`POST /api/v1/legal-replies/{replyId}/requeue`) or a new reply is drafted.
+  with a reason (`POST /api/v1/legal-replies/{replyId}/requeue`). A replacement court notice
+  can be drafted from its obligation and prevents requeue of the superseded notice.
 - **Evidence.** Request bytes, the signed sent message, every delivery receipt and the inbound
   original are written once to the evidence store with a retention date
   (`legal.reply.retention-years`, default 10). PRODUCTION uses S3 Object Lock in COMPLIANCE
