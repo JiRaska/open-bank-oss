@@ -171,7 +171,9 @@ class CatalogReferenceOfferingSeeder(
         return SpecificationPlan(
             code = "PROTECTED_ACCOUNT",
             schema = SchemaRef("org.openbank.banking.protected-account", 1),
-            offerings = listOf(OfferingPlan("CZ_PROTECTED_ACCOUNT", "Protected account (CZ, o.s.r. s.304c)", attributes)),
+            offerings = listOf(
+                OfferingPlan("CZ_PROTECTED_ACCOUNT", "Protected account (CZ, o.s.r. s.304c)", attributes),
+            ),
         )
     }
 

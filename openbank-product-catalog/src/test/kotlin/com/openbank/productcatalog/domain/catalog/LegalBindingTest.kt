@@ -26,7 +26,11 @@ class LegalBindingTest {
 
     @Test
     fun `a monthly maintenance fee is rejected where the pack declares the fee requirement`() {
-        val violations = binding.violations(setOf("AA"), listOf(fee("MAINTENANCE", "49", PriceCadence.MONTHLY)), packs::get)
+        val violations = binding.violations(
+            setOf("AA"),
+            listOf(fee("MAINTENANCE", "49", PriceCadence.MONTHLY)),
+            packs::get,
+        )
         assertThat(violations).singleElement().satisfies({
             assertThat(it.instancePath).isEqualTo("/prices/0")
             assertThat(it.message).contains("no-fees").contains("AA")

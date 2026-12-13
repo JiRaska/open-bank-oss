@@ -136,7 +136,11 @@ class ProtectedAccountCatalogPackResourceTest {
             body("jurisdictions[0].packSha256", not(equalTo(null)))
             body(
                 "jurisdictions[0].requirements.id",
-                hasItems("protected-account-fees", "protected-account-establishment", "one-protected-account-per-debtor"),
+                hasItems(
+                    "protected-account-fees",
+                    "protected-account-establishment",
+                    "one-protected-account-per-debtor",
+                ),
             )
             body("jurisdictions[0].requirements.id", not(hasItem("disclosure-scope")))
             body("jurisdictions[0].parameters.id", hasItem("subsistence-minimum-individual"))

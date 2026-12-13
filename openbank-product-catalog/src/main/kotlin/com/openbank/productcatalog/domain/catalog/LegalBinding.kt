@@ -98,7 +98,8 @@ fun LegalBinding.violations(
                         schemaPath = "legalBinding/priceRules/${rule.requirement}",
                         keyword = "legalBinding",
                         message = "price ${price.code} is forbidden in $country by jurisdiction requirement " +
-                            "${rule.requirement}" + (pack.requirement(rule.requirement)?.provision?.let { " ($it)" } ?: ""),
+                            "${rule.requirement}" +
+                            (pack.requirement(rule.requirement)?.provision?.let { " ($it)" } ?: ""),
                     )
                 }
             }
@@ -110,7 +111,9 @@ fun LegalBinding.violations(
  * An AMOUNT component with no role (authored before #13230) is treated as a fee: an unclassified
  * charge is not proof of none.
  */
-private fun LegalPriceRule.forbids(price: PriceComponent): Boolean =
-    (price.role in forbidNonZeroRoles || (price.role == null && price.kind == PriceKind.AMOUNT && PriceRole.FEE in forbidNonZeroRoles)) &&
-        price.cadence !in exemptCadences &&
-        price.value.compareTo(BigDecimal.ZERO) != 0
+private fun LegalPriceRule.forbids(price: PriceComponent): Boolean = (
+    price.role in forbidNonZeroRoles ||
+        (price.role == null && price.kind == PriceKind.AMOUNT && PriceRole.FEE in forbidNonZeroRoles)
+    ) &&
+    price.cadence !in exemptCadences &&
+    price.value.compareTo(BigDecimal.ZERO) != 0

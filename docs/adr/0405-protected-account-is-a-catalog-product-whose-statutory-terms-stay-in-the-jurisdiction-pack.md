@@ -134,7 +134,9 @@ parameters by owner.
 - Is an overdraft or a debit card on a protected account permitted? The pack is silent, so the
   features stay studio-owned until it says otherwise.
 - Which re-designation or transfer deadlines beyond the typed 5-working-day establishment
-  deadline apply? `protected-transfer-deadline` is still untyped in `CZ.json`.
+  deadline apply? `protected-transfer-deadline` is still untyped in `CZ.json`, and the
+  s.304c(4) 14-day re-designation (#18098) is not in the pack at all, so studio cannot show it
+  until the pack carries it.
 
 ## Delivery check
 
