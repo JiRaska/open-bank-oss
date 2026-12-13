@@ -170,3 +170,27 @@ spec:
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-billing-service/src/main/resources/docs/05-operations.en.md#product-ir-shadow-comparator-adr-0352-phase-3"
             for_zero_reason: "each increase is a persisted skip a rerun replays, so the fees stay withheld; a for: would only delay the warning"
             absence: "not-applicable:the counter is registered at 0 at boot (@Startup BillingIrMetricsRegistration), so in a running image the series cannot vanish on its own; losing it means losing the billing scrape, which the fleet TargetDown covers"
+        # ADR-0352 §9, the PRE-switch half of the rule above. In decision-mode `shadow` the comparator
+        # (ProductShadowService) refuses the same revisions up front and counts them as
+        # openbank_product_shadow_not_comparable_total{consumer="billing",reason="ir_fact_unsupported"}: nothing
+        # is withheld (the legacy path still decides and posts), but switching billing to `ir` would refuse
+        # every account on that product. A sibling alert, not an `or` branch of the one above: the two series
+        # mean different states (fees already withheld vs. a switch that must not happen yet) with different
+        # remedies, and one shared summary would misstate one of them. Registered at 0 at boot: the @Startup
+        # ProductShadowScheduler injects the @Singleton ProductShadowService, whose init calls
+        # registerEagerly(IR_FACT_UNSUPPORTED), so increase() sees the first refusal. Summed over all labels so
+        # a pod restart is absorbed by increase().
+        - alert: BillingProductIrShadowFactUnsupported
+          expr: sum(increase(openbank_product_shadow_not_comparable_total{consumer="billing",reason="ir_fact_unsupported"}[6h])) > 0
+          labels:
+            severity: warning
+            service: billing
+          annotations:
+            # Counted when the shadow comparator (every 5m) processes the decisions a billing-cycle sweep
+            # (at most once a day) or an operator-run cycle queued. W [6h] < P: an any-increase detector with no `for:`.
+            subject_period: 1d
+            summary: "billing-service shadow: a product IR reads a fact billing cannot supply, so decision-mode ir would withhold its fees"
+            description: "Under decision-mode shadow, an account's pinned revision reads a fact billing has no read port for (turnover, pocket aggregate, segment, event or balance history, posting comparison), so the shadow could not compare it. No fee was withheld: the legacy path decided and posted. Switching billing to decision-mode ir now would skip every account on that product as PRODUCT_IR_FACT_UNSUPPORTED. Do not switch until those accounts are re-pinned to a revision without those facts or billing gains the read port. ADR-0352 §9."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-billing-service/src/main/resources/docs/05-operations.en.md#shadow-pre-switch-signal-unsupported-facts"
+            for_zero_reason: "each increase is a revision the ir switch would refuse; the refusal does not clear on its own, so a for: would only delay the warning"
+            absence: "not-applicable:the series is registered at 0 at boot (@Startup ProductShadowScheduler -> ProductShadowService init registerEagerly), so in a running image it cannot vanish on its own; losing it means losing the billing scrape, which the fleet TargetDown covers"
