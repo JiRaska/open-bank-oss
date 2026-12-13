@@ -5,9 +5,9 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { BehaviouralDiffPanel } from '@/components/product-studio/BehaviouralDiffPanel'
-import { viewOfBacktestError, viewOfBacktestResponse } from '@/lib/product-behaviour-diff'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { BACKTEST_TIMEOUT_MS, BehaviouralDiffPanel } from '@/components/product-studio/BehaviouralDiffPanel'
+import { isBehaviourDiffDocument, viewOfBacktestError, viewOfBacktestResponse } from '@/lib/product-behaviour-diff'
 import { CatalogV2Error, type ProductRevision } from '@/lib/product-catalog-v2'
 
 const t = (_cs: string, en: string) => en
@@ -101,7 +101,7 @@ describe('backtest view classification', () => {
     expect(viewOfBacktestError(new TypeError('Failed to fetch'))).toMatchObject({ state: 'error', failure: 'unavailable' })
   })
 
-  it('holds no IR semantics: the module never reads the IR vocabulary', () => {
+  it('token check only: the module and panel source contain none of the listed IR tokens (hooks, evaluate(, .behaviour)', () => {
     const src = readFileSync(path.join(__dirname, '../lib/product-behaviour-diff.ts'), 'utf8')
     const panel = readFileSync(path.join(__dirname, '../components/product-studio/BehaviouralDiffPanel.tsx'), 'utf8')
     for (const text of [src, panel]) expect(text).not.toMatch(/hooks|evaluate\(|\.behaviour\b|product-ir-editor/)
@@ -176,5 +176,71 @@ describe('BehaviouralDiffPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Run backtest/ }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/not valid JSON/)
     expect(calls).toHaveLength(0)
+  })
+
+  it('renders a client timeout with timeout wording, not as "unavailable"', async () => {
+    // What fetch rejects with when the AbortSignal.timeout in the request fires.
+    const signals: AbortSignal[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      if (init.signal) signals.push(init.signal)
+      throw new DOMException('The operation timed out.', 'TimeoutError')
+    }))
+    expect(BACKTEST_TIMEOUT_MS).toBeLessThan(10_000) // the BFF proxy aborts upstream at 10 s
+    await runBacktest()
+    const error = await screen.findByTestId('backtest-error')
+    expect(error.getAttribute('data-failure')).toBe('timeout')
+    expect(error.textContent).toMatch(/timed out/)
+    expect(screen.queryByText(/unavailable/)).toBeNull()
+    expect(signals).toHaveLength(1)
+  })
+
+  it('clears the result on any input change and drops a superseded response', async () => {
+    const resolvers: Array<(r: Response) => void> = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { resolvers.push(resolve) })))
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    await runBacktest()
+    // Inputs change while run 1 is in flight; run 1 answers late and must not be shown.
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-06-30' } })
+    await act(async () => { resolvers[0](ok(diff())) })
+    expect(screen.queryByTestId('backtest-changed')).toBeNull()
+    // A fresh run shows its own result; editing any input then clears it.
+    fireEvent.click(screen.getByRole('button', { name: /Run backtest/ }))
+    await act(async () => { resolvers[1](ok(identical())) })
+    await screen.findByTestId('backtest-identical')
+    fireEvent.change(screen.getByLabelText('Materiality threshold'), { target: { value: '2.00' } })
+    expect(screen.queryByTestId('backtest-identical')).toBeNull()
+  })
+
+  it.each([
+    ['no aggregate', { aggregate: undefined }],
+    ['aggregate without posted', { aggregate: { outcome: { a: z('1'), b: z('1'), delta: z('0') }, instructionCounts: [] } }],
+    ['signChanged missing', { signChanged: undefined }],
+    ['revisionA missing', { revisionA: undefined }],
+    ['revisionB hash not a string', { revisionB: { productCode: 'SAV', revisionHash: 7, irVersion: 1 } }],
+    ['posted row without movement', { aggregate: { outcome: { a: z('1'), b: z('2'), delta: z('1') }, posted: [{ ruleId: 'r', accountingClass: 'FEE_INCOME', deltaNet: z('1') }], instructionCounts: [] } }],
+    ['account without outcome', { accounts: [{ account: 'x', finalBalance: { a: z('1'), b: z('1'), delta: z('0') }, rejectedPostings: { a: 0, b: 0 }, signChanged: false, thresholdCrossed: false, posted: [], instructionCounts: [] }] }],
+    ['range missing', { range: undefined }],
+  ])('a partial 200 body (%s) renders as malformed, never crashes or says "no differences"', async (_name, patch) => {
+    const body = diff(patch as Record<string, unknown>)
+    expect(isBehaviourDiffDocument(body)).toBe(false)
+    stub(200, body)
+    await runBacktest()
+    expect((await screen.findByTestId('backtest-error')).getAttribute('data-failure')).toBe('malformed')
+    expect(screen.queryByText(/No differences/)).toBeNull()
+  })
+
+  it('accepts the complete fixture documents', () => {
+    expect(isBehaviourDiffDocument(diff())).toBe(true)
+    expect(isBehaviourDiffDocument(identical())).toBe(true)
+  })
+
+  it('backstops a render failure with an error boundary, never a blank panel or "no differences"', () => {
+    const broken = { id: DRAFT, get number(): number { throw new Error('render failure') }, state: 'DRAFT' } as unknown as ProductRevision
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      render(<BehaviouralDiffPanel offeringId={OFFERING} revisions={[broken]} selectedRevisionId={DRAFT} t={t} />)
+    } finally { quiet.mockRestore() }
+    expect(screen.getByTestId('backtest-render-error').textContent).toMatch(/could not be displayed/)
+    expect(screen.queryByText(/^No differences/)).toBeNull()
   })
 })

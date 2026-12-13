@@ -4,7 +4,7 @@
 
 'use client'
 
-import { useState } from 'react'
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import { GitCompareArrows } from 'lucide-react'
 import { catalogV2Operation, type ProductRevision } from '@/lib/product-catalog-v2'
 import {
@@ -14,7 +14,11 @@ import {
 
 /** The default baseline: the server picks the offering's currently effective published revision. */
 const PUBLISHED_BASELINE = ''
-const BACKTEST_TIMEOUT_MS = 30_000
+// The BFF proxy (/api/svc/...) aborts any upstream call at 10 s and answers 502 upstream_unreachable,
+// which would read as "unavailable". The client budget stays just under it so a slow replay ends as a
+// client-side TimeoutError and is shown as a timeout. The documented replay at the size cap takes a
+// few seconds (product-ir.md, MAX_ACCOUNT_DAYS), so 9 s leaves headroom without widening the proxy.
+export const BACKTEST_TIMEOUT_MS = 9_000
 
 /**
  * ADR-0352 phase 5 (Studio): behavioural diff / backtest of two revisions over a recorded portfolio.
@@ -22,12 +26,36 @@ const BACKTEST_TIMEOUT_MS = 30_000
  * renders the canonical diff. It is read-only: nothing is stored, signed or published. The page keys it
  * by offering and selected revision, so a stale result is never shown against another revision.
  */
-export function BehaviouralDiffPanel({ offeringId, revisions, selectedRevisionId, t }: {
+type PanelProps = {
   offeringId: string
   revisions: ProductRevision[]
   selectedRevisionId: string
   t: (cs: string, en: string) => string
-}) {
+}
+
+/** The panel behind an error boundary: a render failure becomes an error, never a blank or a "no differences". */
+export function BehaviouralDiffPanel(props: PanelProps) {
+  return <DiffRenderBoundary t={props.t}><BehaviouralDiffPanelInner {...props} /></DiffRenderBoundary>
+}
+
+class DiffRenderBoundary extends Component<{ t: PanelProps['t']; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    const { t } = this.props
+    return (
+      <section aria-label={t('Behaviorální diff / backtest', 'Behavioural diff / backtest')} data-testid="behavioural-diff-panel">
+        <div role="alert" data-testid="backtest-render-error">
+          <p>{t('Výsledek backtestu nelze zobrazit; nejde o „žádné rozdíly“.', 'The backtest result could not be displayed; this is not "no differences".')}</p>
+          <button type="button" className="btn btn-secondary" onClick={() => this.setState({ failed: false })}>{t('Zkusit znovu', 'Try again')}</button>
+        </div>
+      </section>
+    )
+  }
+}
+
+function BehaviouralDiffPanelInner({ offeringId, revisions, selectedRevisionId, t }: PanelProps) {
   const [candidateId, setCandidateId] = useState(selectedRevisionId)
   const [baselineId, setBaselineId] = useState(PUBLISHED_BASELINE)
   const [portfolioText, setPortfolioText] = useState('')
@@ -37,12 +65,30 @@ export function BehaviouralDiffPanel({ offeringId, revisions, selectedRevisionId
   const [view, setView] = useState<BacktestView | null>(null)
   const [inputError, setInputError] = useState('')
   const [busy, setBusy] = useState(false)
+  // Each run supersedes the previous one; any input change supersedes the current one. A response
+  // from a superseded run is dropped, so a result is only ever shown for the inputs it was computed on.
+  const runRef = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
+  useEffect(() => () => abortRef.current?.abort(), [])
+
+  const supersede = () => {
+    runRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
+    setView(null)
+    setBusy(false)
+  }
+  const edit = <T,>(setter: (value: T) => void) => (value: T) => { supersede(); setter(value) }
 
   const run = async () => {
+    supersede()
+    const runId = runRef.current
     setInputError('')
     const parsed = parsePortfolioText(portfolioText)
     if (!parsed.ok) { setView(null); setInputError(t('Portfolio není validní JSON', 'Portfolio is not valid JSON') + `: ${parsed.error}`); return }
-    setBusy(true); setView(null)
+    const controller = new AbortController()
+    abortRef.current = controller
+    setBusy(true)
     try {
       const result = await catalogV2Operation('backtestOfferingRevisionV2', {
         pathParameters: { offeringId, revisionId: candidateId },
@@ -53,12 +99,16 @@ export function BehaviouralDiffPanel({ offeringId, revisions, selectedRevisionId
           ...(baselineId ? { baselineRevisionId: baselineId } : {}),
           ...(threshold.trim() ? { materialityThreshold: threshold.trim() } : {}),
         },
-        signal: AbortSignal.timeout(BACKTEST_TIMEOUT_MS),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(BACKTEST_TIMEOUT_MS)]),
       })
+      if (runId !== runRef.current) return
       setView(viewOfBacktestResponse(result))
     } catch (error) {
+      if (runId !== runRef.current) return
       setView(viewOfBacktestError(error))
-    } finally { setBusy(false) }
+    } finally {
+      if (runId === runRef.current) { setBusy(false); abortRef.current = null }
+    }
   }
 
   const canRun = Boolean(offeringId && candidateId && portfolioText.trim() && from && to) && !busy
@@ -70,25 +120,25 @@ export function BehaviouralDiffPanel({ offeringId, revisions, selectedRevisionId
         'Replays a recorded portfolio under two revisions in the catalog service and shows how the outcomes differ. Nothing is stored or published.')}</p>
       <div>
         <label htmlFor="studio-backtest-baseline">{t('Revize A (základ)', 'Revision A (baseline)')}</label>
-        <select id="studio-backtest-baseline" className="input" value={baselineId} onChange={e => { setBaselineId(e.target.value); setView(null) }}>
+        <select id="studio-backtest-baseline" className="input" value={baselineId} onChange={e => edit(setBaselineId)(e.target.value)}>
           <option value={PUBLISHED_BASELINE}>{t('Aktuálně účinná publikovaná', 'Currently effective published')}</option>
           {revisions.map(item => <option key={item.id} value={item.id}>#{item.number} · {item.state}</option>)}
         </select>
         <label htmlFor="studio-backtest-candidate">{t('Revize B (kandidát)', 'Revision B (candidate)')}</label>
-        <select id="studio-backtest-candidate" className="input" value={candidateId} onChange={e => { setCandidateId(e.target.value); setView(null) }}>
+        <select id="studio-backtest-candidate" className="input" value={candidateId} onChange={e => edit(setCandidateId)(e.target.value)}>
           <option value="">{t('Vyberte revizi', 'Select a revision')}</option>
           {revisions.map(item => <option key={item.id} value={item.id}>#{item.number} · {item.state}</option>)}
         </select>
         <label htmlFor="studio-backtest-from">{t('Od', 'From')}</label>
-        <input id="studio-backtest-from" className="input" type="date" value={from} onChange={e => setFrom(e.target.value)} />
+        <input id="studio-backtest-from" className="input" type="date" value={from} onChange={e => edit(setFrom)(e.target.value)} />
         <label htmlFor="studio-backtest-to">{t('Do', 'To')}</label>
-        <input id="studio-backtest-to" className="input" type="date" value={to} onChange={e => setTo(e.target.value)} />
+        <input id="studio-backtest-to" className="input" type="date" value={to} onChange={e => edit(setTo)(e.target.value)} />
         <label htmlFor="studio-backtest-threshold">{t('Práh materiality', 'Materiality threshold')}</label>
-        <input id="studio-backtest-threshold" className="input" inputMode="decimal" placeholder="1.00" value={threshold} onChange={e => setThreshold(e.target.value)} />
+        <input id="studio-backtest-threshold" className="input" inputMode="decimal" placeholder="1.00" value={threshold} onChange={e => edit(setThreshold)(e.target.value)} />
       </div>
       <label htmlFor="studio-backtest-portfolio">{t('Zaznamenané portfolio (JSON)', 'Recorded portfolio (JSON)')}</label>
       <textarea id="studio-backtest-portfolio" className="input" rows={8} spellCheck={false} value={portfolioText}
-        onChange={e => setPortfolioText(e.target.value)} placeholder='{"zone": "Europe/Prague", "accounts": [...]}' />
+        onChange={e => edit(setPortfolioText)(e.target.value)} placeholder='{"zone": "Europe/Prague", "accounts": [...]}' />
       <div>
         <button type="button" className="btn btn-secondary" onClick={() => void run()} disabled={!canRun} aria-busy={busy}>
           {busy ? t('Přehrávám…', 'Replaying…') : t('Spustit backtest', 'Run backtest')}
@@ -115,6 +165,7 @@ function failureText(failure: BacktestFailure, t: (cs: string, en: string) => st
     case 'not_found': return t('Nabídka nebo revize nebyla nalezena.', 'Offering or revision not found.')
     case 'conflict': return t('Backtest nelze spustit pro tyto revize (např. chybí chování nebo publikovaný základ).', 'The backtest cannot run for these revisions (for example no behaviour or no published baseline).')
     case 'busy': return t('Kapacita backtestu je vyčerpaná; zkuste to za chvíli.', 'Backtest capacity is exhausted; try again shortly.')
+    case 'timeout': return t('Backtest nestihl doběhnout v časovém limitu; zmenšete portfolio nebo období.', 'The backtest timed out; shrink the portfolio or the range.')
     case 'unavailable': return t('Služba katalogu není dostupná.', 'The catalog service is unavailable.')
     case 'server_error': return t('Katalog vrátil chybu serveru.', 'The catalog returned a server error.')
     case 'invalid_diff': return t('Diff je neplatný (valid=false): chyba interpretu, nejde o výsledek.', 'The diff is invalid (valid=false): an interpreter defect, not a result.')

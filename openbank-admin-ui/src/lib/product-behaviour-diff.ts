@@ -52,6 +52,7 @@ export type BacktestFailure =
   | 'conflict'       // 409: e.g. a revision without behaviour, or no published baseline
   | 'busy'           // 429: the replica's two backtest slots are taken
   | 'unavailable'    // the catalog is not deployed, scaled to zero, or unreachable
+  | 'timeout'        // the call ran past the client budget (kept under the BFF proxy's own 10 s abort)
   | 'server_error'   // 5xx
   | 'invalid_diff'   // 200 with valid=false: an interpreter defect, never a result (ADR-0352)
   | 'malformed'      // 200 whose body is not a behaviour-diff.v1 document
@@ -61,24 +62,60 @@ export type BacktestView =
   | { state: 'changed'; diff: BehaviourDiffDocument }
   | { state: 'error'; failure: BacktestFailure; status?: number; message: string }
 
+const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+const isStr = (v: unknown): v is string => typeof v === 'string'
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
+const isArr = <T>(v: unknown, item: (x: unknown) => x is T): v is T[] => Array.isArray(v) && v.every(item)
+const isRevision = (v: unknown): v is RevisionRef => isObj(v) && isStr(v.productCode) && isStr(v.revisionHash) && isInt(v.irVersion)
+const isPair = (v: unknown): v is Pair => isObj(v) && isStr(v.a) && isStr(v.b) && isStr(v.delta)
+const isMovement = (v: unknown): v is Movement => isObj(v) && isStr(v.debit) && isStr(v.credit) && isStr(v.net)
+const isPosted = (v: unknown): v is PostedRow =>
+  isObj(v) && isStr(v.ruleId) && isStr(v.accountingClass) && isMovement(v.a) && isMovement(v.b) && isStr(v.deltaNet)
+const isCount = (v: unknown): v is CountRow =>
+  isObj(v) && isStr(v.ruleId) && isStr(v.kind) && isInt(v.a) && isInt(v.b) && isInt(v.delta)
+const isAccount = (v: unknown): v is AccountRow =>
+  isObj(v) && isStr(v.account) && isPair(v.outcome) && isPair(v.finalBalance) &&
+  isObj(v.rejectedPostings) && isInt(v.rejectedPostings.a) && isInt(v.rejectedPostings.b) &&
+  isBool(v.signChanged) && isBool(v.thresholdCrossed) && isArr(v.posted, isPosted) && isArr(v.instructionCounts, isCount)
+const isConservation = (v: unknown) => isObj(v) && isBool(v.conserved)
+
+/**
+ * Structural check of every member the schema requires and the panel renders, recursively. It
+ * checks shapes only (no amount arithmetic, no IR); anything short of it is `malformed`.
+ */
+export function isBehaviourDiffDocument(v: unknown): v is BehaviourDiffDocument {
+  return isObj(v) && v.schema === 'openbank.product-behaviour-diff.v1' &&
+    isRevision(v.revisionA) && isRevision(v.revisionB) &&
+    isObj(v.range) && isStr(v.range.from) && isStr(v.range.to) && isStr(v.range.zone) && isInt(v.range.days) &&
+    isObj(v.portfolio) && isInt(v.portfolio.accounts) && (v.portfolio.seed === null || isStr(v.portfolio.seed)) &&
+    isStr(v.materialityThreshold) && isBool(v.valid) && isBool(v.identical) && isInt(v.changedAccounts) &&
+    isObj(v.aggregate) && isPair(v.aggregate.outcome) && isArr(v.aggregate.posted, isPosted) &&
+    isArr(v.aggregate.instructionCounts, isCount) &&
+    isArr(v.signChanged, isStr) && isArr(v.thresholdCrossed, isStr) && isArr(v.accounts, isAccount) &&
+    isObj(v.conservation) && isConservation(v.conservation.a) && isConservation(v.conservation.b)
+}
+
 /** Sort a 200 body. Anything that is not a well-formed, valid diff is an error. */
 export function viewOfBacktestResponse(body: unknown): BacktestView {
-  const doc = body as Partial<BehaviourDiffDocument> | null
-  if (!doc || typeof doc !== 'object' || doc.schema !== 'openbank.product-behaviour-diff.v1' ||
-    typeof doc.valid !== 'boolean' || typeof doc.identical !== 'boolean' || !doc.aggregate ||
-    !Array.isArray(doc.accounts)) {
-    return { state: 'error', failure: 'malformed', message: 'response is not an openbank.product-behaviour-diff.v1 document' }
-  }
-  const diff = doc as BehaviourDiffDocument
-  if (!diff.valid) {
+  // valid=false is reported before the full shape check so an interpreter defect is named as such.
+  if (isObj(body) && body.schema === 'openbank.product-behaviour-diff.v1' && body.valid === false) {
     return { state: 'error', failure: 'invalid_diff', message: 'the backtest reported an interpreter defect (valid=false)' }
   }
-  return diff.identical ? { state: 'identical', diff } : { state: 'changed', diff }
+  if (!isBehaviourDiffDocument(body)) {
+    return { state: 'error', failure: 'malformed', message: 'response is not a complete openbank.product-behaviour-diff.v1 document' }
+  }
+  if (!body.valid) {
+    return { state: 'error', failure: 'invalid_diff', message: 'the backtest reported an interpreter defect (valid=false)' }
+  }
+  return body.identical ? { state: 'identical', diff: body } : { state: 'changed', diff: body }
 }
 
 /** Sort a failed call. Never returns an `identical` view. */
 export function viewOfBacktestError(error: unknown): BacktestView {
   const message = error instanceof Error ? error.message : String(error)
+  const name = error instanceof Error || (typeof DOMException !== 'undefined' && error instanceof DOMException) ? (error as Error).name : ''
+  if (name === 'TimeoutError') return { state: 'error', failure: 'timeout', message }
   if (!(error instanceof CatalogV2Error)) return { state: 'error', failure: 'unavailable', message }
   const { status, kind } = error
   if (kind === 'unauthorized') return { state: 'error', failure: 'unauthorized', status, message }
