@@ -4,7 +4,8 @@
 
 """ADR-0326 phase b: shrink-only service-local JAX-RS ExceptionMapper baseline.
 
-Named and anonymous declarations both count. Stable keys are module/path/declaration, not line
+Named and anonymous ExceptionMapper declarations and RESTEasy Reactive @ServerExceptionMapper
+functions (keyed server-mapper:<function>) all count. Stable keys are module/path/declaration, not line
 numbers. Libs-owned mappers are outside the corpus. PSD2 is excluded only in a source file carrying
 Berlin Group tppMessages, the response family ADR-0326 explicitly leaves out of the shared model.
 """
@@ -29,6 +30,13 @@ NAMED = re.compile(
     re.DOTALL,
 )
 ANONYMOUS = re.compile(r"\bobject\s*:\s*(?:[A-Za-z_]\w*\.)*ExceptionMapper\s*<")
+# RESTEasy Reactive's function-level mapper. Plain, use-site-targeted (`@get:`) and fully-qualified
+# spellings all count; anchoring at line start keeps an annotation quoted inside a string out.
+SERVER_ANNOTATION = re.compile(
+    r"^[ \t]*@(?:[a-z]+:)?(?:org\.jboss\.resteasy\.reactive\.server\.)?ServerExceptionMapper\b",
+    re.MULTILINE,
+)
+SERVER_FUNCTION = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[A-Za-z_][\w.]*\.)?(\w+)\s*\(")
 
 
 def scan(root: pathlib.Path) -> tuple[list[str], int]:
@@ -41,14 +49,19 @@ def scan(root: pathlib.Path) -> tuple[list[str], int]:
             continue
         subjects += 1
         text = path.read_text(encoding="utf-8")
-        if "ExceptionMapper" not in text:
+        if "ExceptionMapper" not in text:  # also a substring of ServerExceptionMapper
             continue
         source = strip_comments(text)
         if module == "openbank-psd2-service" and "tppMessages" in source:
             continue
         declarations = [(match.start(), match.group(1)) for match in NAMED.finditer(source)]
         anonymous = [(match.start(), f"anonymous-{number}") for number, match in enumerate(ANONYMOUS.finditer(source), 1)]
-        for _, declaration in sorted(declarations + anonymous):
+        server = []
+        for number, match in enumerate(SERVER_ANNOTATION.finditer(source), 1):
+            function = SERVER_FUNCTION.search(source, match.end())
+            name = function.group(1) if function else f"anonymous-{number}"
+            server.append((match.start(), f"server-mapper:{name}"))
+        for _, declaration in sorted(declarations + anonymous + server):
             current.append(f"{module}\t{relative}\t{declaration}")
     return current, subjects
 

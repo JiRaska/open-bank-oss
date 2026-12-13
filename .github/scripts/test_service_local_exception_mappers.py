@@ -29,6 +29,21 @@ NAMED = "class LocalMapper : ExceptionMapper<WidgetException> { }\n"
 ANONYMOUS = "val anonymous = object : ExceptionMapper<OtherWidgetException> { }\n"
 
 
+SERVER = """
+class Resource {
+    @ServerExceptionMapper
+    fun mapWidget(e: WidgetException): RestResponse<String> = RestResponse.status(409)
+
+    @org.jboss.resteasy.reactive.server.ServerExceptionMapper(OtherWidgetException::class)
+    suspend fun mapOther(e: Exception) = RestResponse.status(400)
+
+    @get:ServerExceptionMapper
+    @Suppress("unused")
+    fun WidgetResource.mapExtension(e: ThirdException) = RestResponse.status(422)
+}
+"""
+
+
 class MapperRatchetTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -86,6 +101,35 @@ class MapperRatchetTest(unittest.TestCase):
         self.write("val quote = '\"'\n" + NAMED)
         current, _ = checker.scan(self.root)
         self.assertEqual(1, len(current))
+
+    def test_server_exception_mapper_functions_are_new_findings(self) -> None:
+        self.write(SERVER)
+        current, _ = checker.scan(self.root)
+        self.assertEqual(
+            ["server-mapper:mapWidget", "server-mapper:mapOther", "server-mapper:mapExtension"],
+            [key.split("\t")[2] for key in current],
+        )
+        self.assertEqual(3, len(checker.evaluate(current, set())))
+
+    def test_server_exception_mapper_baseline_passes_and_goes_stale(self) -> None:
+        self.write(SERVER)
+        current, _ = checker.scan(self.root)
+        self.assertEqual([], checker.evaluate(current, set(current)))
+        self.write("class Resource\n")
+        remaining, _ = checker.scan(self.root)
+        errors = checker.evaluate(remaining, set(current))
+        self.assertEqual(3, sum("stale mapper baseline" in error for error in errors))
+
+    def test_server_exception_mapper_negatives(self) -> None:
+        self.write(
+            "import org.jboss.resteasy.reactive.server.ServerExceptionMapper\n"
+            "// @ServerExceptionMapper fun commented() = 1\n"
+            "val text = \"@ServerExceptionMapper fun inString() = 1\"\n"
+            "class Clean\n"
+        )
+        self.write(SERVER, module="openbank-libs-runtime")
+        current, _ = checker.scan(self.root)
+        self.assertEqual([], current)
 
     def test_no_sources_is_reported_by_the_subject_count(self) -> None:
         current, subjects = checker.scan(self.root)
