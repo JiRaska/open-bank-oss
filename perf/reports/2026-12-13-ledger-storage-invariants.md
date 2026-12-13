@@ -48,3 +48,26 @@ typical overhead at representative concurrency.
 | 30 | 2 | 39.932, 12.518 | 15.802, 11.000 |
 | 10 | 20 | 30.495, 22.374 | 10.403, 8.569 |
 | 1 | 500 | 85.322, 84.176 | 36.237, 12.067 |
+
+## Local HTTP comparison
+
+A disposable Quarkus Ledger and PostgreSQL 18.6 processed 192 timed sequential
+`POST /api/v1/journals` requests and 40 warm-up requests. Every request returned 201
+with the expected number of durable lines. The test reused the same application and
+database throughout and toggled the eight V44 triggers only in that disposable database.
+Each width ran in alternating guards on, off, off, on batches of 12 timed requests.
+Times include the loopback HTTP request and receipt decoding. Access used a test operator
+and advisory authorization. Each range spans the two batch medians.
+
+| Lines in each journal | Guards on p50, ms | Control p50, ms |
+| ---: | ---: | ---: |
+| 2 | 25.3–34.7 | 30.0–30.4 |
+| 20 | 29.4–33.4 | 27.9–31.0 |
+| 200 | 73.4–101.7 | 56.3–65.6 |
+| 500 | 194.4–221.9 | 149.8–159.0 |
+
+The 200- and 500-line guarded medians exceeded both control medians in this run.
+The two narrower profiles overlapped. With only 12 observations per batch,
+a nearest-rank p95 is that batch's maximum. This run measures the journal HTTP
+endpoint and cannot establish the latency budget for day-end, interest capitalization,
+or year-end workflows at representative concurrency.
