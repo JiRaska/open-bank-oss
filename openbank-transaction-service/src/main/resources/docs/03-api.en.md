@@ -37,6 +37,8 @@ journal's `transactionId`.
   `openbank.transaction.record-only.require-journal-origin` is false (default), and is 422 once it is true),
   same `transactionId`, a line with that `subAccountId`, `side`,
   `amount` and `currencyCode`. Booking and value date are the journal's.
+- The verified Ledger journal supplies the synthetic classification. The transaction row and its
+  completed outbox event retain that classification. An exact replay preserves the stored value.
 - Idempotency key is the composite (producer, `transactionId`) — `record-only:<producer>:<id>` — and
   the id is additionally claimed across producers (V26 `record_only_transaction_ids`). A `producer`
   field in the body is ignored.
