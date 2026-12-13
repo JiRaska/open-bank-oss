@@ -27,7 +27,8 @@ import java.time.ZoneOffset
 class OpenBaoClientSignatureAdapterTest {
 
     private fun adapter(requireTrustedIssuer: Boolean = false) = OpenBaoClientSignatureAdapter(
-        baoAddr = "http://openbao.invalid:8200",
+        baoAddr = "https://openbao.invalid:8203",
+        baoCaFile = java.util.Optional.empty(),
         role = "document-service-signing",
         issuePath = "pki-document-signing/issue/client-signing",
         saTokenPath = "/nonexistent/path/token",

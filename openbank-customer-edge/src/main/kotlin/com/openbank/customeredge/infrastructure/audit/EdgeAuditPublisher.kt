@@ -4,6 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.audit
 
+import com.openbank.libs.domain.identifiers.Ids
 import io.quarkus.logging.Log
 import io.smallrye.reactive.messaging.kafka.Record
 import jakarta.enterprise.context.ApplicationScoped
@@ -49,6 +50,12 @@ class EdgeAuditPublisher(
     ) {
         try {
             val node = objectMapper.createObjectNode()
+            // Minted ONCE per event and serialised into the single body handed to the emitter.
+            // audit-service takes `eventId` as the immutable entry id (producer identity wins over
+            // ce-id and over the Kafka address), so a redelivery or a body-only DLQ replay lands on
+            // the same row instead of appending a second audit fact. Set first so a detail key
+            // cannot shadow it (see below).
+            node.put("eventId", Ids.newId().toString())
             node.put("eventType", eventType)
             node.put("aggregateType", "CUSTOMER_ACTION")
             // partyId doubles as the aggregate id in audit-service's extractor — the audit
@@ -61,7 +68,7 @@ class EdgeAuditPublisher(
             resourceId?.let { node.put("resourceId", it) }
             node.put("sourceService", "customer-edge")
             node.put("occurredAt", Instant.now(clock).toString())
-            details.forEach { (k, v) -> v?.let { node.put(k, it) } }
+            details.minus("eventId").forEach { (k, v) -> v?.let { node.put(k, it) } }
             emitter.send(Record.of(partyId, objectMapper.writeValueAsString(node)))
                 .whenComplete { _, err ->
                     if (err != null) Log.error("audit emit failed for $operation/$partyId: ${err.message}")

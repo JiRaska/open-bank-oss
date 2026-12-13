@@ -206,6 +206,8 @@ dependencies {
     testImplementation(
         "io.quarkus.resteasy.reactive:resteasy-reactive-client:${libs.versions.quarkus.asProvider().get()}",
     )
+    // SafeVertxContextTest drives the REAL Vert.x context dispatch (runOnSafeVertxContext); compileOnly above.
+    testImplementation("io.quarkus:quarkus-vertx:${libs.versions.quarkus.asProvider().get()}")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

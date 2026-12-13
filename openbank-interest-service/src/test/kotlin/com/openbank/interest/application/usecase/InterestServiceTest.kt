@@ -9,6 +9,7 @@ import com.openbank.interest.application.port.out.AccountPage
 import com.openbank.interest.application.port.out.AccountSnapshot
 import com.openbank.interest.application.port.out.BalanceSnapshot
 import com.openbank.interest.application.port.out.CapitalizationPosting
+import com.openbank.interest.application.port.out.CapitalizationReceipt
 import com.openbank.interest.application.port.out.InterestAccrualRepository
 import com.openbank.interest.application.port.out.InterestAccrualTransaction
 import com.openbank.interest.application.port.out.InterestCapitalizationRepository
@@ -511,7 +512,8 @@ class InterestServiceTest {
         val journalId = UUID.fromString("44444444-4444-4444-4444-444444444444")
         val toDate = LocalDate.of(2026, 1, 20)
         stubCapitalization()
-        every { ledgerPostingPort.postWithReceipt(capture(postingSlot)) } returns Uni.createFrom().item(journalId)
+        every { ledgerPostingPort.postWithReceipt(capture(postingSlot)) } returns
+            Uni.createFrom().item(CapitalizationReceipt(journalId, synthetic = false))
         every { accrualRepo.findPendingCapitalization(accountId, "SAVINGS", toDate) } returns
             Uni.createFrom().item(listOf(sampleAccrual(accountId, "SAVINGS", toDate, BigDecimal("1.20"))))
         val result = service.capitalize(accountId, "SAVINGS", toDate).await().indefinitely()

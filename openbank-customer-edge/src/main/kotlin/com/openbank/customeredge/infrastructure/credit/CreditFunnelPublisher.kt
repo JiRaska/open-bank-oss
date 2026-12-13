@@ -4,6 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.credit
 
+import com.openbank.libs.domain.identifiers.Ids
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.logging.Log
 import io.smallrye.reactive.messaging.kafka.Record
@@ -70,6 +71,9 @@ class CreditFunnelPublisher(
             // matches `eventType = "<literal>"`, and without that shape a documented message looks
             // to it like one nobody emits. EVENT_TYPE below stays as the published name.
             val eventType = "credit.funnel.step"
+            // Minted ONCE per event and serialised into the one body handed to the emitter, so a
+            // broker-level retry resends the same bytes and the same id (see OnboardingFunnelPublisher).
+            node.put("eventId", Ids.newId().toString())
             node.put("eventType", eventType)
             node.put("aggregateType", AGGREGATE_TYPE)
             // Keyed by party, unlike onboarding: the session here IS the authenticated customer, and

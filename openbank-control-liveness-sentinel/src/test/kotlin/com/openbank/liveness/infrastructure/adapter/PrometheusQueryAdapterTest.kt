@@ -11,10 +11,14 @@ import com.openbank.liveness.infrastructure.config.LivenessSentinelConfig
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicBoolean
 
 class PrometheusQueryAdapterTest {
 
@@ -99,5 +103,30 @@ class PrometheusQueryAdapterTest {
         ).isEqualTo(1.0)
         assertThat(registry.find(PrometheusQueryAdapter.QUERY_FAILURES).counters().map { it.id.getTag("query") })
             .containsOnly(PrometheusQueryAdapter.OTHER_QUERY)
+    }
+
+    // The adapter's catch-all sits between the await and the caller's next side effect. When the
+    // activity coroutine is cancelled (which is how runOnSafeVertxContext fails a resume the Vert.x
+    // context refused), the CancellationException must pass through: swallowed, it became a
+    // VectorQueryResult.Failed and the caller carried on to its side effect.
+    @Test
+    fun `a cancelled query propagates cancellation and the following side effect never runs`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val pending = CompletableFuture<PrometheusInstantResult>()
+        val client: PrometheusRestClient = mockk { every { queryInstant(any()) } returns pending }
+        val adapter = adapter(client, registry)
+        val sideEffect = AtomicBoolean(false)
+
+        val job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            adapter.queryVector(promql)
+            sideEffect.set(true)
+        }
+        job.cancel()
+        pending.complete(PrometheusInstantResult("success", PrometheusInstantData("vector", emptyList())))
+        job.join()
+
+        assertThat(job.isCancelled).isTrue()
+        assertThat(sideEffect.get()).isFalse()
+        assertThat(failures(registry)).isEqualTo(0.0)
     }
 }

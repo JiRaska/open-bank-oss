@@ -188,6 +188,8 @@ nabídka bez publikované revize 404. Současně běží nejvýše dva zpětné 
 už nejde načíst, je 409. Diff s `valid` = `false` je chyba interpretu a musí se zobrazit
 jako chyba.
 
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/explain` vysvětlí, proč revize vydala pro jeden účet dané instrukce. Tělo je `{"portfolio": {...}, "accountId", "from", "to"}` se stejnou gramatikou a limity jako backtest. Služba přehraje jeden účet stejným čistým interpretem a vrátí kanonický dokument `openbank.product-explain.v1`: pro každý den s výstupem každou instrukci s jejím `ruleId` a `irPath` (JSON pointer pravidla v kanonickém IR) a `rules`, mapu všech použitých pravidel. Studio dokument jen zobrazuje, IR samo nevyhodnocuje. Oprávnění, kódy chyb a limit dvou souběžných běhů jsou stejné jako u backtestu; `accountId`, které v portfoliu není, je `400`.
+
 Podepisovatel se volí přes `openbank.catalog.ir-signing.mode`: `disabled` (výchozí; `publish-ir`
 vrací 409 a nic se nepodepisuje), `openbao` (OpenBao Transit `sign` na vyhrazeném klíči; jediná
 nasazovaná podoba) nebo `hmac` (adaptér se sdíleným tajemstvím přijímaný jen v režimech dev a

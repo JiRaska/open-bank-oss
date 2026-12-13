@@ -88,9 +88,24 @@ class ProductShadowSchedulerTest {
     }
 
     @Test
-    fun `any decision mode other than shadow fails the boot`() {
-        assertThatThrownBy { ProductIrModeGuard("ir") }.hasMessageContaining("decision-mode=ir is not available")
-        ProductIrModeGuard("shadow")
+    fun `ir without verification, or an unknown decision mode, fails the boot`() {
+        fun guard(verification: String, decision: String) =
+            ProductIrModeGuard(verification, decision, wiring(verification))
+        assertThatThrownBy { guard("disabled", "ir") }.hasMessageContaining("decision-mode=ir needs")
+        assertThatThrownBy { guard("hmac", "bogus") }.hasMessageContaining("must be one of")
+        assertThatThrownBy { guard("bogus", "ir") }.hasMessageContaining("must be one of")
+        assertThatThrownBy { guard("hmac", "ir") }.hasMessageContaining("refused in launch mode")
+        guard("openbao", "ir")
+        guard("disabled", "shadow")
+    }
+
+    @Test
+    fun `unit-level negative case - ir with a verifier that cannot be built makes the guard throw`() {
+        assertThatThrownBy {
+            ProductIrModeGuard("openbao", "ir", wiring("openbao", caFile = "/nonexistent/ca.pem"))
+        }.hasMessageContaining("/nonexistent/ca.pem")
+        // shadow tolerates the same misconfiguration (it degrades the shadow instead)
+        ProductIrModeGuard("openbao", "shadow", wiring("openbao", caFile = "/nonexistent/ca.pem"))
     }
 
     private fun wiring(mode: String, secret: String? = null, caFile: String? = null) = ProductShadowWiring(

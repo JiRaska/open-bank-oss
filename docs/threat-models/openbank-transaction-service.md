@@ -323,6 +323,11 @@ ledger. It is a new write path into the statement source of record (ADR-0035), s
 that matters is that it can never create a transaction for money that did not move, and never
 move money itself.
 
+The verified Ledger read supplies the synthetic marker. The record-only endpoint ignores caller
+classification and writes the transaction and completed outbox event with the same marker. An
+exact replay uses the previously committed classification. The local HTTP/PostgreSQL test covers
+both synthetic and ordinary journals.
+
 | Threat | Scenario | Mitigation |
 |---|---|---|
 | **S**poofing | Another service (or the customer edge) records a transaction under a producer's name | Two independent gates. OPA grants `transaction.record` only to `service-account-openbank-interest` and `-billing` via `machine_named` (settlement deferred to #17837: one journal, two customer pockets under one transactionId; policy and code both refuse it) (which also binds `client_id`); policy tests deny the shared `openbank-services`/`openbank-edge` identities, every other per-service identity and human operators/admins. In code, always (OPA shadow mode included): the producer is derived from the verified client id and any other client is 403 before anything is read; the body carries no producer field. |

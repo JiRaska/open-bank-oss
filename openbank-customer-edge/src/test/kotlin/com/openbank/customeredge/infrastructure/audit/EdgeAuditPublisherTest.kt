@@ -132,4 +132,41 @@ class EdgeAuditPublisherTest {
             result = "FAILURE",
         )
     }
+
+    @Test
+    fun `stamps a UUIDv7 eventId that is fixed in the sent body and differs between events`() {
+        val emitter = mockEmitter()
+        val sent = mutableListOf<Record<String, String>>()
+        every { emitter.send(capture(sent)) } returns CompletableFuture.completedFuture(null)
+        val publisher = EdgeAuditPublisher(objectMapper, emitter, fixedClock)
+
+        publisher.emit(eventType = "customer.login", partyId = "party-1", operation = "auth.login", result = "SUCCESS")
+        publisher.emit(eventType = "customer.login", partyId = "party-1", operation = "auth.login", result = "SUCCESS")
+
+        assertThat(sent).hasSize(2)
+        val ids = sent.map { objectMapper.readTree(it.value()).get("eventId").asText() }
+        ids.forEach { assertThat(java.util.UUID.fromString(it).version()).isEqualTo(7) }
+        assertThat(ids[0]).isNotEqualTo(ids[1])
+        // The id lives in the body that was sent: re-reading it yields the same value every time.
+        assertThat(objectMapper.readTree(sent[0].value()).get("eventId").asText()).isEqualTo(ids[0])
+    }
+
+    @Test
+    fun `a details entry named eventId cannot replace the minted id`() {
+        val emitter = mockEmitter()
+        val recordSlot = slot<Record<String, String>>()
+        every { emitter.send(capture(recordSlot)) } returns CompletableFuture.completedFuture(null)
+        val publisher = EdgeAuditPublisher(objectMapper, emitter, fixedClock)
+
+        publisher.emit(
+            eventType = "customer.login",
+            partyId = "party-1",
+            operation = "auth.login",
+            result = "SUCCESS",
+            details = mapOf("eventId" to "not-a-uuid"),
+        )
+
+        val id = objectMapper.readTree(recordSlot.captured.value()).get("eventId").asText()
+        assertThat(java.util.UUID.fromString(id).version()).isEqualTo(7)
+    }
 }

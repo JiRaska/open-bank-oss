@@ -5,7 +5,7 @@ metadata:
   name: legal-process-opa-bundle
   namespace: legal-process
   annotations:
-    openbank.tech/policy-checksum: "b47e1bb76da902c7"
+    openbank.tech/policy-checksum: "54d25973a0403d2d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -971,6 +971,13 @@ data:
     	"legal.reply.attachment.download": legal_reply_roles,
     	"legal.reply.approve": legal_reply_roles,
     	"legal.reply.withdraw": legal_reply_roles,
+    	# §304c(1) court-notification obligations (#18099): read like replies, drafted like replies.
+    	"legal.court-notification.browse": legal_reply_roles,
+    	"legal.court-notification.inspect": legal_reply_roles,
+    	"legal.court-notification.draft": legal_reply_roles,
+    	# A duty with no known court has no mailbox to scope it and reveals that a debtor holds a
+    	# protected account: supervisor or counsel only (the service additionally needs legal:restricted).
+    	"legal.court-notification.unmatched.read": {"ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_COUNSEL"},
     	"legal.case.browse": legal_case_read_roles,
     	"legal.case.inspect": legal_case_read_roles,
     	"legal.case.timeline.inspect": legal_case_read_roles,
@@ -2336,6 +2343,11 @@ data:
         # being reviewed is itself sensitive (tipping-off). Granted to ROLE_KYC_REVIEWER by the matrix
         # only; the generic operator/admin list rule must not reach it.
         - kyb.monitoring.queue.list
+        # Who holds a Czech protected account (o.s.r. 304c) and its court notice: legal data served
+        # only to the ADR-0397 legal roles, compliance and audit by account_rest_ext.rego. Without
+        # this entry operator-read-any handed it to every ROLE_OPERATOR/ROLE_ADMIN, including the
+        # shared backend service-account.
+        - account.protected.read
       role_action_matrix:
         ROLE_OPERATOR:
           grant:

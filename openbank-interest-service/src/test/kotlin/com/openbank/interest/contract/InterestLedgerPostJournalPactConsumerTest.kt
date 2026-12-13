@@ -123,6 +123,7 @@ class InterestLedgerPostJournalPactConsumerTest {
                 o.uuid("id")
                 o.uuid("transactionId")
                 o.stringValue("status", "POSTED")
+                o.booleanValue("synthetic", false)
             }.build(),
         )
         .toPact()
@@ -143,14 +144,15 @@ class InterestLedgerPostJournalPactConsumerTest {
                 o.uuid("id")
                 o.uuid("transactionId")
                 o.stringValue("status", "POSTED")
+                o.booleanValue("synthetic", false)
             }.build(),
         )
         .toPact()
 
     @Pact(consumer = "openbank-interest-service", provider = "openbank-ledger-service")
-    fun postCapitalizationJournalWithoutIdentityPact(builder: PactDslWithProvider): RequestResponsePact = builder
+    fun missingIdentityPact(builder: PactDslWithProvider): RequestResponsePact = builder
         .given("no valid M2M identity is presented")
-        .uponReceiving("POST an interest-capitalization journal without a caller identity")
+        .uponReceiving("POST a balanced interest-capitalization journal without an authenticated identity")
         .path("/api/v1/journals")
         .method("POST")
         .headers(mapOf("Content-Type" to "application/json"))
@@ -160,8 +162,8 @@ class InterestLedgerPostJournalPactConsumerTest {
         .toPact()
 
     @Test
-    @PactTestFor(pactMethod = "postCapitalizationJournalWithoutIdentityPact")
-    fun `postJournal rejects a capitalization journal without a caller identity`(mockServer: MockServer) {
+    @PactTestFor(pactMethod = "missingIdentityPact")
+    fun `postJournal rejects a balanced journal without an authenticated identity`(mockServer: MockServer) {
         given()
             .baseUri(mockServer.getUrl())
             .contentType("application/json")
@@ -183,6 +185,7 @@ class InterestLedgerPostJournalPactConsumerTest {
         assertThat(body.getString("id")).isNotBlank()
         assertThat(body.getString("transactionId")).isNotBlank()
         assertThat(body.getString("status")).isNotBlank()
+        assertThat(body.getBoolean("synthetic")).isFalse()
     }
 
     @Test
@@ -203,6 +206,7 @@ class InterestLedgerPostJournalPactConsumerTest {
         assertThat(body.getString("id")).isNotBlank()
         assertThat(body.getString("transactionId")).isNotBlank()
         assertThat(body.getString("status")).isNotBlank()
+        assertThat(body.getBoolean("synthetic")).isFalse()
     }
 
     private fun postJournal(mockServer: MockServer, body: String) = given()

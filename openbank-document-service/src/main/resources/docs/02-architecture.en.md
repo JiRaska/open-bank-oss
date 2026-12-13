@@ -58,6 +58,14 @@ document can never be persisted as `COMPLETED`. Only then is the `SignatureCerem
 event emitted. `SignatureCeremonyEntity` carries a `@Version` column (optimistic locking) so two
 concurrent decisions on the same ceremony conflict loudly (422) instead of lost-updating each other.
 
+## OpenBao transport for client signatures
+
+`OpenBaoClientSignatureAdapter` obtains each one-time client-signing certificate from OpenBao's
+`pki-document-signing` engine over TLS only (#18710): `openbank.signature.client-pki.bao-addr`
+defaults to `https://openbao.vault.svc:8203`, and `openbank.signature.client-pki.bao-ca-file` names
+the PEM CA trusted for that leg alone (the deployment points it at the openbank-ca `ca.crt` it already
+mounts). A configured but missing CA file fails the signing call, not service start.
+
 ## Persistence
 
 Repositories use Hibernate Reactive. The JDBC datasource remains available for Flyway startup migrations,

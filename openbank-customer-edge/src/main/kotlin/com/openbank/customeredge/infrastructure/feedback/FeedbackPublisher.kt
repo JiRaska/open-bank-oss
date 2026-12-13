@@ -4,6 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.feedback
 
+import com.openbank.libs.domain.identifiers.Ids
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.logging.Log
 import io.smallrye.reactive.messaging.kafka.Record
@@ -120,6 +121,10 @@ class FeedbackPublisher(
             // matches `eventType = "<literal>"`, and without that shape a documented message looks
             // to it like one nobody emits. EVENT_TYPE below stays as the published name.
             val eventType = "feedback.submitted"
+            // Minted ONCE per event, here, and serialised into the one body that is handed to the
+            // emitter, so a broker-level retry resends the same bytes and the same id. Without it
+            // analytics-sink had to invent an id and a redelivery landed a second bronze row.
+            node.put("eventId", Ids.newId().toString())
             node.put("eventType", eventType)
             node.put("aggregateType", AGGREGATE_TYPE)
             node.put("aggregateId", submission.reference)

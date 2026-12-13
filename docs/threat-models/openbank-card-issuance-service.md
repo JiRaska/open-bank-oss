@@ -325,3 +325,14 @@ Measured 2026-12-12 on the migration branch, merged with `main`.
 - **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
 
 Rollback: revert the platform port; no schema, topic or stored-data change is involved.
+
+## 2026-12-12 — OpenBao Transit leg moves to TLS (#18710)
+
+The ADR-0262 DEK unwrap (`OpenBaoTransitDekUnwrapper`) carried the Kubernetes-auth service-account JWT, the
+OpenBao client token and the unwrapped data-encryption key over plaintext `http://openbao.vault.svc:8200`. It now
+calls OpenBao's TLS listener `https://openbao.vault.svc:8203` (certificate from ClusterIssuer `openbank-ca`), and
+`openbank.card.envelope.bao-ca-file` names the PEM trust anchor (`ca.crt` projected from the new
+`card-issuance-openbao-client-tls` Certificate). That CA alone is trusted for this leg, not the JVM's public roots
+(**S/I/T**). No new caller, route, role or authority. **Residual:** OpenBao re-reads its listener certificate only on
+restart or SIGHUP, so a pod outliving the 90-day certificate serves an expired one; and the plaintext 8200 listener
+stays until the second #18710 change removes it. Rollback: revert; 8200 still answers until then.

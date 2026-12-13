@@ -152,4 +152,21 @@ class FeedbackPublisherTest {
 
         assertThat(registry.find("openbank.feedback.emit_failures").counter()?.count()).isEqualTo(1.0)
     }
+
+    @Test
+    fun `stamps a UUID eventId minted per event and fixed in the body that is sent`() {
+        val records = mutableListOf<Record<String, String>>()
+        every { emitter.send(capture(records)) } returns CompletableFuture.completedFuture(null)
+
+        publisher().emit(submission())
+        publisher().emit(submission())
+
+        val ids = records.map { mapper.readTree(it.value())["eventId"].asText() }
+        // Present and a real UUID (parses), so analytics-sink never has to invent one.
+        ids.forEach { assertThat(UUID.fromString(it).toString()).isEqualTo(it) }
+        // Minted per event: two identical submissions are two events.
+        assertThat(ids[0]).isNotEqualTo(ids[1])
+        // Stable: the id lives in the one serialised body, so a broker retry resends the same bytes.
+        assertThat(mapper.readTree(records[0].value())["eventId"].asText()).isEqualTo(ids[0])
+    }
 }

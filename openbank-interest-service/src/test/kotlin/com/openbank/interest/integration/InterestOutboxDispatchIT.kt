@@ -3,21 +3,28 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.interest.integration
 
+import com.openbank.interest.infrastructure.client.RecordOnlyTransactionClient
+import com.openbank.interest.infrastructure.client.RecordOnlyTransactionRequest
 import com.openbank.interest.infrastructure.outbox.InterestOutboxDispatcher
+import com.openbank.interest.infrastructure.outbox.InterestRecordOnlyOutbox
 import com.openbank.interest.infrastructure.persistence.entity.InterestOutboxEntity
 import com.openbank.interest.infrastructure.persistence.repository.InterestOutboxRepositoryImpl
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.libs.persistence.outbox.OutboxStatus
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.hibernate.reactive.panache.Panache
+import io.quarkus.test.Mock
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.vertx.VertxContextSupport
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.asUni
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,11 +32,15 @@ import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.eclipse.microprofile.reactive.messaging.spi.Connector
+import org.eclipse.microprofile.rest.client.inject.RestClient
+import org.jboss.resteasy.reactive.RestResponse
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.ObjectMapper
+import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * End-to-end coverage of the reactive outbox dispatch chain (ADR-0050) that the pure-function
@@ -72,6 +83,10 @@ class InterestOutboxDispatchIT {
     lateinit var dispatcher: InterestOutboxDispatcher
 
     @Inject
+    @RestClient
+    lateinit var recordOnly: ScriptedRecordOnlyClient
+
+    @Inject
     lateinit var repository: InterestOutboxRepositoryImpl
 
     @Inject
@@ -86,6 +101,7 @@ class InterestOutboxDispatchIT {
         eventType: String,
         payload: String,
         createdAt: Instant,
+        synthetic: Boolean = false,
     ) {
         VertxContextSupport.subscribeAndAwait {
             Panache.withTransaction {
@@ -97,6 +113,7 @@ class InterestOutboxDispatchIT {
                     this.status = OutboxStatus.PENDING.name
                     this.attemptCount = 0
                     this.createdAt = createdAt
+                    this.synthetic = synthetic
                     this.updatedAt = createdAt
                 }
                 repository.persist(e)
@@ -184,5 +201,57 @@ class InterestOutboxDispatchIT {
         // Nothing left for a subsequent tick to pick up (PENDING+FAILED backlog is zero).
         val backlog = VertxContextSupport.subscribeAndAwait { repository.countProcessableUni() }
         assertThat(backlog).isZero()
+    }
+
+    @Test
+    fun `record only commands call transaction service and conflicts reach DEAD immediately`() {
+        val accepted = UUID.randomUUID()
+        val conflict = UUID.randomUUID()
+        mapOf(accepted to 201, conflict to 409).forEach { (eventId, status) ->
+            val request = RecordOnlyTransactionRequest(
+                transactionId = eventId,
+                journalId = UUID.randomUUID(),
+                accountId = UUID.randomUUID(),
+                amount = BigDecimal("12.34"),
+                currencyCode = "CZK",
+                description = "Interest capitalization",
+            )
+            recordOnly.answers[eventId] = status
+            persistPending(
+                eventId,
+                request.accountId,
+                InterestRecordOnlyOutbox.EVENT_TYPE,
+                ObjectMapper().writeValueAsString(request),
+                Instant.now(),
+                synthetic = eventId == accepted,
+            )
+        }
+
+        VertxContextSupport.subscribeAndAwait {
+            CoroutineScope(Dispatchers.Unconfined).async { dispatcher.dispatchScheduledBatch() }.asUni()
+        }
+
+        assertThat(recordOnly.requests[accepted]).hasSize(1)
+        assertThat(recordOnly.requests[conflict]).hasSize(1)
+        assertThat(recordOnly.synthetic[accepted]).isTrue()
+        assertThat(recordOnly.synthetic[conflict]).isFalse()
+        assertThat(entityFor(accepted)?.status).isEqualTo(OutboxStatus.SENT.name)
+        assertThat(entityFor(conflict)?.status).isEqualTo(OutboxStatus.DEAD.name)
+        assertThat(entityFor(conflict)?.attemptCount).isEqualTo(1)
+    }
+}
+
+@Mock
+@ApplicationScoped
+@RestClient
+class ScriptedRecordOnlyClient : RecordOnlyTransactionClient {
+    val answers = ConcurrentHashMap<UUID, Int>()
+    val synthetic = ConcurrentHashMap<UUID, Boolean>()
+    val requests = ConcurrentHashMap<UUID, List<RecordOnlyTransactionRequest>>()
+
+    override fun record(request: RecordOnlyTransactionRequest): Uni<RestResponse<Void>> {
+        synthetic[request.transactionId] = SyntheticTaintKafkaRail.currentlyTainted()
+        requests.merge(request.transactionId, listOf(request), { previous, next -> previous + next })
+        return Uni.createFrom().item(RestResponse.status(answers.getValue(request.transactionId)))
     }
 }

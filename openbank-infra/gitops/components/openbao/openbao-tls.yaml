@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
-# ADR-0352: server certificate for OpenBao's SECOND listener, 8203 (TLS). The 8200 listener stays
-# plaintext and unchanged so ESO, the rotation CronJobs and document-service keep working; the
-# libs-runtime OpenBaoTransport refuses http by design, so Product-IR signing (catalog `sign`,
-# billing/interest `verify`) can only reach OpenBao over this listener.
+# ADR-0352: server certificate for OpenBao's TLS listener 8203. #18710 moves EVERY in-cluster
+# client (ESO, the rotation/PKI CronJobs, document-service, card-issuance, admin-ui) onto it; the
+# plaintext 8200 listener is retired in a follow-up once those clients are deployed. The
+# libs-runtime OpenBaoTransport refuses http by design.
 #
 # Same private ClusterIssuer the fleet's east-west listeners use (openbank-ca), so a client
 # already holding an openbank-ca `ca.crt` trusts it with no new trust anchor.
@@ -37,6 +37,11 @@ spec:
     - openbao.vault.svc.cluster.local
     - openbao-active.vault.svc
     - openbao-active.vault.svc.cluster.local
+    # #18710: in-pod tooling (`kubectl exec openbao-0 -- bao …`) and `kubectl port-forward`
+    # reach the listener as localhost, so those names verify too instead of needing -tls-skip-verify.
+    - localhost
+  ipAddresses:
+    - 127.0.0.1
   usages:
     - digital signature
     - server auth

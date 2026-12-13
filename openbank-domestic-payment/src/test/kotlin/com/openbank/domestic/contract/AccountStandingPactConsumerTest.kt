@@ -13,6 +13,7 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.openbank.domestic.application.port.out.AccountStandingLookup
+import com.openbank.domestic.infrastructure.client.AccountBalanceDto
 import com.openbank.domestic.infrastructure.client.AccountDto
 import com.openbank.domestic.infrastructure.client.AccountServiceRestClient
 import com.openbank.domestic.infrastructure.client.toStandingLookup
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.module.kotlin.jacksonMapperBuilder
+import java.math.BigDecimal
 import java.util.UUID
 
 /**
@@ -56,6 +58,24 @@ class AccountStandingPactConsumerTest {
                 o.uuid("id", UUID.fromString(ACCOUNT_ID))
                 o.uuid("partyId", UUID.fromString(OWNER_PARTY_ID))
                 o.`object`("standing") { s -> s.booleanValue("mayDebit", true) }
+            }.build(),
+        )
+        .toPact()
+
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun accountBalancePact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("a CZK balance exists for the pact account")
+        .uponReceiving("GET available debtor funds before releasing a held domestic payment")
+        .path("/api/v1/accounts/$ACCOUNT_ID/balance")
+        .method("GET")
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { o ->
+                o.uuid("accountId", UUID.fromString(ACCOUNT_ID))
+                o.stringValue("currencyCode", "CZK")
+                o.numberType("availableBalance", BigDecimal.ZERO)
             }.build(),
         )
         .toPact()
@@ -98,6 +118,19 @@ class AccountStandingPactConsumerTest {
     }
 
     @Test
+    @PactTestFor(pactMethod = "accountBalancePact")
+    fun `the balance lookup carries the available amount and its currency`(mockServer: MockServer) {
+        val body = given().baseUri(mockServer.getUrl()).accept("application/json")
+            .get(accountPathOnClient(ACCOUNT_ID, "getBalance"))
+            .then().statusCode(200).extract().asString()
+
+        val balance = mapper.readValue(body, AccountBalanceDto::class.java)
+        assertThat(balance.accountId).isEqualTo(UUID.fromString(ACCOUNT_ID))
+        assertThat(balance.currencyCode).isEqualTo("CZK")
+        assertThat(requireNotNull(balance.availableBalance)).isEqualByComparingTo(BigDecimal.ZERO)
+    }
+
+    @Test
     @PactTestFor(pactMethod = "accountMissingPact")
     fun `an unknown debtor account answers 404`(mockServer: MockServer) {
         given().baseUri(mockServer.getUrl()).accept("application/json")
@@ -114,9 +147,9 @@ class AccountStandingPactConsumerTest {
     }
 
     /** The path the REAL client would call, read off its JAX-RS annotations. */
-    private fun accountPathOnClient(accountId: String): String {
+    private fun accountPathOnClient(accountId: String, methodName: String = "getById"): String {
         val root = AccountServiceRestClient::class.java.getAnnotation(Path::class.java).value
-        val method = AccountServiceRestClient::class.java.methods.single { it.name == "getById" }
+        val method = AccountServiceRestClient::class.java.methods.single { it.name == methodName }
         return (root + method.getAnnotation(Path::class.java).value).replace("{accountId}", accountId)
     }
 

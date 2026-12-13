@@ -4,7 +4,7 @@
   },
   "interactions": [
     {
-      "description": "POST an interest-capitalization journal without a caller identity",
+      "description": "POST a balanced interest-capitalization journal without an authenticated identity",
       "providerStates": [
         {
           "name": "no valid M2M identity is presented"
@@ -48,6 +48,10 @@
               "subAccountId": null
             }
           ],
+          "origin": {
+            "kind": "INTEREST_CAPITALIZATION",
+            "sourceRecordId": "ed038eb6-817f-36e4-af3b-01a53bca2274"
+          },
           "transactionId": "ed038eb6-817f-36e4-af3b-01a53bca2274",
           "valueDate": "2026-01-20"
         },
@@ -106,6 +110,10 @@
               "subAccountId": null
             }
           ],
+          "origin": {
+            "kind": "INTEREST_CAPITALIZATION",
+            "sourceRecordId": "ed038eb6-817f-36e4-af3b-01a53bca2274"
+          },
           "transactionId": "ed038eb6-817f-36e4-af3b-01a53bca2274",
           "valueDate": "2026-01-20"
         },
@@ -119,6 +127,7 @@
         "body": {
           "id": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
           "status": "POSTED",
+          "synthetic": false,
           "transactionId": "e2490de5-5bd3-43d5-b7c4-526e33f71304"
         },
         "generators": {
@@ -194,6 +203,10 @@
               "subAccountId": "22222222-2222-2222-2222-222222222222"
             }
           ],
+          "origin": {
+            "kind": "INTEREST_CAPITALIZATION",
+            "sourceRecordId": "c2c8edbe-77ac-3ac6-9546-0f528a84572a"
+          },
           "transactionId": "c2c8edbe-77ac-3ac6-9546-0f528a84572a",
           "valueDate": "2026-01-20"
         },
@@ -207,6 +220,7 @@
         "body": {
           "id": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
           "status": "POSTED",
+          "synthetic": false,
           "transactionId": "e2490de5-5bd3-43d5-b7c4-526e33f71304"
         },
         "generators": {

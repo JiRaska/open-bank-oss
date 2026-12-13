@@ -2344,6 +2344,10 @@ public final class com/openbank/libs/time/DefaultClockProducer {
 	public final fun clock ()Ljava/time/Clock;
 }
 
+public final class com/openbank/libs/vertx/SafeVertxContextKt {
+	public static final fun runOnSafeVertxContext (Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
+}
+
 public final class com/openbank/libs/warmup/StartupWarmup {
 	public static final field Companion Lcom/openbank/libs/warmup/StartupWarmup$Companion;
 	public field contributors Ljakarta/enterprise/inject/Instance;

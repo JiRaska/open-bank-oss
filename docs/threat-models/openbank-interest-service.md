@@ -463,3 +463,22 @@ without evidence.
 - **Logging.** Quarkus 4 ignores the scalar `quarkus.log.console.json`; the config uses `json.enabled`, enforced by `json-logging-extension-present`. No log field is added or removed.
 
 Rollback: revert the platform port; no schema, topic or stored-data change is involved.
+
+## ADR-0392 — Record-only interest transactions
+
+The capitalization commit queues the customer credit together with the ledger receipt. A separate
+dispatcher calls transaction-service using the same named OIDC identity as the ledger post.
+Transaction-service checks the authenticated producer, original journal, account, side, currency
+and net amount before recording a completed transaction. Replays use the journal's deterministic
+transaction ID. The endpoint records an existing credit and has no ledger write path.
+
+Timeouts and transient refusals leave the command retryable with bounded backoff. Conflicting
+facts reach the outbox DEAD state without retry. A dispatcher outage can delay statement
+reconciliation after the ledger has already booked the credit. The outbox failure alert and the
+unbacked-postings sweep surface this gap.
+
+Enable `OPENBANK_INTEREST_RECORD_ONLY_ENABLED` only after every
+interest dispatcher runs a version that handles this internal command and transaction-service
+serves the record-only API with the authenticated synthetic classification preserved from the
+ledger read to the transaction and its event. Stop enqueueing and drain outstanding commands
+before rolling back to a version that routes all outbox rows to Kafka.
