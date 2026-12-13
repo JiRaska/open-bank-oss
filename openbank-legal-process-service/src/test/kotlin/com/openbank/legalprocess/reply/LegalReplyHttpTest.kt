@@ -260,7 +260,10 @@ class LegalReplyHttpTest {
         parkAndSettle(draft.replyId)
         val refused = send("POST", "/legal-replies/${draft.replyId}/requeue", requeue(2), "requeueLegalReply")
         assertEquals(403, refused.status)
-        assertEquals(1L, count("SELECT count(*) FROM legal_reply WHERE reply_id = ? AND status = 'SEND_FAILED'", draft.replyId))
+        assertEquals(
+            1L,
+            count("SELECT count(*) FROM legal_reply WHERE reply_id = ? AND status = 'SEND_FAILED'", draft.replyId),
+        )
     }
 
     @Test
@@ -314,8 +317,11 @@ class LegalReplyHttpTest {
     private fun requeue(version: Int, reason: String = "ISDS outage resolved") =
         """{"expectedVersion":$version,"reason":"$reason"}"""
 
-    private fun approverActor(subject: String = "approver-subject") =
-        ReplyActor(InboxOperator(subject, listOf("isds:synthetic-inbox")), supervisor = false, restrictedClearance = false)
+    private fun approverActor(subject: String = "approver-subject") = ReplyActor(
+        InboxOperator(subject, listOf("isds:synthetic-inbox")),
+        supervisor = false,
+        restrictedClearance = false,
+    )
 
     /** Drives the real outbox to FAILED and lets the real sender settle it against an ISDS holding no copy. */
     private fun parkAndSettle(replyId: UUID) {

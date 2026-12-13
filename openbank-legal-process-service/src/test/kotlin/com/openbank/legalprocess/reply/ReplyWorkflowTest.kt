@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Suppress("LargeClass") // one real-DB fixture for the whole reply lifecycle, SEND_FAILED included (#18747)
 class ReplyWorkflowTest {
     private val db = MigratedPostgres()
     private val pki = TestPki.shared
@@ -469,7 +470,13 @@ class ReplyWorkflowTest {
         val outbox = PostgresReplyOutbox(db.dataSource, "isds:${box(14)}")
         outbox.recordFailure(outbox.claim(Duration.ofMinutes(5), Duration.ofMinutes(10))!!, "AUTH", Duration.ZERO, 1)
         assertEquals(1, worker(FakeIsds(), box(14)).settleParked(5))
-        store.classify(reply.receiptId, triage, true, RESTRICTED_BASES + LegalBasis.COURT_EXECUTOR, "now a police matter")
+        store.classify(
+            reply.receiptId,
+            triage,
+            true,
+            RESTRICTED_BASES + LegalBasis.COURT_EXECUTOR,
+            "now a police matter",
+        )
         val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = true)
         val version = store.detail(reply.replyId, supervisor).version
         refused(ReplyRefusal.RECLASSIFIED) { store.requeue(reply.replyId, supervisor, version, "retry") }

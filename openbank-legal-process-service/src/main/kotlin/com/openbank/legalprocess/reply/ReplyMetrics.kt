@@ -79,6 +79,7 @@ class ReplyMetrics(private val registry: MeterRegistry?) {
 
         /** Age of the oldest SENT reply still without a verified signed copy; 0 when none. */
         const val MISSING_SIGNED_COPY_AGE = "openbank.legal.reply.signed.copy.missing.oldest.age.seconds"
+
         /** Replies settled SEND_FAILED (counter) and currently SEND_FAILED (gauge), #18747. */
         const val SEND_FAILED_TOTAL = "openbank.legal.reply.send.failed.terminal"
         const val SEND_FAILED_CURRENT = "openbank.legal.reply.send.failed.current"

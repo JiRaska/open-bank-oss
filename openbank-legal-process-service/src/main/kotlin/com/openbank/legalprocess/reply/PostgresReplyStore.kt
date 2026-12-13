@@ -292,57 +292,56 @@ internal class PostgresReplyStore(
      * re-checked as on approval. The outbox row gets a fresh attempt budget; the sender still
      * reconciles with ISDS (dmSenderIdent) before any resend, so a lost acceptance is recovered.
      */
-    fun requeue(replyId: UUID, actor: ReplyActor, expectedVersion: Int, reason: String): ReplyView =
-        transaction { db ->
-            val reply = visible(db, replyId, actor, lock = true)
-            if (actor.machine) throw ReplyRefused(ReplyRefusal.MACHINE_PRINCIPAL)
-            if (!actor.supervisor) throw ReplyRefused(ReplyRefusal.NOT_MAKER)
-            val trimmed = reason.trim()
-            if (trimmed.isEmpty() || trimmed.length > REQUEUE_REASON_LIMIT) {
-                throw ReplyRefused(ReplyRefusal.REQUEUE_REASON_MISSING)
-            }
-            if (reply.status != ReplyStatus.SEND_FAILED) throw ReplyRefused(ReplyRefusal.NOT_SEND_FAILED)
-            if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
-            // The view's `restricted` is EFFECTIVE (it already ORs in the receipt's triage), so it
-            // can never disagree with a reclassification. Compare against the STORED row, read under
-            // the row lock taken by visible(), exactly as approve() does.
-            val (storedRestricted, storedBasis) = db.query(
-                "SELECT restricted, legal_basis FROM legal_reply WHERE reply_id = ?",
-                replyId,
-            ) {
-                check(next())
-                getBoolean(1) to LegalBasis.valueOf(getString(2))
-            }
-            val triage =
-                classification(db, reply.receiptId, lock = null) ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
-            if (storedBasis !in triage.allowedBases || (triage.restricted && !storedRestricted)) {
-                throw ReplyRefused(ReplyRefusal.RECLASSIFIED)
-            }
-            val rearmed = db.update(
-                "UPDATE legal_reply_outbox SET state = 'PENDING', attempts = 0, next_attempt_at = clock_timestamp(), " +
-                    "lease_holder = NULL, lease_expires_at = NULL WHERE reply_id = ? AND state = 'FAILED'",
-                replyId,
-            )
-            check(rearmed == 1) { "SEND_FAILED reply has no FAILED outbox row" }
-            val next = Math.addExact(expectedVersion, 1)
-            val updated = db.update(
-                "UPDATE legal_reply SET status = 'APPROVED', version = ? " +
-                    "WHERE reply_id = ? AND version = ? AND status = 'SEND_FAILED'",
-                next,
-                replyId,
-                expectedVersion,
-            )
-            if (updated != 1) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
-            db.update(
-                "INSERT INTO legal_reply_requeue (reply_id, actor_subject, reason, reply_version) VALUES (?, ?, ?, ?)",
-                replyId,
-                actor.subject,
-                trimmed,
-                next,
-            )
-            audit(db, replyId, actor.subject, "REQUEUE", next)
-            view(db, replyId)
+    fun requeue(replyId: UUID, actor: ReplyActor, expectedVersion: Int, reason: String): ReplyView = transaction { db ->
+        val reply = visible(db, replyId, actor, lock = true)
+        if (actor.machine) throw ReplyRefused(ReplyRefusal.MACHINE_PRINCIPAL)
+        if (!actor.supervisor) throw ReplyRefused(ReplyRefusal.NOT_MAKER)
+        val trimmed = reason.trim()
+        if (trimmed.isEmpty() || trimmed.length > REQUEUE_REASON_LIMIT) {
+            throw ReplyRefused(ReplyRefusal.REQUEUE_REASON_MISSING)
         }
+        if (reply.status != ReplyStatus.SEND_FAILED) throw ReplyRefused(ReplyRefusal.NOT_SEND_FAILED)
+        if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
+        // The view's `restricted` is EFFECTIVE (it already ORs in the receipt's triage), so it
+        // can never disagree with a reclassification. Compare against the STORED row, read under
+        // the row lock taken by visible(), exactly as approve() does.
+        val (storedRestricted, storedBasis) = db.query(
+            "SELECT restricted, legal_basis FROM legal_reply WHERE reply_id = ?",
+            replyId,
+        ) {
+            check(next())
+            getBoolean(1) to LegalBasis.valueOf(getString(2))
+        }
+        val triage =
+            classification(db, reply.receiptId, lock = null) ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
+        if (storedBasis !in triage.allowedBases || (triage.restricted && !storedRestricted)) {
+            throw ReplyRefused(ReplyRefusal.RECLASSIFIED)
+        }
+        val rearmed = db.update(
+            "UPDATE legal_reply_outbox SET state = 'PENDING', attempts = 0, next_attempt_at = clock_timestamp(), " +
+                "lease_holder = NULL, lease_expires_at = NULL WHERE reply_id = ? AND state = 'FAILED'",
+            replyId,
+        )
+        check(rearmed == 1) { "SEND_FAILED reply has no FAILED outbox row" }
+        val next = Math.addExact(expectedVersion, 1)
+        val updated = db.update(
+            "UPDATE legal_reply SET status = 'APPROVED', version = ? " +
+                "WHERE reply_id = ? AND version = ? AND status = 'SEND_FAILED'",
+            next,
+            replyId,
+            expectedVersion,
+        )
+        if (updated != 1) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
+        db.update(
+            "INSERT INTO legal_reply_requeue (reply_id, actor_subject, reason, reply_version) VALUES (?, ?, ?, ?)",
+            replyId,
+            actor.subject,
+            trimmed,
+            next,
+        )
+        audit(db, replyId, actor.subject, "REQUEUE", next)
+        view(db, replyId)
+    }
 
     private fun recomputedDigest(reply: ReplyView) = ReplyRules.contentDigest(
         reply.recipientBox,
