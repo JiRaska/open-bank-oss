@@ -137,7 +137,9 @@ tasks.withType<Test> {
     // banking-compatibility Quarkus profiles in one CI task. Quarkus retains augmentation
     // metadata between profile restarts, so Gradle's 512 MiB test-worker default exhausts the
     // heap before the standalone boot proofs execute. This changes test infrastructure only.
-    maxHeapSize = "1536m"
+    // 2 GiB since ADR-0405: with one more Postgres-backed resource test class the suite
+    // exhausted 1536m in CI twice in a row (Gradle Test Executor OutOfMemoryError).
+    maxHeapSize = "2048m"
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     inputs.file(keycloakDockerfile)
         .withPropertyName("catalogKeycloakImage")
