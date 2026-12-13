@@ -259,7 +259,7 @@ class PassportAccountRecoveryTest {
         mockk(relaxed = true),
         passport,
         parties,
-    )
+    ).also { it.irOpening = ProductIrOpeningDecision.LegacyDecides }
 
     private class InterruptedWrite : RuntimeException()
 }

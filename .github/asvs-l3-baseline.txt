@@ -1,6 +1,3 @@
-V9.1 openbank-infra/gitops/components/openbao/openbao-agent-identity.yaml:177: plaintext http:// env value http://openbao.vault.svc:8200
-V9.1 openbank-infra/gitops/components/openbao/db-rotation-job.yaml:84: plaintext http:// env value http://openbao.vault.svc:8200
-V9.1 openbank-infra/gitops/components/openbao/openbao-document-signing-pki.yaml:172: plaintext http:// env value http://openbao.vault.svc:8200
 V9.1 openbank-infra/gitops/components/finrep/finrep-service.yaml:57: plaintext http:// env value http://ledger-service.ledger.svc:8101
 V9.1 openbank-infra/gitops/components/psd2-service/psd2-service.yaml:108: plaintext http:// env value http://tpp-registry-service.tpp-registry.svc:8108
 V9.1 openbank-infra/gitops/components/psd2-service/psd2-service.yaml:94: plaintext http:// env value http://consent-service.consent.svc:8106
@@ -29,7 +26,6 @@ V9.1 openbank-infra/gitops/components/payments/payments-services.yaml:1731: plai
 V9.1 openbank-infra/gitops/components/payments/payments-services.yaml:1993: plaintext http:// env value http://keda-add-ons-http-interceptor-proxy.keda:8080
 V9.1 openbank-infra/gitops/components/payments/payments-services.yaml:1998: plaintext http:// env value http://tempo.observability.svc:4317
 V9.1 openbank-infra/gitops/components/payments/payments-services.yaml:2257: plaintext http:// env value http://tempo.observability.svc:4317
-V9.1 openbank-infra/gitops/components/payments/payments-services.yaml:2047: plaintext http:// env value http://openbao.vault.svc:8200
 V9.1 openbank-infra/gitops/components/payments/payments-services.yaml:2496: plaintext http:// env value http://tempo.observability.svc:4317
 V9.1 openbank-infra/gitops/components/payments/payments-services.yaml:2548: plaintext http:// env value http://sepa-payment.payments.svc:8115
 V9.1 openbank-infra/gitops/components/payments/payments-services.yaml:2651: plaintext http:// env value http://tempo.observability.svc:4317
@@ -205,7 +201,6 @@ V9.1 openbank-infra/gitops/components/document-service/document-service-service.
 V9.1 openbank-infra/gitops/components/document-service/document-service-service.yaml:96: plaintext http:// env value http://keda-add-ons-http-interceptor-proxy.keda:8080
 V9.1 openbank-infra/gitops/components/document-service/document-service-service.yaml:105: plaintext http:// env value http://party-service.party.svc:8111
 V9.1 openbank-infra/gitops/components/document-service/document-service-service.yaml:107: plaintext http:// env value http://account-service.accounts.svc:8100
-V9.1 openbank-infra/gitops/components/document-service/document-service-service.yaml:113: plaintext http:// env value http://openbao.vault.svc:8200
 V9.1 openbank-infra/gitops/components/document-service/document-service-service.yaml:191: plaintext http:// env value http://document-renderer.documents.svc:8200
 V9.1 openbank-infra/gitops/components/document-service/document-service-service.yaml:198: plaintext http:// env value http://tempo.observability.svc:4317
 V9.1 openbank-infra/gitops/components/release-steward/release-steward.yaml:58: plaintext http:// env value http://litellm.ai-platform.svc:4000

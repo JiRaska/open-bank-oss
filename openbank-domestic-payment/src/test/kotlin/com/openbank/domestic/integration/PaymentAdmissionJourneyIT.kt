@@ -98,14 +98,14 @@ private const val SCOPE = "0123456789abcdef0123456789abcdef0123456789abcdef01234
  * case decision arrives as a real Kafka record through the production consumer. Every assertion is
  * a plain JDBC read of what was committed.
  *
- * Replaced, and only these: the five things on the far side of the rail's ports (account standing,
- * sanctions, fraud, the scheme, settlement) and Temporal's server, which is the in-process test
- * environment so that the 15-minute re-evaluation and the 48-hour expiry can be crossed. The fakes
- * record every call, which is what lets a test say what was NOT asked and what was sent only once.
+ * Account standing, sanctions, fraud, the scheme and settlement use port fixtures. The real
+ * account balance client calls a local HTTP server. Temporal uses the in-process test environment
+ * so the test can drive the 15-minute re-evaluation and 48-hour expiry.
  */
 @QuarkusTest
 @TestProfile(PaymentAdmissionJourneyIT.Profile::class)
 @QuarkusTestResource(value = FraudHoldJourneyKafkaResource::class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(value = HeldPaymentBalanceHttpResource::class, restrictToAnnotatedClass = true)
 @TestSecurity(user = OPERATOR, roles = ["ROLE_PAYMENTS", "ROLE_OPERATOR"])
 @OidcSecurity(
     claims = [
@@ -126,6 +126,8 @@ class PaymentAdmissionJourneyIT {
             "openbank.domestic.scheme-submission.enabled" to "true",
             "mp.messaging.incoming.fraud-hold-resolution-in.enabled" to "true",
             "quarkus.otel.sdk.disabled" to "true",
+            "quarkus.http.test-port" to "0",
+            "quarkus.oidc-client.enabled" to "true",
             // No outbox dispatch and no sweeps: the rows stay as the admission wrote them.
             "quarkus.scheduler.enabled" to "false",
         )
@@ -167,11 +169,14 @@ class PaymentAdmissionJourneyIT {
     lateinit var bootstrapServers: String
 
     @BeforeEach
-    fun reset() = world.reset()
+    fun reset() {
+        world.reset()
+        HeldPaymentBalanceHttpResource.reset()
+    }
 
     @Test
     fun `a payment that passes every control is validated, sent once and never held`() {
-        val payment = create()
+        val payment = submitAdmissionPayment()
 
         awaitStatus(payment, "SETTLED")
 
@@ -186,7 +191,7 @@ class PaymentAdmissionJourneyIT {
     fun `a payment from a frozen account is rejected, and sanctions and fraud never hear of it`() {
         val account = UUID.randomUUID()
         world.frozen += account
-        val payment = create(debtorAccountId = account)
+        val payment = submitAdmissionPayment(debtorAccountId = account)
 
         awaitStatus(payment, "REJECTED")
 
@@ -199,7 +204,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a sanctions review holds with one case request in the same transaction, and its case releases it once`() {
-        val payment = create(creditorName = "REVIEW Trading")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Trading")
 
         awaitStatus(payment, "HELD")
         val held = heldEvents(payment)
@@ -250,7 +255,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a fraud review holds the payment, and a case decision to block rejects it`() {
-        val payment = create(amount = FakeFraud.REVIEW_AMOUNT)
+        val payment = submitAdmissionPayment(amount = FakeFraud.REVIEW_AMOUNT)
 
         awaitStatus(payment, "HELD")
         assertThat(
@@ -268,7 +273,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a hold nobody decides expires into a rejection`() {
-        val payment = create(creditorName = "REVIEW Imports")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Imports")
         awaitStatus(payment, "HELD")
 
         // The expiry is read from the row. An hour short of its term the hold is still a hold,
@@ -287,7 +292,7 @@ class PaymentAdmissionJourneyIT {
     @Test
     fun `an unavailable control holds the payment without a case, and the payment proceeds when the control answers`() {
         world.screeningDown.set(true)
-        val payment = create()
+        val payment = submitAdmissionPayment()
 
         awaitStatus(payment, "HELD")
         assertThat(heldEvents(payment)).describedAs("an outage must not open a case").isEmpty()
@@ -304,7 +309,7 @@ class PaymentAdmissionJourneyIT {
     @Test
     fun `standing that cannot be read holds the payment, and an outage that persists becomes exactly one case`() {
         world.standingDown.set(true)
-        val payment = create()
+        val payment = submitAdmissionPayment()
         awaitStatus(payment, "HELD")
         assertThat(heldEvents(payment)).isEmpty()
 
@@ -326,7 +331,7 @@ class PaymentAdmissionJourneyIT {
     @Test
     fun `a released payment whose account was frozen during the hold is rejected, not sent`() {
         val account = UUID.randomUUID()
-        val payment = create(debtorAccountId = account, creditorName = "REVIEW Holdings")
+        val payment = submitAdmissionPayment(debtorAccountId = account, creditorName = "REVIEW Holdings")
         awaitStatus(payment, "HELD")
 
         world.frozen += account
@@ -349,7 +354,12 @@ class PaymentAdmissionJourneyIT {
     fun `the customer edge reads a held payment as received, on the payment and on the submission lookup`() {
         val account = UUID.randomUUID()
         val key = "admission-edge-${UUID.randomUUID()}"
-        val payment = create(account, creditorName = "REVIEW Partners", idempotencyKey = key, customerScope = SCOPE)
+        val payment = submitAdmissionPayment(
+            account,
+            creditorName = "REVIEW Partners",
+            idempotencyKey = key,
+            customerScope = SCOPE,
+        )
         awaitStatus(payment, "HELD")
 
         RestAssured.given().get("/api/v1/domestic-payments/$payment")
@@ -365,7 +375,7 @@ class PaymentAdmissionJourneyIT {
     fun `with the chain on the status endpoint cannot move a payment that is still RECEIVED`() {
         val gate = CompletableDeferred<Unit>()
         world.standingGate.set(gate)
-        val payment = create()
+        val payment = submitAdmissionPayment()
         await("the admission to be waiting on standing") { world.standingWaiters.get() > 0 }
         assertThat(status(payment)).isEqualTo("RECEIVED")
 
@@ -380,7 +390,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a release whose standing re-run gets no answer is retried, and goes through when standing answers`() {
-        val payment = create(creditorName = "REVIEW Shipping")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Shipping")
         awaitStatus(payment, "HELD")
 
         world.standingDown.set(true)
@@ -406,8 +416,64 @@ class PaymentAdmissionJourneyIT {
     }
 
     @Test
+    fun `a cleared payment calls account balance and sends exactly once when available funds equal its amount`() {
+        val account = UUID.randomUUID()
+        val payment = submitAdmissionPayment(debtorAccountId = account, creditorName = "REVIEW Holdings")
+        awaitStatus(payment, "HELD")
+        assertThat(HeldPaymentBalanceHttpResource.calls(account)).isZero()
+
+        HeldPaymentBalanceHttpResource.balances[account] = BigDecimal("1234.56")
+        kafkaProducer().use { producer ->
+            repeat(2) { producer.decide(payment, "CLEARED", PaymentHoldPolicy.caseKey(payment)) }
+        }
+
+        awaitStatus(payment, "SETTLED")
+        assertThat(HeldPaymentBalanceHttpResource.calls(account)).isPositive()
+        assertThat(world.submissions(payment)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a cleared payment with insufficient available balance rejects before attempting scheme submission`() {
+        val account = UUID.randomUUID()
+        val payment = submitAdmissionPayment(debtorAccountId = account, creditorName = "REVIEW Holdings")
+        awaitStatus(payment, "HELD")
+
+        HeldPaymentBalanceHttpResource.balances[account] = BigDecimal("1234.55")
+        clear(payment)
+
+        awaitStatus(payment, "REJECTED")
+        assertThat(HeldPaymentBalanceHttpResource.calls(account)).isPositive()
+        assertThat(rejectReason(payment)).isEqualTo("INSUFFICIENT_FUNDS")
+        assertThat(world.submissions(payment)).isZero()
+    }
+
+    @Test
+    fun `a cleared payment retries an unavailable balance and stays held until the account answers`() {
+        val account = UUID.randomUUID()
+        val payment = submitAdmissionPayment(debtorAccountId = account, creditorName = "REVIEW Holdings")
+        awaitStatus(payment, "HELD")
+
+        HeldPaymentBalanceHttpResource.unavailable += account
+        clear(payment)
+        await("the release to have called the unavailable balance endpoint") {
+            HeldPaymentBalanceHttpResource.calls(account) >= 1
+        }
+        runtime.advance(PaymentHoldPolicy.HOLD_CHECK_INTERVAL.plusMinutes(1))
+        await("the release to retry the unavailable balance endpoint") {
+            HeldPaymentBalanceHttpResource.calls(account) >= 2
+        }
+        assertThat(status(payment)).isEqualTo("HELD")
+        assertThat(world.submissions(payment)).isZero()
+
+        HeldPaymentBalanceHttpResource.unavailable -= account
+        runtime.advance(PaymentHoldPolicy.HOLD_CHECK_INTERVAL.plusMinutes(1))
+        awaitStatus(payment, "SETTLED")
+        assertThat(world.submissions(payment)).isEqualTo(1)
+    }
+
+    @Test
     fun `a held payment whose run died gets a new run, keeps its one case request and is still released by its case`() {
-        val payment = create(creditorName = "REVIEW Freight")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Freight")
         awaitStatus(payment, "HELD")
         assertThat(heldEvents(payment)).hasSize(1)
         val asked = world.screenings.get()
@@ -435,7 +501,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a decision that arrives after the hold's run died is not lost - it starts a run and releases the payment`() {
-        val payment = create(creditorName = "REVIEW Haulage")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Haulage")
         awaitStatus(payment, "HELD")
         runtime.terminate(payment)
 
@@ -449,7 +515,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a recovered hold expires 48 hours after the payment was first held, not after its recovery`() {
-        val payment = create(creditorName = "REVIEW Cargo")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Cargo")
         awaitStatus(payment, "HELD")
         runtime.terminate(payment)
         // Held 47 hours ago, as the row says.
@@ -472,7 +538,7 @@ class PaymentAdmissionJourneyIT {
         // A RECEIVED payment whose run has closed: the state a run that failed or gave up leaves
         // behind. Reached by letting a payment run to its end and putting the row back, so that no
         // run is ended by force with an activity in flight (that locks the test server's clock).
-        val payment = create()
+        val payment = submitAdmissionPayment()
         awaitStatus(payment, "SETTLED")
         update("UPDATE domestic_payments SET status = 'RECEIVED' WHERE payment_id = ?", payment)
         val reject = """{"targetStatus":"REJECTED","rejectReason":"TECHNICAL_ERROR"}"""
@@ -494,7 +560,7 @@ class PaymentAdmissionJourneyIT {
     fun `a payment is scored for fraud once however many times it is evaluated`() {
         val account = UUID.randomUUID()
         world.screeningDown.set(true)
-        val payment = create(debtorAccountId = account)
+        val payment = submitAdmissionPayment(debtorAccountId = account)
         awaitStatus(payment, "HELD")
         repeat(2) { runtime.advance(PaymentHoldPolicy.REEVALUATION_INTERVAL.plusMinutes(1)) }
         world.screeningDown.set(false)
@@ -522,7 +588,11 @@ class PaymentAdmissionJourneyIT {
     fun `the customer edge is not told which control rejected a payment, on the payment or in the list`() {
         val account = UUID.randomUUID()
         world.frozen += account
-        val payment = create(account, idempotencyKey = "admission-edge-${UUID.randomUUID()}", customerScope = SCOPE)
+        val payment = submitAdmissionPayment(
+            account,
+            idempotencyKey = "admission-edge-${UUID.randomUUID()}",
+            customerScope = SCOPE,
+        )
         awaitStatus(payment, "REJECTED")
         assertThat(
             rejectReason(payment),
@@ -544,7 +614,7 @@ class PaymentAdmissionJourneyIT {
     fun `an operator reads the real reason a payment was rejected for`() {
         val account = UUID.randomUUID()
         world.frozen += account
-        val payment = create(account)
+        val payment = submitAdmissionPayment(account)
         awaitStatus(payment, "REJECTED")
 
         RestAssured.given().get("/api/v1/domestic-payments/$payment")
@@ -553,7 +623,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a hold is never released after its expiry - a CLEARED that arrives at hour 60 rejects`() {
-        val payment = create(creditorName = "REVIEW Latecomer")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Latecomer")
         awaitStatus(payment, "HELD")
         // The run is gone and nobody looked at the payment for 60 hours.
         runtime.terminate(payment)
@@ -569,7 +639,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a decision accepted before its run died is applied by the run that recovers the hold`() {
-        val payment = create(creditorName = "REVIEW Survivor")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Survivor")
         awaitStatus(payment, "HELD")
         // The release cannot complete yet, so the decision is on the row and nowhere else.
         world.standingDown.set(true)
@@ -590,8 +660,8 @@ class PaymentAdmissionJourneyIT {
     @Test
     fun `a release does not send a payment whose control never answered - it waits, then follows the control`() {
         world.screeningDown.set(true)
-        val clean = create(creditorName = "Brno Waterworks")
-        val listed = create(creditorName = "SANCTIONED Trading")
+        val clean = submitAdmissionPayment(creditorName = "Brno Waterworks")
+        val listed = submitAdmissionPayment(creditorName = "SANCTIONED Trading")
         heldByOutage(clean, listed)
 
         // The reviewer clears both. Neither was ever screened.
@@ -653,7 +723,11 @@ class PaymentAdmissionJourneyIT {
     fun `a case cleared for an outage does not clear the match the control reports when it comes back`() {
         world.screeningDown.set(true)
         val key = "admission-edge-${UUID.randomUUID()}"
-        val payment = create(creditorName = "REVIEW Nobody Saw", idempotencyKey = key, customerScope = SCOPE)
+        val payment = submitAdmissionPayment(
+            creditorName = "REVIEW Nobody Saw",
+            idempotencyKey = key,
+            customerScope = SCOPE,
+        )
         heldByOutage(payment)
         assertThat(
             column(payment, "hold_case_reasons"),
@@ -707,7 +781,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a case cleared for a fraud review releases the payment - what the case decided does not block it`() {
-        val payment = create(amount = FakeFraud.REVIEW_AMOUNT)
+        val payment = submitAdmissionPayment(amount = FakeFraud.REVIEW_AMOUNT)
         awaitStatus(payment, "HELD")
         assertThat(column(payment, "hold_case_reasons")).matches("FRAUD:FRAUD_REVIEW:[0-9a-f]{16}")
 
@@ -720,7 +794,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a case cleared for a fraud review does not clear a sanctions match that appears during the hold`() {
-        val payment = create(creditorName = "Newly Listed Ltd", amount = FakeFraud.REVIEW_AMOUNT)
+        val payment = submitAdmissionPayment(creditorName = "Newly Listed Ltd", amount = FakeFraud.REVIEW_AMOUNT)
         awaitStatus(payment, "HELD")
         assertThat(column(payment, "hold_case_reasons")).matches("FRAUD:FRAUD_REVIEW:[0-9a-f]{16}")
 
@@ -752,7 +826,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a case cleared for one list entry does not clear a match against another entry`() {
-        val payment = create(creditorName = "REVIEW Two Entries")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Two Entries")
         awaitStatus(payment, "HELD")
         val shown = column(payment, "hold_case_reasons")
 
@@ -775,7 +849,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a case cleared for one fraud score does not clear another rule version's review`() {
-        val payment = create(amount = FakeFraud.REVIEW_AMOUNT)
+        val payment = submitAdmissionPayment(amount = FakeFraud.REVIEW_AMOUNT)
         awaitStatus(payment, "HELD")
 
         // What the payment was scored with changes under the hold: the same verdict by other rules.
@@ -790,7 +864,7 @@ class PaymentAdmissionJourneyIT {
     @Test
     fun `a review whose evidence does not say what matched is unavailable, not reviewed, until a named match`() {
         world.unnamedMatches += "REVIEW Unnamed"
-        val payment = create(creditorName = "REVIEW Unnamed")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Unnamed")
         awaitStatus(payment, "HELD")
 
         // A malformed answer: no decision could ever cover it, so no case is asked for and no review
@@ -811,9 +885,9 @@ class PaymentAdmissionJourneyIT {
     fun `the re-drive budget counts runs that were started, and offering a run to an open one spends nothing`() {
         val gate = CompletableDeferred<Unit>()
         world.standingGate.set(gate)
-        val received = create()
+        val received = submitAdmissionPayment()
         await("the admission to be waiting on standing") { world.standingWaiters.get() > 0 }
-        val held = create(creditorName = "REVIEW Ledgerworks")
+        val held = submitAdmissionPayment(creditorName = "REVIEW Ledgerworks")
         await("the second payment to be HELD") { status(held) == "HELD" || world.standingWaiters.get() > 1 }
 
         repeat(3) { sweep() }
@@ -832,7 +906,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `two conclusions of one hold overlap and exactly one of them ends it`() {
-        val payment = create(creditorName = "REVIEW Overlap")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Overlap")
         awaitStatus(payment, "HELD")
         await("the hold's case to be requested") { heldEvents(payment).size == 1 }
         val stored = onVertx { checkNotNull(payments.findById(payment)) }
@@ -863,7 +937,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `a conclusion computed on an earlier review cannot end the hold once the next review is asked`() {
-        val payment = create(creditorName = "REVIEW Stale")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Stale")
         awaitStatus(payment, "HELD")
         await("the hold's case to be requested") { heldEvents(payment).size == 1 }
         val stale = onVertx { checkNotNull(payments.findById(payment)) }
@@ -899,7 +973,7 @@ class PaymentAdmissionJourneyIT {
     @Test
     fun `what a payment was scored on cannot be changed by a later write`() {
         val account = UUID.randomUUID()
-        val payment = create(debtorAccountId = account, creditorName = "REVIEW Fixtures")
+        val payment = submitAdmissionPayment(debtorAccountId = account, creditorName = "REVIEW Fixtures")
         awaitStatus(payment, "HELD")
         val before = scoredFacts(payment)
 
@@ -975,7 +1049,7 @@ class PaymentAdmissionJourneyIT {
 
     @Test
     fun `an operator reads a held payment as held`() {
-        val payment = create(creditorName = "REVIEW Logistics")
+        val payment = submitAdmissionPayment(creditorName = "REVIEW Logistics")
         awaitStatus(payment, "HELD")
 
         RestAssured.given().get("/api/v1/domestic-payments/$payment")
@@ -988,47 +1062,6 @@ class PaymentAdmissionJourneyIT {
         assertThat(status(unknown)).isNull()
         assertThat(heldEvents(unknown)).isEmpty()
         assertThat(writersOfHold(unknown)).isEmpty()
-    }
-
-    private fun create(
-        debtorAccountId: UUID = UUID.randomUUID(),
-        creditorName: String = "Brno Utility",
-        amount: BigDecimal = BigDecimal("1234.56"),
-        idempotencyKey: String = "admission-it-${UUID.randomUUID()}",
-        customerScope: String? = null,
-    ): UUID {
-        val scope = customerScope?.let { """"customerSubmissionScope": "$it",""" }.orEmpty()
-        val response = RestAssured.given()
-            .contentType("application/json")
-            .header("Idempotency-Key", idempotencyKey)
-            .body(
-                """
-                {
-                  $scope
-                  "debtorAccountId": "$debtorAccountId",
-                  "debtorAccountNumber": "1234567899",
-                  "debtorBankCode": "0800",
-                  "debtorName": "Alice Example",
-                  "creditorAccountNumber": "9876543211",
-                  "creditorBankCode": "0100",
-                  "creditorName": "$creditorName",
-                  "amount": $amount,
-                  "currency": "CZK",
-                  "variableSymbol": "2026001",
-                  "specificSymbol": null,
-                  "constantSymbol": "0308",
-                  "messageForPayee": "Utility bill",
-                  "priority": "STANDARD",
-                  "transferScope": null,
-                  "technicalAccountCode": null,
-                  "statementLabel": "Monthly settlement",
-                  "endToEndId": "E2E-ADMISSION-IT"
-                }
-                """.trimIndent(),
-            )
-            .post("/api/v1/domestic-payments")
-        assertThat(response.statusCode).isEqualTo(201)
-        return UUID.fromString(response.jsonPath().getString("id"))
     }
 
     private fun <T> query(sql: String, id: UUID, read: (java.sql.ResultSet) -> T): List<T> =

@@ -1,5 +1,22 @@
 # Changelog
 
+## [4.44.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.43.0...admin-ui-v4.44.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** send §304c(1) court notifications for protected accounts ([#18741](https://github.com/JiRaska/open-bank-oss/issues/18741)) ([822cace](https://github.com/JiRaska/open-bank-oss/commit/822cace69a49d9e21e07e9f85e6cbf5eed616f9e))
+
+
+### Bug Fixes
+
+* **infra:** keep argocd repo-server and redis caches off spot nodes ([#18756](https://github.com/JiRaska/open-bank-oss/issues/18756)) ([0778704](https://github.com/JiRaska/open-bank-oss/commit/07787041878d4da0723945d23780d193958d5690))
+
+
+### Security
+
+* **infra:** move every in-cluster OpenBao client onto the TLS listener ([#18717](https://github.com/JiRaska/open-bank-oss/issues/18717)) ([b444a70](https://github.com/JiRaska/open-bank-oss/commit/b444a70509c5b5130a99d084ab1595014c0d1488))
+
 ## [4.43.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.42.0...admin-ui-v4.43.0) (2026-12-13)
 
 

@@ -13,7 +13,7 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Customer Edge — events
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Customer-edge is a BFF, not an aggregate owner, so it publishes no domain events. What it does
     publish is TELEMETRY about journeys that happen in the app, and this contract covers the
@@ -463,6 +463,13 @@ components:
         bespoke consumer — the same shape the onboarding funnel and screen feedback use.
       required: [eventType, aggregateType, aggregateId, occurredAt, sourceService, schemaVersion, payload]
       properties:
+        eventId:
+          type: string
+          format: uuid
+          description: |
+            Optional, additive. Minted once per event by the credit-funnel, onboarding-funnel
+            and feedback publishers so a redelivery dedupes in the warehouse. Consumers that do not know the
+            field ignore it; it is not in `required`, so older producers stay valid.
         eventType:
           type: string
           description: "`credit.funnel.step` for the credit funnel; each other channel has its own."

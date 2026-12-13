@@ -5,17 +5,13 @@
 
 package com.openbank.liveness.application.workflow
 
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.liveness.application.port.out.FindingRepository
 import com.openbank.liveness.application.port.out.GitHubProposalPort
 import com.openbank.liveness.application.port.out.LlmDiagnosisPort
 import com.openbank.liveness.domain.model.FindingStatus
 import com.openbank.liveness.domain.model.LivenessFinding
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 import java.time.Instant
 
@@ -64,8 +60,7 @@ open class DiagnoseAndProposeActivityImpl(
         findingRepository.update(proposed)
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    // Every continuation stays on the safe duplicated context, so a Hibernate Reactive call after an
+    // awaited async client still runs where it is allowed to (#18155 follow-up; see the helper KDoc).
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }
