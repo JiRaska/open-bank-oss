@@ -113,12 +113,13 @@ export async function legalForward(
     })
     const headers = new Headers({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
     if (!response.ok) {
-      // A Refusal / outcome body is a closed enum, safe to relay and needed for the UI hint;
+      // A Refusal / outcome / ApiError code is a closed enum, safe to relay and needed for the UI hint;
       // anything else collapses to an opaque error.
       let relay: Record<string, string> = { error: 'legal_upstream_error' }
       try {
-        const parsed = (await response.json()) as { refusal?: unknown; outcome?: unknown }
+        const parsed = (await response.json()) as { refusal?: unknown; outcome?: unknown; code?: unknown }
         if (typeof parsed?.refusal === 'string' && /^[A-Z_]{1,40}$/.test(parsed.refusal)) relay = { ...relay, refusal: parsed.refusal }
+        if (typeof parsed?.code === 'string' && /^[A-Z_]{1,40}$/.test(parsed.code)) relay = { ...relay, code: parsed.code }
         if (typeof parsed?.outcome === 'string' && /^[A-Z_]{1,40}$/.test(parsed.outcome)) relay = { ...relay, outcome: parsed.outcome }
       } catch {
         // non-JSON body

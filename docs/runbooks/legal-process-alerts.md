@@ -142,3 +142,29 @@ metric was renamed without updating the rule. A measurement that fails LATER doe
 the gauges, it freezes them; that case is `WorkflowLivenessStale{workflow="legal-kpi-measure"}`.
 Check the pod log for `LegalKpiScheduler` / `ReplySla` errors and `/q/metrics` for
 `openbank_legal_`.
+
+## LegalCourtNotificationOverdue
+
+A §304c(1) court-notification obligation (protected account established, or a second protected
+account discovered) is past its date without a delivered notice. Open
+`GET /api/v1/legal-court-notifications` (ordered by due date). An `OPEN` obligation needs an officer
+to draft the notice (`POST /api/v1/legal-court-notifications/{id}/notice`, PDF/A attachment); a
+`DRAFTED` one needs an approver who is not its maker (`/api/v1/legal-replies/{replyId}/approval`);
+a `SENT` one waits for ISDS delivery. The recipient is always the sender of the court's verified
+notice and cannot be overridden here. The sweep has already escalated each overdue obligation once
+(`escalated_at`). Counts only: the alert never names a court, debtor or account.
+
+## LegalCourtNotificationUnmatched
+
+A §304c(1) duty has no known court: the protected-account event matched no court notice attested
+for that debtor with a verified signature (within `legal.court-notification.notice-max-age-days`).
+The duty is a durable `UNMATCHED` obligation, listed only in `GET /api/v1/legal-court-notifications/unmatched` (supervisor or counsel holding `legal:restricted`: it reveals that the debtor holds a protected account), and fires
+until resolved. Either attest the court's ISDS notice for the debtor (the 15-minute sweep then
+re-matches it into per-court obligations, same due date), or identify the enforcing courts from the
+case file and notify them by hand.
+
+## LegalCourtNotificationEventMalformed
+
+A `ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` record could not be read and
+was dead-lettered to `openbank.dlq.legal-process.court-notification-events-in`; no obligation
+exists at all. Fix the cause and replay the record (the consumer is idempotent on the event id).

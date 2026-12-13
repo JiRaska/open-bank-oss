@@ -1,7 +1,7 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-12T18:47:14.000Z",
+  "generatedAt": "2026-12-13T08:04:37.000Z",
   "inputFingerprint": "sha256:98802ab7299c936740212aca2c95c83381f215630da4d9e38cca09a251bd13a5",
   "counts": {
     "namespaces": 90,

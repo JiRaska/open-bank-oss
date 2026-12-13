@@ -14,6 +14,8 @@ dependencies {
     implementation(libs.quarkus.flyway)
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation(libs.quarkus.scheduler)
+    // §304c(1) court notifications: consumes account-service protected-account events (#18099).
+    implementation(libs.quarkus.smallrye.kafka)
     // CMS (CAdES) signature + RFC 3161 timestamp verification of ISDS signed originals.
     implementation(libs.bouncycastle.bcprov)
     implementation(libs.bouncycastle.bcpkix)

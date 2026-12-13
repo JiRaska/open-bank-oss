@@ -58,7 +58,8 @@ k6 binary install fails — in which case there is no summary JSON at all and th
 measured NOTHING. Reporting that as a performance regression would send the reader
 hunting for a slowdown that never happened, so those cases are classified separately
 and named as such. A service whose summary exists with zero breached thresholds is
-reported too: it means k6 passed and the job died elsewhere.
+reported too. Its summary says which thresholds passed; only the run's job conclusion
+can say whether that job failed somewhere else.
 
 NON-GOALS
 ---------
@@ -102,8 +103,8 @@ def classify(report_dir: pathlib.Path, service: str) -> dict:
 
     if not summary.is_file():
         reason = (
-            "k6 never produced a summary — the run did not reach the load test "
-            "(postgres, service boot, or the k6 install failed). **Nothing was measured.**"
+            "No k6 summary is available. The run log shows whether setup, the preflight "
+            "request, k6 itself, or artifact publication failed. **No measurement was recovered.**"
         )
         if boot_log.is_file():
             reason += f" A boot log is present (`{boot_log.name}`); read it first."
@@ -144,8 +145,8 @@ def classify(report_dir: pathlib.Path, service: str) -> dict:
         "service": service,
         "kind": "no-breach",
         "detail": (
-            "k6 ran and **every threshold passed** — this service's job failed for some "
-            "other reason (teardown, artifact upload, timeout). Do not chase a regression here."
+            "k6 summary reports **no breached thresholds**. See the run for this service's "
+            "job conclusion."
         ),
         "breaches": [],
     }
@@ -278,6 +279,7 @@ def _self_test() -> int:
         )
         check("missing summary => not-measured", by.get("openbank-ledger-service", {}).get("kind") == "not-measured")
         check("green k6 => no-breach", by.get("openbank-fx-service", {}).get("kind") == "no-breach")
+        check("no-breach report does not infer a job failure", "job failed" not in by["openbank-fx-service"]["detail"])
 
         body = render(results, "https://example.invalid/run/1", "schedule")
         check("body names the breaching service", "openbank-product-catalog" in body)
@@ -286,7 +288,7 @@ def _self_test() -> int:
         check("body links the run", "https://example.invalid/run/1" in body)
         check(
             "not-measured is not described as a regression",
-            "Nothing was measured" in body,
+            "No measurement was recovered" in body,
         )
 
         empty = render([], "https://example.invalid/run/2", "schedule")

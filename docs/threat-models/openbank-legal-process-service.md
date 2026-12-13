@@ -56,7 +56,30 @@ evidence of what left the bank.
 | **D**enial of service | 16 MiB request body (10 MiB decoded attachments, 20 files), PDF/A or ZFO only. |
 | **E**levation | PRODUCTION sending requires certificate auth, a non-test mailbox and the S3 Object Lock backend (`@Startup`). |
 
-## 2b. Restriction effects projected to the ledger fence and the snapshot topic (ADR-0397 D2/D5, #16324)
+## 2b. Protected-account court notifications (o.s.ř. §304c(1), #18099)
+
+A Kafka consumer (`court-notification-events-in`, group `openbank-legal-process-service`, mTLS
+KafkaUser with Read on `openbank.accounts.account.created`, Write on its own DLQ and, for §2c only,
+on `openbank.restriction.snapshots`) turns
+`ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` into one obligation per court.
+
+| Threat | Control |
+|---|---|
+| Spoofed or replayed event creates notices | Topic Write is account-service only (its KafkaUser); idempotent on `ce-id` AND on (request, kind); a notice still needs a human maker and a different human approver before anything leaves. |
+| Notice sent to the wrong box (misdirected banking secret) | The recipient is the `dbIDSender` of a court notice whose CMS signature VERIFIED and which legal intake ATTESTED for that debtor; resolved by the existing reply path, no override on this endpoint (400). |
+| Synthetic traffic reaches a real court | An ADR-0252-tainted record is recorded with no obligation. |
+| Lost obligation (consumer fails, or no court known) | Rethrow -> explicit DLQ topic (`LegalCourtNotificationEventMalformed`); no court ⇒ durable UNMATCHED obligation, measured gauge + `LegalCourtNotificationUnmatched`, re-matched by the sweep. |
+| Obligation stuck on a failed delivery | UNDELIVERABLE or pending past `redraft-after-days` reopens it for a new four-eyes notice; it still counts as overdue. |
+| Missed statutory date | Measured overdue gauge + `LegalCourtNotificationOverdue` (critical), once-only `escalated_at`, sweep liveness. Discharged only by ISDS delivery (ACCEPTED/FICTION), never by "sent". |
+| Tipping-off | Obligations on a receipt triaged restricted are invisible (404) without `legal:restricted`; metrics carry counts only. UNMATCHED duties (no receipt, so no mailbox scope) never appear in the per-court API; a separate action `legal.court-notification.unmatched.read` (supervisor/counsel) plus `legal:restricted` is required. |
+| Tampering with evidence | Trigger, obligation, link and audit tables are append-only (obligation: only `escalated_at`, set once), no TRUNCATE; the notice itself is a WORM-archived reply. |
+
+Gaps: the court set is "attested, verified court notices for the debtor" younger than an age
+limit — an enforcing court that never sent one through ISDS is not found (an UNMATCHED duty only
+when there are none at all), and a court whose proceedings ended inside the window is still
+notified (no termination signal is modelled). The establishment notice's 7-day deadline is an engineering default awaiting counsel.
+
+## 2c. Restriction effects projected to the ledger fence and the snapshot topic (ADR-0397 D2/D5, #16324)
 
 This section changes the status line above: the service now PROJECTS a legal effect. It still
 decides nothing on its own: an officer/supervisor proposes complete terms, a DIFFERENT
@@ -68,8 +91,8 @@ Flow: maker `POST /api/v1/legal-cases/{caseId}/restrictions` → checker
 `POST …/restrictions/{id}/confirmation` (revision + `contentSha256`) → `legal_restriction_outbox`
 (LEDGER + TOPIC rows, same transaction) → `RestrictionOutboxRelay` → `PUT
 /api/v1/ledger/restrictions/{id}` as Keycloak client `openbank-legal-process` (ROLE_API only) and
-`openbank.restriction.snapshots` (KafkaUser `legal-process-service`, Write only; account-service is
-the only reader).
+`openbank.restriction.snapshots` (KafkaUser `legal-process-service`, shared with §2b; Write only on
+this topic; account-service is the only reader).
 
 | Threat | Control |
 |---|---|
