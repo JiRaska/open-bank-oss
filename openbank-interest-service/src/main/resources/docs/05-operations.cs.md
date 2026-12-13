@@ -72,7 +72,16 @@ stabilní identifikátor transakce, aby opakované doručení vytvořilo jedinou
 přenese uložené označení syntetických dat do odchozího HTTP požadavku.
 
 Před zapnutím nasaďte podporu dispatchingu na všechny repliky služby a ověřte, že
-transaction-service přebírá z journalu označení syntetických dat. Po zapnutí ověřte v sandboxu
+transaction-service přebírá z journalu označení syntetických dat. Příznak ponechte vypnutý,
+dokud všechny repliky účtující kapitalizaci nezapisují ověřený původ služby interest. Všechny
+neuzavřené případy kapitalizace z doby před tímto přechodem porovnejte s Ledgerem podle
+původního klíče idempotence a dokončete jejich obnovu před zapnutím vytváření příkazů.
+Ověřte, že žádný takový případ nezůstal otevřený, a uschovejte seznam obnovených a již
+zaúčtovaných journalů pro odsouhlasení výpisů. Opakování vrátí původní journal a nedoplní
+chybějící původ. Vyžaduje-li obnovené zaúčtování položku ve výpisu, řešte ji schválenou
+výjimkou s doložením vlastníka journalu a stávajícího zaúčtování.
+
+Po zapnutí ověřte v sandboxu
 kapitalizaci, odpovídající položku transakce a shodu výpisu se zůstatkem. Přechodná selhání
 dispatchingu se opakují s rostoucí prodlevou. Při konečném konfliktu přejde příkaz do stavu
 `DEAD` k prověření operátorem.

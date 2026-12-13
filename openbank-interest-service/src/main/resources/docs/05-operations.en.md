@@ -72,8 +72,16 @@ uses its stable transaction ID to make repeated deliveries idempotent. The dispa
 the stored synthetic marker for the outgoing HTTP request.
 
 Deploy dispatcher support across all interest replicas and verify that transaction-service
-preserves the journal's synthetic classification before enabling command creation. After
-activation, verify a qualifying capitalization in the sandbox by matching its ledger journal
+preserves the journal's synthetic classification before enabling command creation. Keep the
+flag off until all replicas that post capitalization journals write the authenticated interest
+origin. Reconcile all outstanding capitalization claims from before that cutover against Ledger
+by their original idempotency key and complete their recovery before enabling command creation.
+Confirm that no pre-cutover claims remain and retain an inventory of recovered, already-booked
+journals for statement reconciliation. A replay returns the original journal and cannot add
+missing origin. Where a recovered booking needs a statement entry, reconcile it through an
+approved exception with evidence of journal ownership and the existing booking.
+
+After activation, verify a qualifying capitalization in the sandbox by matching its ledger journal
 to the recorded transaction and checking that the statement reconciles. Transient dispatch
 failures back off and retry. Terminal conflicts go to `DEAD` and need operator investigation.
 
