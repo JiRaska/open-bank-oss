@@ -552,15 +552,15 @@ def selftest_mainline_snapshot() -> int:
 
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
+        env = gatelib.hermetic_git_env()
         run = subprocess.run
 
         def git(*args: str) -> str:
-            return run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+            return run(
+                ["git", *args], cwd=root, env=env, capture_output=True, text=True, check=True,
+            ).stdout.strip()
 
         git("init", "-q", "--initial-branch=main")
-        git("config", "user.name", "Flyway gate fixture")
-        git("config", "user.email", "fixture@example.invalid")
-        git("config", "commit.gpgsign", "false")
         git("commit", "-q", "--allow-empty", "-m", "base")
         base = git("rev-parse", "HEAD")
         migration = root / "openbank-example/src/main/resources/db/migration/V1__init.sql"
@@ -574,7 +574,7 @@ def selftest_mainline_snapshot() -> int:
         def move_fetch_head(command, **kwargs):
             if command[:2] == ["git", "log"]:
                 (root / ".git" / "FETCH_HEAD").write_text(base + "\n")
-            return run(command, **kwargs)
+            return run(command, env=env, **kwargs)
 
         with patch.object(sys.modules[__name__], "REPO", root), patch.object(
             subprocess, "run", side_effect=move_fetch_head
