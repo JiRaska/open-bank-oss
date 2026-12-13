@@ -56,7 +56,7 @@ import subprocess
 import sys
 import tempfile
 
-COMPONENTS_GLOB = "openbank-infra/gitops/components/**/*.yaml"
+COMPONENTS_PATH = pathlib.Path("openbank-infra/gitops/components")
 
 # image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-99114189
 IMAGE_RE = re.compile(
@@ -76,10 +76,11 @@ STATUS_DRIFT = "drift"
 STATUS_UNVERIFIABLE = "unverifiable"
 
 
-def find_deployed_images(root: pathlib.Path):
+def find_deployed_images(root: pathlib.Path, components_root: pathlib.Path | None = None):
     """Map service name -> set of (tag, manifest path) for ECR openbank-* images."""
     found = {}
-    for manifest in sorted(root.glob(COMPONENTS_GLOB)):
+    components_root = components_root or root / COMPONENTS_PATH
+    for manifest in sorted(components_root.glob("**/*.yaml")):
         try:
             text = manifest.read_text(encoding="utf-8")
         except OSError as e:
@@ -87,7 +88,7 @@ def find_deployed_images(root: pathlib.Path):
             continue
         for service, tag in IMAGE_RE.findall(text):
             found.setdefault(service, set()).add(
-                (tag, str(manifest.relative_to(root)))
+                (tag, str(COMPONENTS_PATH / manifest.relative_to(components_root)))
             )
     return found
 
@@ -222,7 +223,7 @@ def run_offline(root: pathlib.Path) -> int:
     images = find_deployed_images(root)
     if not images:
         print("ERROR: found 0 ECR openbank-* images under "
-              f"{COMPONENTS_GLOB} — the scan is broken, not the fleet.",
+              f"{COMPONENTS_PATH} — the scan is broken, not the fleet.",
               file=sys.stderr)
         return 1
     errors = 0
@@ -248,11 +249,12 @@ def run_offline(root: pathlib.Path) -> int:
     return 0
 
 
-def run_full(root: pathlib.Path, threshold_days: int, json_path: str) -> int:
-    images = find_deployed_images(root)
+def run_full(root: pathlib.Path, threshold_days: int, json_path: str,
+             components_root: pathlib.Path | None = None) -> int:
+    images = find_deployed_images(root, components_root)
     if not images:
         print("ERROR: found 0 ECR openbank-* images under "
-              f"{COMPONENTS_GLOB} — the scan is broken, not the fleet.",
+              f"{COMPONENTS_PATH} — the scan is broken, not the fleet.",
               file=sys.stderr)
         return 1
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -412,6 +414,14 @@ def self_test() -> int:
         expect("digest-qualified current pin resolves the same source commit", run_full(repo, 7, "") == 0)
         drift_yaml.write_text(digest_pin.replace(new_sha[:8], old_sha[:8]), encoding="utf-8")
         expect("digest does not hide stale source version", run_full(repo, 7, "") == 2)
+
+        effective_components = repo / "effective-components"
+        effective_components.mkdir()
+        (effective_components / "demo.yaml").write_text(digest_pin, encoding="utf-8")
+        expect("runtime comparison uses the effective source pin over the main template",
+               run_full(repo, 7, "", effective_components) == 0)
+        expect("an empty effective directory is unreadable",
+               run_full(repo, 7, "", repo / "missing-components") == 1)
         drift_yaml.write_text(digest_pin.replace(digest, digest[:-1]), encoding="utf-8")
         expect("truncated digest fails offline declarations", run_offline(repo) == 1)
         expect("truncated digest is unverifiable in full scan", run_full(repo, 7, "") == 2)
@@ -435,6 +445,8 @@ def self_test() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Deployed == main drift watch (issue #3344).")
     ap.add_argument("--root", default=".")
+    ap.add_argument("--components-root", type=pathlib.Path,
+                    help="effective sandbox manifests for the live comparison")
     ap.add_argument("--days", type=int, default=7,
                     help="tolerated version-drift age in days (default 7)")
     ap.add_argument("--json", default="", help="write a machine-readable report here")
@@ -448,7 +460,7 @@ def main() -> int:
     root = pathlib.Path(args.root).resolve()
     if args.offline:
         return run_offline(root)
-    return run_full(root, args.days, args.json)
+    return run_full(root, args.days, args.json, args.components_root)
 
 
 if __name__ == "__main__":

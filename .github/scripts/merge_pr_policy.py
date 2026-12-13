@@ -31,6 +31,8 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'c6a4c6aefc62443843cde7631e37bd7e928d9daf',
     # merge-train.py of the fleet split majority tie-break (starvation-capped), reviewed with its PR.
     '615c64b690c0eaa22c88d01d3c94c7987759a96c',
+    # merge-train.py of the stall-watch build-hold reporting change, for review with this PR.
+    'e0fb361bfae667a150d1e18bc5935c262ddac5d4',
     '4ac13bb7fab6ccae71a559ebd75abd7b0b6ce740',
     'da91225093435e4b3c22e1f7174ac7666ce90d3a',
     '82d8c40319e2998ace280d3f162ff80cd142e5f9',
