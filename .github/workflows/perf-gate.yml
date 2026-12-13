@@ -196,6 +196,8 @@ jobs:
       # synthetic journey uses), injected into every script; lanes that never reference it
       # simply ignore it.
       PERF_ACCOUNT_ID: "00000000-0000-0000-0000-0000000000c2"
+      # The account lane lists and reads the seeded fixture party under customer scope.
+      PERF_PARTY_ID: "00000000-0000-0000-0000-000000000001"
       PERF_CURRENCY: "CZK"
       # Official Grafana GHCR linux/amd64 manifest for k6 v0.54.0. A version tag alone is
       # mutable; the digest is the executable supply-chain identity.
@@ -377,7 +379,11 @@ jobs:
           # request to the route the script actually calls, and k6 reported a p95 for the
           # rejection. Assert one real 200 on that route before handing k6 the clock.
           SMOKE_PATH="$(python3 .github/scripts/k6-smoke-path.py "$SCRIPT")"
-          probe="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}${SMOKE_PATH}" || true)"
+          SMOKE_HEADERS=()
+          if [ "$SERVICE" = "openbank-account-service" ]; then
+            SMOKE_HEADERS=(-H "X-Customer-Party-Id: ${PERF_PARTY_ID}")
+          fi
+          probe="$(curl -s -o /dev/null -w '%{http_code}' "${SMOKE_HEADERS[@]}" "http://localhost:${PORT}${SMOKE_PATH}" || true)"
           if [ "$probe" != "200" ]; then
             echo "::error::[${SERVICE}] ${SMOKE_PATH} answered ${probe}, not 200 — k6 would time the error path. Refusing to report a latency for a request that never reached the handler."
             tail -50 "perf-reports/${SERVICE}-boot.log" || true
@@ -392,6 +398,7 @@ jobs:
               --env "BASE_URL=http://localhost:${PORT}" \
               --env "PERF_READ_TOKEN=${PERF_READ_TOKEN}" \
               --env "PERF_ACCOUNT_ID=${PERF_ACCOUNT_ID}" \
+              --env "PERF_PARTY_ID=${PERF_PARTY_ID}" \
               --env "PERF_CURRENCY=${PERF_CURRENCY}" \
               --volume "$PWD:/work" \
               --workdir /work \
