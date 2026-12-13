@@ -19,7 +19,7 @@
       "unknown-default": 80
     },
     "at-rest": {
-      "compliant": 97,
+      "compliant": 98,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -3589,6 +3589,17 @@
       "kind": "cnpg-backup",
       "file": "openbank-infra/gitops/components/ledger/postgres.yaml",
       "subject": "ledger/ledger-db",
+      "algorithm": "S3 default SSE-S3 (AES-256)",
+      "cnsaStatus": "compliant",
+      "basis": "barman data/wal encryption, or S3's default object encryption (AES-256)",
+      "acknowledged": null
+    },
+    {
+      "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Flegal-process%2Fpostgres.yaml:legal-process%2Flegal-process-db",
+      "category": "at-rest",
+      "kind": "cnpg-backup",
+      "file": "openbank-infra/gitops/components/legal-process/postgres.yaml",
+      "subject": "legal-process/legal-process-db",
       "algorithm": "S3 default SSE-S3 (AES-256)",
       "cnsaStatus": "compliant",
       "basis": "barman data/wal encryption, or S3's default object encryption (AES-256)",

@@ -290,6 +290,42 @@ The first replay of the reference products found four behaviours. Each was decid
 | The `PROJECTED_BALANCE` reject leaves the early-withdrawal penalty out (`balance + signed`), so a full withdrawal before maturity passed it and the 1 % penalty overdrew the deposit to -penalty | v1 interpreter defect fix, not a product change: published v1 revisions keep their `revisionHash`, and outcomes change only where the old outcome broke the no-negative-deposit invariant, i.e. `balance - amount - penalty < 0` on a `RATE` penalty. There `EARLY_WITHDRAWAL_PENALTY` of kind `RATE` now rejects with `INSUFFICIENT_FUNDS` when `balance - amount - penalty < 0`. Capping the penalty at the balance left was rejected, because a full withdrawal would then pay no penalty at all. IR v1 cannot express balance-minus-penalty, so the check lives in the action, not in a product rule. `FORFEITED_INTEREST_FRACTION` debits accrued interest, not the deposit, and needs no check. `EarlyWithdrawalPenaltyFixInvarianceTest` replays every golden scenario against outputs captured from the pre-fix interpreter: every step outside the condition is byte-identical |
 | Capitalisation rounds accrued interest HALF_UP to the cent, so `accruedInterest` can carry a sub-cent negative remainder into the next period | Unchanged in this IR version. Capitalisation rounding is part of every published revision's behaviour, so changing it (to DOWN, or to sweeping the residue at maturity or close) is an IR-version decision, not a shared-arithmetic edit (#14210). Each HALF_UP capitalisation leaves `|r| <= 0.005`, carried rather than accumulated, and negative when the cent was rounded up; an `AT_MATURITY` revision keeps its last `r` on `ACCRUED_INTEREST_PAYABLE`. The replay reports this as the named limitation `v1-capitalisation-residue` and asserts the bound |
 
+### Replay closure check under IR v2 (#14210)
+
+`ProductReplayScenario` asserts exact zero only where IR v2 promises it. Under
+`finalResidue: WRITE_OFF`, every final capitalisation must leave
+`ACCRUED_INTEREST_PAYABLE` at exactly 0, compared with no tolerance. A final
+capitalisation is a `MATURE` with `CAPITALISE` or `PAY_OUT`, or
+`CAPITALISE_INTEREST` on `onClose`. Violations are reported as
+`final-residue-exact-zero`. Three simulation-only v2 term deposits cover the
+paths: capitalise with write-off, pay-out with write-off, and capitalise with
+carry.
+
+These paths still carry a residue legitimately, so the replay keeps a bound for
+them and does not assert zero:
+
+- v1 keeps HALF_UP, `|r| <= 0.005`, reported as `v1-capitalisation-residue`.
+  Its arithmetic is frozen.
+- v2 `finalResidue: CARRY`, and every non-final v2 capitalisation (periodic, or
+  a `ROLL_OVER` maturity), keeps the bound of the rounding it posts with. Under
+  `capitalisationRounding: DOWN` that is `0 <= r < 0.01`. Under HALF_UP the amount
+  is rounded under `postingRounding`, so the bound comes from that policy's mode
+  and scale: `|r| <= 0.005` for `LEDGER_POSTING`, and `0 <= r < 1` for the
+  whole-unit, DOWN `TAX_WITHHOLDING`. It is reported as
+  `v2-capitalisation-residue-carried`.
+- A product with no final capitalisation keeps whatever it accrued. No
+  construct sweeps it.
+- `onClose` is a final capitalisation, but `ProductReplay` never evaluates
+  `onClose`. That path is held by the `v2-capitalisation-down-and-final-residue`
+  golden.
+- The check reads the position right after the final capitalisation. A term
+  deposit keeps its daily accrual schedule after maturity, with `CAPITALISE`
+  and also after a `PAY_OUT` once later deposits refill it. So it accrues again
+  after maturity, and nothing capitalises that later accrual.
+  The replay reports this as the limitation
+  `accrual-after-final-capitalisation`. Whether accrual should stop at maturity
+  is an open product decision (#18762).
+
 ## IR v2 (#14210)
 
 `irVersion: 2` is v1 plus three opt-in constructs, with its own immutable schema

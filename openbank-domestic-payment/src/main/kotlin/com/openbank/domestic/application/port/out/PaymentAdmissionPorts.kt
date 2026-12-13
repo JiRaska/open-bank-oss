@@ -11,6 +11,7 @@ import com.openbank.libs.fincrime.admission.AdmissionDecision
 import com.openbank.libs.fincrime.admission.AdmissionStep
 import com.openbank.libs.fincrime.admission.UnavailableCause
 import com.openbank.libs.persistence.outbox.OutboxMessage
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -30,6 +31,11 @@ sealed interface AccountStandingLookup {
 /** Reads standing WITH the account, in the one lookup the rail already makes (ADR-0374 D4). */
 interface AccountStandingPort {
     suspend fun debtorStanding(accountId: UUID): AccountStandingLookup
+}
+
+/** Returns the available balance in [currency], or null if no usable answer was obtained. */
+interface AccountBalancePort {
+    suspend fun availableBalance(accountId: UUID, currency: String): BigDecimal?
 }
 
 /**

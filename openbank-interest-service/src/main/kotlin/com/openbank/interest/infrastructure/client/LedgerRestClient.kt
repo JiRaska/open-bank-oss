@@ -48,7 +48,10 @@ data class PostJournalRequest(
     val description: String?,
     val lines: List<JournalLineRequest>,
     val createdBy: UUID,
+    val origin: JournalOriginInput? = null,
 )
+
+data class JournalOriginInput(val kind: String, val sourceRecordId: UUID)
 
 /**
  * One leg. [subAccountId] is the sub-ledger (analytická evidence) dimension and is accepted by the
@@ -66,4 +69,4 @@ data class JournalLineRequest(
     val subAccountId: UUID? = null,
 )
 
-data class JournalResponse(val id: UUID, val transactionId: UUID, val status: String)
+data class JournalResponse(val id: UUID, val transactionId: UUID, val status: String, val synthetic: Boolean?)

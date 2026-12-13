@@ -5,6 +5,7 @@
 package com.openbank.interest.infrastructure.client
 
 import com.openbank.interest.application.port.out.CapitalizationPosting
+import com.openbank.interest.application.port.out.CapitalizationReceipt
 import com.openbank.interest.application.port.out.LedgerPostingPort
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -36,13 +37,14 @@ class RestLedgerPostingAdapter(private val guard: LedgerCallGuard, private val c
 
     override fun post(posting: CapitalizationPosting): Uni<Unit> = postWithReceipt(posting).replaceWith(Unit)
 
-    override fun postWithReceipt(posting: CapitalizationPosting): Uni<java.util.UUID?> {
+    override fun postWithReceipt(posting: CapitalizationPosting): Uni<CapitalizationReceipt?> {
         val bookingDate = LocalDate.now(clock.withZone(CapitalizationJournalFactory.LEDGER_ZONE))
         val request = CapitalizationJournalFactory.buildRequest(posting, config, bookingDate)
         return guard.postJournal(request).map { receipt ->
             check(receipt.transactionId == request.transactionId) { "ledger capitalization receipt identity mismatch" }
             check(receipt.status == "POSTED") { "ledger did not confirm a posted capitalization" }
-            receipt.id
+            val synthetic = checkNotNull(receipt.synthetic) { "ledger receipt lacks synthetic classification" }
+            CapitalizationReceipt(receipt.id, synthetic)
         }
     }
 }
