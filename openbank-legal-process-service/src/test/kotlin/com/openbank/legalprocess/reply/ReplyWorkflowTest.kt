@@ -485,6 +485,60 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `one parked reply that throws does not stop the others, nor archive and delivery tracking`() {
+        val mailbox = box(15)
+        val isds = FakeIsds()
+        val sent = approved(mailbox)
+        worker(isds, mailbox).drain(1)
+        assertEquals(ReplyStatus.SENT, store.detail(sent.replyId, approver).status)
+        val first = approved(mailbox)
+        val second = approved(mailbox)
+        isds.failBeforeAccept = true
+        listOf(first, second).forEach { reply ->
+            repeat(3) {
+                makeDue(reply.replyId)
+                worker(isds, mailbox).drain(1)
+            }
+        }
+        isds.failBeforeAccept = false
+        assertEquals(
+            2L,
+            count(
+                "SELECT count(*) FROM legal_reply_outbox WHERE state = 'FAILED' AND reply_id IN (?, ?)",
+                first.replyId,
+                second.replyId,
+            ),
+        )
+        isds.scanBombs = 1
+        val dmId = currentId(sent.replyId)
+        isds.delivery = pki.sign(TestPki.deliveryXml(dmId, 4, "2026-12-02T10:00:00+01:00", null))
+        worker(isds, mailbox).followUp(20)
+        // The first parked reply hit the bomb and stays APPROVED; the second still settles.
+        assertEquals(ReplyStatus.APPROVED, store.detail(first.replyId, approver).status)
+        assertEquals(ReplyStatus.SEND_FAILED, store.detail(second.replyId, approver).status)
+        // ...and the rest of the pass still ran: the sent reply got its signed copy and a delivery event.
+        assertEquals(
+            "replies/${sent.replyId}/sent.zfo",
+            text("SELECT signed_message_key FROM legal_reply WHERE reply_id = ?", sent.replyId),
+        )
+        assertTrue(count("SELECT count(*) FROM legal_reply_delivery_event WHERE reply_id = ?", sent.replyId) >= 1)
+    }
+
+    @Test
+    fun `a SEND_FAILED reply whose basis triage no longer allows cannot be requeued`() {
+        val reply = approved(box(16))
+        val outbox = PostgresReplyOutbox(db.dataSource, "isds:${box(16)}")
+        outbox.recordFailure(outbox.claim(Duration.ofMinutes(5), Duration.ofMinutes(10))!!, "AUTH", Duration.ZERO, 1)
+        assertEquals(1, worker(FakeIsds(), box(16)).settleParked(5))
+        // Still unrestricted, but the executor basis the reply cites is no longer allowed.
+        store.classify(reply.receiptId, triage, false, setOf(LegalBasis.TAX_ADMINISTRATION), "tax office only")
+        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), true, restrictedClearance = false)
+        val version = store.detail(reply.replyId, supervisor).version
+        refused(ReplyRefusal.RECLASSIFIED) { store.requeue(reply.replyId, supervisor, version, "retry") }
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+    }
+
+    @Test
     fun `the database refuses SEND_FAILED unless the outbox is FAILED, and a requeue unless it is PENDING`() {
         val reply = approved(box(13))
         sqlRefused(
@@ -620,7 +674,14 @@ class ReplyWorkflowTest {
         var truncatedScan = false
         var sentCopy: (String) -> ByteArray = { pki.sign(TestPki.envelope(it)) }
 
+        /** Scans that throw a non-ISDS RuntimeException before answering (a bug, a race). */
+        var scanBombs = 0
+
         override fun sentMessageBySenderIdent(from: Instant, to: Instant, senderIdent: String): String? {
+            if (scanBombs > 0) {
+                scanBombs--
+                error("unexpected settlement failure")
+            }
             if (truncatedScan) throw IsdsCallException(IsdsFailureKind.PROTOCOL, "scan truncated")
             return idents[senderIdent]
         }
@@ -715,6 +776,9 @@ class ReplyWorkflowTest {
         }
         return receiptId
     }
+
+    private fun currentId(replyId: UUID): String =
+        text("SELECT isds_message_id FROM legal_reply WHERE reply_id = ?", replyId)
 
     private fun makeDue(replyId: UUID) = db.dataSource.connection.use { c ->
         c.prepareStatement(

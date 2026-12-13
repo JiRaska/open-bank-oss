@@ -171,9 +171,24 @@ internal class ReplySendWorker(
             } catch (failure: IsdsCallException) {
                 LOG.warnf("Legal reply settlement scan failed: kind=%s", failure.kind)
                 metrics.failure(failure.kind.name)
+            } catch (
+                @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+            ) {
+                // One bad parked reply (a failed hash check, a race with another pod) must not stop
+                // the others, nor the archive and delivery work that follows in the same pass. Type
+                // only: reply ids stay out of logs (tipping-off), as everywhere in this service.
+                LOG.errorf("Legal reply settlement failed internally: type=%s", failure.javaClass.simpleName)
+                metrics.failure(INTERNAL)
             }
         }
         return parked.size
+    }
+
+    /** The 15-minute pass: settle parked replies, archive signed copies, track delivery. */
+    fun followUp(limit: Int) {
+        settleParked(limit)
+        archiveSent(limit)
+        trackDelivery(limit)
     }
 
     /**

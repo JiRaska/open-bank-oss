@@ -98,6 +98,13 @@ internal class ReplyScheduler(
             null
         }
 
+    private val followUpLiveness =
+        if (settings.policy.sendEnabled) {
+            domainMetrics.registerWorkflowLiveness("legal-reply-follow-up", FOLLOW_UP_INTERVAL)
+        } else {
+            null
+        }
+
     init {
         worker = settings.policy.mailbox?.let { mailbox ->
             val client = when (authMode) {
@@ -143,9 +150,9 @@ internal class ReplyScheduler(
     @Scheduled(every = "15m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     fun followUp() {
         val sender = worker ?: return
-        sender.settleParked(BATCH)
-        sender.archiveSent(BATCH)
-        sender.trackDelivery(BATCH)
+        sender.followUp(BATCH)
+        // Only a pass that completed end to end counts: a throw above leaves the age growing.
+        followUpLiveness?.recordSuccess()
     }
 
     @Scheduled(every = "5m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
@@ -154,5 +161,6 @@ internal class ReplyScheduler(
     private companion object {
         const val BATCH = 20
         val SEND_INTERVAL: Duration = Duration.ofMinutes(1)
+        val FOLLOW_UP_INTERVAL: Duration = Duration.ofMinutes(15)
     }
 }

@@ -103,7 +103,8 @@ spec:
     #     fresh pod therefore reports the real backlog, not decades, and nothing fires on boot.
     #   * openbank_legal_reply_sent_total{outcome="duplicate"} exists at 0 from registration, so
     #     increase() is 0 on boot.
-    #   * "The sender never runs" is the fleet WorkflowLivenessStale on workflow="legal-reply-send".
+    #   * "The sender never runs" is the fleet WorkflowLivenessStale on workflow="legal-reply-send";
+    #     the 15-minute settle/archive/delivery pass likewise on workflow="legal-reply-follow-up".
     - name: openbank.legal_process.reply
       interval: 1m
       rules:
