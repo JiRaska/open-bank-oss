@@ -6,6 +6,7 @@ package com.openbank.analytics.application
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
 import com.openbank.analytics.application.port.out.AnalyticsSink
 import com.openbank.analytics.application.port.out.DeadLetterRecord
 import com.openbank.analytics.application.port.out.DeadLetterSink
@@ -240,13 +241,16 @@ class AnalyticsConsumer {
      */
     fun toEnvelope(node: JsonNode, address: EventAddress): AnalyticsEnvelope {
         val aggregateType = resolveAggregateType(node, address)
+        val maskedPayload = PayloadMasker.maskToMap(node["payload"] ?: node)
+        val aggregateVersion = resolveAggregateVersion(node)
+        val eventType = node["eventType"]?.asText() ?: address.ceType ?: UNKNOWN
         return AnalyticsEnvelope(
-            eventId = resolveEventId(node, address),
+            eventId = resolveEventId(node, address, maskedPayload, aggregateVersion, eventType),
             aggregateType = aggregateType,
             aggregateId = resolveAggregateId(node, aggregateType, address),
-            aggregateVersion = resolveAggregateVersion(node),
+            aggregateVersion = aggregateVersion,
             // `ce-type` is the outbox event type; a bare payload has no eventType field at all.
-            eventType = node["eventType"]?.asText() ?: address.ceType ?: UNKNOWN,
+            eventType = eventType,
             occurredAt = node["occurredAt"]?.asText()?.let { runCatching { Instant.parse(it) }.getOrNull() }
                 ?: Instant.now(clock),
             sourceService = node["sourceService"]?.asText()
@@ -257,7 +261,7 @@ class AnalyticsConsumer {
             actorType = node["actorType"]?.asText(),
             traceId = node["traceId"]?.asText() ?: node["correlationId"]?.asText(),
             ingestedAt = Instant.now(clock),
-            payload = PayloadMasker.maskToMap(node["payload"] ?: node),
+            payload = maskedPayload,
             synthetic = address.synthetic,
         )
     }
@@ -274,18 +278,44 @@ class AnalyticsConsumer {
      * The bronze dedupe key is (aggregate_type, aggregate_id, event_id), so the id must be a pure
      * function of the record: a redelivery or DLQ replay of the same record must land on the same
      * key, or ReplacingMergeTree keeps both rows. Chain: body `eventId` -> `ce-id` header -> a
-     * name-based UUID over source topic + payload hash. Never random, and never partition/offset
-     * (a replay gets a new offset).
+     * name-based UUID over the source topic and the content that is PERSISTED. Never random, and
+     * never partition/offset (a replay gets a new offset).
+     *
+     * The fallback is derived ONLY from bytes that are themselves stored: the masked payload (the
+     * output of [PayloadMasker], or the allowlisted body on the MCP path, where `partyRef` is the
+     * per-party keyed reference and so shreds with the key), plus `eventType` and
+     * `aggregateVersion`. It must never be derived from the raw record: an unkeyed digest of
+     * unmasked content would persist a fingerprint of personal data that outlives crypto-shredding
+     * and can be confirmed by guessing. Masking is a deterministic function of the input (no salt,
+     * no clock); the canonical form sorts map keys, so field order does not matter.
+     *
+     * This is a dedup key for id-less records, not a producer identity. Two distinct id-less events
+     * whose persisted content is identical collapse into one row (an event identical by design,
+     * such as a heartbeat with no timestamp, is undercounted permanently). `ce-id` only
+     * distinguishes events where the producer stamps it, and is trusted because only producers
+     * holding the topic's Write ACL can set it. The backfill overload has no topic, so an id-less
+     * event ingested live and later backfilled gets two different ids and is duplicated; that is
+     * not a regression (it was random before).
      */
-    private fun resolveEventId(node: JsonNode, address: EventAddress): UUID =
-        node["eventId"]?.asText()?.let(::uuidOrNull)
-            ?: address.ceId?.let(::uuidOrNull)
-            ?: UUID.nameUUIDFromBytes(
-                (
-                    "openbank.analytics.event-id:${address.topic.orEmpty()}:" +
-                        (address.payloadHash ?: EventAddress.sha256Hex(node.toString()))
-                    ).toByteArray(Charsets.UTF_8),
-            )
+    private fun resolveEventId(
+        node: JsonNode,
+        address: EventAddress,
+        maskedPayload: Map<String, Any?>,
+        aggregateVersion: Long,
+        eventType: String,
+    ): UUID {
+        val supplied = node["eventId"]?.asText()?.let(::uuidOrNull) ?: address.ceId?.let(::uuidOrNull)
+        if (supplied != null) return supplied
+        val canonical = canonicalMapper.writeValueAsString(
+            mapOf("e" to eventType, "v" to aggregateVersion, "p" to maskedPayload),
+        )
+        val name = "openbank.analytics.event-id:${address.topic.orEmpty()}:${sha256Hex(canonical)}"
+        return UUID.nameUUIDFromBytes(name.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun sha256Hex(s: String): String =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     private fun uuidOrNull(s: String): UUID? = runCatching { UUID.fromString(s) }.getOrNull()
 
@@ -371,6 +401,10 @@ class AnalyticsConsumer {
         ID_FIELD_BY_TYPE.entries.firstOrNull { (_, field) -> node.has(field) }?.key ?: UNKNOWN
 
     companion object {
+        /** Sorted map keys: the event-id fallback must not depend on field order. */
+        private val canonicalMapper: ObjectMapper =
+            ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+
         private const val UNKNOWN = IngestAttributionMetrics.UNKNOWN
         private const val UNKNOWN_SERVICE = IngestAttributionMetrics.UNKNOWN_SERVICE
 

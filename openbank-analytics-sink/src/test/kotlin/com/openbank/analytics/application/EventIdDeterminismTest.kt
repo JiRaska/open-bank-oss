@@ -5,7 +5,11 @@
 package com.openbank.analytics.application
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.common.header.internals.RecordHeader
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.util.UUID
@@ -13,6 +17,9 @@ import java.util.UUID
 /**
  * bronze_events dedupes on (aggregate_type, aggregate_id, event_id). A body with no eventId used to
  * get a random UUIDv7, so every redelivery or DLQ replay wrote a second permanent row.
+ *
+ * The fallback is derived only from content that is itself persisted (the masked payload), never
+ * from the raw record: see the masked-field tests.
  */
 class EventIdDeterminismTest {
 
@@ -24,16 +31,18 @@ class EventIdDeterminismTest {
 
     private val topic = "openbank.sca.events"
 
-    private fun addressFor(raw: String, ceId: String? = null) = EventAddress(
-        topic = topic,
-        key = "d-1",
-        ceType = "sca.device.enrolled",
-        ceId = ceId,
-        payloadHash = EventAddress.sha256Hex(raw),
-    )
+    private fun message(raw: String, key: String? = "d-1", ceId: String? = null): Message<String> {
+        val rec = ConsumerRecord<Any?, String>(topic, 3, 42L, key, raw)
+        rec.headers().add(RecordHeader("ce-type", "sca.device.enrolled".toByteArray()))
+        if (ceId != null) rec.headers().add(RecordHeader("ce-id", ceId.toByteArray()))
+        return Message.of(raw).addMetadata(IncomingKafkaRecordMetadata(rec, "analytics-events-in"))
+    }
 
-    private fun idOf(raw: String, ceId: String? = null): UUID =
-        consumer.toEnvelope(mapper.readTree(raw), addressFor(raw, ceId)).eventId
+    /** Goes through the real header extraction, as the consumer does. */
+    private fun idOf(raw: String, ceId: String? = null, key: String? = "d-1"): UUID {
+        val address = EventAddress.of(message(raw, key, ceId))
+        return consumer.toEnvelope(mapper.readTree(raw), address).eventId
+    }
 
     @Test
     fun `a body eventId wins over the ce-id header`() {
@@ -45,10 +54,11 @@ class EventIdDeterminismTest {
     }
 
     @Test
-    fun `the ce-id header is used when the body carries no eventId`() {
+    fun `the ce-id header is read by EventAddress and used when the body carries no eventId`() {
         val headerId = UUID.randomUUID()
         val raw = """{ "deviceId": "d-1" }"""
 
+        assertThat(EventAddress.of(message(raw, ceId = headerId.toString())).ceId).isEqualTo(headerId.toString())
         assertThat(idOf(raw, ceId = headerId.toString())).isEqualTo(headerId)
     }
 
@@ -67,11 +77,25 @@ class EventIdDeterminismTest {
     }
 
     @Test
-    fun `different payloads yield different ids`() {
-        val a = idOf("""{ "deviceId": "d-1" }""")
-        val b = idOf("""{ "deviceId": "d-2" }""")
+    fun `the derived id is a fixed literal, pinned against an independently computed digest`() {
+        val raw = """{"deviceId":"d-1"}"""
+        // Independent derivation: sha256 of the canonical {"e","p","v"} document, then the name UUID.
+        val canonical = """{"e":"sca.device.enrolled","p":{"deviceId":"d-1"},"v":0}"""
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val expected = UUID.nameUUIDFromBytes("openbank.analytics.event-id:$topic:$digest".toByteArray())
 
-        assertThat(a).isNotEqualTo(b)
+        assertThat(idOf(raw)).isEqualTo(expected)
+    }
+
+    @Test
+    fun `field order in the body does not change the id`() {
+        assertThat(idOf("""{ "a": 1, "b": 2 }""")).isEqualTo(idOf("""{ "b": 2, "a": 1 }"""))
+    }
+
+    @Test
+    fun `different payloads yield different ids`() {
+        assertThat(idOf("""{ "deviceId": "d-1" }""")).isNotEqualTo(idOf("""{ "deviceId": "d-2" }"""))
     }
 
     @Test
@@ -79,10 +103,36 @@ class EventIdDeterminismTest {
         val raw = """{ "deviceId": "d-1" }"""
         val other = consumer.toEnvelope(
             mapper.readTree(raw),
-            addressFor(raw).copy(topic = "openbank.documents.document.event"),
+            EventAddress.of(message(raw)).copy(topic = "openbank.documents.document.event"),
         ).eventId
 
         assertThat(other).isNotEqualTo(idOf(raw))
+    }
+
+    @Test
+    fun `an id-less body still takes its aggregate id from the record key`() {
+        val raw = """{ "note": "no identifying field" }"""
+        val env = consumer.toEnvelope(mapper.readTree(raw), EventAddress.of(message(raw, key = "k-77")))
+
+        assertThat(env.aggregateId).isEqualTo("k-77")
+        assertThat(env.aggregateType).isEqualTo("SCA")
+        assertThat(env.eventId).isEqualTo(idOf(raw, key = "k-77"))
+    }
+
+    @Test
+    fun `main path - the id does not change when only a masked field's raw value changes`() {
+        // Both local parts mask to j******e@example.com, so the STORED payload is identical.
+        val a = """{ "deviceId": "d-1", "email": "john.doe@example.com" }"""
+        val b = """{ "deviceId": "d-1", "email": "jack.moe@example.com" }"""
+        val envA = consumer.toEnvelope(mapper.readTree(a), EventAddress.of(message(a)))
+        val envB = consumer.toEnvelope(mapper.readTree(b), EventAddress.of(message(b)))
+
+        assertThat(envA.payload).isEqualTo(envB.payload)
+        assertThat(envA.payload["email"]).isEqualTo("j******e@example.com")
+        assertThat(envA.eventId).isEqualTo(envB.eventId)
+        // An unmasked field that changes still changes the id.
+        val c = """{ "deviceId": "d-2", "email": "john.doe@example.com" }"""
+        assertThat(idOf(c)).isNotEqualTo(envA.eventId)
     }
 
     @Test
