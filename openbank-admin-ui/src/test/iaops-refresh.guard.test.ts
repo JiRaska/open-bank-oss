@@ -5,7 +5,7 @@ import path from 'node:path'
 
 describe('IAOPS refresh contract', () => {
   it('exposes localized busy semantics without changing IAOPS loading', () => {
-    const source = readFileSync(path.resolve(__dirname, '../app/iaops/page.tsx'), 'utf8')
+    const source = readFileSync(path.resolve(__dirname, '../app/iaops/IAOpsDashboard.tsx'), 'utf8')
     expect(source).toContain('type="button"')
     expect(source).toContain('disabled={loading}')
     expect(source).toContain('aria-busy={loading}')
