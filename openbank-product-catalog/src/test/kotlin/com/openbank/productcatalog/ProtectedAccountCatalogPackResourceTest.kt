@@ -19,6 +19,7 @@ import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.ConfigProvider
+import org.hamcrest.Matchers.anyOf
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
@@ -261,6 +262,65 @@ class ProtectedAccountCatalogPackResourceTest {
 
     // --- fixtures -----------------------------------------------------------------------------
 
+    @Test
+    fun `a revision on a retired schema id with a fee is refused at publish, never waved through unbound`() {
+        packsApproved()
+        val offeringId = createOffering("PA_RETIRED_SCHEMA", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        registerRetiredSchema()
+        // A row written under the pre-rename schema id: no legal binding resolves for it.
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "UPDATE catalog_revisions SET maker_id = 'independent-maker', schema_id = ?, " +
+                    "content = jsonb_set(content, '{prices}', CAST(? AS jsonb)) WHERE id = ?",
+            ).use { statement ->
+                statement.setString(1, RETIRED_SCHEMA_ID)
+                statement.setString(2, "[$MONTHLY_FEE]")
+                statement.setObject(3, revisionId)
+                statement.executeUpdate()
+            }
+        }
+        // The schema registry is built from the packs, not the table, so a retired id resolves to
+        // nothing: publish is refused before any rule could be skipped. 404 or the binding guard's
+        // 422 are both closed; the property under test is that it never publishes.
+        publish(offeringId, revisionId) Then {
+            statusCode(anyOf(equalTo(404), equalTo(422)))
+        }
+        Given { this } When {
+            get("/api/v2/revisions/$revisionId")
+        } Then {
+            statusCode(200)
+            body("state", equalTo("DRAFT"))
+        }
+    }
+
+    @Test
+    fun `a specification cannot be created on the retired schema id even when its row survives`() {
+        registerRetiredSchema()
+        Given {
+            contentType("application/json")
+            body("""{"code":"PA_RETIRED_SPEC","schemaRef":{"id":"$RETIRED_SCHEMA_ID","version":1}}""")
+        } When {
+            post("/api/v2/specifications")
+        } Then {
+            statusCode(404)
+        }
+    }
+
+    /** The schema row a database keeps after the pack renamed the type: registered, but unbound. */
+    private fun registerRetiredSchema() = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "INSERT INTO catalog_schemas (key, schema_id, schema_version, document, sha256, registered_at) " +
+                "SELECT ? || '@1', ?, 1, document, sha256, registered_at FROM catalog_schemas " +
+                "WHERE schema_id = ? AND schema_version = 1 ON CONFLICT DO NOTHING",
+        ).use { statement ->
+            statement.setString(1, RETIRED_SCHEMA_ID)
+            statement.setString(2, RETIRED_SCHEMA_ID)
+            statement.setString(3, SCHEMA_ID)
+            statement.executeUpdate()
+        }
+    }
+
     private fun publish(offeringId: UUID, revisionId: UUID) = Given {
         contentType("application/json")
         body("""{"reason":"protected account launch"}""")
@@ -336,6 +396,7 @@ class ProtectedAccountCatalogPackResourceTest {
 
     private companion object {
         const val SCHEMA_ID = "org.openbank.banking.statutory-protection"
+        const val RETIRED_SCHEMA_ID = "org.openbank.banking.protected-account"
         const val MONTHLY_FEE = """{"code":"MAINTENANCE","kind":"AMOUNT","value":"49.00","currency":"CZK",""" +
             """"unit":"CZK","cadence":"MONTHLY","taxTreatment":"UNSPECIFIED","role":"FEE"}"""
     }

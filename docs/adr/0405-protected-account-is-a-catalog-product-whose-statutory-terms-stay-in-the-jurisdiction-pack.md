@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [product-catalog, accounts, compliance]
-summary: "The protected account becomes a banking-pack catalog product. Studio owns name, market, currency, fees and features; the jurisdiction pack owns statutory terms (fees, credit ban, typed deadlines), shown read-only and enforced at draft and publish; account-service pins a v2 offering revision."
+summary: "The protected account becomes a catalog product. Studio owns name, market, currency, fees and features; the jurisdiction pack owns statutory terms, enforced at draft and publish (fail closed); account-service pins a v2 offering revision."
 ---
 
 # ADR-0405 — Protected account is a catalog product whose statutory terms stay in the jurisdiction pack

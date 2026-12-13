@@ -383,12 +383,32 @@ class GenericCatalogService(
         content: RevisionContent,
         publishing: Boolean = false,
     ) {
-        val binding = legalTerms.binding(schemaRef) ?: return
+        val binding = legalTerms.binding(schemaRef) ?: return requireUnboundCapabilityAbsent(schemaRef, content)
         val countries = offering.market.countries
         val written = binding.violations(countries, content.prices, legalTerms::pack, content.attributes)
         val published = if (publishing) binding.publishViolations(countries, legalTerms::pack) else emptyList()
         val violations = written + published
         if (violations.isNotEmpty()) throw CatalogValidationException(violations)
+    }
+
+    /**
+     * Fail closed (ADR-0405 D4): content that declares a statutory `legal.*` capability is only
+     * accepted under a schema the pack binds to legal terms. A revision on a renamed, retired or
+     * unknown schema id would otherwise skip every fee, credit and market check.
+     */
+    private fun requireUnboundCapabilityAbsent(schemaRef: SchemaRef, content: RevisionContent) {
+        val capability = (content.attributes.values[CAPABILITY_ATTRIBUTE] as? CatalogValue.TextValue)?.value ?: return
+        if (!capability.startsWith(LEGAL_CAPABILITY_PREFIX)) return
+        throw CatalogValidationException(
+            listOf(
+                SchemaViolation(
+                    "/attributes/$CAPABILITY_ATTRIBUTE",
+                    "#/legalBinding",
+                    "legalBinding",
+                    "capability $capability requires a legally bound schema; ${schemaRef.id} v${schemaRef.version} has none",
+                ),
+            ),
+        )
     }
 
     private fun requireExpected(revision: ProductRevision, expected: Long) {
@@ -401,6 +421,8 @@ class GenericCatalogService(
 
     private companion object {
         const val MAX_APPROVAL_REASON_LENGTH = 4_096
+        const val CAPABILITY_ATTRIBUTE = "capability"
+        const val LEGAL_CAPABILITY_PREFIX = "legal."
     }
 
     /**
