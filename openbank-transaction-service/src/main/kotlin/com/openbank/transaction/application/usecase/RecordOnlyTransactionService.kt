@@ -118,6 +118,7 @@ class RecordOnlyTransactionService(
             version = 0L,
             recordOnlyProducer = command.producer,
             ledgerJournalId = command.journalId,
+            synthetic = journal.synthetic,
             // Same derivation as TransactionService.initiate: a billing fee reversal is a reversal row.
             isReversal = command.type == TransactionType.REVERSAL,
         )
@@ -130,6 +131,7 @@ class RecordOnlyTransactionService(
                     aggregateId = transaction.id,
                     eventType = TRANSACTION_COMPLETED_EVENT,
                     payload = eventPublisher.completedPayload(transaction),
+                    synthetic = transaction.synthetic,
                 ),
             )
         } catch (e: PersistenceException) {
