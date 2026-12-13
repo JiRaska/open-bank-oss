@@ -5,6 +5,7 @@
 package com.openbank.domestic.application.workflow
 
 import com.openbank.domestic.application.admission.DomesticAdmissionChain
+import com.openbank.domestic.application.port.out.AccountBalancePort
 import com.openbank.domestic.application.port.out.AmlCasePort
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
@@ -56,6 +57,7 @@ open class PaymentAdmissionActivitiesImpl(
     private val writes: PaymentAdmissionWrites,
     private val eventPublisher: DomesticPaymentEventPublisher,
     private val chain: DomesticAdmissionChain,
+    private val balancePort: AccountBalancePort,
     private val amlCasePort: AmlCasePort,
     private val metrics: PaymentAdmissionMetricsPort,
     private val clock: Clock,
@@ -163,11 +165,16 @@ open class PaymentAdmissionActivitiesImpl(
             val updated = if (wantsReview) held.withHoldCaseRequested(Instant.now(clock), reasons) else held
             val events = buildList {
                 add(eventPublisher.statusChanged(payment, updated))
-                if (wantsReview) add(heldEvent(updated, result))
+                if (wantsReview) add(eventPublisher.heldEvent(updated, result, Instant.now(clock)))
             }
             writes.transition(updated, events)
         } else if (wantsReview &&
-            !writes.requestCaseWhileHeld(payment.id, heldEvent(payment, result), Instant.now(clock), reasons)
+            !writes.requestCaseWhileHeld(
+                payment.id,
+                eventPublisher.heldEvent(payment, result, Instant.now(clock)),
+                Instant.now(clock),
+                reasons,
+            )
         ) {
             // It left HELD between the read and the write; the workflow's next step reads the truth.
             log.warnf("Payment %s left HELD while its review was being requested", payment.id)
@@ -220,7 +227,8 @@ open class PaymentAdmissionActivitiesImpl(
      *    was opened and now reports a match; a list that changed during the hold): the payment
      *    stays HELD and a new review is requested for what the controls say now, as a case of its
      *    own, inside the same hold and the same expiry;
-     *  - every control allows, or asks for a review this case already decided: VALIDATED.
+     *  - every control allows, or asks for a review this case already decided: read available funds
+     *    before VALIDATED. Insufficient funds rejects; an unavailable balance keeps the hold.
      */
     private suspend fun release(payment: DomesticPayment): HoldState {
         var freshFraudScore: RecordedFraudScore? = null
@@ -252,7 +260,7 @@ open class PaymentAdmissionActivitiesImpl(
                     payment.id,
                     fromReview = payment.holdReview,
                     reasons = next.holdCaseReasons,
-                    event = heldEvent(next, result),
+                    event = eventPublisher.heldEvent(next, result, Instant.now(clock)),
                 )
                 log.warnf(
                     "Held payment %s was released by its case, but %s was not what that case decided; " +
@@ -264,13 +272,33 @@ open class PaymentAdmissionActivitiesImpl(
                 )
                 HoldState.WAITING
             }
-            else -> {
-                val updated = payment.transitionTo(DomesticPaymentStatus.VALIDATED, clock = clock)
-                writes.transition(updated, listOf(eventPublisher.statusChanged(payment, updated)))
-                metrics.recordRelease(payment, result, log)
-                HoldState.RELEASED
-            }
+            else -> releaseWithAvailableFunds(payment, result)
         }
+    }
+
+    private suspend fun releaseWithAvailableFunds(payment: DomesticPayment, result: AdmissionResult): HoldState {
+        val available = balancePort.availableBalance(payment.debtorAccountId, payment.currency)
+        if (!Instant.now(clock).isBefore(checkNotNull(payment.holdExpiresAt(PaymentHoldPolicy.EXPIRY)))) {
+            return rejectHeld(payment, HoldRejectCause.EXPIRED)
+        }
+        if (available == null) {
+            log.warnf("Held payment %s remains HELD because available balance could not be read", payment.id)
+            return HoldState.WAITING
+        }
+        if (available < payment.amount.amount) {
+            val rejected = payment.transitionTo(
+                DomesticPaymentStatus.REJECTED,
+                reason = DomesticRejectReason.INSUFFICIENT_FUNDS,
+                clock = clock,
+            )
+            writes.transition(rejected, listOf(eventPublisher.statusChanged(payment, rejected)))
+            metrics.recordHoldEnd(PaymentHoldEnd.RELEASE_REFUSED)
+            return HoldState.REJECTED
+        }
+        val updated = payment.transitionTo(DomesticPaymentStatus.VALIDATED, clock = clock)
+        writes.transition(updated, listOf(eventPublisher.statusChanged(payment, updated)))
+        metrics.recordRelease(payment, result, log)
+        return HoldState.RELEASED
     }
 
     private suspend fun rejectHeld(payment: DomesticPayment, cause: HoldRejectCause): HoldState {
@@ -289,12 +317,6 @@ open class PaymentAdmissionActivitiesImpl(
         log.infof("Held payment %s REJECTED (cause=%s)", payment.id, cause)
         return HoldState.REJECTED
     }
-
-    private fun heldEvent(held: DomesticPayment, result: AdmissionResult) = OutboxMessage(
-        aggregateId = held.id,
-        eventType = PaymentHeldEvent.OUTBOX_EVENT_TYPE,
-        payload = eventPublisher.paymentHeldPayload(paymentHeldEvent(held, result, Instant.now(clock))),
-    )
 
     /**
      * The record of a confirmed sanctions hit, as the screening activity kept before the chain. It
@@ -323,6 +345,13 @@ open class PaymentAdmissionActivitiesImpl(
         }
     }
 }
+
+private fun DomesticPaymentEventPublisher.heldEvent(held: DomesticPayment, result: AdmissionResult, at: Instant) =
+    OutboxMessage(
+        aggregateId = held.id,
+        eventType = PaymentHeldEvent.OUTBOX_EVENT_TYPE,
+        payload = paymentHeldPayload(paymentHeldEvent(held, result, at)),
+    )
 
 private fun DomesticPaymentEventPublisher.statusChanged(previous: DomesticPayment, current: DomesticPayment) =
     OutboxMessage(
