@@ -31,3 +31,9 @@ The benchmark measures direct PostgreSQL writes and commit time. The ledger HTTP
 day-end, capitalization and year-end allocation workflows still need end-to-end latency samples
 before using these results for a production budget. `LedgerStorageInvariantIT` separately
 executed ten tests with zero failures and zero skips against PostgreSQL.
+
+A follow-up against the same migration set passed the HTTP day-close participant tests
+(16 cases), the multi-line Treasury posting tests (5 cases) and the SQL journal ownership
+tests (8 cases). All used PostgreSQL and completed without skips. The results verify
+behavior on those paths with the guards present. The suite durations include fixture
+startup and do not provide guard-on versus guard-off latency for those workflows.
