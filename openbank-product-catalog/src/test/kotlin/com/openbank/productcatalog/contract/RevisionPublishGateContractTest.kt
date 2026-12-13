@@ -24,6 +24,8 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.greaterThan
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.Test
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -202,6 +204,65 @@ class RevisionPublishGateContractTest {
             catalog.beforePublishTransaction = original
         }
         assertDraftWithoutEvidence(offeringId, draftId)
+    }
+
+    @Test
+    fun `a future-dated draft is simulated against the revision it supersedes, not the one effective now`() {
+        val (offeringId, currentId) = publishedOffering()
+        val now = Instant.now()
+        // B is scheduled between now and the draft's start; it is the predecessor the draft truncates.
+        val scheduledJson = irJson.replace("\"rate\": \"0.0250\"", "\"rate\": \"0.0300\"")
+        val scheduledId =
+            createRevision(offeringId, scheduledJson, effectiveFrom = now.plus(10, ChronoUnit.DAYS).toString())
+        setMaker(scheduledId, "independent-ir-author")
+        publishIr(
+            offeringId,
+            scheduledId,
+            """{"reason":"scheduled","simulationAcknowledgement":{"reason":"ok"}}""",
+        ) Then
+            {
+                statusCode(200)
+            }
+        val draftId = createRevision(offeringId, raisedJson, effectiveFrom = now.plus(20, ChronoUnit.DAYS).toString())
+        setMaker(draftId, "independent-ir-author")
+        Given { this } When {
+            post("/api/v2/offerings/$offeringId/revisions/$draftId/publish-simulation")
+        } Then {
+            statusCode(200)
+            body("baselineRevisionId", equalTo(scheduledId.toString()))
+            body("baselineHash", equalTo(ProductIrParser.parse(scheduledJson).revisionHash))
+        }
+        assertThat(scheduledId).isNotEqualTo(currentId)
+
+        // Evidence bound to B is stale once B no longer precedes the draft's start: refused, even though
+        // the revision effective NOW (A) never changed.
+        val original = catalog.beforePublishTransaction
+        catalog.beforePublishTransaction = {
+            retire(scheduledId, "now() + interval '10 days'", "now() + interval '11 days'")
+        }
+        try {
+            publishIr(offeringId, draftId, """{"reason":"later","simulationAcknowledgement":{"reason":"ok"}}""") Then {
+                statusCode(409)
+                body("code", equalTo("PRODUCT_SIMULATION_STALE"))
+            }
+        } finally {
+            catalog.beforePublishTransaction = original
+        }
+        assertDraftWithoutEvidence(offeringId, draftId)
+    }
+
+    /** Moves a published revision's effective window, bypassing the immutability triggers for this session only. */
+    private fun retire(revisionId: UUID, from: String, to: String) {
+        dataSource.connection.use { c ->
+            c.createStatement().use { it.execute("SET session_replication_role = replica") }
+            val st = c.prepareStatement(
+                "UPDATE catalog_revisions SET effective_from = $from, effective_to = $to WHERE id = ?",
+            )
+            st.setObject(1, revisionId)
+            assertThat(st.executeUpdate()).isEqualTo(1)
+            st.close()
+            c.createStatement().use { it.execute("SET session_replication_role = origin") }
+        }
     }
 
     @Test
