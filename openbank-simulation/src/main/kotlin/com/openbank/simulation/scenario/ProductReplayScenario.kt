@@ -5,6 +5,7 @@
 package com.openbank.simulation.scenario
 
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.product.WaiveOperator
 import com.openbank.libs.product.ir.AccountingClass
 import com.openbank.libs.product.ir.Action
@@ -42,7 +43,6 @@ import com.openbank.simulation.model.CapitalisationResidueTracker
 import com.openbank.simulation.model.ProductShadowBook
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.util.Currency
 import java.util.UUID
 
 /**
@@ -212,12 +212,13 @@ object ProductReplayScenario {
      * residue's bound follows from these, not from `capitalisationRounding` alone.
      */
     fun capitalisationRounding(revision: ProductRevisionIr): Pair<RoundingMode, Int> {
-        val currencyScale = Currency.getInstance(revision.currency).defaultFractionDigits
+        val currency = CurrencyCode.of(revision.currency)
+        val currencyScale = currency.defaultFractionDigits
         val terms = revision.interest ?: return RoundingMode.HALF_UP to currencyScale
         if (revision.irVersion >= IrVersion.V2 && terms.capitalisationRounding == CapitalisationRounding.DOWN) {
             return RoundingMode.DOWN to currencyScale
         }
-        return terms.postingRounding.mode to (terms.postingRounding.fixedScale ?: currencyScale)
+        return terms.postingRounding.mode to terms.postingRounding.scaleFor(currency)
     }
 
     /**
