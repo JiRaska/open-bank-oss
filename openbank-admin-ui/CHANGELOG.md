@@ -1,5 +1,20 @@
 # Changelog
 
+## [4.43.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.42.0...admin-ui-v4.43.0) (2026-12-13)
+
+
+### Features
+
+* **admin-ui:** add legal panel to Customer 360 ([#18769](https://github.com/JiRaska/open-bank-oss/issues/18769)) ([b9844c5](https://github.com/JiRaska/open-bank-oss/commit/b9844c56f747de00e4c6f491db7ed53e792b0a6a))
+* **admin-ui:** CNSA 2.0 crypto inventory for TLS key exchange and data at rest ([#18711](https://github.com/JiRaska/open-bank-oss/issues/18711)) ([e868654](https://github.com/JiRaska/open-bank-oss/commit/e868654458174dd8b07538e6d62471b7fc379428))
+* **admin-ui:** legal cases, replies, protected accounts and funds release screens ([#18732](https://github.com/JiRaska/open-bank-oss/issues/18732)) ([a27c0b0](https://github.com/JiRaska/open-bank-oss/commit/a27c0b0cedabc849e407728d0b1d4162d4884f5c)), closes [#16324](https://github.com/JiRaska/open-bank-oss/issues/16324)
+* **delegation:** sign approval receipts as v2 ES256 + ML-DSA-87 behind a format switch ([#18614](https://github.com/JiRaska/open-bank-oss/issues/18614)) ([c8f071f](https://github.com/JiRaska/open-bank-oss/commit/c8f071f57fc855b82dfba0f38efd99a42d5be073))
+
+
+### Bug Fixes
+
+* **admin-ui:** put agent profiles first and split IAOps workflows ([#18727](https://github.com/JiRaska/open-bank-oss/issues/18727)) ([f6f0ebb](https://github.com/JiRaska/open-bank-oss/commit/f6f0ebb859fd21fcd3dcbbc053ad8318aff45f6a))
+
 ## [4.42.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.41.0...admin-ui-v4.42.0) (2026-12-12)
 
 
