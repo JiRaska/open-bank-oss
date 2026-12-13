@@ -25,6 +25,8 @@ import java.util.concurrent.CompletionStage
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 
 class SafeVertxContextTest {
@@ -175,5 +177,53 @@ class SafeVertxContextTest {
         assertThatThrownBy { uniOnCurrentContext { 1 } }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("no current Vert.x context")
+    }
+
+    /** Accepts the FIRST dispatch (the start) and refuses every later one (the resume after await). */
+    private fun refusesTheResume(real: Context): Context {
+        val calls = AtomicInteger()
+        val ctx = mockk<Context>()
+        every { ctx.runOnContext(any()) } answers {
+            if (calls.getAndIncrement() == 0) {
+                real.runOnContext(firstArg())
+            } else {
+                throw RejectedExecutionException("event loop shut down")
+            }
+        }
+        return ctx
+    }
+
+    @Test
+    fun `a resume refused after await fails the Uni and the post-await side effect never runs`() {
+        val sideEffect = AtomicBoolean(false)
+        val failure = failureOf(
+            asUniOnContext(refusesTheResume(safeDuplicatedContext())) {
+                completedOnPlainThread().await()
+                sideEffect.set(true)
+            },
+        )
+        assertThat(failure).isInstanceOf(CancellationException::class.java)
+        assertThat(failure).hasRootCauseInstanceOf(RejectedExecutionException::class.java)
+        assertThat(sideEffect.get()).isFalse()
+    }
+
+    @Test
+    fun `a catch that rethrows cancellation keeps the post-await side effect from running`() {
+        val sideEffect = AtomicBoolean(false)
+        val failure = failureOf(
+            asUniOnContext(refusesTheResume(safeDuplicatedContext())) {
+                @Suppress("TooGenericExceptionCaught", "SwallowedException")
+                try {
+                    completedOnPlainThread().await()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (ignored: Exception) {
+                    // the adapters' degrade-to-a-value shape
+                }
+                sideEffect.set(true)
+            },
+        )
+        assertThat(failure).isInstanceOf(CancellationException::class.java)
+        assertThat(sideEffect.get()).isFalse()
     }
 }

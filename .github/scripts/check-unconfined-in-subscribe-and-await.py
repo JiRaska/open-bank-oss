@@ -19,8 +19,10 @@
 # WHAT IS AND IS NOT A FINDING (structural, file-scoped -- not block-scoped)
 #   flagged   every use of an `Unconfined` token -- `Dispatchers.Unconfined`, a bare imported
 #             `Unconfined`, or an import alias (`import kotlinx.coroutines.Dispatchers.Unconfined as U`
-#             makes every `U` a use) -- in a */src/main/kotlin file whose CODE also calls
-#             `subscribeAndAwait`. File scope on purpose: a dispatcher built in a helper or a field
+#             makes every `U` a use) -- in a */src/main/kotlin file whose CODE also calls any
+#             `VertxContextSupport` entry point (`subscribeAndAwait`, `subscribe`, ...), which covers
+#             the `subscribe({ uni(CoroutineScope(Dispatchers.Unconfined)) { ... }.toMulti() }, ...)`
+#             startup form too. File scope on purpose: a dispatcher built in a helper or a field
 #             and passed into the block is the same defect and a brace-matcher cannot see it.
 #   allowed   files that do not call subscribeAndAwait; import lines themselves (only uses count)
 #   Comments, string and char literals are blanked before scanning, so prose naming the shape is
@@ -52,6 +54,8 @@ BASELINE: dict[str, int] = {
     "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
     "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignEnrolmentSweepActivitiesImpl.kt|runBlockingOnWorker": 1,
     "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignJourneyActivitiesImpl.kt|runBlockingOnWorker": 1,
+    "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanKeyReencryptStarter.kt|onStartup": 1,
+    "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanVaultBackfillStarter.kt|onStartup": 1,
     "openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/persistence/PostgresConversationStore.kt|vtx": 1,
     "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CiGateProfileActivity.kt|collectGateProfile": 1,
     "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CollectSignalsActivityImpl.kt|runOnVertxContext": 1,
@@ -81,7 +85,9 @@ BASELINE: dict[str, int] = {
     # BASELINE-END
 }
 
-CALL_RE = re.compile(r"\bsubscribeAndAwait\b")
+# Any VertxContextSupport entry point (subscribeAndAwait, subscribe, executeBlocking, ...) or a
+# statically imported subscribeAndAwait/subscribe.
+CALL_RE = re.compile(r"\bVertxContextSupport\s*\.\s*\w+|\bsubscribeAndAwait\b|(?<![.\w])subscribe\s*\(\s*\{")
 ALIAS_RE = re.compile(r"^\s*import\s+kotlinx\.coroutines\.Dispatchers\.Unconfined\s+as\s+([A-Za-z_]\w*)", re.M)
 IMPORT_LINE_RE = re.compile(r"^\s*import\s.*$", re.M)
 FUN_RE = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[A-Za-z_][\w.]*\.)?([A-Za-z_]\w*)\s*\(")
@@ -198,7 +204,7 @@ def scan(root: str):
             continue
         walked += 1
         raw = p.read_text(encoding="utf-8", errors="replace")
-        if "subscribeAndAwait" not in raw:
+        if "Unconfined" not in raw:  # cheap prefilter; scan_source decides structurally
             continue
         findings.extend(scan_source(raw, str(p.relative_to(base))))
     return findings, walked
@@ -246,6 +252,18 @@ class Demo {
 }
 '''
 
+SUBSCRIBE_SOURCE = '''
+package com.openbank.demo
+class Starter {
+    fun flagSubscribeForm() {
+        VertxContextSupport.subscribe(
+            { uni(CoroutineScope(Dispatchers.Unconfined)) { run() }.toMulti() },
+            { subscription -> subscription.with({ }, { }) },
+        )
+    }
+}
+'''
+
 NO_CALL_SOURCE = '''
 package com.openbank.demo
 // mentions subscribeAndAwait only in prose
@@ -254,13 +272,14 @@ class Other {
 }
 '''
 
-SELF_TEST_FLAG = {"flagDispatchers", "flagBareImport", "flagAlias", "flagAfterCharLiteral", "flagHoisted"}
+SELF_TEST_FLAG = {"flagSubscribeForm", "flagDispatchers", "flagBareImport", "flagAlias", "flagAfterCharLiteral", "flagHoisted"}
 SELF_TEST_ALLOW = {"okHelper", "okOtherDispatcher", "commentedOut", "okLiteral", "prose",
                    "okNoSubscribeAndAwait"}
 
 
 def self_test() -> int:
-    findings = list(scan_source(SELF_TEST_SOURCE, "Demo.kt")) + list(scan_source(NO_CALL_SOURCE, "Other.kt"))
+    findings = (list(scan_source(SELF_TEST_SOURCE, "Demo.kt")) + list(scan_source(SUBSCRIBE_SOURCE, "Starter.kt"))
+                + list(scan_source(NO_CALL_SOURCE, "Other.kt")))
     found = {f["symbol"] for f in findings}
     failures = 0
 

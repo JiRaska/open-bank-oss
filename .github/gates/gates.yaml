@@ -5055,7 +5055,7 @@ gates:
     name: "No Dispatchers.Unconfined inside subscribeAndAwait, baseline-ratcheted (issue #18759, enforced)"
     group: kotlin
     mode: enforced
-    rationale: "Unconfined starts on the safe Vert.x context subscribeAndAwait provides but resumes after an await on the completing thread, so a later Hibernate Reactive call refuses with 'requires a safe (isolated) Vert.x sub-context' (control-liveness-sentinel Diagnose, 2026-12-13). runOnSafeVertxContext keeps every continuation on the captured context; 30 existing bridges are baselined shrink-only (#18759)."
+    rationale: "Unconfined starts on the safe Vert.x context subscribeAndAwait provides but resumes after an await on the completing thread, so a later Hibernate Reactive call refuses with 'requires a safe (isolated) Vert.x sub-context' (control-liveness-sentinel Diagnose, 2026-12-13). runOnSafeVertxContext keeps every continuation on the captured context; 32 existing bridges are baselined shrink-only (#18759)."
     review_after: "2027-06-13"
     budget_seconds: 30
     min_subjects: 2000   # same walk as rest-client-async-return-type (4093 measured 2026-12-11); half
