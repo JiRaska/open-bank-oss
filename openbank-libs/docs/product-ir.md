@@ -297,8 +297,11 @@ them and does not assert zero:
 - v1 keeps HALF_UP, `|r| <= 0.005`, reported as `v1-capitalisation-residue`.
   Its arithmetic is frozen.
 - v2 `finalResidue: CARRY`, and every non-final v2 capitalisation (periodic, or
-  a `ROLL_OVER` maturity), keeps the rounding mode's bound. That is
-  `|r| <= 0.005` under HALF_UP and `0 <= r < 0.01` under DOWN. It is reported as
+  a `ROLL_OVER` maturity), keeps the bound of the rounding it posts with. Under
+  `capitalisationRounding: DOWN` that is `0 <= r < 0.01`. Under HALF_UP the amount
+  is rounded under `postingRounding`, so the bound comes from that policy's mode
+  and scale: `|r| <= 0.005` for `LEDGER_POSTING`, and `0 <= r < 1` for the
+  whole-unit, DOWN `TAX_WITHHOLDING`. It is reported as
   `v2-capitalisation-residue-carried`.
 - A product with no final capitalisation keeps whatever it accrued. No
   construct sweeps it.
@@ -306,8 +309,12 @@ them and does not assert zero:
   `onClose`. That path is held by the `v2-capitalisation-down-and-final-residue`
   golden.
 - The check reads the position right after the final capitalisation. A term
-  deposit that matures with `CAPITALISE` keeps its daily accrual schedule, so
-  it accrues again after maturity, and nothing capitalises that later accrual.
+  deposit keeps its daily accrual schedule after maturity, with `CAPITALISE`
+  and also after a `PAY_OUT` once later deposits refill it. So it accrues again
+  after maturity, and nothing capitalises that later accrual.
+  The replay reports this as the limitation
+  `accrual-after-final-capitalisation`. Whether accrual should stop at maturity
+  is an open product decision (#18762).
 
 ## IR v2 (#14210)
 

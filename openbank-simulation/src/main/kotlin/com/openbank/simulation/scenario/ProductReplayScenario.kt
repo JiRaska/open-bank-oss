@@ -41,6 +41,8 @@ import com.openbank.products.dsl.product
 import com.openbank.simulation.model.CapitalisationResidueTracker
 import com.openbank.simulation.model.ProductShadowBook
 import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Currency
 import java.util.UUID
 
 /**
@@ -64,7 +66,7 @@ import java.util.UUID
  * | `monotone-tier` | a larger balance never accrues less interest on the same day |
  * | `bounded-termination` | evaluations within the replay's structural bound |
  * | `accrued-closure-reconciles` | per account, opening + accrued - capitalised - other debits == the book's accrued-interest-payable position |
- * | `capitalisation-residue-bounded` | no capitalisation leaves more than its rounding mode allows: half a cent either way (HALF_UP), or `[0, 0.01)` (IR v2 `DOWN`) |
+ * | `capitalisation-residue-bounded` | no capitalisation leaves more than the rounding it posts with allows: half a unit either way (HALF_*), `[0, unit)` (DOWN), at `postingRounding`'s scale, or the currency's under IR v2 `DOWN` |
  * | `final-residue-exact-zero` | IR v2 with `finalResidue: WRITE_OFF` only: every final capitalisation leaves accrued interest payable at exactly 0 |
  *
  * IR v1 capitalises HALF_UP to the cent, so the residue a capitalisation leaves is not zero: it is
@@ -118,6 +120,13 @@ object ProductReplayScenario {
     const val V2_CAPITALISATION_RESIDUE_CARRIED = "v2-capitalisation-residue-carried"
 
     /**
+     * An account accrued interest after its final capitalisation, which nothing later capitalises: a
+     * term deposit keeps its daily accrual schedule past maturity, after `CAPITALISE` and after a refilled
+     * `PAY_OUT` (#18762, open product decision). Reported, not a violation, so the gap is visible in every report rather than hidden.
+     */
+    const val ACCRUAL_AFTER_FINAL_CAPITALISATION = "accrual-after-final-capitalisation"
+
+    /**
      * IR v2 variants of the reference term deposit, one per final-capitalisation closure path the
      * replay can reach (`MATURE` fires from the calendar; `onClose` never does). Simulation-only: they
      * are not published products, they exist to hold the v2 closure semantics to a multi-year replay.
@@ -134,6 +143,16 @@ object ProductReplayScenario {
     val V2_TERM_DEPOSIT_CAPITALISE_CARRY: ProductDefinition =
         v2TermDeposit("term-deposit-v2-capitalise-carry", MaturityAction.CAPITALISE, FinalResidue.CARRY)
 
+    /** HALF_UP capitalisation posted under a DOWN, whole-unit `postingRounding`: residue `[0, 1)`. */
+    val V2_TERM_DEPOSIT_HALF_UP_WHOLE_UNIT_CARRY: ProductDefinition =
+        v2TermDeposit(
+            "term-deposit-v2-half-up-whole-unit-carry",
+            MaturityAction.CAPITALISE,
+            FinalResidue.CARRY,
+            CapitalisationRounding.HALF_UP,
+            postingRounding = "TAX_WITHHOLDING",
+        )
+
     val CASES: List<ReferenceCase> = listOf(
         ReferenceCase("savings-fixed", BigDecimal.ZERO),
         // ReferenceProducts.currentAccount's arranged overdraft: postings may take it to -500.00.
@@ -142,6 +161,7 @@ object ProductReplayScenario {
         v2Case(V2_TERM_DEPOSIT_CAPITALISE_WRITE_OFF),
         v2Case(V2_TERM_DEPOSIT_PAY_OUT_WRITE_OFF),
         v2Case(V2_TERM_DEPOSIT_CAPITALISE_CARRY),
+        v2Case(V2_TERM_DEPOSIT_HALF_UP_WHOLE_UNIT_CARRY),
     )
 
     private fun v2Case(d: ProductDefinition) = ReferenceCase(d.name, BigDecimal.ZERO, definition = d)
@@ -152,6 +172,7 @@ object ProductReplayScenario {
         maturityAction: MaturityAction,
         finalResidue: FinalResidue,
         rounding: CapitalisationRounding = CapitalisationRounding.DOWN,
+        postingRounding: String = "LEDGER_POSTING",
     ): ProductDefinition = product(name, "TERM-DEPOSIT-12M-V2", "EUR", irVersion = IrVersion.V2) {
         interest("interest.base") {
             tier(from = "0.00", to = "10000.00", rate = "0.0200")
@@ -160,6 +181,7 @@ object ProductReplayScenario {
             accrualCadence = Cadence.DAILY
             capitalisationCadence = Cadence.AT_MATURITY
             capitalisationRounding = rounding
+            this.postingRounding = postingRounding
             this.finalResidue = finalResidue
         }
         termDeposit("term.main", termMonths = 12, maturityAction = maturityAction) {
@@ -181,6 +203,21 @@ object ProductReplayScenario {
             accrueInterest("scheduled.accrue", trigger = "ACCRUAL")
             mature("scheduled.mature", trigger = "MATURITY")
         }
+    }
+
+    /**
+     * The rounding mode and scale a capitalisation of [revision] posts with, mirroring
+     * `ProductInterpreter.capitalise`: v2 `DOWN` truncates to the currency scale; otherwise the amount
+     * is rounded under `interest.postingRounding` (its fixed scale, or the currency's). The carried
+     * residue's bound follows from these, not from `capitalisationRounding` alone.
+     */
+    fun capitalisationRounding(revision: ProductRevisionIr): Pair<RoundingMode, Int> {
+        val currencyScale = Currency.getInstance(revision.currency).defaultFractionDigits
+        val terms = revision.interest ?: return RoundingMode.HALF_UP to currencyScale
+        if (revision.irVersion >= IrVersion.V2 && terms.capitalisationRounding == CapitalisationRounding.DOWN) {
+            return RoundingMode.DOWN to currencyScale
+        }
+        return terms.postingRounding.mode to (terms.postingRounding.fixedScale ?: currencyScale)
     }
 
     /**
@@ -256,10 +293,11 @@ object ProductReplayScenario {
         val closures = result.accounts.associate { it.id to residues.closure(it.id) }
         violations += closureViolations(revision, result, closures, book)
         val v2 = revision.irVersion >= IrVersion.V2
-        val limitations = if (closures.values.any { c -> c.residues.any { it.signum() != 0 } }) {
-            setOf(if (v2) V2_CAPITALISATION_RESIDUE_CARRIED else V1_CAPITALISATION_RESIDUE)
-        } else {
-            emptySet()
+        val limitations = buildSet {
+            if (closures.values.any { c -> c.residues.any { it.signum() != 0 } }) {
+                add(if (v2) V2_CAPITALISATION_RESIDUE_CARRIED else V1_CAPITALISATION_RESIDUE)
+            }
+            if (closures.values.any { it.accruedAfterFinal.signum() > 0 }) add(ACCRUAL_AFTER_FINAL_CAPITALISATION)
         }
         tierViolation(revision, portfolio, range)?.let { violations += "monotone-tier: $it" }
         val bound = evaluationBound(portfolio, range)
@@ -275,15 +313,11 @@ object ProductReplayScenario {
         book: ProductShadowBook,
     ): List<String> {
         val v2 = revision.irVersion >= IrVersion.V2
-        val down = v2 && revision.interest?.capitalisationRounding == CapitalisationRounding.DOWN
         // Exact zero is asserted only where v2 semantics promise it: a final capitalisation that writes
         // off. v1 (frozen HALF_UP), v2 CARRY and every non-final capitalisation keep a bounded residue.
         val exactZero = v2 && revision.interest?.finalResidue == FinalResidue.WRITE_OFF
-        fun outOfBound(r: BigDecimal): Boolean = if (down) {
-            r.signum() < 0 || r >= CapitalisationResidueTracker.V2_DOWN_RESIDUE_LIMIT
-        } else {
-            r.abs() > CapitalisationResidueTracker.V1_RESIDUE_BOUND
-        }
+        val (mode, scale) = capitalisationRounding(revision)
+        fun outOfBound(r: BigDecimal): Boolean = !CapitalisationResidueTracker.withinRoundingBound(r, mode, scale)
         return result.accounts.flatMap { a ->
             val c = closures.getValue(a.id)
             val booked = book.accruedPayable(a.id, a.currency)

@@ -11,6 +11,7 @@ import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.replay.ReplayListener
 import com.openbank.libs.product.replay.ReplayPortfolio
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -43,6 +44,8 @@ class CapitalisationResidueTracker(
         val residues: List<BigDecimal>,
         /** The position after each final capitalisation (see the class KDoc); empty when none ran. */
         val finalResidues: List<BigDecimal> = emptyList(),
+        /** Interest accrued AFTER the first final capitalisation, which nothing later capitalises (#18762). */
+        val accruedAfterFinal: BigDecimal = BigDecimal.ZERO,
     ) {
         /** The position the movements imply: opening + accrued - capitalised - other debits. */
         val implied: BigDecimal get() = opening + accrued - capitalised - otherDebits
@@ -55,6 +58,7 @@ class CapitalisationResidueTracker(
         var otherDebits: BigDecimal = BigDecimal.ZERO
         val residues = ArrayList<BigDecimal>()
         val finalResidues = ArrayList<BigDecimal>()
+        var accruedAfterFinal: BigDecimal = BigDecimal.ZERO
     }
 
     private val accounts = LinkedHashMap<String, Running>()
@@ -69,6 +73,12 @@ class CapitalisationResidueTracker(
         var capitalisedHere = false
         var finalHere = false
         for (post in instructions.filterIsInstance<Instruction.Post>()) {
+            if (r.finalResidues.isNotEmpty() && post.ruleId !in finalRuleIds) {
+                r.accruedAfterFinal += post.lines.filter {
+                    it.accountingClass == AccountingClass.ACCRUED_INTEREST_PAYABLE &&
+                        it.direction == PostingDirection.CREDIT
+                }.sumOf { it.amount }
+            }
             capitalisedHere = track(r, post) || capitalisedHere
             finalHere = finalHere ||
                 (
@@ -105,7 +115,15 @@ class CapitalisationResidueTracker(
     override fun onDayEnd(on: LocalDate) = delegate.onDayEnd(on)
 
     fun closure(accountId: String): Closure = accounts.getValue(accountId).let {
-        Closure(it.opening, it.accrued, it.capitalised, it.otherDebits, it.residues.toList(), it.finalResidues.toList())
+        Closure(
+            it.opening,
+            it.accrued,
+            it.capitalised,
+            it.otherDebits,
+            it.residues.toList(),
+            it.finalResidues.toList(),
+            it.accruedAfterFinal,
+        )
     }
 
     /** The account's accrued-interest-payable position as tracked, for reconciling against the book. */
@@ -116,6 +134,22 @@ class CapitalisationResidueTracker(
     companion object {
         /** The most one IR v1 HALF_UP capitalisation can leave behind, either way. */
         val V1_RESIDUE_BOUND: BigDecimal = BigDecimal("0.005")
+
+        /**
+         * Whether [residue] = accrued - round(accrued) is a residue rounding to [scale] under [mode] can
+         * leave. One unit is `10^-scale`: the HALF_* modes leave at most half a unit either way, DOWN and
+         * FLOOR leave `[0, unit)` (accrued is non-negative under them), UP and CEILING `(-unit, 0]`.
+         */
+        fun withinRoundingBound(residue: BigDecimal, mode: RoundingMode, scale: Int): Boolean {
+            val unit = BigDecimal.ONE.movePointLeft(scale)
+            return when (mode) {
+                RoundingMode.HALF_UP, RoundingMode.HALF_DOWN, RoundingMode.HALF_EVEN ->
+                    residue.abs() <= unit.divide(BigDecimal(2))
+                RoundingMode.DOWN, RoundingMode.FLOOR -> residue.signum() >= 0 && residue < unit
+                RoundingMode.UP, RoundingMode.CEILING -> residue.signum() <= 0 && residue > unit.negate()
+                RoundingMode.UNNECESSARY -> residue.signum() == 0
+            }
+        }
 
         /**
          * IR v2 `capitalisationRounding: DOWN` posts whole cents only, so a carried residue is in
