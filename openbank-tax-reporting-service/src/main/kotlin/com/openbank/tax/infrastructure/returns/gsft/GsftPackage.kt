@@ -160,7 +160,7 @@ object GsftPackage {
     private fun usable(key: PGPPublicKey, now: Instant): Boolean {
         if (!key.isEncryptionKey || !live(key, now)) return false
         val flags = key.signatures.asSequence().mapNotNull { it.hashedSubPackets?.keyFlags }.filter { it != 0 }.toList()
-        return flags.isEmpty() || flags.any { it and ENCRYPT_FLAGS != 0 }
+        return flags.isEmpty() || flags.any { (it and ENCRYPT_FLAGS) != 0 }
     }
 
     /** The archive name. NOT stated by the annex — "unverified" until GSFT confirms one. */

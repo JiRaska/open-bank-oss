@@ -38,7 +38,6 @@ const readHeaders = { Authorization: `Bearer ${__ENV.PERF_READ_TOKEN || ""}` };
 const aggregatesMs = new Trend("pension_participant_aggregates_ms", true);
 const returnsMs = new Trend("pension_sc_returns_ms", true);
 const reportsMs = new Trend("pension_return_reports_ms", true);
-const reportResultMs = new Trend("pension_report_result_ms", true);
 const deadlinesMs = new Trend("pension_sc_deadlines_ms", true);
 
 export const options = {
@@ -62,7 +61,6 @@ export const options = {
     "pension_participant_aggregates_ms": ["p(95)<2600"],
     "pension_sc_returns_ms": ["p(95)<2000"],
     "pension_return_reports_ms": ["p(95)<2000"],
-    "pension_report_result_ms": ["p(95)<2000"],
     "pension_sc_deadlines_ms": ["p(95)<2000"],
 
     "http_req_failed": ["rate<0.01"],
