@@ -85,6 +85,7 @@ not be removed until deployed consumers have moved to the generic endpoints.
 | GET / PUT | `/api/v2/offerings/{id}/revisions/{revisionId}` | Read/update a draft; PUT requires `If-Match` |
 | POST | `/api/v2/offerings/{id}/revisions/{revisionId}/publish` | Four-eyes publish with reason and `If-Match` (refuses a revision that carries product IR) |
 | POST | `/api/v2/offerings/{id}/revisions/{revisionId}/publish-ir` | Four-eyes publish of an IR-bearing revision: validates the IR, signs its canonical `revisionHash`, returns `irSignature` (ADR-0352) |
+| POST | `/api/v2/offerings/{id}/revisions/{revisionId}/backtest` | Repricing backtest: canonical behavioural diff of this revision against the published one over a caller-supplied recorded portfolio (ADR-0352 §11.4); read-only |
 | GET | `/api/v2/products/{offeringId}?effectiveAt=` | Resolve published effective content for one deterministic offering |
 | GET | `/api/v2/events?after=&limit=` | Poll ordered durable change envelopes with an opaque cursor |
 
@@ -211,6 +212,26 @@ CA it trusts for that connection (the deployment points it at the private CA of 
 unset, the JVM default trust store applies. The Transit key, policy and role are provisioned by
 runbook 0027, section "Product IR signing".
 
+**ML-DSA-87 half (ADR-0403 D5, contract 2.22.0).** `openbank.catalog.ir-signing.format` selects
+`classical` (the default, unchanged behaviour) or `dual`. Under `dual`, `publish-ir` also signs
+the same revision identity envelope with an OpenBao Transit `mldsa-87` key
+(`openbank.catalog.ir-signing.ml-dsa.key-id`, OpenBao 2.7.0+). The response's `irSignature`
+then carries `mlDsaKeyId` and `mlDsaSignature`: base64 of the raw 4627-byte pure ML-DSA-87
+signature. The catalog verifies the half against the public key in
+`openbank.catalog.ir-signing.ml-dsa.public-key` (base64, the raw key as Transit reports it or a
+SubjectPublicKeyInfo, from configuration only) before it stores anything. If either half fails, the publication is refused.
+Boot refuses `dual` in these cases:
+- signing is `disabled`;
+- `key-id` is not listed in `dual-required-key-ids` (the key marker for a fresh classical key);
+- `key-id` is listed in `legacy-key-ids`;
+- under `openbao`, the public key is missing or is not ML-DSA-87.
+
+Under `openbao`, boot also signs a domain-separated probe and verifies it, which proves the
+Transit key type. The library verifier (`DualIrSignatureVerifier`) treats a classical-only
+signature under a marker key as broken. It also treats as broken any classical-only revision that
+comes after a product's first dual revision. The catalog emits the dual signature; no consumer
+enforces it yet, because billing, interest and simulation verify the classical half only (#18533).
+
 ### Linting a product IR (ADR-0352 phase 5b)
 
 `POST /api/v2/product-ir/lint` is the server-side dry run behind the Studio IR editor. The body is `{"ir": {...}}`, a Product IR v1 document exactly as it would be sent as a revision's `behaviour`. The endpoint applies the same trusted-profile bound and the same shared `ProductIrParser` as a revision write, so the editor cannot accept an IR the write would refuse, nor refuse one it would accept. It stores, signs and publishes nothing.
@@ -222,6 +243,8 @@ runbook 0027, section "Product IR signing".
 - `403`: the caller holds none of the roles above.
 
 The API contract version is 2.10.0; the change is additive.
+
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest` is the repricing backtest (ADR-0352 §11.4). The body is `{"portfolio": {...}, "from": "yyyy-MM-dd", "to": "yyyy-MM-dd", "baselineRevisionId"?, "materialityThreshold"?}`. The portfolio is recorded history in the `obp simulate` fixture grammar (`zone`, `accounts[].id/state/steps`). Every step is exactly `{at, hook: "prePosting", posting: {kind, direction, amount}}` inside the range, because the replay fires `onOpen` and the schedules itself. The amount must be strictly positive (the direction carries the sign; a zero movement is refused), and the kind must be a customer movement (`DEPOSIT`, `WITHDRAWAL`, `CARD_PAYMENT`, `TRANSFER_OUT`, `TRANSFER_IN`). `INTEREST`, `FEE` and `PENALTY` are refused because the replayed revision posts them itself and they would count twice. Any other member, in the step, the posting or the request body, is refused rather than ignored. The endpoint replays the portfolio under the baseline (default: the currently effective published revision, i.e. the highest-numbered published revision whose effective interval contains now; a later-dated one is not chosen) and under this revision, and returns the canonical `openbank.product-behaviour-diff.v1` document, byte-identical to `obp diff --behavioural`. It is gated as `catalog.author`, not `catalog.read`, because the diff exposes the behaviour of an unpublished draft. Only verified human staff may call it: the service refuses a machine identity with 403 itself, not only through OPA. It stores, signs and publishes nothing. The only account data it sees is the request, and account ids are opaque caller strings. Budget, checked before any replay: portfolio up to 262 144 characters, 1 to 1 000 accounts, range up to 3 660 days, accounts × days up to 200 000, up to 1 000 steps per account; anything over is `400`. A revision without IR is `409`; a revision of another offering, or an offering with nothing published and no `baselineRevisionId`, is `404`. At most two backtests run at once per replica (the cap is in-process, not cluster-wide); a third on that replica is answered `429` with `Retry-After`. A stored revision whose IR no longer parses is `409`, never blamed on the request. A diff whose `valid` is `false` reports an interpreter defect and must be shown as an error.
 
 Catalog request bodies are decoded strictly: a body that repeats a JSON object key is rejected with `400` instead of the last value silently winning. The 1 MiB size and nesting-depth bounds on the IR lint body are unchanged.
 

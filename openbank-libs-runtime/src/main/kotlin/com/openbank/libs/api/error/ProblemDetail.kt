@@ -4,7 +4,10 @@
 
 package com.openbank.libs.api.error
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.annotation.JsonPropertyOrder
 import com.openbank.libs.domain.error.ErrorCategory
 import java.time.Instant
 
@@ -23,8 +26,18 @@ import java.time.Instant
  *
  * Every text member is client-safe by construction: [title] comes from the catalogue entry and
  * [detail] from `DomainException.clientMessage`. Nothing here is ever an exception message.
+ *
+ * `violations` has two wire forms. Ordinarily it is the typed [violations] objects (mirrored in
+ * [details]). Where a legacy contract published a string array, the mapper sets [legacyViolations]
+ * instead and the same member is rendered as those strings, with no [details] and no fabricated
+ * field names. The carrier is outside the constructor, so it changes neither the constructor, the
+ * `copy`/`componentN` signatures nor `equals`/`hashCode` of a typed body.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonPropertyOrder(
+    "type", "title", "status", "detail", "instance", "code", "correlationId", "retryable",
+    "violations", "traceId", "message", "timestamp", "details", "error",
+)
 data class ProblemDetail(
     val type: String,
     val title: String,
@@ -34,6 +47,7 @@ data class ProblemDetail(
     val code: String,
     val correlationId: String,
     val retryable: Boolean,
+    @get:JsonIgnore
     val violations: List<ProblemViolation>? = null,
     val traceId: String,
     val message: String,
@@ -41,6 +55,16 @@ data class ProblemDetail(
     val details: List<FieldError>? = null,
     val error: String? = null,
 ) {
+    /** Legacy string-valued violations (ADR-0326 compatibility); set only by [DomainExceptionMapper]. */
+    @get:JsonIgnore
+    var legacyViolations: List<String>? = null
+        internal set
+
+    /** The single wire boundary for `violations`: typed objects, or legacy strings when selected. */
+    @get:JsonProperty("violations")
+    internal val wireViolations: List<Any>?
+        get() = legacyViolations ?: violations
+
     companion object {
         const val MEDIA_TYPE = "application/problem+json"
 

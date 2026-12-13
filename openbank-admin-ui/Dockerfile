@@ -431,6 +431,9 @@ COPY --chmod=0644 openbank-admin-ui/ai-governance-snapshot.json ./ai-governance-
 # Generated signing-algorithm inventory (ADR-0391): DECLARED RSA/EC token-signing uses derived
 # from realm templates + gitops OIDC pins. Read-only consumer: src/app/api/security/keys/algorithms.
 COPY --chmod=0644 openbank-admin-ui/signing-algorithm-inventory.json ./signing-algorithm-inventory.json
+# Generated CNSA 2.0 crypto inventory (#18710): DECLARED key exchange / at-rest / hash rows derived
+# by .github/scripts/gen-crypto-inventory.py. Read-only consumer: src/app/api/security/keys/crypto.
+COPY --chmod=0644 openbank-admin-ui/crypto-inventory.json ./crypto-inventory.json
 # Compliance control catalogue (read-only consumer; see
 # src/lib/governance/compliance.ts → /docs/control-tower). Authored source of
 # truth, baked like agents.yaml; the Control Tower joins it with the derived
@@ -488,6 +491,7 @@ ENV OPENBANK_COST_REPORT=/app/cost-report.json
 ENV OPENBANK_AGENTS_FILE=/app/agents.yaml
 ENV OPENBANK_AI_GOVERNANCE_SNAPSHOT=/app/ai-governance-snapshot.json
 ENV OPENBANK_SIGNING_ALGORITHM_INVENTORY=/app/signing-algorithm-inventory.json
+ENV OPENBANK_CRYPTO_INVENTORY=/app/crypto-inventory.json
 ENV OPENBANK_COMPLIANCE_CONTROLS=/app/compliance-controls.yaml
 ENV OPENBANK_CATALOG=/app/catalog.json
 ENV OPENBANK_SERVICE_GRAPH=/app/service-graph.json

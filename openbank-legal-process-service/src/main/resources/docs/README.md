@@ -146,3 +146,14 @@ making those fixtures public.
 
 Runbook: `docs/runbooks/legal-process-alerts.md`. Configuration and invariants: the service's
 `CLAUDE.md`.
+
+### KPIs (ADR-0397 D8)
+
+Measured from the database at startup and every 5 minutes, never seeded, 0 for an empty queue:
+backlog count and oldest age per stage (`unclassified`, `reply_draft`, `reply_approved`), open
+replies due within two days, extraction outcomes (straight-through rate) and revised
+instruments (correction rate). Labels are closed enums only; restricted rows are counted inside
+the same aggregates (tipping-off). Heartbeat: `workflow="legal-kpi-measure"`. Alerts:
+`LegalReplyDeadlineAtRisk`, `LegalIntakeUnclassifiedAged`, `LegalKpiMetricsAbsent`.
+Served-to-applied latency and restrictions left after case discharge follow once this service
+emits restrictions.

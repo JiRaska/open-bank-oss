@@ -627,12 +627,40 @@ class PaymentProposalApiIT {
             wrongKey,
             lifecycleOutbox,
             com.fasterxml.jackson.databind.ObjectMapper(),
+            com.openbank.delegation.infrastructure.receipt.ReceiptFormat.V1,
         )
         org.assertj.core.api.Assertions.assertThatThrownBy { onEventLoop { mismatched.sign(id) } }
             .hasMessageStartingWith("signature_mismatch")
         assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
         assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
         assertThat(onEventLoop { signing.sign(id) }).isTrue() // the right key still signs it
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `format v2 stores the ML-DSA-87 half next to the ES256 signature over the same signed body`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val v2 = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
+            receiptSigner,
+            lifecycleOutbox,
+            com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules(),
+            com.openbank.delegation.infrastructure.receipt.ReceiptFormat(
+                com.openbank.delegation.infrastructure.receipt.LocalMlDsaReceiptSigner(),
+            ),
+        )
+        assertThat(onEventLoop { v2.sign(id) }).isTrue()
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        assertThat(receiptColumn(id, "signed_body")).contains("\"mlDsaAlg\":\"ML-DSA-87\"").contains("\"v\":2")
+        assertThat(java.util.Base64.getUrlDecoder().decode(receiptColumn(id, "ml_dsa_signature"))).hasSize(4627)
     }
 
     @Test
@@ -871,6 +899,7 @@ class PaymentProposalApiIT {
             com.openbank.delegation.infrastructure.receipt.KmsReceiptSigner(kms, "alias/test"),
             lifecycleOutbox,
             com.fasterxml.jackson.databind.ObjectMapper(),
+            com.openbank.delegation.infrastructure.receipt.ReceiptFormat.V1,
         )
         val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(unreachable, true)
 
@@ -902,6 +931,7 @@ class PaymentProposalApiIT {
             com.openbank.delegation.infrastructure.receipt.UnconfiguredReceiptSigner,
             lifecycleOutbox,
             com.fasterxml.jackson.databind.ObjectMapper(),
+            com.openbank.delegation.infrastructure.receipt.ReceiptFormat.V1,
         )
         val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(unconfigured, true)
 

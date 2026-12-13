@@ -74,7 +74,7 @@ describe('agent-output rule (admin-ui CLAUDE.md #6)', () => {
         `${rel} hand-rolls an AI-agent finding renderer (HITL proposed/approved/rejected status map). ` +
         `Map the finding type to the shared AgentFinding view-model and render ` +
         `<AgentInsightsPanel> (src/components/agent/AgentInsightsPanel.tsx) instead — see ` +
-        `devops/finops/iaops/page.tsx for the toAgentFinding() pattern.`,
+        `src/app/iaops/IAOpsDashboard.tsx for the toAgentFinding() pattern.`,
       ).toBe(true)
     })
   }

@@ -48,3 +48,33 @@ test('intake sees the assignment control', async ({ page, baseURL }) => {
   await page.getByRole('button', { name: '910231', exact: true }).click()
   await expect(page.getByRole('combobox', { name: /Přidělit týmu|Assign to team/ })).toBeVisible()
 })
+
+// ADR-0397 S6 screens: the approve control is hidden from the reply's maker, and restricted
+// cases never render for a reader without legal:restricted.
+const REPLY = '3f6f8d9a-2b7c-4e1a-9c5d-8a1f2b3c4d60'
+const reply = {
+  replyId: REPLY, receiptId: ID, version: 1, status: 'DRAFT', legalBasis: 'COURT_EXECUTOR', disclosedFields: ['ACCOUNT_EXISTENCE'],
+  restricted: false, recipientBox: 'abc1234', recipientSource: 'INBOUND_SENDER', annotation: 'Synthetic reply', toHands: null,
+  recipientRefNumber: null, senderRefNumber: null, contentSha256: 'a'.repeat(64), dueDate: '2026-12-20', dueSource: 'REQUEST',
+  makerSubject: 'someone-else', approverSubject: null, createdAt: '2026-12-01T08:00:00Z', approvedAt: null, isdsMessageId: null,
+  sentAt: null, deliveryBasis: null, deliveryTime: null, acceptanceTime: null, attachments: [],
+}
+
+test('an approver sees the digest and version on the approve control', async ({ page, baseURL }) => {
+  await signInWithRoles(page.context(), baseURL!, ['ROLE_LEGAL_APPROVER'])
+  await page.route('**/api/legal-process/replies?offset=0', route => route.fulfill({ json: { items: [reply], hasMore: false } }))
+  await page.route(`**/api/legal-process/replies/${REPLY}`, route => route.fulfill({ json: reply }))
+  await page.goto('/legal-process/replies')
+  await page.getByRole('button', { name: 'Synthetic reply' }).click()
+  await expect(page.getByRole('button', { name: /(Schválit verzi|Approve version) 1 \(aaaaaaaaaaaa/ })).toBeVisible()
+})
+
+test('an officer never sees a restricted case', async ({ page, baseURL }) => {
+  await signInWithRoles(page.context(), baseURL!, ['ROLE_LEGAL_OFFICER'])
+  const c = { caseId: ID, reference: 'Open case', restricted: false, revision: 1, assignee: null, createdAt: '2026-12-01T08:00:00Z', instruments: [] }
+  await page.route('**/api/legal-process/cases?offset=0', route => route.fulfill({ json: {
+    items: [c, { ...c, caseId: other.receiptId, reference: 'Restricted case', restricted: true }], hasMore: false } }))
+  await page.goto('/legal-process/cases')
+  await expect(page.getByRole('button', { name: 'Open case' })).toBeVisible()
+  await expect(page.getByText('Restricted case')).toHaveCount(0)
+})
