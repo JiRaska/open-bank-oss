@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.2](https://github.com/JiRaska/open-bank-oss/compare/card-issuance-service-v0.29.1...card-issuance-service-v0.29.2) (2026-12-13)
+
+
+### Security
+
+* **infra:** move every in-cluster OpenBao client onto the TLS listener ([#18717](https://github.com/JiRaska/open-bank-oss/issues/18717)) ([b444a70](https://github.com/JiRaska/open-bank-oss/commit/b444a70509c5b5130a99d084ab1595014c0d1488))
+
 ## [0.29.1](https://github.com/JiRaska/open-bank-oss/compare/card-issuance-service-v0.29.0...card-issuance-service-v0.29.1) (2026-12-03)
 
 
