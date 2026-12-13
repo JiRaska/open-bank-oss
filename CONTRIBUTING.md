@@ -98,6 +98,33 @@ PRs containing unsigned-off commits will be blocked by CI.
 ./gradlew :openbank-ledger-service:build
 ```
 
+### Prove a backend fix locally
+
+Start from a clean checkout and a concrete symptom. Choose the smallest test that
+crosses the boundary where the defect lives. Use a fixed clock for date logic and
+real test PostgreSQL for persistence or Flyway changes. Run the same case before
+and after the patch. Record the command, source revision, expected failure and
+passing result. An environment or compilation failure is insufficient evidence of
+a reproduced bug.
+
+Two examples can be run with the existing module test tasks.
+
+```bash
+./gradlew :openbank-kyb-service:test --tests '*EuVatChecksumsTest'
+./gradlew :openbank-audit-service:test --tests '*AuditLongIdentityValuesIT'
+```
+
+The first command exercises a synthetic Czech VAT identifier across local midnight
+in Prague. The second runs the audit consumer against PostgreSQL and checks that
+all six long values are stored exactly and the audit chain verifies. The Gradle
+wrapper runs both from the current source checkout without pushing a branch.
+
+For a small PR experiment, record elapsed wall time from the first focused command
+to the first expected failure and then to the verified fix. Allow 15 minutes for
+first feedback and record dependency setup separately. Keep the time from the
+approved green head to merge as a separate observation. See the
+[PR flow benchmark](scripts/benchmarks/README.md#approved-pr-to-merge).
+
 ### Run all checks (same as CI gate)
 
 ```bash
