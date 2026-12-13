@@ -12,7 +12,8 @@ import java.time.LocalDate
 import java.time.Period
 import java.time.format.DateTimeParseException
 
-enum class DueDateSource { REQUEST, JURISDICTION_PACK, CONFIGURED_DEFAULT }
+/** STATUTORY: a deadline the law sets for a bank-initiated notice (e.g. o.s.ř. §304c(1)). */
+enum class DueDateSource { REQUEST, JURISDICTION_PACK, CONFIGURED_DEFAULT, STATUTORY }
 
 data class ReplyDueDate(val date: LocalDate, val source: DueDateSource)
 

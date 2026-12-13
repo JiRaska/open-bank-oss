@@ -93,6 +93,46 @@ flowchart LR
 - **Deadline.** The authority's own date, else the CZ jurisdiction pack (`disclosure-scope`
   rule), else `legal.reply.default-due-days`. Not shifted for weekends or holidays.
 
+## Protected-account court notifications (o.s.ř. §304c(1))
+
+```mermaid
+flowchart LR
+  account["account-service outbox"] -->|"ProtectedAccountEstablished / ...DuplicateDetected"| consumer["Court-notification consumer"]
+  consumer -->|"unreadable or failed write"| dlq[("DLQ topic")]
+  consumer -->|"one per verified, attested court"| obligation[("Obligation (due date)")]
+  consumer -->|"no court found"| unmatched[("UNMATCHED placeholder")]
+  unmatched -->|"sweep: a court notice is attested later"| obligation
+  officer["Legal officer"] -->|"draft notice (PDF/A)"| reply[("Reply draft, recipient pinned")]
+  obligation --> reply
+  reply -->|"four eyes, outbox, ISDS"| delivered["Delivered (ACCEPTED or FICTION)"]
+```
+
+- **Trigger.** account-service publishes the two events on `openbank.accounts.account.created`.
+  The consumer (group `openbank-legal-process-service`) ignores every other type, is idempotent on
+  the event id and on (request, kind, other account), records nothing for synthetic traffic, and
+  dead-letters a record it cannot read.
+- **Courts.** The senders of court notices that intake attested for the debtor, whose signature
+  verified and that are younger than `legal.court-notification.notice-max-age-days` (1095): one
+  obligation per distinct court data box. None ⇒ one durable `UNMATCHED` obligation that the
+  15-minute sweep re-matches once such a notice is attested.
+- **Deadline.** Duplicate: the event's `courtsNotifyBy` (discovery + 7 days). Establishment:
+  `establishedOn` + `legal.court-notification.established-days` (7, engineering default).
+- **The notice is a reply.** `POST /api/v1/legal-court-notifications/{id}/notice` drafts it to the
+  verified court box with the obligation's date (`dueSource=STATUTORY`), court basis only, no
+  recipient override and no requested date. Approval, withdrawal and sending are the reply
+  endpoints and invariants above. One live notice per obligation (409).
+- **Closing.** Only an ISDS delivery `ACCEPTED` or `FICTION` discharges an obligation. A notice
+  reported `UNDELIVERABLE`, or still pending after `legal.court-notification.redraft-after-days`
+  (30), shows `UNDELIVERED` and may be redrafted.
+- **Escalation and alerts.** The sweep escalates each overdue obligation once.
+  `LegalCourtNotificationOverdue` (critical), `LegalCourtNotificationUnmatched` (open unmatched
+  duties) and `LegalCourtNotificationEventMalformed` (dead-lettered events) page legal.
+- **Restricted.** An obligation on a receipt triaged restricted does not exist without
+  `legal:restricted`; metrics carry counts only. An `UNMATCHED` duty has no court notice and so no
+  mailbox; it reveals that the debtor holds a protected account, so it appears only in
+  `GET /api/v1/legal-court-notifications/unmatched`, to a supervisor or counsel holding
+  `legal:restricted`, never in the per-court list.
+
 ## What is trusted
 
 - A signed original is **VERIFIED** only when its CMS signature is intact, its signer has a
@@ -120,6 +160,9 @@ acceptance is an open legal question and is not decided in code.
 | Assign to a team | `ROLE_LEGAL_INTAKE`, `_SUPERVISOR` |
 | Read replies and their attachments | `ROLE_LEGAL_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR` |
 | Draft and withdraw a reply | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (supervisor alone may override the recipient) |
+| Read court-notification obligations | `ROLE_LEGAL_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR` |
+| Draft a court notice | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (never a recipient override) |
+| Read unmatched (no known court) duties | `ROLE_LEGAL_SUPERVISOR`, `_COUNSEL`, plus `legal:restricted` |
 | Triage a receipt | `ROLE_LEGAL_INTAKE`, `_COUNSEL` |
 | Approve a reply | `ROLE_LEGAL_APPROVER`, never the reply's maker, never a service account |
 | Attest a court notice to a debtor | `ROLE_LEGAL_INTAKE`, human staff only, with `expectedRevision` |

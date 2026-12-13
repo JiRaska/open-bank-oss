@@ -127,6 +127,7 @@ internal class ReplyHttp(
         ReplyRefusal.NOT_A_DRAFT,
         ReplyRefusal.VERSION_CONFLICT,
         ReplyRefusal.CONTENT_CHANGED,
+        ReplyRefusal.OBLIGATION_ALREADY_DRAFTED,
         -> Response.Status.CONFLICT
         else -> Response.Status.BAD_REQUEST
     }
