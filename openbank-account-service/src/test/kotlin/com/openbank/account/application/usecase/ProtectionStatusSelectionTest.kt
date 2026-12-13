@@ -20,7 +20,14 @@ class ProtectionStatusSelectionTest {
     private val t0 = Instant.parse("2026-12-01T00:00:00Z")
 
     private fun c(status: ProtectedAccountRequestStatus, ageDays: Long, account: UUID? = null) = ProtectionCandidate(
-        UUID.randomUUID(), party, status, account, account?.let { LocalDate.of(2026, 12, 1) }, t0.minusSeconds(ageDays * 86400),
+        UUID.randomUUID(),
+        party,
+        status,
+        account,
+        account?.let { LocalDate.of(2026, 12, 1) },
+        t0.minusSeconds(
+            ageDays * 86400,
+        ),
     )
 
     @Test

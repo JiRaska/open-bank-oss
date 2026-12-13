@@ -61,7 +61,10 @@ class ProtectedAccountStatusIT {
         db.sql(
             "UPDATE protected_account_requests SET status = 'ESTABLISHED', approved_by = 'legal-checker', " +
                 "opened_account_id = ?, account_id = ?, established_on = ? WHERE id = ?",
-            account, account, today, request,
+            account,
+            account,
+            today,
+            request,
         )
         return Triple(party, account, request)
     }
@@ -154,7 +157,8 @@ class ProtectedAccountStatusIT {
         val party = UUID.randomUUID()
         val request = db.seedPending(party, today)
         db.sql(
-            "UPDATE protected_account_requests SET escalation_reason = 'ESTABLISHMENT_OVERDUE', escalated_at = now() WHERE id = ?",
+            "UPDATE protected_account_requests SET escalation_reason = 'ESTABLISHMENT_OVERDUE', " +
+                "escalated_at = now() WHERE id = ?",
             request,
         )
         val before = snapshot(request)
@@ -166,7 +170,9 @@ class ProtectedAccountStatusIT {
         assertThat(body.getMap<String, Any>("")).doesNotContainKey("contentBase64")
 
         assertThat(snapshot(request)).isEqualTo(before)
-        assertThat(db.query("SELECT verification FROM protected_account_client_documents WHERE request_id = ?", request))
+        assertThat(
+            db.query("SELECT verification FROM protected_account_client_documents WHERE request_id = ?", request),
+        )
             .isEqualTo("UNVERIFIED")
         assertThat(db.outboxTypes(request)).isEmpty()
 
@@ -174,8 +180,11 @@ class ProtectedAccountStatusIT {
         given().header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
             .body(
                 mapOf(
-                    "reference" to "12 EXE 1/2026", "receivedOn" to today.toString(), "payerAccount" to "1/0100",
-                    "enforcedAccount" to "2/0300", "sourceMessageId" to "dm-${UUID.randomUUID()}",
+                    "reference" to "12 EXE 1/2026",
+                    "receivedOn" to today.toString(),
+                    "payerAccount" to "1/0100",
+                    "enforcedAccount" to "2/0300",
+                    "sourceMessageId" to "dm-${UUID.randomUUID()}",
                 ),
             )
             .post("${ProtectedAccountApiIT.PATH}/$request/court-notice").then().statusCode(403)
@@ -205,7 +214,8 @@ class ProtectedAccountStatusIT {
 
     private fun snapshot(request: UUID): String? = db.query(
         "SELECT concat_ws('|', status, operational_due_by, due_by, escalation_reason, escalated_at, " +
-            "court_notice_source_message_id, court_notice_verification, version) FROM protected_account_requests WHERE id = ?",
+            "court_notice_source_message_id, court_notice_verification, version) " +
+            "FROM protected_account_requests WHERE id = ?",
         request,
     )
 

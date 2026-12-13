@@ -13,7 +13,6 @@ import com.openbank.account.application.port.out.ProtectionCandidate
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import jakarta.enterprise.context.ApplicationScoped
-import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -54,7 +53,11 @@ class ProtectedAccountStatusService(
      * Records a client-supplied document against an existing request. It touches nothing on the
      * request itself — status, escalation, deadlines and the court-message binding stay as they are.
      */
-    suspend fun attachClientDocument(requestId: UUID, input: ClientDocumentInput, actor: String): ClientSuppliedDocument {
+    suspend fun attachClientDocument(
+        requestId: UUID,
+        input: ClientDocumentInput,
+        actor: String,
+    ): ClientSuppliedDocument {
         requests.findById(requestId) ?: throw ProtectedAccountRequestNotFoundException(requestId)
         val content = input.content
         if (content != null) {
@@ -80,7 +83,6 @@ class ProtectedAccountStatusService(
             fileName = input.fileName,
             contentType = input.contentType,
             sizeBytes = content?.size,
-            contentSha256 = content?.let(::sha256),
             content = content,
             suppliedBy = actor,
             suppliedAt = Instant.now(clock),
@@ -122,9 +124,6 @@ class ProtectedAccountStatusService(
                 designatedAt = if (established) establishedOn else null,
             )
         }
-
-        private fun sha256(bytes: ByteArray): String =
-            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
 }
 
@@ -140,5 +139,4 @@ data class ClientDocumentInput(
     override fun hashCode(): Int = System.identityHashCode(this)
 }
 
-class ProtectionSubjectNotFoundException(kind: String, id: UUID) :
-    ResourceNotFoundException("Unknown $kind: $id")
+class ProtectionSubjectNotFoundException(kind: String, id: UUID) : ResourceNotFoundException("Unknown $kind: $id")

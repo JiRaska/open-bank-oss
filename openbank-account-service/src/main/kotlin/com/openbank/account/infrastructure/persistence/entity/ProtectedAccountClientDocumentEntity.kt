@@ -38,9 +38,6 @@ class ProtectedAccountClientDocumentEntity {
     @Column(name = "size_bytes", updatable = false)
     var sizeBytes: Int? = null
 
-    @Column(name = "content_sha256", updatable = false, length = 64)
-    var contentSha256: String? = null
-
     @Column(name = "content", updatable = false)
     var content: ByteArray? = null
 
@@ -62,7 +59,6 @@ class ProtectedAccountClientDocumentEntity {
             fileName = d.fileName
             contentType = d.contentType
             sizeBytes = d.sizeBytes
-            contentSha256 = d.contentSha256
             content = d.content
             verification = d.verification
             suppliedBy = d.suppliedBy

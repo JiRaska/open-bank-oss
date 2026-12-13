@@ -27,7 +27,10 @@ class ProtectedAccountStatusReaderImpl : ProtectedAccountStatusReader {
 
     override suspend fun partyKnown(partyId: UUID): Boolean = Panache.withSession {
         Panache.getSession().flatMap { s ->
-            s.createSelectionQuery("select count(a) from AccountEntity a where a.partyId = :p", Long::class.javaObjectType)
+            s.createSelectionQuery(
+                "select count(a) from AccountEntity a where a.partyId = :p",
+                Long::class.javaObjectType,
+            )
                 .setParameter("p", partyId)
                 .singleResult
                 .flatMap { accounts ->

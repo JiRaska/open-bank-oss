@@ -34,7 +34,8 @@ interface ProtectedAccountStatusReader {
 /**
  * A document the client handed to front-line staff (e.g. a copy of a court letter). Always
  * UNVERIFIED: it is evidence that something was handed over, never the court's notice itself —
- * legal still records and verifies the real notice through its own route.
+ * legal still records and verifies the real notice through its own route. The
+ * SHA-256 of the content is computed by the database (generated column).
  */
 data class ClientSuppliedDocument(
     val id: UUID,
@@ -44,7 +45,6 @@ data class ClientSuppliedDocument(
     val fileName: String?,
     val contentType: String?,
     val sizeBytes: Int?,
-    val contentSha256: String?,
     val content: ByteArray?,
     val suppliedBy: String,
     val suppliedAt: Instant,

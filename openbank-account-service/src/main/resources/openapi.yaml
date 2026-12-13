@@ -581,7 +581,8 @@ paths:
         only). The document is stored append-only and always UNVERIFIED. It does not change the
         request's status, escalation or deadlines and never binds a court sourceMessageId; legal
         still records and verifies the court's notice. Content optional; when present it is
-        application/pdf, image/png or image/jpeg, at most 5 MiB.
+        application/pdf, image/png or image/jpeg, at most 5 MiB; the database records
+        its SHA-256.
       operationId: attachProtectedAccountClientDocument
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -2304,7 +2305,6 @@ components:
         fileName: {type: [string, 'null']}
         contentType: {type: [string, 'null']}
         sizeBytes: {type: [integer, 'null']}
-        contentSha256: {type: [string, 'null']}
         verification:
           type: string
           enum: [UNVERIFIED]

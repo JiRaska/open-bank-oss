@@ -17,8 +17,9 @@ CREATE TABLE protected_account_client_documents (
     file_name      VARCHAR(255),
     content_type   VARCHAR(64),
     size_bytes     INTEGER,
-    content_sha256 CHAR(64),
     content        BYTEA,
+    -- Computed by the database so the integrity hash cannot disagree with the stored bytes.
+    content_sha256 CHAR(64) GENERATED ALWAYS AS (encode(sha256(content), 'hex')) STORED,
     verification   VARCHAR(16)  NOT NULL DEFAULT 'UNVERIFIED',
     supplied_by    VARCHAR(255) NOT NULL,
     supplied_at    TIMESTAMPTZ  NOT NULL,
@@ -26,7 +27,7 @@ CREATE TABLE protected_account_client_documents (
         'COURT_LETTER_COPY', 'DEBTOR_REQUEST_COPY', 'IDENTITY_DOCUMENT', 'OTHER')),
     CONSTRAINT chk_pa_client_doc_unverified CHECK (verification = 'UNVERIFIED'),
     CONSTRAINT chk_pa_client_doc_content_whole CHECK (
-        num_nonnulls(content, content_type, size_bytes, content_sha256) IN (0, 4)),
+        num_nonnulls(content, content_type, size_bytes) IN (0, 3)),
     CONSTRAINT chk_pa_client_doc_type CHECK (
         content_type IS NULL OR content_type IN ('application/pdf', 'image/png', 'image/jpeg')),
     CONSTRAINT chk_pa_client_doc_size CHECK (

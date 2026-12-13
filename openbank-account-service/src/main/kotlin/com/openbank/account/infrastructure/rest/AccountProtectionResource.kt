@@ -53,33 +53,6 @@ class AccountProtectionResource(
     }
 }
 
-/** The same status for a party (Customer 360). Lives under the account-service route prefix. */
-@Path("/api/v1/accounts/parties/{partyId}/protection")
-@Produces(MediaType.APPLICATION_JSON)
-class PartyProtectionResource(
-    private val service: ProtectedAccountStatusService,
-    private val identity: SecurityIdentity,
-) {
-    @GET
-    @RolesAllowed(
-        Roles.OPERATOR,
-        Roles.SUPERVISOR,
-        ProtectedAccountResource.LEGAL_INTAKE,
-        ProtectedAccountResource.LEGAL_OFFICER,
-        ProtectedAccountResource.LEGAL_APPROVER,
-        ProtectedAccountResource.LEGAL_COUNSEL,
-        Roles.COMPLIANCE,
-        Roles.AUDITOR,
-    )
-    @Authorize(action = "account.protected.status", resource = "#partyId")
-    @Operation(summary = "Protected-account status of one party")
-    suspend fun get(@PathParam("partyId") partyId: UUID?): ProtectionStatusResponse {
-        identity.requireHumanStaff()
-        val id = requireNotNull(partyId) { "path parameter 'partyId' is required" }
-        return service.forParty(id).toResponse()
-    }
-}
-
 // Both reads: front-line (operator, supervisor) plus the four legal roles, compliance and audit.
 // No admin, no viewer (ADR-0397 D5). Kept identical to account_rest_ext.rego `account.protected.status`.
 
@@ -98,5 +71,5 @@ data class ProtectionStatusResponse(
     val designatedAt: LocalDate?,
 )
 
-private fun ProtectionStatus.toResponse() =
+internal fun ProtectionStatus.toResponse() =
     ProtectionStatusResponse(protected, requestId, status?.name, designatedAccountId, designatedAt)

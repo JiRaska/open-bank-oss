@@ -72,7 +72,14 @@ class ProtectedAccountClientDocumentResource(
         require(key.isNotBlank()) { "Idempotency-Key header is required" }
         val scope = IdempotencyScope("account-protected-client-document", actor)
         val hash = RequestFingerprints.of(objectMapper, "POST", "$ROOT/$requestId/client-documents", body)
-        when (val reserved = idempotencyStore.reserve(scope, key, hash, IdempotencyStore.DEFAULT_IN_FLIGHT_TTL_SECONDS)) {
+        when (
+            val reserved = idempotencyStore.reserve(
+                scope,
+                key,
+                hash,
+                IdempotencyStore.DEFAULT_IN_FLIGHT_TTL_SECONDS,
+            )
+        ) {
             is ReserveResult.Replay -> return Response.status(reserved.record.statusCode)
                 .entity(reserved.record.responseBody)
                 .type(MediaType.APPLICATION_JSON)
@@ -122,7 +129,11 @@ data class ClientDocumentDto(
         // Reject before decoding anything implausibly large (base64 is 4/3 of the payload).
         require(contentBase64 == null || contentBase64.length <= MAX_BASE64) { "content exceeds the size limit" }
         val bytes = contentBase64?.let {
-            requireNotNull(runCatching { Base64.getDecoder().decode(it) }.getOrNull()) { "contentBase64 is not valid base64" }
+            requireNotNull(
+                runCatching {
+                    Base64.getDecoder().decode(it)
+                }.getOrNull(),
+            ) { "contentBase64 is not valid base64" }
         }
         return ClientDocumentInput(
             kind = parsedKind,
@@ -146,12 +157,20 @@ data class ClientDocumentResponse(
     val fileName: String?,
     val contentType: String?,
     val sizeBytes: Int?,
-    val contentSha256: String?,
     val verification: String,
     val suppliedBy: String,
     val suppliedAt: Instant,
 )
 
 private fun ClientSuppliedDocument.toResponse() = ClientDocumentResponse(
-    id, requestId, kind.name, reference, fileName, contentType, sizeBytes, contentSha256, verification, suppliedBy, suppliedAt,
+    id = id,
+    requestId = requestId,
+    kind = kind.name,
+    reference = reference,
+    fileName = fileName,
+    contentType = contentType,
+    sizeBytes = sizeBytes,
+    verification = verification,
+    suppliedBy = suppliedBy,
+    suppliedAt = suppliedAt,
 )
