@@ -122,7 +122,7 @@ what the legacy code decided.
 | `openbank_product_shadow_inputs_total` | inputs queued, counted after the authoritative transaction commits |
 | `openbank_product_shadow_compared_total` | inputs where the IR result was compared with the authoritative one |
 | `openbank_product_shadow_diverged_total` | comparisons that disagreed |
-| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, or IR evaluation failed |
+| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it). A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
@@ -253,6 +253,16 @@ the field and the limit:
 | `MAX_POSTINGS_PER_ACCOUNT` | 1 000 per account. The document bound below caps the account count and the posting total |
 | `MAX_DOCUMENT_CHARS` | 262 144 characters, counted by the parser on both surfaces. Before that, obp and MCP refuse anything over the `MAX_DOCUMENT_CEILING` of 4 × that without parsing it, both as an `inputError` (exit 65 for obp). obp measures the file in bytes and MCP the argument in characters, so the ceiling message names its unit |
 | decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
+
+Recorded history reaches it through `RecordedPortfolio.parse` (`openbank-libs-domain`, package
+`com.openbank.libs.product.toolkit`). It reads the `obp simulate` fixture grammar as a
+`ReplayPortfolio` with a null `seed`, enforces caller-given budgets before any replay, and is strict where the golden
+fixture grammar is lenient: a step is exactly `{at, hook: "prePosting", posting: {kind, direction,
+amount}}` inside the range, the amount is strictly positive, and the kind is a customer movement
+(`RecordedPortfolio.CUSTOMER_KINDS`), because `INTEREST`, `FEE` and `PENALTY` are posted by the
+replay itself. Anything else is refused, never dropped or read as zero. The product catalog
+serves it as the repricing backtest, `POST /api/v2/offerings/{o}/revisions/{r}/backtest`, which
+diffs a revision against the currently effective published one for the Studio approval panel.
 
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible
 portfolio for it. The balances are skewed like a retail book. It adds accounts a cent either side

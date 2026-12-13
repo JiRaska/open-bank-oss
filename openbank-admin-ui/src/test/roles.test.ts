@@ -10,7 +10,9 @@ describe('hasPermission', () => {
   // treasury deal writes above — ADMIN sits in the class-level @RolesAllowed but not this method's.
   const ADMIN_EXCLUDED_BY_SERVICE = new Set(['treasury:deal:create', 'treasury:deal:approve', 'treasury:deal:cancel', 'treasury:deal:override-limit', 'treasury:nostro:upload', 'catalog:revision-approve:LEGAL_COUNSEL', 'catalog:revision-approve:PRODUCT_OWNER', 'statutory-returns:operate', 'markets:grant:propose', 'markets:grant:revoke',
     // #16324 / ADR-0397 D5: ADMIN holds nothing in the legal area; the service denies it too.
-    'legal:view', 'legal:intake', 'legal:evidence', 'legal:act', 'legal:approve', 'legal:restricted', 'legal:admin-packs-view'])
+    'legal:view', 'legal:intake', 'legal:evidence', 'legal:act', 'legal:approve', 'legal:restricted', 'legal:admin-packs-view',
+    'legal:cases', 'legal:case-write', 'legal:replies', 'legal:reply-draft', 'legal:classify', 'legal:protected-read',
+    'legal:protected-record', 'legal:court-notice', 'legal:propose', 'legal:funds-request', 'legal:funds-view'])
 
   it('returns true for admin except specialist-only treasury and pension approvals', () => {
     const admin = [ROLES.ADMIN]

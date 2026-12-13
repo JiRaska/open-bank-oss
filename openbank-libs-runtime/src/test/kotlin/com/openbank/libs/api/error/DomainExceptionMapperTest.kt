@@ -153,6 +153,86 @@ class DomainExceptionMapperTest {
     }
 
     @Test
+    fun `typed violations retain the complete serialised body`() {
+        val json = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+        val tree = json.readTree(
+            json.writeValueAsString(body(ValidationFailure("bad", listOf(Violation("amount", "must be positive"))))),
+        )
+
+        assertThat(tree.fieldNames().asSequence().toList()).containsExactly(
+            "type", "title", "status", "detail", "instance", "code", "correlationId", "retryable",
+            "violations", "traceId", "message", "timestamp", "details",
+        )
+        assertThat(tree["violations"][0].isObject).isTrue()
+        assertThat(tree["violations"][0]["field"].asText()).isEqualTo("amount")
+        assertThat(tree["details"][0].isObject).isTrue()
+        assertThat(tree.has("legacyViolations")).isFalse()
+    }
+
+    @Test
+    fun `a validation legacy error is opt-in and does not invent violations`() {
+        val exception = ValidationFailure(clientMessage = "bad", legacyError = "legacy bad")
+        val json = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+        val tree = json.readTree(json.writeValueAsString(body(exception)))
+
+        assertThat(exception.legacyError).isEqualTo("legacy bad")
+        assertThat(exception.legacyViolations).isNull()
+        assertThat(tree["error"].asText()).isEqualTo("legacy bad")
+        assertThat(tree["detail"].asText()).isEqualTo("bad")
+        assertThat(tree.has("violations")).isFalse()
+        assertThat(tree.has("details")).isFalse()
+        assertThat(tree.has("legacyViolations")).isFalse()
+    }
+
+    @Test
+    fun `legacy validation violations serialize as strings without fabricated typed details`() {
+        val exception = ValidationFailure(
+            clientMessage = "style text rejected by lint",
+            legacyError = "style text rejected by lint",
+            legacyViolations = listOf("instruction-override in tone", "pan-shaped in signature"),
+            internalDetail = "style text rejected by lint: instruction-override in tone; pan-shaped in signature",
+        )
+        val problem = body(exception)
+        val json = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+        val tree = json.readTree(json.writeValueAsString(problem))
+
+        assertThat(exception.message).isEqualTo(
+            "style text rejected by lint: instruction-override in tone; pan-shaped in signature",
+        )
+        assertThat(problem.violations).isNull()
+        assertThat(tree["error"].asText()).isEqualTo("style text rejected by lint")
+        assertThat(tree["violations"].map { it.asText() }).containsExactly(
+            "instruction-override in tone",
+            "pan-shaped in signature",
+        )
+        assertThat(tree["violations"].all { it.isTextual }).isTrue()
+        assertThat(tree.has("details")).isFalse()
+        assertThat(tree.has("legacyViolations")).isFalse()
+    }
+
+    @Test
+    fun `mixed violation representations become an internal error without leaking either form`() {
+        val mixed = object : DomainException(
+            category = ErrorCategory.VALIDATION,
+            errorCode = PlatformErrorCode.VALIDATION_ERROR,
+            clientMessage = "typed secret",
+            violations = listOf(Violation("field", "typed violation")),
+            legacyError = "legacy secret",
+        ) {
+            override val legacyViolations: List<String> = listOf("legacy violation")
+        }
+        val json = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+        val tree = json.readTree(json.writeValueAsString(body(mixed)))
+
+        assertThat(tree["status"].asInt()).isEqualTo(500)
+        assertThat(tree["code"].asText()).isEqualTo("INTERNAL_ERROR")
+        assertThat(tree.has("error")).isFalse()
+        assertThat(tree.has("violations")).isFalse()
+        assertThat(tree.has("details")).isFalse()
+        assertThat(tree.toString()).doesNotContain("secret", "violation")
+    }
+
+    @Test
     fun `an inconsistent exception never carries its legacy error into the internal response`() {
         val problem = body(
             NotFound(
