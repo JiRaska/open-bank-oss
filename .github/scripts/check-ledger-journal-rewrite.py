@@ -17,11 +17,13 @@ from gatelib import subjects
 MIGRATIONS = Path("openbank-ledger-service/src/main/resources/db/migration")
 GUARD_VERSION = 44
 SQL_TOKEN = re.compile(r"--[^\n]*|/\*|\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"")
-JOURNAL = r'(?:"?journal_(?:entries|lines)"?)(?![\w$])'
-QUALIFIER = r'(?:(?:"[^"]+"|[\w$]+)\s*\.\s*)?'
+JOURNAL = r"journal_(?:entries|lines)(?![\w$])"
+IDENTIFIER = r"[\w$]+"
+QUALIFIER = rf"(?:{IDENTIFIER}\s*\.\s*)?"
+TABLE = rf"(?:ONLY\s+)?{QUALIFIER}{IDENTIFIER}(?:\s*\*)?"
 REWRITE = re.compile(
-    rf'\b(?:UPDATE\s+|DELETE\s+FROM\s+)(?:ONLY\s+)?{QUALIFIER}{JOURNAL}'
-    rf'|\bTRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?{QUALIFIER}{JOURNAL}',
+    rf"\b(?:UPDATE\s+|DELETE\s+FROM\s+)(?:ONLY\s+)?{QUALIFIER}{JOURNAL}"
+    rf"|\bTRUNCATE\s+(?:TABLE\s+)?(?:{TABLE}\s*,\s*)*(?:ONLY\s+)?{QUALIFIER}{JOURNAL}",
     re.IGNORECASE,
 )
 DECLARATION = re.compile(
@@ -46,7 +48,13 @@ def sql_code(sql: str) -> str:
                     raise ValueError("unclosed block comment")
                 position += delimiter.end()
                 depth += 1 if delimiter.group() == "/*" else -1
-        chunks.append(token if token.startswith('"') else " ")
+        if token.startswith('"'):
+            identifier = token[1:-1]
+            if identifier not in {"journal_entries", "journal_lines", "ledger_declare_repair"}:
+                identifier = "__quoted_identifier__"
+            chunks.append(identifier)
+        else:
+            chunks.append(" ")
     chunks.append(sql[position:])
     return "".join(chunks)
 
@@ -62,6 +70,8 @@ def self_test() -> None:
         ("UPDATE journal_lines SET journal_id = 1;", True),
         ('DELETE FROM ONLY public."journal_entries" WHERE id = 1;', True),
         ("TRUNCATE TABLE journal_lines;", True),
+        ('TRUNCATE TABLE staging, ONLY "book data"."journal_lines";', True),
+        ('SELECT 1 AS "UPDATE journal_lines";', False),
         ("DO $$ BEGIN UPDATE journal_lines SET journal_id = 1; END $$;", True),
         ("-- SELECT ledger_declare_repair('x');\nDELETE FROM journal_lines;", True),
         ("/* nested /* UPDATE journal_lines */ comment */ SELECT 1;", False),
