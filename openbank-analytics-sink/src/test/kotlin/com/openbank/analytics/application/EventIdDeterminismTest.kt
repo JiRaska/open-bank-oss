@@ -80,12 +80,36 @@ class EventIdDeterminismTest {
     fun `the derived id is a fixed literal, pinned against an independently computed digest`() {
         val raw = """{"deviceId":"d-1"}"""
         // Independent derivation: sha256 of the canonical {"e","p","v"} document, then the name UUID.
-        val canonical = """{"e":"sca.device.enrolled","p":{"deviceId":"d-1"},"v":0}"""
+        val canonical = """{"e":"sca.device.enrolled","p":{"deviceId":"d-1"},"t":null,"v":0}"""
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
             .joinToString("") { "%02x".format(it) }
         val expected = UUID.nameUUIDFromBytes("openbank.analytics.event-id:$topic:$digest".toByteArray())
 
         assertThat(idOf(raw)).isEqualTo(expected)
+    }
+
+    @Test
+    fun `the id covers the body occurredAt string, pinned against an independent digest`() {
+        val raw = """{"deviceId":"d-1","occurredAt":"2026-12-01T10:00:00Z"}"""
+        val canonical = """{"e":"sca.device.enrolled","p":{"deviceId":"d-1","occurredAt":"2026-12-01T10:00:00Z"},""" +
+            """"t":"2026-12-01T10:00:00Z","v":0}"""
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val expected = UUID.nameUUIDFromBytes("openbank.analytics.event-id:$topic:$digest".toByteArray())
+
+        assertThat(idOf(raw)).isEqualTo(expected)
+    }
+
+    @Test
+    fun `same-session id-less events differing only in occurredAt get different ids, a redelivery does not`() {
+        // Producer-shaped envelope: occurredAt sits OUTSIDE the nested payload, which is all that is
+        // hashed as `p`. Only the explicit occurredAt term can tell these two apart.
+        val first = """{ "eventType": "onboarding.funnel.step", "occurredAt": "2026-12-01T10:00:00Z",
+            "payload": { "sessionId": "s-1", "step": "SIGN", "action": "SIGN_FAIL", "reason": "409" } }"""
+        val retry = first.replace("10:00:00Z", "10:00:07Z")
+
+        assertThat(idOf(first)).isNotEqualTo(idOf(retry))
+        assertThat(idOf(first)).isEqualTo(idOf(first))
     }
 
     @Test

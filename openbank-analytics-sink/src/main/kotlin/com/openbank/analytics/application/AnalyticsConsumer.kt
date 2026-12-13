@@ -283,8 +283,8 @@ class AnalyticsConsumer {
      *
      * The fallback is derived ONLY from bytes that are themselves stored: the masked payload (the
      * output of [PayloadMasker], or the allowlisted body on the MCP path, where `partyRef` is the
-     * per-party keyed reference and so shreds with the key), plus `eventType` and
-     * `aggregateVersion`. It must never be derived from the raw record: an unkeyed digest of
+     * per-party keyed reference and so shreds with the key), plus `eventType`,
+     * `aggregateVersion` and the body's own `occurredAt` string. It must never be derived from the raw record: an unkeyed digest of
      * unmasked content would persist a fingerprint of personal data that outlives crypto-shredding
      * and can be confirmed by guessing. Masking is a deterministic function of the input (no salt,
      * no clock); the canonical form sorts map keys, so field order does not matter.
@@ -307,7 +307,16 @@ class AnalyticsConsumer {
         val supplied = node["eventId"]?.asText()?.let(::uuidOrNull) ?: address.ceId?.let(::uuidOrNull)
         if (supplied != null) return supplied
         val canonical = canonicalMapper.writeValueAsString(
-            mapOf("e" to eventType, "v" to aggregateVersion, "p" to maskedPayload),
+            mapOf(
+                "e" to eventType,
+                "v" to aggregateVersion,
+                // The producer's raw `occurredAt` string only; never the `Instant.now(clock)`
+                // fallback, which differs on every delivery. It is a stored column, so hashing it
+                // exposes nothing, and it separates repeated same-session events (a retried
+                // SIGN_ATTEMPT, a repeated SIGN_FAIL) that otherwise carry identical payloads.
+                "t" to node["occurredAt"]?.asText(),
+                "p" to maskedPayload,
+            ),
         )
         val name = "openbank.analytics.event-id:${address.topic.orEmpty()}:${sha256Hex(canonical)}"
         return UUID.nameUUIDFromBytes(name.toByteArray(Charsets.UTF_8))
