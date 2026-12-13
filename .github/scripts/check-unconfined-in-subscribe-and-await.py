@@ -31,8 +31,11 @@
 # RATCHET
 #   BASELINE maps "<path>|<enclosing fun>" to the number of uses under that key. A NEW key fails, a
 #   key whose count GROWS fails (a second use added under a baselined function is not grandfathered),
-#   and a key that no longer occurs or whose count shrank fails as stale, so the list only shrinks. Migration tracked in
-#   the follow-up issue named in the gate entry.
+#   and a key that no longer occurs or whose count shrank fails as stale.
+#   Contract: the baseline is SHRINK-ONLY for existing keys. It may GROW only when detection scope
+#   widens (a new entry point or form is recognised), and every key added that way must carry an
+#   inline comment naming its issue (`# #NNNN — found by ...`). The self-test fails on a baseline
+#   key with no issue reference on its line or in the BASELINE-START header comment.
 #
 # EXIT CODES
 #   0  no new occurrences, no stale baseline entries
@@ -54,8 +57,8 @@ BASELINE: dict[str, int] = {
     "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
     "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignEnrolmentSweepActivitiesImpl.kt|runBlockingOnWorker": 1,
     "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignJourneyActivitiesImpl.kt|runBlockingOnWorker": 1,
-    "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanKeyReencryptStarter.kt|onStartup": 1,
-    "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanVaultBackfillStarter.kt|onStartup": 1,
+    "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanKeyReencryptStarter.kt|onStartup": 1,  # #18759 — found by scope widening to VertxContextSupport.subscribe
+    "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/startup/CardPanVaultBackfillStarter.kt|onStartup": 1,  # #18759 — found by scope widening to VertxContextSupport.subscribe
     "openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/persistence/PostgresConversationStore.kt|vtx": 1,
     "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CiGateProfileActivity.kt|collectGateProfile": 1,
     "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CollectSignalsActivityImpl.kt|runOnVertxContext": 1,
@@ -303,6 +306,15 @@ def self_test() -> int:
     check(bool(evaluate(one, {"A.kt|f": 2})[0]), "ratchet: shrunk count fails as stale")
     check(bool(evaluate([], {"A.kt|f": 1})[0]), "ratchet: vanished key fails as stale")
     check(bool(evaluate(one, {})[0]), "ratchet: new key fails")
+    # contract: every baseline key is attributable to an issue
+    src = pathlib.Path(__file__).read_text(encoding="utf-8")
+    block = src[src.index("# BASELINE-START"):src.index("# BASELINE-END")]
+    header_issue = bool(re.search(r"#\d{3,}", block.splitlines()[0]))
+    unattributed = [ln.strip() for ln in block.splitlines()[1:]
+                    if ln.strip().startswith('"') and not (header_issue or re.search(r"#\d{3,}", ln))]
+    check(not unattributed, f"every baseline key references an issue {unattributed[:3]}")
+    widened = [ln for ln in block.splitlines()[1:] if ln.strip().startswith('"') and "#" in ln.split('":', 1)[1]]
+    check(all(re.search(r"#\d{3,}", ln) for ln in widened), "every scope-widening key names its issue")
     print(f"\nself-test: {failures} failure(s)")
     return 0 if failures == 0 else 2
 
