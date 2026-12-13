@@ -85,8 +85,14 @@ parameters by owner.
    lookup (`ProductRevisionPinning`: `findById`, then
    `/api/v2/legacy-products/{productId}/published-revision`), and only deposit schemas are projected
    into v1 (`BankV1CompatibilityProjector`). A v2-only specification is therefore refused at
-   opening. Slice 2 must either project this schema into the v1 compatibility layer or give
-   opening a v2 offering pin; that choice is left to the slice 2 PR and recorded here when made.
+   opening. **Decided: opening takes a v2 offering pin.** The protected-account opener resolves
+   the offering through the v2 catalog API and hands the opening use case a pin it already holds
+   (offering, published revision, revision number, content hash), so the v1 lookup is not
+   consulted for this product. The schema is NOT projected into the v1 compatibility layer: v1 is
+   a compatibility surface for deposit products, and widening it to carry a statutory product
+   would give a second, older read path the same authority as the revision itself. This follows
+   ADR-0341 D1/D2 (the pinned revision is the single source of terms; billing, interest and
+   account-service already read pinned revisions as `GET /api/v2/revisions/{id}`).
 
 ## Alternatives considered
 
