@@ -256,7 +256,8 @@ class PostgresGenericCatalogRepository(
                     session.find(CatalogOfferingEntity::class.java, draft.offeringId, LockMode.PESSIMISTIC_WRITE)
                         .flatMap { offering ->
                             checkNotNull(offering) { "offering ${draft.offeringId} disappeared during publication" }
-                            session.requireCurrentBaseline(draft.offeringId, at, simulation)
+                            // Same instant as the verdict's baseline and as preparePublication's newStart.
+                            session.requireCurrentBaseline(draft.offeringId, draft.effectiveFrom ?: at, simulation)
                         }.flatMap {
                             approvalPolicy(session, SchemaRef(draft.schemaId, draft.schemaVersion)).flatMap { policy ->
                                 policy?.requireVerifiedActor(checkerId, "checker")

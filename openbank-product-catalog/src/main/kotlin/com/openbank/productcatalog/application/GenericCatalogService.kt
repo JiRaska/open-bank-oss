@@ -266,12 +266,18 @@ class GenericCatalogService(
         return publishChecked(draft, expectedRevision, checkerId, reason, evidence, simulation)
     }
 
+    /** The instant the gate's baseline is read at: the draft's effective start, or now if it has none. */
+    fun baselineInstant(draft: ProductRevision): Instant = draft.effectiveFrom ?: Instant.now(clock)
+
     /**
      * The gate's verdict for [draft] against the offering's currently effective published revision:
      * read-only, and the same computation publish-ir runs. A baseline without IR is no IR baseline.
      */
     suspend fun simulate(draft: ProductRevision, ir: ProductRevisionIr): PublishSimulationVerdict {
-        val baseline = repository.findPublished(draft.offeringId, Instant.now(clock))
+        // The baseline is the revision the draft will SUPERSEDE: the one effective at the draft's own
+        // start, which is exactly the predecessor preparePublication truncates. Choosing "effective
+        // now" would let a future-dated draft skip a revision scheduled between now and its start.
+        val baseline = repository.findPublished(draft.offeringId, baselineInstant(draft))
         val baselineIr = baseline?.let {
             try {
                 parseBehaviour(it.content)

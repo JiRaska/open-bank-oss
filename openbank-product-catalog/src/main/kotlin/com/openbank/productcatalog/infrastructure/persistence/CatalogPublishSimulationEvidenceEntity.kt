@@ -148,8 +148,9 @@ internal fun Mutiny.Session.recordSimulationEvidence(simulation: PublishSimulati
     if (simulation == null) Uni.createFrom().voidItem() else merge(simulation.toEntity()).replaceWithVoid()
 
 /**
- * ADR-0352 §11.4: the verdict binds to the baseline that was effective when it was computed. Read again
- * under the offering lock, so a revision published (or retired) in between makes the evidence stale.
+ * ADR-0352 §11.4: the verdict binds to the baseline effective at the draft's start ([at] is the draft's
+ * `effectiveFrom`, else the publication instant): the revision the publication supersedes. Read again under
+ * the offering lock, so a revision published, scheduled or retired in between makes the evidence stale.
  */
 internal fun Mutiny.Session.requireCurrentBaseline(
     offeringId: UUID,
