@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "54d25973a0403d2d"
+        openbank.tech/policy-checksum: "8be0ba304225f40e"
       labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
     spec:
       securityContext:
@@ -27,7 +27,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: legal-process-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-822cace6@sha256:e8642c037b04118ae6f12aab4129c3b577cf3be1a32f380a32e2197a6bbe1c49
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-76c9ac4c@sha256:b4a72603a1c3894be587b9fd3ef0e3ad6b9cfc4672e0cc9e6c882ec776cfa5ab
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8191}
@@ -41,8 +41,9 @@ spec:
             - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256}
             - {name: LEGAL_INBOX_AUDIENCE, value: openbank-legal-process-service}
             - {name: LEGAL_INBOX_MAILBOXES, value: statutory-inbox}
-            # §304c(1) court notifications (#18099): consumes protected-account events over Kafka
-            # mTLS (ADR-0137). Identity + ACLs: kafka-legal-process-mtls.yaml.
+            # Kafka mTLS (ADR-0137), one identity for both flows: §304c(1) court notifications
+            # (#18099) consume protected-account events; ADR-0397 D2 produces
+            # openbank.restriction.snapshots. Identity + ACLs: kafka-legal-process-mtls.yaml.
             - {name: KAFKA_BOOTSTRAP_SERVERS, value: openbank-cluster-kafka-bootstrap.messaging.svc:9093}
             - {name: KAFKA_SECURITY_PROTOCOL, value: SSL}
             - {name: KAFKA_SSL_KEYSTORE_LOCATION, value: /mnt/kafka-keystore/user.p12}
@@ -88,6 +89,21 @@ spec:
             - name: LEGAL_WORM_S3_REGION
               valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_WORM_S3_REGION, optional: true}}
             - {name: LEGAL_ISDS_AUTH_KEYSTORE_PATH, value: /mnt/isds/isds-client.p12}
+            # ADR-0397 D2/D5 (#16324): four-eyes confirmed restriction effects are projected into
+            # the ledger fence as legal-process's OWN Keycloak client (openbank-legal-process,
+            # ROLE_API only). optional: true so a sync before the KV entry is seeded never
+            # crash-loops the service; LedgerRestrictionIdentity (@Startup) then WARNs, exports
+            # openbank_legal_process_ledger_restriction_identity_configured=0 and every confirmed
+            # revision stays effect-pending (fail closed). The ledger blocks nothing on LEGAL
+            # restrictions until its legal-enforcement flag is switched on (S2b).
+            - {name: LEDGER_SERVICE_URL, value: "https://ledger-service.ledger.svc:8443"}
+            - {name: QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL, value: http://keycloak.iam.svc:8080/realms/openbank}
+            - name: OIDC_M2M_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: legal-process-service-m2m-oidc
+                  key: OIDC_M2M_CLIENT_SECRET
+                  optional: true
             # Tracing stays disabled until Tempo exposes a TLS endpoint; statutory metadata never uses plaintext.
             - {name: QUARKUS_OTEL_SDK_DISABLED, value: "true"}
             # The declaration is inert while the SDK is disabled and fails closed if enabled without TLS.

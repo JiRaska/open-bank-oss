@@ -49,6 +49,22 @@
         "profile",
         "roles"
       ]
+    },
+    {
+      "clientId": "openbank-legal-process",
+      "name": "OpenBank Legal Process Service",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "CHANGE_ME_LOCAL_DEV_ONLY",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "profile",
+        "roles"
+      ]
     }
   ],
   "users": [
@@ -185,6 +201,14 @@
       "username": "service-account-openbank-balance",
       "enabled": true,
       "serviceAccountClientId": "openbank-balance",
+      "realmRoles": [
+        "ROLE_API"
+      ]
+    },
+    {
+      "username": "service-account-openbank-legal-process",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-legal-process",
       "realmRoles": [
         "ROLE_API"
       ]

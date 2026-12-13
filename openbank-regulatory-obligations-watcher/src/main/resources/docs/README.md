@@ -7,7 +7,8 @@ issues where a source changed, a deadline is still unverified, or a source could
 ## One run
 
 1. Load the register packaged into the image at build time (`regulatory-obligations.yaml`), and
-   group the obligations by the source URLs they cite.
+   group the obligations by the source URLs they cite. Source entries must be text values
+   beginning with `https://` to enter this list.
 2. For each URL, call the fetch broker's `web.fetch` (MCP `tools/call`, bearer token of the
    watcher's own Keycloak client: `sub = agent:regulatory-obligations-watcher`,
    `aud ∋ openbank-fetch-broker`). The broker is the only path to the web.

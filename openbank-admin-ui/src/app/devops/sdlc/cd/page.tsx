@@ -2,7 +2,7 @@
 'use client'
 
 import Link from 'next/link'
-import { Activity, ArrowRight, Boxes, GitPullRequest, RefreshCw, Rocket, ShieldCheck, Undo2 } from 'lucide-react'
+import { Activity, Boxes, GitPullRequest, RefreshCw, Rocket, ShieldCheck, Undo2 } from 'lucide-react'
 import { DocsPageHeader } from '@/components/docs/DocsPageHeader'
 import { SdlcContext, SdlcGuideNav } from '@/components/devops/SdlcGuideNav'
 import { useLanguage } from '@/lib/i18n/LanguageContext'

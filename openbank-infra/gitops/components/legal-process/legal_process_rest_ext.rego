@@ -36,6 +36,13 @@ legal_case_read_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGA
 
 legal_case_write_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"}
 
+# Restriction effects (ADR-0397 D2/D5): officers and supervisors propose; approvers and supervisors
+# confirm. Maker != checker and "no machine confirmer" are enforced in the domain and the table, not
+# here; OPA only decides which staff role may attempt each step.
+legal_restriction_read_roles := {"ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
+
+legal_restriction_confirm_roles := {"ROLE_LEGAL_APPROVER", "ROLE_LEGAL_SUPERVISOR"}
+
 legal_staff_action_roles := {
 	"legal.inbox.runs.inspect": legal_inbox_roles,
 	"legal.inbox.browse": legal_inbox_roles,
@@ -63,6 +70,9 @@ legal_staff_action_roles := {
 	"legal.case.create": legal_case_write_roles,
 	"legal.case.assign": legal_case_write_roles,
 	"legal.case.instrument.revise": legal_case_write_roles,
+	"legal.restriction.inspect": legal_restriction_read_roles,
+	"legal.restriction.propose": legal_case_write_roles,
+	"legal.restriction.confirm": legal_restriction_confirm_roles,
 }
 
 legal_staff_role_held if {
