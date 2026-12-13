@@ -5,11 +5,19 @@
 package com.openbank.simulation.scenario
 
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.product.WaiveOperator
 import com.openbank.libs.product.ir.AccountingClass
 import com.openbank.libs.product.ir.Action
+import com.openbank.libs.product.ir.Cadence
+import com.openbank.libs.product.ir.CapitalisationRounding
+import com.openbank.libs.product.ir.FinalResidue
 import com.openbank.libs.product.ir.Hook
 import com.openbank.libs.product.ir.Instruction
+import com.openbank.libs.product.ir.IrDayCount
 import com.openbank.libs.product.ir.IrLimits
+import com.openbank.libs.product.ir.IrVersion
+import com.openbank.libs.product.ir.MaturityAction
+import com.openbank.libs.product.ir.PostingAttribute
 import com.openbank.libs.product.ir.ProductClock
 import com.openbank.libs.product.ir.ProductEvent
 import com.openbank.libs.product.ir.ProductInterpreter
@@ -27,6 +35,9 @@ import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.productrevision.SignedRevisionCopy
 import com.openbank.libs.productrevision.SignedRevisionSource
 import com.openbank.products.catalog.ReferenceProducts
+import com.openbank.products.dsl.ProductDefinition
+import com.openbank.products.dsl.postingComparison
+import com.openbank.products.dsl.product
 import com.openbank.simulation.model.CapitalisationResidueTracker
 import com.openbank.simulation.model.ProductShadowBook
 import java.math.BigDecimal
@@ -53,7 +64,8 @@ import java.util.UUID
  * | `monotone-tier` | a larger balance never accrues less interest on the same day |
  * | `bounded-termination` | evaluations within the replay's structural bound |
  * | `accrued-closure-reconciles` | per account, opening + accrued - capitalised - other debits == the book's accrued-interest-payable position |
- * | `capitalisation-residue-bounded` | no capitalisation leaves more than half a cent either way on accrued interest payable |
+ * | `capitalisation-residue-bounded` | no capitalisation leaves more than its rounding mode allows: half a cent either way (HALF_UP), or `[0, 0.01)` (IR v2 `DOWN`) |
+ * | `final-residue-exact-zero` | IR v2 with `finalResidue: WRITE_OFF` only: every final capitalisation leaves accrued interest payable at exactly 0 |
  *
  * IR v1 capitalises HALF_UP to the cent, so the residue a capitalisation leaves is not zero: it is
  * up to 0.005 either way and negative whenever the cent was rounded up (an over-payment of under
@@ -61,6 +73,16 @@ import java.util.UUID
  * residue on accrued interest payable for good. That is the named limitation
  * [V1_CAPITALISATION_RESIDUE], reported in [ProductReplayReport.limitations] rather than read as a
  * pass; an explicit rounding mode and a final residue sweep are IR v2 work.
+ *
+ * IR v2 (#14210) closes that gap only where the revision asks it to. With `finalResidue: WRITE_OFF`
+ * the FINAL capitalisation writes `accrued - posted` off against interest expense, and the replay
+ * asserts the position it leaves is exactly zero — no tolerance. That is scoped deliberately: a v2
+ * revision with `finalResidue: CARRY`, and every NON-final capitalisation (monthly, or a `ROLL_OVER`
+ * maturity), legitimately keeps its residue — inside the rounding mode's bound, reported as the
+ * limitation [V2_CAPITALISATION_RESIDUE_CARRIED] — and a product that never capitalises at close
+ * keeps whatever it accrued. `onClose` is a final capitalisation too, but [ProductReplay] never
+ * evaluates `onClose` (it replays a calendar, not account closure), so that path is held by the
+ * `v2-capitalisation-down-and-final-residue` golden, not here.
  *
  * A balance the product's OWN debits (a scheduled fee, a penalty) take below the floor is not a
  * violation of `prePosting` — no rule of IR v1 can refuse a scheduled fee — and is reported in
@@ -82,17 +104,95 @@ object ProductReplayScenario {
         val name: String,
         val overdraftFloor: BigDecimal,
         val knownViolations: Set<String> = emptySet(),
+        /** The definition to replay; null means the published `ReferenceProducts` entry of [name]. */
+        val definition: ProductDefinition? = null,
     )
+
+    /** The IR v1 limitation every capitalising product carries: see the class KDoc. */
+    const val V1_CAPITALISATION_RESIDUE = "v1-capitalisation-residue"
+
+    /**
+     * An IR v2 capitalisation that legitimately carried a residue: any non-final one, or a final one
+     * under `finalResidue: CARRY`. Named, so a v2 run that sweeps everything reports no limitation.
+     */
+    const val V2_CAPITALISATION_RESIDUE_CARRIED = "v2-capitalisation-residue-carried"
+
+    /**
+     * IR v2 variants of the reference term deposit, one per final-capitalisation closure path the
+     * replay can reach (`MATURE` fires from the calendar; `onClose` never does). Simulation-only: they
+     * are not published products, they exist to hold the v2 closure semantics to a multi-year replay.
+     */
+    val V2_TERM_DEPOSIT_CAPITALISE_WRITE_OFF: ProductDefinition =
+        v2TermDeposit("term-deposit-v2-capitalise-write-off", MaturityAction.CAPITALISE, FinalResidue.WRITE_OFF)
+    val V2_TERM_DEPOSIT_PAY_OUT_WRITE_OFF: ProductDefinition =
+        v2TermDeposit(
+            "term-deposit-v2-pay-out-write-off",
+            MaturityAction.PAY_OUT,
+            FinalResidue.WRITE_OFF,
+            CapitalisationRounding.HALF_UP,
+        )
+    val V2_TERM_DEPOSIT_CAPITALISE_CARRY: ProductDefinition =
+        v2TermDeposit("term-deposit-v2-capitalise-carry", MaturityAction.CAPITALISE, FinalResidue.CARRY)
 
     val CASES: List<ReferenceCase> = listOf(
         ReferenceCase("savings-fixed", BigDecimal.ZERO),
         // ReferenceProducts.currentAccount's arranged overdraft: postings may take it to -500.00.
         ReferenceCase("current-account", BigDecimal("-500.00")),
         ReferenceCase("term-deposit", BigDecimal.ZERO),
+        v2Case(V2_TERM_DEPOSIT_CAPITALISE_WRITE_OFF),
+        v2Case(V2_TERM_DEPOSIT_PAY_OUT_WRITE_OFF),
+        v2Case(V2_TERM_DEPOSIT_CAPITALISE_CARRY),
     )
 
-    /** The IR v1 limitation every capitalising product carries: see the class KDoc. */
-    const val V1_CAPITALISATION_RESIDUE = "v1-capitalisation-residue"
+    private fun v2Case(d: ProductDefinition) = ReferenceCase(d.name, BigDecimal.ZERO, definition = d)
+
+    /** The reference term deposit's terms under IR v2, with the closure path chosen by the caller. */
+    fun v2TermDeposit(
+        name: String,
+        maturityAction: MaturityAction,
+        finalResidue: FinalResidue,
+        rounding: CapitalisationRounding = CapitalisationRounding.DOWN,
+    ): ProductDefinition = product(name, "TERM-DEPOSIT-12M-V2", "EUR", irVersion = IrVersion.V2) {
+        interest("interest.base") {
+            tier(from = "0.00", to = "10000.00", rate = "0.0200")
+            tier(from = "10000.00", to = null, rate = "0.0300")
+            dayCount = IrDayCount.ACT_360
+            accrualCadence = Cadence.DAILY
+            capitalisationCadence = Cadence.AT_MATURITY
+            capitalisationRounding = rounding
+            this.finalResidue = finalResidue
+        }
+        termDeposit("term.main", termMonths = 12, maturityAction = maturityAction) {
+            penaltyRate("term.early-withdrawal", "0.0100")
+        }
+        onOpen {
+            schedule("open.schedule-accrual", tag = "ACCRUAL", cadence = Cadence.DAILY)
+            schedule("open.schedule-maturity", tag = "MATURITY", cadence = Cadence.AT_MATURITY)
+        }
+        prePosting {
+            reject(
+                "posting.no-overdraft",
+                postingComparison(PostingAttribute.PROJECTED_BALANCE, WaiveOperator.LT, "0.00"),
+                reasonCode = "INSUFFICIENT_FUNDS",
+            )
+            earlyWithdrawalPenalty("posting.early-withdrawal")
+        }
+        scheduled {
+            accrueInterest("scheduled.accrue", trigger = "ACCRUAL")
+            mature("scheduled.mature", trigger = "MATURITY")
+        }
+    }
+
+    /**
+     * The rules whose evaluation is a FINAL capitalisation under IR v2: `CAPITALISE_INTEREST` on
+     * `onClose`, and `MATURE` unless the maturity action is `ROLL_OVER`. Mirrors `ProductInterpreter`.
+     */
+    fun finalCapitalisationRules(revision: ProductRevisionIr): Set<String> {
+        val onClose = revision.hooks[Hook.ON_CLOSE].orEmpty().filter { it.action == Action.CapitaliseInterest }
+        val maturing = revision.termDeposit?.takeIf { it.maturityAction != MaturityAction.ROLL_OVER }
+            ?.let { revision.hooks.values.flatten().filter { r -> r.action == Action.Mature } }.orEmpty()
+        return (onClose + maturing).map { it.ruleId }.toSet()
+    }
 
     private val SIMULATION_SIGNING_SECRET: ByteArray = "openbank-simulation-product-replay-key".toByteArray()
     private const val SIMULATION_KEY_ID = "simulation-hmac-1"
@@ -104,7 +204,9 @@ object ProductReplayScenario {
      * defaults to the publishing key; a test passes another to prove the loader refuses.
      */
     fun loadSigned(name: String, verifier: IrSignatureVerifierPort? = null): ProductRevisionIr {
-        val definition = requireNotNull(ReferenceProducts.byName(name)) { "no reference product $name" }
+        val definition = requireNotNull(
+            CASES.firstOrNull { it.name == name }?.definition ?: ReferenceProducts.byName(name),
+        ) { "no reference product $name" }
         val compiled = definition.compile()
         val signer = HmacIrSigner(SIMULATION_SIGNING_SECRET, SIMULATION_KEY_ID)
         val pin = RevisionIdentity(
@@ -127,7 +229,9 @@ object ProductReplayScenario {
     ): ProductReplayReport {
         val revision = loadSigned(case.name)
         book.open(portfolio)
-        val residues = CapitalisationResidueTracker(book).also { it.open(portfolio) }
+        val residues = CapitalisationResidueTracker(book, finalCapitalisationRules(revision)).also {
+            it.open(portfolio)
+        }
         val result = ProductReplay(interpreter).run(revision, portfolio, range, residues)
         val violations = ArrayList<String>()
         val findings = ArrayList<ProductDebitBelowFloor>()
@@ -150,9 +254,10 @@ object ProductReplayScenario {
             }
         }
         val closures = result.accounts.associate { it.id to residues.closure(it.id) }
-        violations += closureViolations(result, closures, book)
+        violations += closureViolations(revision, result, closures, book)
+        val v2 = revision.irVersion >= IrVersion.V2
         val limitations = if (closures.values.any { c -> c.residues.any { it.signum() != 0 } }) {
-            setOf(V1_CAPITALISATION_RESIDUE)
+            setOf(if (v2) V2_CAPITALISATION_RESIDUE_CARRIED else V1_CAPITALISATION_RESIDUE)
         } else {
             emptySet()
         }
@@ -162,20 +267,35 @@ object ProductReplayScenario {
         return ProductReplayReport(case, result, book.daysChecked, bound, violations, findings, closures, limitations)
     }
 
-    /** `accrued-closure-reconciles` and `capitalisation-residue-bounded`, per account. */
+    /** `accrued-closure-reconciles`, `capitalisation-residue-bounded` and `final-residue-exact-zero`, per account. */
     private fun closureViolations(
+        revision: ProductRevisionIr,
         result: ReplayResult,
         closures: Map<String, CapitalisationResidueTracker.Closure>,
         book: ProductShadowBook,
-    ): List<String> = result.accounts.flatMap { a ->
-        val c = closures.getValue(a.id)
-        val booked = book.accruedPayable(a.id, a.currency)
-        listOfNotNull(
-            "accrued-closure-reconciles: ${a.id} implied ${c.implied} book $booked"
-                .takeIf { c.implied.compareTo(booked) != 0 },
-            c.residues.firstOrNull { it.abs() > CapitalisationResidueTracker.V1_RESIDUE_BOUND }
-                ?.let { "capitalisation-residue-bounded: ${a.id} left $it" },
-        )
+    ): List<String> {
+        val v2 = revision.irVersion >= IrVersion.V2
+        val down = v2 && revision.interest?.capitalisationRounding == CapitalisationRounding.DOWN
+        // Exact zero is asserted only where v2 semantics promise it: a final capitalisation that writes
+        // off. v1 (frozen HALF_UP), v2 CARRY and every non-final capitalisation keep a bounded residue.
+        val exactZero = v2 && revision.interest?.finalResidue == FinalResidue.WRITE_OFF
+        fun outOfBound(r: BigDecimal): Boolean = if (down) {
+            r.signum() < 0 || r >= CapitalisationResidueTracker.V2_DOWN_RESIDUE_LIMIT
+        } else {
+            r.abs() > CapitalisationResidueTracker.V1_RESIDUE_BOUND
+        }
+        return result.accounts.flatMap { a ->
+            val c = closures.getValue(a.id)
+            val booked = book.accruedPayable(a.id, a.currency)
+            listOfNotNull(
+                "accrued-closure-reconciles: ${a.id} implied ${c.implied} book $booked"
+                    .takeIf { c.implied.compareTo(booked) != 0 },
+                c.residues.firstOrNull { outOfBound(it) }
+                    ?.let { "capitalisation-residue-bounded: ${a.id} left $it" },
+                c.finalResidues.firstOrNull { it.signum() != 0 }?.takeIf { exactZero }
+                    ?.let { "final-residue-exact-zero: ${a.id} left $it" },
+            )
+        }
     }
 
     /**

@@ -20,9 +20,19 @@ import java.time.LocalDate
  * either way, and negative whenever the cent was rounded up. That is a named IR v1 limitation, not
  * a pass; the residue sweep and an explicit capitalisation rounding mode are IR v2 work.
  *
+ * Under IR v2 a FINAL capitalisation (a non-roll-over `MATURE`, or `CAPITALISE_INTEREST` on `onClose`)
+ * with `finalResidue: WRITE_OFF` sweeps that residue to interest expense, so the position it leaves is
+ * exactly zero. [finalRuleIds] names the rules whose evaluation is such a final capitalisation; the
+ * position after each one is recorded in [Closure.finalResidues], separately from [Closure.residues],
+ * because a write-off of a capitalisation that posted nothing touches no deposit and would otherwise
+ * not count as a capitalisation at all.
+ *
  * Forwards every callback to [delegate] (the shadow book), so one replay feeds both.
  */
-class CapitalisationResidueTracker(private val delegate: ReplayListener) : ReplayListener {
+class CapitalisationResidueTracker(
+    private val delegate: ReplayListener,
+    private val finalRuleIds: Set<String> = emptySet(),
+) : ReplayListener {
 
     /** Per-account closure figures: everything that moved the accrued-interest-payable position. */
     data class Closure(
@@ -31,6 +41,8 @@ class CapitalisationResidueTracker(private val delegate: ReplayListener) : Repla
         val capitalised: BigDecimal,
         val otherDebits: BigDecimal,
         val residues: List<BigDecimal>,
+        /** The position after each final capitalisation (see the class KDoc); empty when none ran. */
+        val finalResidues: List<BigDecimal> = emptyList(),
     ) {
         /** The position the movements imply: opening + accrued - capitalised - other debits. */
         val implied: BigDecimal get() = opening + accrued - capitalised - otherDebits
@@ -42,6 +54,7 @@ class CapitalisationResidueTracker(private val delegate: ReplayListener) : Repla
         var capitalised: BigDecimal = BigDecimal.ZERO
         var otherDebits: BigDecimal = BigDecimal.ZERO
         val residues = ArrayList<BigDecimal>()
+        val finalResidues = ArrayList<BigDecimal>()
     }
 
     private val accounts = LinkedHashMap<String, Running>()
@@ -54,10 +67,17 @@ class CapitalisationResidueTracker(private val delegate: ReplayListener) : Repla
         delegate.onInstructions(accountId, on, currency, instructions)
         val r = accounts.getValue(accountId)
         var capitalisedHere = false
+        var finalHere = false
         for (post in instructions.filterIsInstance<Instruction.Post>()) {
             capitalisedHere = track(r, post) || capitalisedHere
+            finalHere = finalHere ||
+                (
+                    post.ruleId in finalRuleIds &&
+                        post.lines.any { it.accountingClass == AccountingClass.ACCRUED_INTEREST_PAYABLE }
+                    )
         }
         if (capitalisedHere) r.residues += r.position
+        if (finalHere) r.finalResidues += r.position
     }
 
     /** Applies [post]'s accrued-interest-payable lines to [r]; true when it was a capitalisation. */
@@ -85,7 +105,7 @@ class CapitalisationResidueTracker(private val delegate: ReplayListener) : Repla
     override fun onDayEnd(on: LocalDate) = delegate.onDayEnd(on)
 
     fun closure(accountId: String): Closure = accounts.getValue(accountId).let {
-        Closure(it.opening, it.accrued, it.capitalised, it.otherDebits, it.residues.toList())
+        Closure(it.opening, it.accrued, it.capitalised, it.otherDebits, it.residues.toList(), it.finalResidues.toList())
     }
 
     /** The account's accrued-interest-payable position as tracked, for reconciling against the book. */
@@ -96,5 +116,11 @@ class CapitalisationResidueTracker(private val delegate: ReplayListener) : Repla
     companion object {
         /** The most one IR v1 HALF_UP capitalisation can leave behind, either way. */
         val V1_RESIDUE_BOUND: BigDecimal = BigDecimal("0.005")
+
+        /**
+         * IR v2 `capitalisationRounding: DOWN` posts whole cents only, so a carried residue is in
+         * `[0, 0.01)`: never negative, and strictly below one minor unit of a two-decimal currency.
+         */
+        val V2_DOWN_RESIDUE_LIMIT: BigDecimal = BigDecimal("0.01")
     }
 }

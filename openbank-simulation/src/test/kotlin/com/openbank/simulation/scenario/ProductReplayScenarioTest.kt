@@ -175,4 +175,50 @@ class ProductReplayScenarioTest {
         // And it is a real limitation, not a vacuous pass: some capitalisation rounded the cent up.
         assertThat(multi.flatMap { it.residues }).anyMatch { it.signum() < 0 }
     }
+
+    private fun v2Report(name: String): ProductReplayReport {
+        val case = ProductReplayScenario.CASES.first { it.name == name }
+        return ProductReplayScenario.run(case, portfolio(case, 20_270_101L, 200), range)
+    }
+
+    @Test
+    fun `IR v2 write-off closes every final capitalisation at exactly zero, for capitalise and pay-out`() {
+        for (d in listOf(
+            ProductReplayScenario.V2_TERM_DEPOSIT_CAPITALISE_WRITE_OFF,
+            ProductReplayScenario.V2_TERM_DEPOSIT_PAY_OUT_WRITE_OFF,
+        )) {
+            val report = v2Report(d.name)
+            val finals = report.closures.values.flatMap { it.finalResidues }
+            // Not vacuous: maturities happened inside the range.
+            assertThat(finals).describedAs(d.name).isNotEmpty
+            // Exact, not bounded: compareTo, no tolerance.
+            assertThat(finals).describedAs(d.name).allSatisfy { assertThat(it).isEqualByComparingTo(BigDecimal.ZERO) }
+            assertThat(report.violations).describedAs(d.name).isEmpty()
+            // v2 no longer reports the v1 limitation, and a fully swept run reports none at all.
+            assertThat(report.limitations).describedAs(d.name).isEmpty()
+        }
+    }
+
+    @Test
+    fun `exact zero is a property of the final capitalisation, not of the replay's last day`() {
+        // Pins a documented gap rather than hiding it: a CAPITALISE term deposit keeps its daily accrual
+        // schedule after maturity, so the position accrues again and nothing capitalises it later.
+        val report = v2Report(ProductReplayScenario.V2_TERM_DEPOSIT_CAPITALISE_WRITE_OFF.name)
+        val matured = report.closures.values.filter { it.finalResidues.isNotEmpty() }
+        assertThat(matured).isNotEmpty.anyMatch { it.implied.signum() > 0 }
+    }
+
+    @Test
+    fun `the write-off is doing work - the same portfolio under CARRY leaves a non-zero final residue`() {
+        val carry = v2Report(ProductReplayScenario.V2_TERM_DEPOSIT_CAPITALISE_CARRY.name)
+        val finals = carry.closures.values.flatMap { it.finalResidues }
+        assertThat(finals).isNotEmpty.anyMatch { it.signum() != 0 }
+        // CARRY is legitimately not exact: DOWN keeps 0 <= r < 0.01, named as a v2 limitation, no violation.
+        assertThat(finals).allSatisfy {
+            assertThat(it).isGreaterThanOrEqualTo(BigDecimal.ZERO)
+                .isLessThan(CapitalisationResidueTracker.V2_DOWN_RESIDUE_LIMIT)
+        }
+        assertThat(carry.violations).isEmpty()
+        assertThat(carry.limitations).containsExactly(ProductReplayScenario.V2_CAPITALISATION_RESIDUE_CARRIED)
+    }
 }
