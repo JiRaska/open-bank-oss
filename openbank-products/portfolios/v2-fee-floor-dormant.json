@@ -1,0 +1,21 @@
+{
+  "zone": "UTC",
+  "accounts": [
+    {
+      "id": "acc-dormant",
+      "state": {
+        "currency": "EUR",
+        "balance": "1.50",
+        "accruedInterest": "0.000000",
+        "openedOn": "2026-01-01"
+      },
+      "steps": [
+        {
+          "at": "2026-01-31T23:00:00Z",
+          "hook": "scheduled",
+          "tag": "FEE_MAINT"
+        }
+      ]
+    }
+  ]
+}

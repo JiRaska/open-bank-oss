@@ -30,8 +30,15 @@ class ProductShadowService(
     private val recorder: ProductShadowRecorder,
     private val meters: io.micrometer.core.instrument.MeterRegistry? = null,
     private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
+    /** Facts billing has no read port for; the same set `decision-mode: ir` refuses on. */
+    private val unsuppliedFacts: Set<String> = BILLING_UNSUPPLIED_FACTS,
 ) {
     private val log = org.jboss.logging.Logger.getLogger(ProductShadowService::class.java)
+
+    init {
+        // The pre-switch signal must read 0, not absent, until a revision first trips it.
+        recorder.registerEagerly(ShadowNotComparable.IR_FACT_UNSUPPORTED)
+    }
 
     /** Processes one batch; returns how many inputs were claimed. */
     suspend fun runOnce(limit: Int): Int {
@@ -75,6 +82,13 @@ class ProductShadowService(
         val revision = when (val resolved = resolver.resolve(input)) {
             is VerifiedRevisionResolver.Resolution.Refused -> return notComparable(resolved.reason, resolved.retry)
             is VerifiedRevisionResolver.Resolution.Loaded -> resolved.revision
+        }
+        // Mirror the `ir` decision path's up-front refusal: a revision reading a fact billing never supplies
+        // would be refused there, so in shadow it is counted as its own reason rather than as input_unknown.
+        val unsupported = revision.billingFacts().intersect(unsuppliedFacts)
+        if (unsupported.isNotEmpty()) {
+            log.warnf("product shadow: %s reads facts billing never supplies %s", revision.productCode, unsupported)
+            return notComparable(ShadowNotComparable.IR_FACT_UNSUPPORTED)
         }
         val results = try {
             comparator.compare(revision, input)

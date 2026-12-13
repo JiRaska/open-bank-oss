@@ -3,9 +3,14 @@
 
 import React from 'react'
 import userEvent from '@testing-library/user-event'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import IAOpsPage from '@/app/iaops/page'
+import InvestigationPage from '@/app/iaops/investigation/page'
+import GovernancePage from '@/app/iaops/governance/page'
+
+const router = vi.hoisted(() => ({ replace: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => router }))
 
 vi.mock('@/components/auth/AuthGuard', () => ({
   AuthGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -40,6 +45,7 @@ afterEach(() => {
   if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView)
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
   window.history.replaceState({}, '', '/')
+  router.replace.mockClear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -50,7 +56,7 @@ describe('AIOps agent card interactions', () => {
     const pending = new Promise<ReturnType<typeof response>>(done => { resolve = done })
     vi.stubGlobal('fetch', vi.fn(() => pending))
 
-    render(<IAOpsPage />)
+    render(<GovernancePage />)
 
     expect(screen.queryByAltText('Original team of five OpenBank AI agent robots')).toBeNull()
     await act(async () => { resolve(response(GOVERNANCE)); await pending })
@@ -64,7 +70,7 @@ describe('AIOps agent card interactions', () => {
   it.each([2, 3])('describes read and write policy behavior without overstating phase %i autonomy', async phase => {
     vi.stubGlobal('fetch', vi.fn(async () => response({ ...GOVERNANCE, phase })))
 
-    render(<IAOpsPage />)
+    render(<GovernancePage />)
 
     expect(await screen.findByText(/The read-only MCP path is deny-by-default/i)).toBeVisible()
     expect(screen.getByText(/a PDP outage degrades it to advisory/i)).toBeVisible()
@@ -76,7 +82,7 @@ describe('AIOps agent card interactions', () => {
   it.each([2, 3])('keeps protective control maturity separate from phase %i authority', async phase => {
     vi.stubGlobal('fetch', vi.fn(async () => response({ ...GOVERNANCE, phase })))
 
-    render(<IAOpsPage />)
+    render(<GovernancePage />)
 
     expect(await screen.findByText('Governance controls')).toBeVisible()
     expect(screen.getByText('4/5')).toBeVisible()
@@ -90,13 +96,57 @@ describe('AIOps agent card interactions', () => {
       controlMaturity: { current: 3, total: 5, label: 'Three core controls are built.', achieved: ['D1', 'D2', 'D3'], remaining: 'D4 and D5 need evidence.' },
     })))
 
-    render(<IAOpsPage />)
+    render(<GovernancePage />)
 
     expect(await screen.findByText('3 of 5 protective control families are built.')).toBeVisible()
     expect(screen.queryByText('4 of 5 protective control families are built.')).not.toBeInTheDocument()
   })
 
-  it.each(['ai-swarm', 'ai-mesh', 'agent-roster'])('scrolls to the %s fragment after governance data loads', async fragment => {
+  it('opens on agent profiles and links directly to the other IAOps pages', async () => {
+    const fetch = vi.fn(async (url: string) => response(url.endsWith('/governance') ? GOVERNANCE : {}))
+    vi.stubGlobal('fetch', fetch)
+
+    render(<IAOpsPage />)
+
+    expect(await screen.findByRole('link', { name: /Open Fina's agent profile/i }))
+      .toHaveAttribute('href', '/iaops/agents/finops-agent')
+    const navigation = within(screen.getByRole('navigation', { name: 'IAOps sections' }))
+    const profiles = navigation.getByRole('link', { name: 'Agent profiles' })
+    expect(profiles).toHaveAttribute('href', '/iaops')
+    expect(profiles).toHaveAttribute('aria-current', 'page')
+    expect(navigation.getByRole('link', { name: 'Alert investigation' })).toHaveAttribute('href', '/iaops/investigation')
+    expect(navigation.getByRole('link', { name: 'Cost and reliability' })).toHaveAttribute('href', '/iaops/costs')
+    expect(navigation.getByRole('link', { name: 'Governance' })).toHaveAttribute('href', '/iaops/governance')
+    expect(navigation.getByRole('link', { name: 'PR merge history' })).toHaveAttribute('href', '/iaops/merge-history')
+    expect(screen.queryByLabelText('Alert description for RCA')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'What is the AI swarm?' })).not.toBeInTheDocument()
+    expect(fetch.mock.calls.map(([url]) => url)).not.toContain('/api/agent/merge-records')
+  })
+
+  it('opens the investigation form without waiting on governance data', () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+
+    render(<InvestigationPage />)
+
+    expect(screen.getByLabelText('Alert description for RCA')).toBeVisible()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['ai-swarm', 'ai-mesh'])('redirects old %s links to governance', async fragment => {
+    window.history.replaceState({}, '', `/iaops#${fragment}`)
+    vi.stubGlobal('fetch', vi.fn(async () => response(GOVERNANCE)))
+
+    render(<IAOpsPage />)
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/iaops/governance#${fragment}`))
+  })
+
+  it.each([
+    ['ai-swarm', GovernancePage],
+    ['ai-mesh', GovernancePage],
+    ['agent-roster', IAOpsPage],
+  ] as const)('scrolls to the %s fragment after governance data loads', async (fragment, Page) => {
     const scrollIntoView = vi.fn()
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
@@ -106,9 +156,8 @@ describe('AIOps agent card interactions', () => {
     window.history.replaceState({}, '', `/#${fragment}`)
     vi.stubGlobal('fetch', vi.fn(async () => response(GOVERNANCE)))
 
-    render(<IAOpsPage />)
+    render(<Page />)
 
-    await screen.findByRole('heading', { name: 'What is the AI swarm?' })
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' }))
   })
 
@@ -158,14 +207,6 @@ describe('AIOps agent card interactions', () => {
     const user = userEvent.setup()
 
     render(<IAOpsPage />)
-
-    await screen.findByRole('heading', { name: 'What is the AI swarm?' })
-    expect(document.getElementById('ai-swarm')).toBeInTheDocument()
-    expect(document.getElementById('ai-mesh')).toBeInTheDocument()
-
-    const crewHeading = screen.getByRole('heading', { name: 'Meet the colleagues who never decide for you.' })
-    const swarmHeading = screen.getByRole('heading', { name: 'What is the AI swarm?' })
-    expect(document.body.innerHTML.indexOf(crewHeading.outerHTML)).toBeLessThan(document.body.innerHTML.indexOf(swarmHeading.outerHTML))
 
     const profileLink = await screen.findByRole('link', { name: /Open Fina's agent profile/i })
     expect(profileLink).toHaveAttribute('href', '/iaops/agents/finops-agent')
