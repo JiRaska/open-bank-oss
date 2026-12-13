@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.42.0...account-service-v0.43.0) (2026-12-13)
+
+
+### Features
+
+* **account:** product-IR onOpen decision-mode ir (off by default) ([#18742](https://github.com/JiRaska/open-bank-oss/issues/18742)) ([9cffdc2](https://github.com/JiRaska/open-bank-oss/commit/9cffdc29235097099bb864440a640ebac265546d))
+
 ## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.5...account-service-v0.42.0) (2026-12-13)
 
 
