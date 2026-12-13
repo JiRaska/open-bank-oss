@@ -10,6 +10,7 @@ import com.openbank.interest.infrastructure.outbox.InterestOutboxDispatcher
 import com.openbank.interest.infrastructure.outbox.InterestRecordOnlyOutbox
 import com.openbank.interest.infrastructure.persistence.entity.InterestOutboxEntity
 import com.openbank.interest.infrastructure.persistence.repository.InterestOutboxRepositoryImpl
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import com.openbank.libs.persistence.outbox.OutboxStatus
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
@@ -100,6 +101,7 @@ class InterestOutboxDispatchIT {
         eventType: String,
         payload: String,
         createdAt: Instant,
+        synthetic: Boolean = false,
     ) {
         VertxContextSupport.subscribeAndAwait {
             Panache.withTransaction {
@@ -111,6 +113,7 @@ class InterestOutboxDispatchIT {
                     this.status = OutboxStatus.PENDING.name
                     this.attemptCount = 0
                     this.createdAt = createdAt
+                    this.synthetic = synthetic
                     this.updatedAt = createdAt
                 }
                 repository.persist(e)
@@ -220,6 +223,7 @@ class InterestOutboxDispatchIT {
                 InterestRecordOnlyOutbox.EVENT_TYPE,
                 ObjectMapper().writeValueAsString(request),
                 Instant.now(),
+                synthetic = eventId == accepted,
             )
         }
 
@@ -229,6 +233,8 @@ class InterestOutboxDispatchIT {
 
         assertThat(recordOnly.requests[accepted]).hasSize(1)
         assertThat(recordOnly.requests[conflict]).hasSize(1)
+        assertThat(recordOnly.synthetic[accepted]).isTrue()
+        assertThat(recordOnly.synthetic[conflict]).isFalse()
         assertThat(entityFor(accepted)?.status).isEqualTo(OutboxStatus.SENT.name)
         assertThat(entityFor(conflict)?.status).isEqualTo(OutboxStatus.DEAD.name)
         assertThat(entityFor(conflict)?.attemptCount).isEqualTo(1)
@@ -240,9 +246,11 @@ class InterestOutboxDispatchIT {
 @RestClient
 class ScriptedRecordOnlyClient : RecordOnlyTransactionClient {
     val answers = ConcurrentHashMap<UUID, Int>()
+    val synthetic = ConcurrentHashMap<UUID, Boolean>()
     val requests = ConcurrentHashMap<UUID, List<RecordOnlyTransactionRequest>>()
 
     override fun record(request: RecordOnlyTransactionRequest): Uni<RestResponse<Void>> {
+        synthetic[request.transactionId] = SyntheticTaintKafkaRail.currentlyTainted()
         requests.merge(request.transactionId, listOf(request), { previous, next -> previous + next })
         return Uni.createFrom().item(RestResponse.status(answers.getValue(request.transactionId)))
     }

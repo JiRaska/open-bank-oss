@@ -68,7 +68,8 @@ kapitalizace se zaúčtovaným journalem a kladnou čistou částkou interní p�
 `interest.record-only.command.v1` do outboxu ve stejné databázové transakci jako kapitalizaci
 a srážkovou daň. Dispatcher pod stávající identitou interest služby požádá transaction-service
 o záznam čisté částky k zaúčtovanému journalu. Transaction-service ověří journal a použije jeho
-stabilní identifikátor transakce, aby opakované doručení vytvořilo jedinou položku.
+stabilní identifikátor transakce, aby opakované doručení vytvořilo jedinou položku. Dispatcher
+přenese uložené označení syntetických dat do odchozího HTTP požadavku.
 
 Před zapnutím nasaďte podporu dispatchingu na všechny repliky služby a ověřte, že
 transaction-service přebírá z journalu označení syntetických dat. Po zapnutí ověřte v sandboxu

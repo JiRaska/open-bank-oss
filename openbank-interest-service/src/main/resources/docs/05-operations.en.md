@@ -68,7 +68,8 @@ a posted journal and a positive net credit writes an internal `interest.record-o
 outbox row in the same database transaction as the capitalization and withholding records.
 The dispatcher uses the existing interest producer credentials to ask transaction-service to
 record the net credit against the posted journal. Transaction-service verifies the journal and
-uses its stable transaction ID to make repeated deliveries idempotent.
+uses its stable transaction ID to make repeated deliveries idempotent. The dispatcher restores
+the stored synthetic marker for the outgoing HTTP request.
 
 Deploy dispatcher support across all interest replicas and verify that transaction-service
 preserves the journal's synthetic classification before enabling command creation. After

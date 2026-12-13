@@ -12,6 +12,7 @@ import com.openbank.interest.infrastructure.client.CapitalizationJournalFactory
 import com.openbank.interest.infrastructure.client.RecordOnlyTransactionClient
 import com.openbank.interest.infrastructure.client.RecordOnlyTransactionRequest
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -53,7 +54,9 @@ class InterestRecordOnlyOutbox(
             throw TerminalRecordOnlyFailure("invalid payload")
         }
         val status = try {
-            client.record(request).awaitSuspending().status
+            SyntheticTaintKafkaRail.withTaint(entry.synthetic) {
+                client.record(request).awaitSuspending().status
+            }
         } catch (failure: WebApplicationException) {
             failure.response.status
         }
