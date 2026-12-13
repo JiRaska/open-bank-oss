@@ -192,3 +192,7 @@ Customer Edge načte pravidlo z Party pro aktivní fyzickou osobu. Platné indiv
 ## Příchozí OIDC bez client-id
 
 Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny zákazníků jsou podepsané JWT ověřované lokálně proti JWKS a připnutému issueru, identita klienta není potřeba. Proměnná `OIDC_CLIENT_ID` už neexistuje. Kontrola: CI gate `oidc-inbound-introspection-secret`.
+
+## Identita auditní události
+
+`EdgeAuditPublisher` vygeneruje pro každou auditní událost jedno UUIDv7 `eventId` (`Ids.newId()`) a zapíše ho do jediného těla odeslaného na `openbank.customer.audit`. audit-service používá `eventId` od producenta jako neměnné ID auditního záznamu (má přednost před `ce-id` i před adresou Kafka topic/partition/offset), takže opakované doručení z brokeru nebo replay z dead-letter fronty podle samotného těla skončí na stejném řádku a nevznikne duplicita v append-only úložišti. Položka `details` pojmenovaná `eventId` se ignoruje; vygenerované ID nelze přepsat.

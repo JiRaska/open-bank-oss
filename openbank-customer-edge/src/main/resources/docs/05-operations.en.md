@@ -214,3 +214,7 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 ## Inbound OIDC has no client-id
 
 The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names no `client-id`. A client-id makes Quarkus introspect any token it cannot verify against the JWKS as that client, and without a `credentials.secret` Keycloak answers `401 invalid_client`. Customer tokens are signed JWTs validated locally against the JWKS and the pinned issuer, so no client identity is needed. The `OIDC_CLIENT_ID` variable no longer exists. Guard: CI gate `oidc-inbound-introspection-secret`.
+
+## Audit event identity
+
+`EdgeAuditPublisher` mints one UUIDv7 `eventId` per audit event (`Ids.newId()`) and serialises it into the single body sent to `openbank.customer.audit`. audit-service uses a producer `eventId` as the immutable audit entry id (it wins over `ce-id` and over the Kafka topic/partition/offset address), so a broker redelivery or a body-only dead-letter replay lands on the same row instead of appending a duplicate to the append-only store. A `details` entry named `eventId` is ignored; the minted id cannot be overridden by a caller.
