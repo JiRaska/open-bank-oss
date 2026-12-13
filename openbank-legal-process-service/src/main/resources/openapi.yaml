@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.6.0
+  version: 1.7.0
 security:
   - operatorToken: []
 paths:
@@ -402,6 +402,107 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
+  /api/v1/legal-court-notifications:
+    get:
+      operationId: listOpenCourtNotifications
+      summary: Open o.s.ř. §304c(1) per-court obligations ordered by due date (never UNMATCHED duties); the read is audited
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: A page of up to fifty undischarged obligations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/CourtNotification'}
+                  hasMore: {type: boolean}
+        "400": {description: Invalid offset}
+        "401": {description: Authentication required}
+        "403": {description: Reply permission or mailbox grant missing}
+  /api/v1/legal-court-notifications/unmatched:
+    get:
+      operationId: listUnmatchedCourtNotifications
+      summary: >-
+        Open duties with no known court (status UNMATCHED). Supervisor or counsel only; without
+        legal:restricted the list is empty. The read is audited.
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: A page of up to fifty unmatched duties
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/CourtNotification'}
+                  hasMore: {type: boolean}
+        "400": {description: Invalid offset}
+        "401": {description: Authentication required}
+        "403": {description: Supervisor or counsel role, or mailbox grant, missing}
+  /api/v1/legal-court-notifications/{notificationId}:
+    parameters:
+      - $ref: '#/components/parameters/NotificationId'
+    get:
+      operationId: readCourtNotification
+      summary: Read one court-notification obligation; the read is audited
+      responses:
+        "200":
+          description: The obligation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourtNotification'}
+        "401": {description: Authentication required}
+        "403": {description: Reply permission or mailbox grant missing}
+        "404": {description: Obligation unavailable to this operator}
+  /api/v1/legal-court-notifications/{notificationId}/notice:
+    parameters:
+      - $ref: '#/components/parameters/NotificationId'
+    post:
+      operationId: draftCourtNotificationNotice
+      summary: >-
+        Draft the notice discharging an obligation, to the verified sender of the court notice with
+        the obligation's statutory due date. Approval and sending use the legal-replies endpoints.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateReply'}
+      responses:
+        "201":
+          description: Draft created, linked to the obligation and audited
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reply'}
+        "400":
+          description: Invalid draft, a non-court basis, an obligation with no known court, or a recipient override or due date in the body
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "401": {description: Authentication required}
+        "403":
+          description: Drafting permission, restricted clearance or mailbox grant missing; notice not triaged; or the maker triaged it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "404": {description: Obligation unavailable to this operator}
+        "409":
+          description: The obligation already has a live notice
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
   /api/v1/legal-cases:
     get:
       operationId: listLegalCases
@@ -545,6 +646,11 @@ components:
       in: path
       required: true
       schema: {type: string, format: uuid}
+    NotificationId:
+      name: notificationId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
   responses:
     Complete:
       description: Operation completed or already applied at this revision
@@ -556,6 +662,32 @@ components:
             properties:
               status: {const: ok}
   schemas:
+    CourtNotification:
+      description: >-
+        One o.s.ř. §304c(1) duty to notify one enforcing court. Discharged only when its notice is
+        SENT and its ISDS delivery is ACCEPTED or FICTION.
+      type: object
+      additionalProperties: false
+      required: [notificationId, kind, requestId, accountId, otherAccountId, receiptId, dueDate, status,
+        overdue, escalatedAt, replyId]
+      properties:
+        notificationId: {type: string, format: uuid}
+        kind: {type: string, enum: [ESTABLISHED, DUPLICATE]}
+        requestId: {type: string, format: uuid}
+        accountId: {type: string, format: uuid}
+        otherAccountId: {type: [string, "null"], format: uuid}
+        receiptId:
+          description: >-
+            The court notice whose verified envelope pins the recipient data box. null = no court
+            known yet (status UNMATCHED): resolve by hand, or it is re-matched once a court notice
+            for the debtor is attested.
+          type: [string, "null"]
+          format: uuid
+        dueDate: {type: string, format: date}
+        status: {type: string, enum: [UNMATCHED, REMATCHED, OPEN, DRAFTED, SENT, UNDELIVERED, DELIVERED]}
+        overdue: {type: boolean}
+        escalatedAt: {type: [string, "null"], format: date-time}
+        replyId: {type: [string, "null"], format: uuid}
     LegalInstrumentKind:
       type: string
       enum: [ENFORCEMENT, INFO_REQUEST, INSOLVENCY]
@@ -751,7 +883,7 @@ components:
             OVERRIDE_REASON_MISSING, ATTACHMENT_INVALID, ATTACHMENTS_TOO_LARGE, FIELD_INVALID, MAKER_IS_CHECKER,
             MACHINE_PRINCIPAL, NOT_A_DRAFT, VERSION_CONFLICT, CONTENT_CHANGED, RESTRICTED_CLEARANCE, NOT_MAKER,
             UNCLASSIFIED, BASIS_NOT_ALLOWED, RECLASSIFIED, CLASSIFIER_IS_MAKER, DUE_DATE_INVALID,
-            CLASSIFICATION_INVALID, CLASSIFIER_IS_CHECKER]
+            CLASSIFICATION_INVALID, CLASSIFIER_IS_CHECKER, OBLIGATION_ALREADY_DRAFTED]
     CreateReply:
       type: object
       additionalProperties: false
@@ -821,7 +953,7 @@ components:
           type: string
           pattern: '^[0-9a-f]{64}$'
         dueDate: {type: string, format: date}
-        dueSource: {type: string, enum: [REQUEST, JURISDICTION_PACK, CONFIGURED_DEFAULT]}
+        dueSource: {type: string, enum: [REQUEST, JURISDICTION_PACK, CONFIGURED_DEFAULT, STATUTORY]}
         makerSubject: {type: string}
         approverSubject: {type: [string, "null"]}
         createdAt: {type: string, format: date-time}
