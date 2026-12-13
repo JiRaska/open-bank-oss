@@ -109,6 +109,7 @@ class PublishSimulationGate(
     private val clock: Clock,
     private val portfolios: SyntheticPortfolioSource,
     arithmetic: ProductArithmetic,
+    private val permits: ReplayPermits,
 ) {
     private val diff = ProductBehaviourDiff(ProductInterpreter(arithmetic))
 
@@ -139,8 +140,12 @@ class PublishSimulationGate(
         val seed = seedOf(offeringId, candidate.revisionHash, baseline?.revisionHash)
         val from = LocalDate.now(clock.withZone(ZoneOffset.UTC))
         val range = ReplayRange(from, from.plusDays(RANGE_DAYS - 1), ZoneOffset.UTC)
-        val portfolio = portfolios.generate(seed, PORTFOLIO_SIZE, currency, range.from, range.to)
-        val result = engine.run(baseline ?: candidate, candidate, portfolio, range)
+        // One permit from the replica's shared replay pool (backtest, explain, this gate): a run is
+        // ~1 GB of short-lived allocation, so the cap bounds GC and CPU pressure; beyond it, 429.
+        val result = permits.withPermit {
+            val portfolio = portfolios.generate(seed, PORTFOLIO_SIZE, currency, range.from, range.to)
+            engine.run(baseline ?: candidate, candidate, portfolio, range)
+        }
         val changed = result.changedAccounts
         val crossed = result.thresholdCrossed
         val kind = when {
@@ -190,7 +195,11 @@ class PublishSimulationGate(
         const val NEW_CONTRACTS: String = "NEW_CONTRACTS"
         const val REPRICE: String = "REPRICE"
 
-        /** Server-side size and horizon: 250 holdings over a year, ~91k holding-days, seconds on one core. */
+        /**
+         * Server-side size and horizon: 250 holdings over a year, ~91k holding-days. Measured on #18794
+         * (savings IR, one core): ~1.0 GB allocated and ~0.8-1.6 s per run, but only ~1-3 MB live after
+         * any GC during it; the run holds no more than one portfolio's postings and two aggregate results.
+         */
         const val PORTFOLIO_SIZE: Int = 250
         const val RANGE_DAYS: Long = 365
         val OPTIONS: DiffOptions = DiffOptions()

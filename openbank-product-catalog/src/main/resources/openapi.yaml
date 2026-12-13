@@ -732,6 +732,10 @@ paths:
         '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/CatalogValidation' }
         '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '429':
+          description: Replay capacity of this replica exhausted (shared with backtest and explain, two concurrent per replica); retry after the Retry-After seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest:
@@ -835,6 +839,10 @@ paths:
               schema: { $ref: '#/components/schemas/PublishSimulationVerdict' }
         '404': { $ref: '#/components/responses/CatalogNotFound' }
         '409': { $ref: '#/components/responses/CatalogConflict' }
+        '429':
+          description: Replay capacity of this replica exhausted (shared with backtest and explain, two concurrent per replica); retry after the Retry-After seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v2/offerings/{offeringId}/revisions/{revisionId}/simulation-evidence:

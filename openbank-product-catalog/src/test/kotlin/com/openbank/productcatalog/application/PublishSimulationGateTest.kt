@@ -19,8 +19,9 @@ import java.util.UUID
 /** The ADR-0352 §11.4 simulation gate's decision table, over the real interpreter and generator. */
 class PublishSimulationGateTest {
 
+    private val permits = ReplayPermits()
     private val clock = Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC)
-    private val gate = PublishSimulationGate(clock, SyntheticPublishPortfolio(), FinanceProductArithmetic)
+    private val gate = PublishSimulationGate(clock, SyntheticPublishPortfolio(), FinanceProductArithmetic, permits)
     private val offeringId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val json = checkNotNull(javaClass.getResourceAsStream("/product-ir/savings-fixed.json"))
         .readBytes().toString(Charsets.UTF_8)
@@ -111,5 +112,20 @@ class PublishSimulationGateTest {
         assertThat(p1.accounts.flatMap { it.postings }.map { it.on }).allSatisfy {
             assertThat(it).isBetween(a.rangeFrom, a.rangeTo)
         }
+    }
+
+    @Test
+    fun `with every replay permit taken the gate refuses as busy and holds nothing afterwards`() {
+        repeat(ReplayPermits.MAX_CONCURRENT) { permits.acquire() }
+        try {
+            assertThatThrownBy { gate.evaluate(offeringId, raised, baselineId, published, "EUR") }
+                .isInstanceOf(BacktestBusyException::class.java)
+        } finally {
+            repeat(ReplayPermits.MAX_CONCURRENT) { permits.release() }
+        }
+        gate.engine = PublishSimulationGate.Engine { _, _, _, _ -> error("replay defect") }
+        assertThatThrownBy { gate.evaluate(offeringId, raised, baselineId, published, "EUR") }
+            .hasMessageContaining("replay defect")
+        assertThat(permits.available).isEqualTo(ReplayPermits.MAX_CONCURRENT)
     }
 }

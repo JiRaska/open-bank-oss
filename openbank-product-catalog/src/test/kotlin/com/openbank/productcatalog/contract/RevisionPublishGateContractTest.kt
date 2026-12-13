@@ -6,8 +6,10 @@ package com.openbank.productcatalog.contract
 
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.productcatalog.application.BacktestBusyException
 import com.openbank.productcatalog.application.GenericCatalogService
 import com.openbank.productcatalog.application.PublishSimulationGate
+import com.openbank.productcatalog.application.ReplayPermits
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -60,6 +62,9 @@ class RevisionPublishGateContractTest {
 
     @Inject
     lateinit var catalog: GenericCatalogService
+
+    @Inject
+    lateinit var permits: ReplayPermits
 
     private val irJson: String = checkNotNull(javaClass.getResourceAsStream("/product-ir/savings-fixed.json"))
         .readBytes().toString(Charsets.UTF_8)
@@ -166,6 +171,24 @@ class RevisionPublishGateContractTest {
         } finally {
             gate.engine = original
         }
+        assertDraftWithoutEvidence(offeringId, draftId)
+    }
+
+    @Test
+    fun `with every replay permit taken publish-ir answers 429 with Retry-After, not an out-of-memory`() {
+        val (offeringId, draftId) = draftOnly(irJson)
+        setMaker(draftId, "independent-ir-author")
+        repeat(ReplayPermits.MAX_CONCURRENT) { permits.acquire() }
+        try {
+            publishIr(offeringId, draftId, """{"reason":"first"}""") Then {
+                statusCode(429)
+                header("Retry-After", equalTo(BacktestBusyException.RETRY_AFTER_SECONDS.toString()))
+                body("code", equalTo("RATE_LIMIT_EXCEEDED"))
+            }
+        } finally {
+            repeat(ReplayPermits.MAX_CONCURRENT) { permits.release() }
+        }
+        assertThat(permits.available).isEqualTo(ReplayPermits.MAX_CONCURRENT)
         assertDraftWithoutEvidence(offeringId, draftId)
     }
 
