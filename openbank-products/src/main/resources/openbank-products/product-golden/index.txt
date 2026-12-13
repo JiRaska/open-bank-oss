@@ -3,3 +3,5 @@ savings-fixed-reference.json
 current-account-reference.json
 term-deposit-reference.json
 savings-czk-reference.json
+savings-v2-capitalisation-reference.json
+savings-v2-fee-floor-reference.json

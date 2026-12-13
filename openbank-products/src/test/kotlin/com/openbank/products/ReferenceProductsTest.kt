@@ -45,7 +45,14 @@ class ReferenceProductsTest {
             ReferenceProducts.all.map {
                 it.name
             },
-        ).containsExactly("savings-fixed", "current-account", "term-deposit", "savings-czk")
+        ).containsExactly(
+            "savings-fixed",
+            "current-account",
+            "term-deposit",
+            "savings-czk",
+            "savings-v2-capitalisation",
+            "savings-v2-fee-floor",
+        )
         assertThat(ReferenceProducts.all.map { it.compile().revisionHash }).doesNotHaveDuplicates()
         assertThat(ReferenceProducts.byName("nope")).isNull()
     }

@@ -1721,7 +1721,8 @@ public abstract class com/openbank/libs/domain/error/DomainException : java/lang
 	public final fun getCategory ()Lcom/openbank/libs/domain/error/ErrorCategory;
 	public final fun getClientMessage ()Ljava/lang/String;
 	public final fun getErrorCode ()Lcom/openbank/libs/domain/error/ErrorCode;
-	public final fun getLegacyError ()Ljava/lang/String;
+	public fun getLegacyError ()Ljava/lang/String;
+	public fun getLegacyViolations ()Ljava/util/List;
 	public final fun getRetryAfter ()Ljava/time/Duration;
 	public final fun getViolations ()Ljava/util/List;
 	public final fun isConsistent ()Z
@@ -1833,8 +1834,12 @@ public class com/openbank/libs/domain/error/UpstreamFailure : com/openbank/libs/
 }
 
 public class com/openbank/libs/domain/error/ValidationFailure : com/openbank/libs/domain/error/DomainException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/openbank/libs/domain/error/ErrorCode;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/openbank/libs/domain/error/ErrorCode;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/openbank/libs/domain/error/ErrorCode;Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/openbank/libs/domain/error/ErrorCode;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getLegacyError ()Ljava/lang/String;
+	public fun getLegacyViolations ()Ljava/util/List;
 }
 
 public final class com/openbank/libs/domain/error/Violation {
