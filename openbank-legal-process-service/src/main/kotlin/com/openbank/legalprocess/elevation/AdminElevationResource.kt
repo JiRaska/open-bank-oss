@@ -124,7 +124,7 @@ internal class AdminElevationResource(
     private fun admin(): String {
         if (!settings.enabled) throw ForbiddenException()
         human()
-        return identity.principal.name
+        return elevationSubject(identity) ?: throw ForbiddenException()
     }
 
     private fun conflictAware(run: () -> Response.ResponseBuilder): Response = try {

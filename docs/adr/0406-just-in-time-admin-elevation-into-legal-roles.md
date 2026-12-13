@@ -60,12 +60,16 @@ action counts as a write (fail closed). Second-person approval is a per-environm
 
 ### D3. A server-side record, checked by OPA via input — never a Keycloak role
 
-The grant is a row in `legal_admin_elevation`. A Quarkus `SecurityIdentityAugmentor` adds the
+The grant is a row in `legal_admin_elevation`, bound to the verified token's `sub` (the user id),
+never to `preferred_username`: a renamed or re-issued username never inherits an elevation, and
+the requester ≠ approver check compares `sub` too. A Quarkus `SecurityIdentityAugmentor` adds the
 record's roles to the request's identity only for a verified human ADMIN token with a live record.
 libs-runtime forwards the record as `attributes.admin_elevation_{id,expires_at,roles,access}`;
 these are set by in-process code from the service's own database, never from a header or claim.
-`rest.rego` adds four vetoes, none of which grants anything: a machine principal, an expired or
-expiry-less elevation, an excluded action, and a `READ` elevation reaching a non-read action.
+`rest.rego` adds five vetoes, none of which grants anything: a machine principal, an expired or
+expiry-less elevation, an excluded action, a record carrying any role outside
+`admin_elevation.elevatable_roles` (so never `legal:restricted`), and a `READ` elevation reaching a
+non-read action.
 
 ### D4. Audit and alert
 
@@ -76,14 +80,18 @@ hash-chained (each row hashes its fields and its predecessor's hash, the ADR-013
 rewritten row is detectable even by someone who can disable the trigger. If the row cannot be
 written, the request is refused (503), never served unaudited. Each elevated request increments
 `openbank_legal_admin_elevation_requests_total{access}` and `LegalAdminElevationInUse` fires on any
-increase.
+increase. It is `severity: warning`, which the Alertmanager config routes to the Slack receiver
+(non-paging, but delivered to humans); critical would page on-call for routine sandbox debugging.
 
 ### D5. Sandbox on, production off
 
 `openbank.authz.admin-elevation.enabled` defaults to `false`. The sandbox legal-process manifest
 sets it `true` (and approval `false`: the sandbox has one admin). The enforced gate
 `admin-elevation-prod-disabled` fails if any service defaults it to true, a `%prod` profile enables
-it, or any gitops file outside `rules.yaml: admin_elevation.sandbox_manifests` enables it. As a
+it, or any gitops file outside `rules.yaml: admin_elevation.sandbox_manifests` enables it. It
+decides on PARSED content — every YAML document, env entries, ConfigMap data consumed via
+`envFrom`, and any string value that is itself an embedded YAML or properties document — and a
+file naming the flag that does not parse counts as enabling it (fail closed). As a
 second line the service refuses to start with the flag on against production ISDS.
 
 ### D6. Admin-ui

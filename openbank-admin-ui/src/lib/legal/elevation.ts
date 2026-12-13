@@ -24,9 +24,10 @@ export const elevationSchema = z.object({
   access: z.enum(['READ', 'WRITE']),
   reason: z.string(),
   ticketRef: z.string(),
-  status: z.enum(['ACTIVE', 'PENDING_APPROVAL']),
+  status: z.enum(['ACTIVE', 'PENDING_APPROVAL', 'ENDED']),
   grantedAt: z.string().nullable().optional(),
-  expiresAt: z.string(),
+  // Null while PENDING_APPROVAL: the TTL starts at grant (ADR-0406 D2).
+  expiresAt: z.string().nullable(),
 })
 export type Elevation = z.infer<typeof elevationSchema>
 
@@ -53,7 +54,7 @@ export function validateElevationRequest(r: ElevationRequest): ElevationRequestE
 
 /** True only for an ACTIVE elevation whose expiry is still in the future. */
 export function isLive(elevation: Elevation | null | undefined, now: number = Date.now()): elevation is Elevation {
-  if (!elevation || elevation.status !== 'ACTIVE') return false
+  if (!elevation || elevation.status !== 'ACTIVE' || !elevation.expiresAt) return false
   const expires = Date.parse(elevation.expiresAt)
   return Number.isFinite(expires) && expires > now
 }
@@ -70,6 +71,7 @@ export function effectiveRoles(roles: string[], elevation: Elevation | null | un
 }
 
 export function remainingMs(elevation: Elevation, now: number = Date.now()): number {
+  if (!elevation.expiresAt) return 0
   return Math.max(0, Date.parse(elevation.expiresAt) - now)
 }
 

@@ -945,6 +945,13 @@ prohibited if {
 	input.action in data.rules.admin_elevation.excluded_actions
 }
 
+# Tipping-off clearance is never part of an elevation (ADR-0406 D7), whatever the record says.
+prohibited if {
+	admin_elevated
+	some role in object.get(input, ["attributes", "admin_elevation_roles"], [])
+	not role in data.rules.admin_elevation.elevatable_roles
+}
+
 prohibited if {
 	admin_elevated
 	not input.attributes.admin_elevation_access == "WRITE"

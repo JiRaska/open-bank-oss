@@ -30,7 +30,7 @@ export function AdminElevationBannerView({
       data-testid="admin-elevation-banner"
       style={{
         display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-        padding: '8px 16px', background: '#fef3c7', borderBottom: '1px solid #f59e0b', color: '#92400e', fontSize: 13,
+        padding: '8px 16px', background: 'var(--warning-bg)', borderBottom: '1px solid var(--warning-border)', color: 'var(--warning-text)', fontSize: 13,
       }}
     >
       <ShieldAlert size={16} aria-hidden style={{ flexShrink: 0 }} />

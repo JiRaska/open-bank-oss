@@ -4595,7 +4595,7 @@ gates:
     mode: enforced
     rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the flag is the only thing keeping that a sandbox-only debugging aid."
     review_after: "2027-06-30"
-    verified: "2026-12-13 — real tree green; self-test 8 cases incl. default true, %prod profile, undeclared manifest (flow and block env styles), missing sandbox manifest, no declaring service; negative: flipping legal-process's default to true reddens the real tree."
+    verified: "2026-12-13 — real tree green; YAML-parsed (all documents, embedded YAML/properties strings); self-test 14 cases incl. default true, %prod profile, envFrom ConfigMap data, env with an interleaved comment, embedded application.yaml and .properties, second document, unparseable file (fails closed), missing sandbox manifest, no declaring service; negative: flipping legal-process's default to true reddens the real tree."
     budget_seconds: 20
     min_subjects: 1                      # application.yaml files declaring the flag, 1 at introduction (legal-process)
     run: |

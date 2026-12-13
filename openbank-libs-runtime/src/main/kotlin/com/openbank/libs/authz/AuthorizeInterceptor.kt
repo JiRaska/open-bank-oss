@@ -567,7 +567,10 @@ const val ADMIN_ELEVATION_IDENTITY_ATTRIBUTE = "openbank.admin-elevation"
  * treats as expired (fail closed).
  */
 internal fun adminElevationAttributes(identity: SecurityIdentity?): Map<String, Any?> {
-    val raw = identity?.getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) as? Map<*, *> ?: return emptyMap()
+    // Defensive: an identity implementation (or a test double) that cannot answer getAttribute is
+    // simply not elevated. Absence of the attribute grants nothing, so failing open here is safe.
+    val raw = runCatching { identity?.getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) }.getOrNull() as? Map<*, *>
+        ?: return emptyMap()
     return buildMap {
         put("admin_elevation_id", raw["id"]?.toString() ?: "malformed")
         (raw["expires_at"] as? Number)?.let { put("admin_elevation_expires_at", it.toLong()) }

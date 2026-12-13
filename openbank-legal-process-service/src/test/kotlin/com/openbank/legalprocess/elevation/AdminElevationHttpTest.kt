@@ -186,6 +186,27 @@ class AdminElevationHttpTest {
         assertEquals(403, post("/admin-elevations", VALID_BODY).statusCode())
     }
 
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "a-different-person"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `an elevation binds to sub, so a different person given the same username does not inherit it`() {
+        val original = ElevationRequest.validate(
+            "Repair a stuck legal case for issue triage",
+            "#18800",
+            listOf("ROLE_LEGAL_OFFICER"),
+            "WRITE",
+        )
+        store.request("admin-sub", original, requireApproval = false, ttl = Duration.ofMinutes(60))
+        assertEquals(403, get("/legal-cases").statusCode(), "same username, different sub: no elevation")
+        assertEquals(204, get("/admin-elevations/current").statusCode())
+    }
+
     private fun scalar(sql: String): Long = dataSource.connection.use { db ->
         db.createStatement().use { st ->
             st.executeQuery(sql).use {

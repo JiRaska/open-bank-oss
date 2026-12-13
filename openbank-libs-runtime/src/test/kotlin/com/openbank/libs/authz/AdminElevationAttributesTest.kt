@@ -47,4 +47,10 @@ class AdminElevationAttributesTest {
         assertTrue(attrs.containsKey("admin_elevation_id"))
         assertFalse(attrs.containsKey("admin_elevation_expires_at"))
     }
+
+    @Test
+    fun `an identity that cannot answer getAttribute is treated as not elevated`() {
+        val strict = io.mockk.mockk<io.quarkus.security.identity.SecurityIdentity>()
+        assertEquals(emptyMap<String, Any?>(), adminElevationAttributes(strict))
+    }
 }

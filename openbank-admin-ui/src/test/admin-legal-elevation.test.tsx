@@ -8,7 +8,7 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import { hasPermission, pathAllowedByRoles, PERMISSIONS, ROLES } from '@/lib/auth/roles'
 import {
-  effectiveRoles, resolveElevationPath, validateElevationRequest, type Elevation,
+  effectiveRoles, elevationSchema, resolveElevationPath, validateElevationRequest, type Elevation,
 } from '@/lib/legal/elevation'
 import { AdminElevationBannerView } from '@/components/legal/AdminElevationBanner'
 import { AdminElevationRequest } from '@/components/legal/AdminElevationRequest'
@@ -84,6 +84,23 @@ describe('banner', () => {
     expect(screen.queryByTestId('admin-elevation-countdown')).toBeNull()
     await act(async () => { fireEvent.click(screen.getByRole('button')) })
     expect(onEnd).toHaveBeenCalledOnce()
+  })
+  it('parses the service\'s pending record (expiresAt null) and renders the pending banner', () => {
+    const parsed = elevationSchema.parse({
+      id: '22222222-2222-4222-8222-222222222222', subject: 'admin-sub', roles: [ROLES.LEGAL_OFFICER], access: 'WRITE',
+      reason: 'repair stuck reply outbox row', ticketRef: '#1234', status: 'PENDING_APPROVAL',
+      requestedAt: '2026-12-13T09:59:00Z', approvedBy: null, grantedAt: null, expiresAt: null,
+    })
+    expect(effectiveRoles([ROLES.ADMIN], parsed, NOW)).toEqual([ROLES.ADMIN])
+    wrap(<AdminElevationBannerView elevation={parsed} now={NOW} onEnd={() => {}} />)
+    expect(screen.getByTestId('admin-elevation-banner')).toBeTruthy()
+    expect(screen.queryByTestId('admin-elevation-countdown')).toBeNull()
+  })
+  it('uses design-system tokens, never raw colour literals', () => {
+    wrap(<AdminElevationBannerView elevation={elevation()} now={NOW} onEnd={() => {}} />)
+    const style = screen.getByTestId('admin-elevation-banner').getAttribute('style') ?? ''
+    expect(style).toContain('var(--warning-bg)')
+    expect(style).not.toMatch(/#[0-9a-f]{3,6}/i)
   })
   it('renders nothing without an elevation', () => {
     wrap(<AdminElevationBannerView elevation={null} now={NOW} onEnd={() => {}} />)

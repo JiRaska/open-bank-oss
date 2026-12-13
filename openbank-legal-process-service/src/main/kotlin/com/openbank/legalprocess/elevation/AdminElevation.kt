@@ -8,6 +8,8 @@ import com.openbank.legalprocess.review.LEGAL_COUNSEL
 import com.openbank.legalprocess.review.LEGAL_INTAKE
 import com.openbank.legalprocess.review.LEGAL_OFFICER
 import com.openbank.legalprocess.review.LEGAL_SUPERVISOR
+import io.quarkus.security.identity.SecurityIdentity
+import org.eclipse.microprofile.jwt.JsonWebToken
 import java.time.Instant
 import java.util.UUID
 
@@ -75,3 +77,11 @@ internal data class ElevationRequest(
         }
     }
 }
+
+/**
+ * The stable user id an elevation binds to: the verified token's `sub`, never `preferred_username`.
+ * A username can be renamed or re-issued to another person; `sub` cannot, so an elevation never
+ * follows a name to a different human. Null (no verified JWT, blank sub) means "cannot elevate".
+ */
+internal fun elevationSubject(identity: SecurityIdentity?): String? =
+    runCatching { (identity?.principal as? JsonWebToken)?.subject }.getOrNull()?.takeIf { it.isNotBlank() }

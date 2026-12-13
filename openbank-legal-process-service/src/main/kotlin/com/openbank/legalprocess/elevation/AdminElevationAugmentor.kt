@@ -26,7 +26,8 @@ internal class AdminElevationAugmentor(
 
     override fun augment(identity: SecurityIdentity, context: AuthenticationRequestContext): Uni<SecurityIdentity> {
         if (!eligible(settings.enabled, identity)) return Uni.createFrom().item(identity)
-        return context.runBlocking { elevate(identity, store.live(identity.principal.name)) }
+        val subject = elevationSubject(identity) ?: return Uni.createFrom().item(identity)
+        return context.runBlocking { elevate(identity, store.live(subject)) }
     }
 
     companion object {
@@ -37,7 +38,7 @@ internal class AdminElevationAugmentor(
             ServiceAccountIdentity.isHumanStaff(identity)
 
         internal fun elevate(identity: SecurityIdentity, live: AdminElevation?): SecurityIdentity {
-            if (live == null || live.subject != identity.principal.name) return identity
+            if (live == null || live.subject != elevationSubject(identity)) return identity
             val roles = live.roles.filter { it in ELEVATABLE_ROLES }
             return QuarkusSecurityIdentity.builder(identity)
                 .addRoles(roles.toSet())
