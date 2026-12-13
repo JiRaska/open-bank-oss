@@ -103,6 +103,10 @@ Edge používá `quarkus-opentelemetry`, takže každý příchozí požadavek o
 
 Každý vlastní čítač Micrometeru se registruje s předponou `openbank.` (CI brána `metric-name-prefix` odmítne nové jméno bez předpony). Prometheus převádí tečky na podtržítka a k čítačům přidává `_total`: `openbank_onboarding_funnel_events_total{step,action}`, `openbank_credit_funnel_events_total{step,action}`, `openbank_feedback_submissions_total` a `openbank_feedback_emit_failures_total`. Dřívější názvy bez předpony (`onboarding_funnel_events_total`, `credit_funnel_events_total`, `feedback_submissions_total`, `feedback_emit_failures_total`) se po nasazení této verze už nevydávají, takže dashboardy a alerty musí používat názvy s předponou; PrometheusRules v repozitáři to již dělají.
 
+## Identifikátory analytických událostí
+
+Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýře nyní nesou `eventId` (UUIDv7) vygenerované producentem. Vzniká jednou pro každou událost a je serializováno do jediného odesílaného těla, takže opakované odeslání na úrovni brokeru nese stejné id. Je to deduplikační klíč analytics-sinku: bronze deduplikuje podle `(aggregate_type, aggregate_id, event_id)`, takže opakované doručení už nezapíše druhý řádek. Pole je v AsyncAPI kontraktu událostí volitelné a aditivní (verze 1.1.0). Opakování HTTP požadavku na straně klienta je nová událost s novým id. Auditní událost zatím id nenese.
+
 ## Deploy / release
 
 - Per-service path-scoped CI buildí jen při změně `openbank-customer-edge/src/main/**`; verzi spravuje release-please (`version.txt` = `0.9.0`; ručně needitovat).
