@@ -15,7 +15,7 @@
 //    That endpoint is not granted to the legal roles, so a 401/403 says "not available", never
 //    "no restriction".
 //  - Protected-account designation and pending requests: account-service
-//    GET /accounts/parties/{partyId}/protection (account:protected-status). A front-line holder of
+//    GET /parties/{partyId}/protection (account:protected-status). A front-line holder of
 //    that permission without legal:view sees only this summary, never the rest of the panel.
 
 import { useEffect, useState } from 'react'

@@ -162,6 +162,9 @@ class AccountPactFolderProviderVerificationTest {
     @Inject
     lateinit var testIdentityAssociation: TestIdentityAssociation
 
+    @Inject
+    lateinit var dataSource: javax.sql.DataSource
+
     /**
      * Bridges reactive Panache into Pact-JVM's synchronous `@State` callback — Pact-JVM invokes
      * `@State` by reflection on the JUnit thread, which has no Vert.x context, so a bare
@@ -222,6 +225,9 @@ class AccountPactFolderProviderVerificationTest {
         // requires that verified service-account name.
         if (context != null && TaxReportingReplayIdentity.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(TaxReportingReplayIdentity.identity())
+        }
+        if (context != null && CustomerEdgeProtectionReplay.appliesTo(context.interaction.description)) {
+            testIdentityAssociation.setTestIdentity(CustomerEdgeProtectionReplay.identity())
         }
         context?.verifyInteraction()
     }
@@ -297,6 +303,10 @@ class AccountPactFolderProviderVerificationTest {
      * `findById`: `AccountRepositoryImpl.save` calls `persist` on an application-assigned id, so a
      * second call for the same account would fail on the primary key rather than upsert.
      */
+    /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
+    @State(CustomerEdgeProtectionReplay.STATE)
+    fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
+
     @State("an account owned by a known party exists")
     fun accountOwnedByKnownParty() {
         runBlocking {

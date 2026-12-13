@@ -1434,14 +1434,15 @@ this change.
 
 ## 2026-12-13 — Protected-account status read and front-line client-document hand-over
 
-**Surface.** `GET /api/v1/accounts/{accountId}/protection`, `GET /api/v1/accounts/parties/{partyId}/protection`
-(action `account.protected.status`) and `POST /api/v1/protected-account-requests/{id}/client-documents`
+**Surface.** `GET /api/v1/accounts/{accountId}/protection`, `GET /api/v1/parties/{partyId}/protection`
+(actions `account.protected.status` / `account.protected.partyStatus`) and `POST /api/v1/protected-account-requests/{id}/client-documents`
 (action `account.protected.client-document`), table `protected_account_client_documents` (V45, append-only).
 
 | Threat | Mitigation |
 |---|---|
 | The status read widens who learns that a debtor is in enforcement | Response is five fields (protected, requestId, status, designatedAccountId, designatedAt) — no debtor name, no court reference, no actor names. Roles are front-line operator/supervisor, the four legal roles, compliance and auditor; `@RolesAllowed` and `account_rest_ext.rego` carry the identical set. |
 | Admin or viewer read it through the generic `*.read` grant | The action is deliberately `account.protected.status`, not `*.read`/`*.list`, so base `operator-read-any` never matches; ADR-0397 D5 keeps admin and viewer out. OPA tests and `ProtectedAccountStatusIT` assert 403 for both. |
+| customer-edge reads a party's status (customers see their own protected account) | One machine only: `service-account-openbank-edge`, identity-pinned with `machine_named` on its own action `account.protected.partyStatus`; the resource also requires `verifiedClientId == openbank-edge`. The per-account read, the request surface and the hand-over stay vetoed for every machine (OPA tests + IT). customer-edge enforces party ownership before calling. |
 | A machine credential reads status or hands over a document | `isHumanStaff` on every endpoint; the existing `prohibited` veto on `account.protected.*` for any machine applies; IT asserts 403 for a service account holding operator and legal roles. |
 | Probing by id enumerates parties | Unknown account / party is 404, same body shape as any unknown resource; staff-only surface, every call audited by the authz interceptor. |
 | Front-line uses the hand-over to advance a request or launder a court notice | The hand-over writes only the new table: no status, escalation, `operationalDueBy` or version change and no outbox event; it never touches `court_notice_source_message_id`, so it cannot reserve a court message. Every row is `UNVERIFIED` (CHECK). Recording the notice stays `account.protected.notice` (intake/counsel); IT asserts the operator still gets 403 there and that the request row is byte-identical before and after. |

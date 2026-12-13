@@ -404,3 +404,46 @@ test_protected_client_document_grant_does_not_open_court_notice if {
 	not rest.allow with input as {"principal": supervisor, "action": "account.protected.notice", "resource": "r"}
 		with data.rules as rules_mock
 }
+
+# --- party protection status: staff as account.protected.status, plus customer-edge only ---
+
+edge_sa := {"service_account": true, "client_id": "openbank-edge", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_API"]}
+
+test_party_status_allows_customer_edge_sa if {
+	rest.allow with input as {"principal": edge_sa, "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+}
+
+test_party_status_staff_same_as_account_status if {
+	rest.allow with input as {"principal": operator, "action": "account.protected.partyStatus", "resource": "p"}
+	rest.allow with input as {"principal": legal_approver, "action": "account.protected.partyStatus", "resource": "p"}
+	not rest.allow with input as {"principal": admin, "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": viewer, "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+}
+
+test_party_status_denies_other_machines if {
+	not rest.allow with input as {"principal": shared, "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": sa_api("billing"), "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+	# a renamed client cannot borrow the edge grant
+	not rest.allow with input as {"principal": object.union(edge_sa, {"client_id": "openbank-other"}), "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+}
+
+test_customer_edge_sa_reaches_nothing_else_protected if {
+	every action in [
+		"account.protected.status", "account.protected.read", "account.protected.request",
+		"account.protected.notice", "account.protected.client-document", "account.protected.establish",
+	] {
+		not rest.allow with input as {"principal": edge_sa, "action": action, "resource": "r"}
+			with data.rules as rules_mock
+	}
+	# the classic edge principal carrying ROLE_OPERATOR is still a machine
+	not rest.allow with input as {"principal": edge, "action": "account.protected.status", "resource": "r"}
+		with data.rules as rules_mock
+}

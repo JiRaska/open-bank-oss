@@ -6,7 +6,7 @@
 
 // Protected-account (o.s.ř. §304c) status: the "Chráněný účet" badge on account detail and the
 // summary in Customer 360. account-service GET /api/v1/accounts/{id}/protection and
-// /api/v1/accounts/parties/{id}/protection, action account.protected.status. Rendered only for
+// /api/v1/parties/{id}/protection, action account.protected.status. Rendered only for
 // account:protected-status; anyone else gets null — no placeholder, no request. A failed read
 // says "unknown", never "not protected".
 
@@ -23,6 +23,9 @@ export const protectionStatusSchema = z.object({
   status: z.enum(['AWAITING_COURT_NOTICE', 'READY', 'PENDING_APPROVAL', 'OPENING', 'ESTABLISHED', 'WITHDRAWN']).nullable().optional(),
   designatedAccountId: z.string().nullable().optional(),
   designatedAt: z.string().nullable().optional(),
+  // Not modelled in account-service yet; always null today.
+  protectedAmount: z.number().nullable().optional(),
+  remaining: z.number().nullable().optional(),
 })
 export type ProtectionStatusValue = z.infer<typeof protectionStatusSchema>
 
@@ -32,7 +35,7 @@ type Load = { kind: 'loading' } | { kind: 'ok'; value: ProtectionStatusValue } |
 export function protectionPath(subject: Subject): string {
   return subject.accountId
     ? `/api/v1/accounts/${encodeURIComponent(subject.accountId)}/protection`
-    : `/api/v1/accounts/parties/${encodeURIComponent(subject.partyId as string)}/protection`
+    : `/api/v1/parties/${encodeURIComponent(subject.partyId as string)}/protection`
 }
 
 export async function loadProtection(subject: Subject): Promise<Load> {

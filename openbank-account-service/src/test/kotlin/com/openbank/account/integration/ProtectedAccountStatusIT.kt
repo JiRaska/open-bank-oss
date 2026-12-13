@@ -70,8 +70,64 @@ class ProtectedAccountStatusIT {
     }
 
     @Test
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+            Claim(key = "sub", value = "sa-edge"),
+        ],
+    )
+    fun `customer-edge client reads party status only`() {
+        val (party, account, request) = established()
+        given().get("/api/v1/parties/$party/protection").then().statusCode(200)
+            .extract().jsonPath().also {
+                assertThat(it.getBoolean("protected")).isTrue()
+                assertThat(it.getString("designatedAccountId")).isEqualTo(account.toString())
+                assertThat(it.getMap<String, Any>("")).containsKeys("protectedAmount", "remaining")
+            }
+        given().get("/api/v1/accounts/$account/protection").then().statusCode(403)
+        handOver(request).then().statusCode(403)
+        given().get("${ProtectedAccountApiIT.PATH}/$request").then().statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-billing", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-billing"),
+            Claim(key = "preferred_username", value = "service-account-openbank-billing"),
+            Claim(key = "sub", value = "sa-billing"),
+        ],
+    )
+    fun `any other ROLE_API machine is refused the party status`() {
+        val (party, _, _) = established()
+        given().get("/api/v1/parties/$party/protection").then().statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = "api-person", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "api-person"),
+            Claim(key = "sub", value = "api-person"),
+        ],
+    )
+    fun `a staff token holding only ROLE_API is refused the party status`() {
+        val (party, _, _) = established()
+        given().get("/api/v1/parties/$party/protection").then().statusCode(403)
+    }
+
+    @Test
     @TestSecurity(user = "front-op", roles = [OPERATOR])
-    @OidcSecurity(claims = [Claim(key = "azp", value = UI), Claim(key = "preferred_username", value = "front-op")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "front-op"),
+            Claim(key = "sub", value = "front-op"),
+        ],
+    )
     fun `operator reads account and party protection status`() {
         val (party, account, request) = established()
         given().get("/api/v1/accounts/$account/protection").then().statusCode(200).extract().jsonPath().also {
@@ -82,7 +138,7 @@ class ProtectedAccountStatusIT {
             assertThat(it.getString("designatedAt")).isEqualTo(today.toString())
             assertThat(it.getMap<String, Any>("")).doesNotContainKeys("debtorLegalName", "courtNoticeReference")
         }
-        given().get("/api/v1/accounts/parties/$party/protection").then().statusCode(200)
+        given().get("/api/v1/parties/$party/protection").then().statusCode(200)
             .extract().jsonPath().also {
                 assertThat(it.getBoolean("protected")).isTrue()
                 assertThat(it.getString("designatedAccountId")).isEqualTo(account.toString())
@@ -96,7 +152,7 @@ class ProtectedAccountStatusIT {
         // a pending request is reported, never as protection
         val pendingParty = UUID.randomUUID()
         val pending = db.seedPending(pendingParty, today)
-        given().get("/api/v1/accounts/parties/$pendingParty/protection").then().statusCode(200)
+        given().get("/api/v1/parties/$pendingParty/protection").then().statusCode(200)
             .extract().jsonPath().also {
                 assertThat(it.getBoolean("protected")).isFalse()
                 assertThat(it.getString("status")).isEqualTo("PENDING_APPROVAL")
@@ -107,29 +163,47 @@ class ProtectedAccountStatusIT {
 
     @Test
     @TestSecurity(user = "front-op", roles = [OPERATOR])
-    @OidcSecurity(claims = [Claim(key = "azp", value = UI), Claim(key = "preferred_username", value = "front-op")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "front-op"),
+            Claim(key = "sub", value = "front-op"),
+        ],
+    )
     fun `unknown account or party is 404`() {
         given().get("/api/v1/accounts/${UUID.randomUUID()}/protection").then().statusCode(404)
-        given().get("/api/v1/accounts/parties/${UUID.randomUUID()}/protection").then().statusCode(404)
+        given().get("/api/v1/parties/${UUID.randomUUID()}/protection").then().statusCode(404)
     }
 
     @Test
     @TestSecurity(user = "viewer", roles = ["ROLE_VIEWER"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = UI), Claim(key = "preferred_username", value = "viewer")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "viewer"),
+            Claim(key = "sub", value = "viewer"),
+        ],
+    )
     fun `viewer is refused both reads and the hand-over`() {
         val (party, account, request) = established()
         given().get("/api/v1/accounts/$account/protection").then().statusCode(403)
-        given().get("/api/v1/accounts/parties/$party/protection").then().statusCode(403)
+        given().get("/api/v1/parties/$party/protection").then().statusCode(403)
         handOver(request).then().statusCode(403)
     }
 
     @Test
     @TestSecurity(user = "admin", roles = ["ROLE_ADMIN"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = UI), Claim(key = "preferred_username", value = "admin")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "admin"),
+            Claim(key = "sub", value = "admin"),
+        ],
+    )
     fun `admin is refused both reads and the hand-over`() {
         val (party, account, request) = established()
         given().get("/api/v1/accounts/$account/protection").then().statusCode(403)
-        given().get("/api/v1/accounts/parties/$party/protection").then().statusCode(403)
+        given().get("/api/v1/parties/$party/protection").then().statusCode(403)
         handOver(request).then().statusCode(403)
     }
 
@@ -139,12 +213,13 @@ class ProtectedAccountStatusIT {
         claims = [
             Claim(key = "azp", value = "openbank-services"),
             Claim(key = "preferred_username", value = "service-account-openbank-services"),
+            Claim(key = "sub", value = "sa-services"),
         ],
     )
     fun `a machine principal holding operator and legal roles is refused`() {
         val (party, account, request) = established()
         given().get("/api/v1/accounts/$account/protection").then().statusCode(403)
-        given().get("/api/v1/accounts/parties/$party/protection").then().statusCode(403)
+        given().get("/api/v1/parties/$party/protection").then().statusCode(403)
         handOver(request).then().statusCode(403)
         assertThat(db.query("SELECT count(*) FROM protected_account_client_documents WHERE request_id = ?", request))
             .isEqualTo("0")
@@ -152,7 +227,13 @@ class ProtectedAccountStatusIT {
 
     @Test
     @TestSecurity(user = "front-op", roles = [OPERATOR])
-    @OidcSecurity(claims = [Claim(key = "azp", value = UI), Claim(key = "preferred_username", value = "front-op")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "front-op"),
+            Claim(key = "sub", value = "front-op"),
+        ],
+    )
     fun `operator hand-over is stored unverified and changes nothing on the request`() {
         val party = UUID.randomUUID()
         val request = db.seedPending(party, today)
@@ -193,7 +274,13 @@ class ProtectedAccountStatusIT {
 
     @Test
     @TestSecurity(user = "front-op", roles = [OPERATOR])
-    @OidcSecurity(claims = [Claim(key = "azp", value = UI), Claim(key = "preferred_username", value = "front-op")])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "front-op"),
+            Claim(key = "sub", value = "front-op"),
+        ],
+    )
     fun `hand-over guards - unknown request, bad type, oversize, missing key, append-only table`() {
         handOver(UUID.randomUUID()).then().statusCode(404)
         val request = db.seedPending(UUID.randomUUID(), today)

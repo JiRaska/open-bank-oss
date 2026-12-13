@@ -51,7 +51,7 @@ describe('Customer 360 legal panel', () => {
         hasMore: false,
       })
       if (url === `/api/svc/account-service/api/v1/accounts?partyId=${PARTY}`) return json({ error: 'forbidden' }, 403)
-      if (url === `/api/svc/account-service/api/v1/accounts/parties/${PARTY}/protection`) return json({
+      if (url === `/api/svc/account-service/api/v1/parties/${PARTY}/protection`) return json({
         protected: true, requestId: '99999999-9999-4999-8999-999999999999', status: 'ESTABLISHED',
         designatedAccountId: '77777777-7777-4777-8777-777777777777', designatedAt: '2026-12-01',
       })

@@ -18,6 +18,7 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.openapi.annotations.Operation
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
 
@@ -69,6 +70,12 @@ data class ProtectionStatusResponse(
     val status: String?,
     val designatedAccountId: UUID?,
     val designatedAt: LocalDate?,
+    /**
+     * Monthly protected amount and what remains of it. account-service does not model the §304c
+     * amount yet, so both are always null — present so consumers (customer-edge) bind one shape.
+     */
+    val protectedAmount: BigDecimal? = null,
+    val remaining: BigDecimal? = null,
 )
 
 internal fun ProtectionStatus.toResponse() =

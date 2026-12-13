@@ -92,7 +92,7 @@ describe('ProtectionSummary', () => {
   it('Customer 360: a front-line holder without legal:view sees only the protection card', async () => {
     session.roles = ['ROLE_SUPERVISOR']
     const fetchMock = vi.fn(async (url: string) => {
-      expect(url).toBe(`/api/svc/account-service/api/v1/accounts/parties/${PARTY}/protection`)
+      expect(url).toBe(`/api/svc/account-service/api/v1/parties/${PARTY}/protection`)
       return json(established)
     })
     vi.stubGlobal('fetch', fetchMock)
