@@ -31,7 +31,7 @@ import java.util.Optional
 @ApplicationScoped
 class ClasspathLegalTerms(
     mapper: ObjectMapper,
-    @ConfigProperty(name = "openbank.catalog.packs", defaultValue = "banking,insurance,retirement")
+    @ConfigProperty(name = "openbank.catalog.packs")
     enabledPacks: Optional<String>,
 ) : LegalTermsPort {
     private val packs: Map<String, JurisdictionPack> = loadPacks(mapper)
