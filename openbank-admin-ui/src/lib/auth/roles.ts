@@ -270,14 +270,31 @@ export const PERMISSIONS = {
   // Legal cases (#16324). The console gate only decides what renders; legal-process-service
   // authorizes every read and write itself (mailbox grants, evidence access, maker≠checker) and
   // audits every read. ADMIN is deliberately absent (ADR-0397 D5; LegalInboxResource denies it).
-  // legal:act/approve/restricted/admin-packs-view gate nothing yet: the case, response, payout and
-  // country-pack APIs they belong to do not exist. They are listed in PENDING_LEGAL_PERMISSIONS
-  // (src/test/legal-cases-rbac.guard.test.ts); the first screen using one must add its gate.
+  // Every action permission below mirrors the exact role set of the endpoint it fronts
+  // (LegalCaseResource, ReplyHttp, ProtectedAccountResource, LegalFundsResource), so the console
+  // never offers an action the service will refuse. legal:act/admin-packs-view still gate nothing
+  // and are listed in PENDING_LEGAL_PERMISSIONS (src/test/legal-cases-rbac.guard.test.ts).
   "legal:view":             [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:intake":           [ROLES.LEGAL_INTAKE, ROLES.LEGAL_SUPERVISOR],
   // Originals (ZFO) and envelope extraction — LegalInboxResource INBOX_EVIDENCE.
   "legal:evidence":         [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:act":              [ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL],
+  // Legal cases (LegalCaseResource): read by officer/counsel/supervisor, written by officer/supervisor.
+  "legal:cases":            [ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
+  "legal:case-write":       [ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR],
+  // Replies (ReplyHttp REPLY_READ / REPLY_DRAFT) and receipt triage (RECEIPT_CLASSIFY).
+  "legal:replies":          [ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
+  "legal:reply-draft":      [ROLES.LEGAL_OFFICER, ROLES.LEGAL_SUPERVISOR],
+  "legal:classify":         [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
+  // Protected-account requests (account-service ProtectedAccountResource).
+  "legal:protected-read":   [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL],
+  "legal:protected-record": [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER],
+  "legal:court-notice":     [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
+  "legal:propose":          [ROLES.LEGAL_OFFICER],
+  // Release of a permitted legal debit that never booked (balance-service void-requests).
+  "legal:funds-request":    [ROLES.LEGAL_SUPERVISOR],
+  // The release screen: its requester (supervisor) and its checker (approver).
+  "legal:funds-view":       [ROLES.LEGAL_SUPERVISOR, ROLES.LEGAL_APPROVER],
   "legal:approve":          [ROLES.LEGAL_APPROVER],
   // ADR-0397: a restriction's source/reason (AML defaults to tipping-off class) may render only
   // to holders of this permission; everyone else sees the effect alone.
@@ -459,8 +476,13 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
       '/fx', '/fees', '/lending',
   ]],
   ['interest:view', ['/interest']],
-  // The BFF additionally requires legal:evidence (originals, extract) or legal:intake (assignment).
-  ['legal:view', ['/legal-process', '/api/legal-inbox']],
+  // Each BFF additionally requires the exact action permission (legal:evidence, legal:intake, legal:approve, …).
+  ['legal:view', ['/legal-process', '/api/legal-inbox', '/api/legal-process', '/api/legal-protected-accounts', '/api/legal-funds']],
+  // Longest prefix wins: each legal screen is gated by the permission of the API it reads.
+  ['legal:cases', ['/legal-process/cases']],
+  ['legal:replies', ['/legal-process/replies']],
+  ['legal:protected-read', ['/legal-process/protected-accounts']],
+  ['legal:funds-view', ['/legal-process/funds-release']],
   ['sanctions:view', ['/sanctions']],
   ['compliance:view', [
     '/aml', '/fraud', '/disputes', '/consents', '/customer-360',

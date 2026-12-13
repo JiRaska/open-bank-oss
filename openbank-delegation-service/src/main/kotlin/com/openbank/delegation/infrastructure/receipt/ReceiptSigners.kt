@@ -123,6 +123,13 @@ object UnconfiguredReceiptSigner : ReceiptSigner {
 @Singleton
 class ReceiptSignerProducer {
     private companion object {
+        private val log = org.jboss.logging.Logger.getLogger(ReceiptSignerProducer::class.java)
+
+        fun arnOf(kms: KmsClient, keyId: String): String {
+            require(keyId.isNotEmpty()) { "openbank.delegation.receipt.kms-key-id is required when signer=kms" }
+            return kms.describeKey(DescribeKeyRequest.builder().keyId(keyId).build()).keyMetadata().arn()
+        }
+
         /** Well under the per-row work in one lease (ReceiptSigningJob.LEASE / BATCH). */
         val KMS_CALL_TIMEOUT: Duration = Duration.ofSeconds(3)
     }
@@ -135,6 +142,75 @@ class ReceiptSignerProducer {
         @ConfigProperty(name = "openbank.delegation.receipt.kms-key-id") keyId: Optional<String>,
     ): ReceiptSigner = select(signer, keyId, LaunchMode.current()) {
         KmsClient.builder().overrideConfiguration { it.apiCallTimeout(KMS_CALL_TIMEOUT) }.build()
+    }
+
+    /**
+     * ADR-0403 D3 step 2: `openbank.delegation.receipt.format` = `v1` (default) or `v2`. v2 needs an
+     * ML-DSA-87 key of its own: a dev/test software key under signer=local, the managed key named by
+     * `openbank.delegation.receipt.ml-dsa-kms-key-id` under signer=kms (validated at boot), and none
+     * under signer=none, where receipts already wait as signer_unconfigured.
+     */
+    @Produces
+    @Singleton
+    @io.quarkus.runtime.Startup
+    fun format(
+        @ConfigProperty(name = "openbank.delegation.receipt.format", defaultValue = "v1") format: String,
+        @ConfigProperty(name = "openbank.delegation.receipt.signer", defaultValue = "local") signer: String,
+        @ConfigProperty(name = "openbank.delegation.receipt.kms-key-id") keyId: Optional<String>,
+        @ConfigProperty(name = "openbank.delegation.receipt.ml-dsa-kms-key-id") mlDsaKeyId: Optional<String>,
+        // The key that signed v1 receipts: v2 must never be signed under it (ADR-0403 D3 step 2).
+        @ConfigProperty(name = "openbank.delegation.receipt.v1-kms-key-id") v1KeyId: Optional<String>,
+    ): ReceiptFormat = selectFormat(format, signer, keyId, mlDsaKeyId, LaunchMode.current(), v1KeyId) {
+        KmsClient.builder().overrideConfiguration { it.apiCallTimeout(KMS_CALL_TIMEOUT) }.build()
+    }
+
+    @Suppress("LongParameterList")
+    internal fun selectFormat(
+        format: String,
+        signer: String,
+        keyId: Optional<String>,
+        mlDsaKeyId: Optional<String>,
+        launchMode: LaunchMode,
+        v1KeyId: Optional<String> = Optional.empty(),
+        client: () -> KmsClient,
+    ): ReceiptFormat = when (format.trim().lowercase()) {
+        "v1" -> ReceiptFormat.V1
+        "v2" -> ReceiptFormat(
+            when (signer.trim().lowercase()) {
+                "local" -> {
+                    check(launchMode != LaunchMode.NORMAL) {
+                        "openbank.delegation.receipt.signer=local is dev/test only"
+                    }
+                    LocalMlDsaReceiptSigner()
+                }
+                "none" -> UnconfiguredMlDsaReceiptSigner
+                "kms" -> {
+                    val key = mlDsaKeyId.orElse("").trim()
+                    require(key.isNotEmpty()) {
+                        "openbank.delegation.receipt.ml-dsa-kms-key-id is required when format=v2 and signer=kms"
+                    }
+                    val kms = client()
+                    // Compare the RESOLVED keys, never the configured strings: an alias, a key id and
+                    // an ARN can all name one key.
+                    val esArn = arnOf(kms, keyId.orElse("").trim())
+                    require(arnOf(kms, key) != esArn) { "the ML-DSA key must not be the ES256 key" }
+                    val v1 = v1KeyId.orElse("").trim()
+                    if (v1.isEmpty()) {
+                        log.warn(
+                            "openbank.delegation.receipt.v1-kms-key-id is not set: nothing stops receipt v2 " +
+                                "from being signed under the key that signed v1 (ADR-0403 D3 step 2)",
+                        )
+                    } else {
+                        require(arnOf(kms, v1) != esArn) {
+                            "receipt v2 must be signed under a FRESH ES256 key, not the v1 key"
+                        }
+                    }
+                    KmsMlDsaReceiptSigner(kms, key).also { it.validate() }
+                }
+                else -> error("Unsupported openbank.delegation.receipt.signer '$signer' (use local, none or kms)")
+            },
+        )
+        else -> error("Unsupported openbank.delegation.receipt.format '$format' (use v1 or v2)")
     }
 
     internal fun select(

@@ -42,6 +42,34 @@ WHAT IT CHECKS
     An improvement beyond the tolerance is not a failure: it prints a ratchet-down notice, and
     `--write-baseline` rewrites the file from the results so the number is never typed by hand.
 
+HOW THE RUN IS MEASURED
+    The JMH settings live in openbank-libs-benchmarks/build.gradle.kts (`jmh {}`), so a local run
+    and CI are the same run: 3 forks (-f 3), 3 x 1 s warmup, 3 x 1 s measurement, -prof gc,
+    -XX:+UseSerialGC -Xmx512m. Each benchmark's B/op is the LOWEST per-fork mean (`fork_floor`),
+    not JMH's score over all forks: C2 decides scalar replacement per fork, and the floor does
+    not move with the number of forks that landed on a high plateau.
+
+RE-BASELINING ONE KEY
+    Take the number from CI, not from a laptop, and touch only that key. From the repo root:
+
+      gh run download <run-id> -n libs-bench-jmh-<run-id>-a<attempt> -D /tmp/jmh
+      jq '[.[] | select(.benchmark | endswith(".<Class>.<method>"))]' /tmp/jmh/results.json > one.json
+      python3 .github/scripts/check-bench-alloc-baseline.py --results one.json --ratchet-baseline
+
+    `--ratchet-baseline` updates only the keys present in the results and can only LOWER a
+    budget: a measurement above the existing value is refused with a ValueError.
+
+    A deliberate INCREASE of one key: run `--write-baseline` on the FULL artifact (it refuses a
+    partial run, so not one.json):
+
+      python3 .github/scripts/check-bench-alloc-baseline.py --results /tmp/jmh/results.json --write-baseline
+
+    then revert every key except the one being raised (`git diff` must show one changed line),
+    and give the reason in the PR. The value still comes from the tool, never
+    from the keyboard. Never commit a whole-file `--write-baseline`: it rewrites EVERY key from
+    one run, retuning unrelated budgets to whatever plateau those forks landed on (a whole-file
+    regen during #18646 review did exactly that and was rejected).
+
 MODES
     Advisory by default (findings are ::warning, exit 0); `--enforce` exits 1 on any finding.
     rules.yaml: libs_bench_alloc_baseline carries the graduation date.

@@ -22,3 +22,19 @@ interface ReceiptSigner {
 /** Thrown when the signer could not be reached or refused: the row is retried, never dropped. */
 class ReceiptSignerUnavailableException(message: String, cause: Throwable? = null) :
     RuntimeException(message, cause)
+
+/**
+ * The ML-DSA-87 half of a receipt v2 (ADR-0403 D2/D3 step 2): FIPS 204 pure ML-DSA, empty
+ * context, over the whole v2 signing input (RAW, at most 4096 bytes; never a precomputed mu).
+ * A separate key from the ES256 [ReceiptSigner], with its own [kid].
+ */
+interface MlDsaReceiptSigner {
+    /** The `mlDsaKid` signed INTO every v2 receipt; never equal to the ES256 kid. */
+    val kid: String
+
+    /** The raw 4627-byte ML-DSA-87 signature over [input]. */
+    fun sign(input: ByteArray): ByteArray
+
+    /** The public key, X.509 SubjectPublicKeyInfo DER, for publication and self-verification. */
+    fun publicKeyDer(): ByteArray
+}

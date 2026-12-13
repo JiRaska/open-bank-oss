@@ -304,7 +304,8 @@ def _verify(receipt: dict, keys: dict) -> str:
     kid = body.get("kid")
     if not isinstance(kid, str) or not kid:
         raise Outcome(REJECTED, "receipt kid must be a non-empty string")
-    if any(field in body for field in ("mlDsaAlg", "mlDsaKid", "mlDsaSignature")):
+    # Prefix match, as the Kotlin verifier (`startsWith("mlDsa")`): any ML-DSA-shaped field marks v2.
+    if any(isinstance(field, str) and field.startswith("mlDsa") for field in body):
         raise Outcome(REJECTED, "a v1 receipt carries no ML-DSA fields")
     jwk = _key_in_window(keys, kid, body.get("approvedAt"))
     if jwk.get("alg") != ALG or jwk.get("kty") != "EC":
@@ -645,6 +646,8 @@ def self_test() -> int:
         ("a missing public coordinate is unverifiable", good_own,
          {"keys": [{k: v for k, v in own_keys["keys"][0].items() if k != "x"}]}, UNVERIFIABLE),
         ("a duplicate kid is unverifiable", good_own, {"keys": own_keys["keys"] * 2}, UNVERIFIABLE),
+        ("a v1 receipt with any mlDsa-prefixed field (not only the three v2 names) is rejected",
+         _sign_receipt(body | {"mlDsaExtra": "x"}, d), own_keys, REJECTED),
         ("a signature with a non-base64url character is rejected",
          good_own | {"signature": good_own["signature"] + "!"}, own_keys, REJECTED),
         # ---- ADR-0403 receipt v2 (ES256 + ML-DSA-87) ----

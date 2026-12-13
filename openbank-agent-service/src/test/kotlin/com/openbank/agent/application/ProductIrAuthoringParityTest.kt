@@ -187,7 +187,8 @@ class ProductIrAuthoringParityTest {
                 val fixture = mapper.writerWithDefaultPrettyPrinter()
                     .writeValueAsString(reversed(mapper.readValue(canonical, Map::class.java)))
                 assertThat(fixture).isNotEqualTo(canonical)
-                val broken = fixture.replace("\"irVersion\" : 1", "\"irVersion\" : 99")
+                // Any authored version (v1 or v2 reference products) becomes an unsupported one.
+                val broken = fixture.replace(Regex("\"irVersion\" : \\d+"), "\"irVersion\" : 99")
                 assertThat(broken).isNotEqualTo(fixture)
                 val dir = Files.createTempDirectory("parity-")
                 val file = dir.resolve("ir.json").also { Files.writeString(it, fixture) }
