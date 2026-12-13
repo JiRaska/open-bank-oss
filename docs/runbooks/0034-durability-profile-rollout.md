@@ -114,9 +114,12 @@ this repository today**. Choose one path and record which:
   which no `KafkaTopic` manifest manages. This is a hand-run operation: write the reassignment plan
   to the change ticket first.
 
-Under either path, change the 67 declared topic replicas to 3 in the manifests only once their
-actual replica sets are 3 (so Git never claims a state the cluster does not have), and keep
-`min.insync.replicas` at 1 during this step.
+Before planning a reassignment, inventory the live topic partitions and the current GitOps
+`KafkaTopic` resources for the target cluster. Compare the inventories so the plan covers declared
+topics and broker-managed internal topics. Record the observed scope with the change evidence.
+
+After verifying three live replicas for every partition, set `spec.replicas: 3` on all of that
+cluster's declared `KafkaTopic` resources. Keep `min.insync.replicas` at 1 during this step.
 
 Verify (read-only):
 
