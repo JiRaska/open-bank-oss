@@ -239,4 +239,21 @@ class McpChannelConsumerTest {
         assertThat(calls.rows).hasSize(1)
         assertThat(dlq.rows).hasSize(2)
     }
+
+    @Test
+    fun `an id-less proposal event keeps the same event id when only the raw party id changes`(): Unit = runBlocking {
+        val idless = proposal.replace(Regex("\"eventId\":\"[^\"]+\","), "")
+        val otherParty = "11111111-2222-4333-8444-555555555555"
+        val a = Outcome(McpChannel.PROPOSAL_EVENTS, idless)
+        val b = Outcome(McpChannel.PROPOSAL_EVENTS, idless.replace(party, otherParty))
+        consumer().consume(a.message)
+        consumer().consume(b.message)
+
+        val (rowA, rowB) = bronze.rows
+        assertThat(a.acked && b.acked).isTrue()
+        // Minimisation keeps the rest of the stored payload equal; only the raw party id differed.
+        assertThat(rowA.payload).isEqualTo(rowB.payload)
+        assertThat(rowA.eventId).isEqualTo(rowB.eventId)
+        assertThat(mapper.writeValueAsString(bronze.rows)).doesNotContain(party).doesNotContain(otherParty)
+    }
 }
