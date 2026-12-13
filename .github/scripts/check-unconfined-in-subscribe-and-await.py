@@ -290,16 +290,29 @@ def baseline_block() -> str:
     return "\n".join(block.splitlines()[1:]) + "\n"
 
 
+KEY_LINE_RE = re.compile(r"""^\s*(["'])(?P<key>.+?)\1\s*:\s*\d+\s*,?(?P<tail>.*)$""")
+
+
 def unattributed_keys(block: str) -> list[str]:
-    """Baseline key lines that do not carry their OWN trailing `# #<issue>` comment."""
+    """Baseline key lines (either quote style) that do not carry their OWN `# #<issue>` comment."""
     bad = []
     for ln in block.splitlines():
-        if not ln.strip().startswith('"'):
-            continue
-        tail = ln.split('":', 1)[1] if '":' in ln else ""
-        if not ISSUE_REF_RE.search(tail):
+        m = KEY_LINE_RE.match(ln)
+        if ln.strip()[:1] in ("'", '"') and not (m and ISSUE_REF_RE.search(m.group("tail"))):
             bad.append(ln.strip())
     return bad
+
+
+def baseline_contract_errors(block: str, baseline: dict) -> list[str]:
+    """Every key needs its own issue ref, and the dict must hold exactly the annotated lines --
+    so a key added outside the marked block (or in a form the line scan cannot read) fails."""
+    errors = [f"baseline key without its own issue reference: {k}" for k in unattributed_keys(block)]
+    annotated = sum(1 for ln in block.splitlines()
+                    if (m := KEY_LINE_RE.match(ln)) and ISSUE_REF_RE.search(m.group("tail")))
+    if len(baseline) != annotated:
+        errors.append(f"BASELINE holds {len(baseline)} key(s) but the marked block has {annotated} annotated "
+                      f"key line(s) — every key must be a line inside BASELINE-START/END with its own issue.")
+    return errors
 
 
 def self_test() -> int:
@@ -328,13 +341,17 @@ def self_test() -> int:
     check(bool(evaluate(one, {"A.kt|f": 2})[0]), "ratchet: shrunk count fails as stale")
     check(bool(evaluate([], {"A.kt|f": 1})[0]), "ratchet: vanished key fails as stale")
     check(bool(evaluate(one, {})[0]), "ratchet: new key fails")
-    # contract: every baseline key line names its own issue (no header exemption)
+    # contract: every baseline key line names its own issue, and the dict matches the lines
     good = '    "a.kt|f": 1,  # #18759 — migration tracked\n'
-    check(not unattributed_keys(good), "issue-ref: an annotated key passes")
-    check(bool(unattributed_keys('    "a.kt|f": 1,\n')), "issue-ref: a bare key FAILS")
-    check(bool(unattributed_keys('    "a.kt|f": 1,  # no issue here\n')), "issue-ref: a comment without an issue FAILS")
-    check(bool(unattributed_keys(good + '    "b.kt|g": 1,\n')), "issue-ref: one bare key among annotated FAILS")
-    check(not unattributed_keys(baseline_block()), "issue-ref: the real baseline is fully annotated")
+    check(not baseline_contract_errors(good, {"a.kt|f": 1}), "contract: an annotated key passes")
+    check(bool(baseline_contract_errors('    "a.kt|f": 1,\n', {"a.kt|f": 1})), "contract: a bare key FAILS")
+    check(bool(baseline_contract_errors('    "a.kt|f": 1,  # no issue here\n', {"a.kt|f": 1})),
+          "contract: a comment without an issue FAILS")
+    check(bool(baseline_contract_errors(good + "    'b.kt|g': 1,\n", {"a.kt|f": 1, "b.kt|g": 1})),
+          "contract: a single-quoted bare key plus its dict entry FAILS")
+    check(bool(baseline_contract_errors(good, {"a.kt|f": 1, "x.kt|f": 1})),
+          "contract: a dict entry with no line in the block FAILS")
+    check(not baseline_contract_errors(baseline_block(), BASELINE), "contract: the real baseline satisfies it")
     print(f"\nself-test: {failures} failure(s)")
     return 0 if failures == 0 else 2
 
@@ -358,7 +375,7 @@ def main() -> int:
         return 0
     gatelib.subjects(walked, "non-test .kt files walked")
     errors, ok = evaluate(findings, BASELINE)
-    errors += [f"baseline key without its own issue reference: {k}" for k in unattributed_keys(baseline_block())]
+    errors += baseline_contract_errors(baseline_block(), BASELINE)
     for key in ok:
         print(f"baselined {key}")
     for e in errors:
