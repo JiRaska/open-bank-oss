@@ -254,6 +254,16 @@ the field and the limit:
 | `MAX_DOCUMENT_CHARS` | 262 144 characters, counted by the parser on both surfaces. Before that, obp and MCP refuse anything over the `MAX_DOCUMENT_CEILING` of 4 × that without parsing it, both as an `inputError` (exit 65 for obp). obp measures the file in bytes and MCP the argument in characters, so the ceiling message names its unit |
 | decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
 
+Recorded history reaches it through `RecordedPortfolio.parse` (`openbank-libs-domain`, package
+`com.openbank.libs.product.toolkit`). It reads the `obp simulate` fixture grammar as a
+`ReplayPortfolio` with a null `seed`, enforces caller-given budgets before any replay, and is strict where the golden
+fixture grammar is lenient: a step is exactly `{at, hook: "prePosting", posting: {kind, direction,
+amount}}` inside the range, the amount is strictly positive, and the kind is a customer movement
+(`RecordedPortfolio.CUSTOMER_KINDS`), because `INTEREST`, `FEE` and `PENALTY` are posted by the
+replay itself. Anything else is refused, never dropped or read as zero. The product catalog
+serves it as the repricing backtest, `POST /api/v2/offerings/{o}/revisions/{r}/backtest`, which
+diffs a revision against the currently effective published one for the Studio approval panel.
+
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible
 portfolio for it. The balances are skewed like a retail book. It adds accounts a cent either side
 of each tier or threshold, month-end credits, card spending, withdrawals, savers that never
