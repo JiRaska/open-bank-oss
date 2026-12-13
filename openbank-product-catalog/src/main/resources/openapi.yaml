@@ -24,7 +24,7 @@ info:
   # 2.22.0 -> 2.23.0 (ADR-0352 §11.4 phase 4): additive POST .../revisions/{revisionId}/backtest, the
   # repricing backtest: canonical behaviour-diff.v1 of a revision against the published one over a
   # caller-supplied recorded portfolio. Read-only (action catalog.author); stores nothing.
-  version: 2.23.0
+  version: 2.24.0
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -541,6 +541,27 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Offering' }
+        '404': { $ref: '#/components/responses/CatalogNotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v2/offerings/{id}/legal-terms:
+    get:
+      tags: [Catalog V2]
+      summary: Read-only statutory terms that bind an offering (ADR-0405)
+      description: >-
+        The jurisdiction-pack terms a legally bound offering must obey, one entry per market
+        country, with each pack's revision, state and manifest SHA-256. Owned by the pack, never
+        editable through the catalog. `bound` is false when the offering's schema declares no
+        legal binding.
+      operationId: getOfferingLegalTermsV2
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Legal terms
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfferingLegalTerms' }
         '404': { $ref: '#/components/responses/CatalogNotFound' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1533,6 +1554,50 @@ components:
       required: [code]
       properties:
         code: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,31}$' }
+    OfferingLegalTerms:
+      type: object
+      required: [offeringId, bound, priceRules, jurisdictions]
+      properties:
+        offeringId: { type: string, format: uuid }
+        bound: { type: boolean }
+        requiredRequirement: { type: string, nullable: true }
+        priceRules:
+          type: array
+          items: { $ref: '#/components/schemas/LegalPriceRule' }
+        jurisdictions:
+          type: array
+          items: { $ref: '#/components/schemas/JurisdictionLegalTerms' }
+    LegalPriceRule:
+      type: object
+      required: [requirement, forbidNonZeroRoles, exemptCadences]
+      properties:
+        requirement: { type: string }
+        forbidNonZeroRoles: { type: array, items: { type: string } }
+        exemptCadences: { type: array, items: { type: string } }
+    JurisdictionLegalTerms:
+      type: object
+      required: [country, packPresent, requirements, parameters]
+      properties:
+        country: { type: string }
+        packPresent: { type: boolean }
+        packRevision: { type: integer, nullable: true }
+        packState: { type: string, nullable: true }
+        packSha256: { type: string, nullable: true }
+        currency: { type: string, nullable: true }
+        requirements:
+          type: array
+          items: { $ref: '#/components/schemas/JurisdictionRequirement' }
+        parameters:
+          type: array
+          items: { type: object, additionalProperties: true }
+    JurisdictionRequirement:
+      type: object
+      required: [id, expected]
+      properties:
+        id: { type: string }
+        provision: { type: string, nullable: true }
+        expected: { type: string }
+        deadline: { type: object, nullable: true, additionalProperties: true }
     SchemaViolation:
       type: object
       additionalProperties: false

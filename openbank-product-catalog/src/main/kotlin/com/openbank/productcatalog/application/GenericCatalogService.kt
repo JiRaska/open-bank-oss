@@ -15,10 +15,12 @@ import com.openbank.libs.productrevision.IrSignerPort
 import com.openbank.libs.productrevision.IrSigningException
 import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.productcatalog.application.port.out.GenericCatalogRepository
+import com.openbank.productcatalog.application.port.out.LegalTermsPort
 import com.openbank.productcatalog.domain.catalog.CatalogSchema
 import com.openbank.productcatalog.domain.catalog.CatalogSchemaValidator
 import com.openbank.productcatalog.domain.catalog.CatalogValue
 import com.openbank.productcatalog.domain.catalog.MarketContext
+import com.openbank.productcatalog.domain.catalog.OfferingLegalTerms
 import com.openbank.productcatalog.domain.catalog.ProductOffering
 import com.openbank.productcatalog.domain.catalog.ProductRevision
 import com.openbank.productcatalog.domain.catalog.ProductSpecification
@@ -32,6 +34,7 @@ import com.openbank.productcatalog.domain.catalog.SchemaRef
 import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import com.openbank.productcatalog.domain.catalog.catalogPrincipalKey
+import com.openbank.productcatalog.domain.catalog.violations
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import com.openbank.productcatalog.infrastructure.catalog.toPlainTree
 import jakarta.enterprise.context.ApplicationScoped
@@ -64,6 +67,7 @@ class GenericCatalogService(
     private val clock: Clock,
     private val irSigner: IrSignerPort,
     private val irMlDsa: IrMlDsaSigning,
+    private val legalTerms: LegalTermsPort,
 ) {
     suspend fun listSchemas(): List<CatalogSchema> = repository.listSchemas()
 
@@ -121,6 +125,7 @@ class GenericCatalogService(
         }
         findSchema(schemaRef)
         validateOrThrow(schemaRef, content.attributes)
+        requireLegalBinding(offering, schemaRef, content)
         parseBehaviour(content)
         validateRelationshipReferences(offeringId, content)
         val now = Instant.now(clock)
@@ -162,6 +167,7 @@ class GenericCatalogService(
             throw CatalogConflictException("published revisions are immutable")
         }
         validateOrThrow(existing.schemaRef, content.attributes)
+        requireLegalBinding(findOffering(existing.offeringId), existing.schemaRef, content)
         parseBehaviour(content)
         validateRelationshipReferences(existing.offeringId, content)
         return repository.updateDraft(
@@ -253,6 +259,9 @@ class GenericCatalogService(
         }
         require(reason.isNotBlank()) { "publication reason must not be blank" }
         validateOrThrow(draft.schemaRef, draft.content.attributes)
+        // Re-checked at publication: the offering's market, or the bundled pack, may have changed
+        // since the draft was written (ADR-0405).
+        requireLegalBinding(findOffering(draft.offeringId), draft.schemaRef, draft.content)
         val publicationAt = Instant.now(clock)
         requirePublishableBundleComponents(draft, draft.effectiveFrom ?: publicationAt)
         val hash = catalogJson.sha256(catalogJson.toContentNode(draft.content))
@@ -350,6 +359,27 @@ class GenericCatalogService(
             SchemaValidationResult.Valid -> Unit
             is SchemaValidationResult.Invalid -> throw CatalogValidationException(result.violations)
         }
+    }
+
+    /**
+     * ADR-0405: the read-only legal terms that bind [offeringId] — one entry per market country,
+     * with the pack revision and hash — or null when its schema declares no binding.
+     */
+    suspend fun legalTerms(offeringId: UUID): OfferingLegalTerms? {
+        val offering = findOffering(offeringId)
+        val schemaRef = findSpecification(offering.specificationId).schemaRef
+        val binding = legalTerms.binding(schemaRef) ?: return null
+        return OfferingLegalTerms(
+            offeringId = offering.id,
+            binding = binding,
+            jurisdictions = offering.market.countries.sorted().map { country -> country to legalTerms.pack(country) },
+        )
+    }
+
+    private fun requireLegalBinding(offering: ProductOffering, schemaRef: SchemaRef, content: RevisionContent) {
+        val binding = legalTerms.binding(schemaRef) ?: return
+        val violations = binding.violations(offering.market.countries, content.prices, legalTerms::pack)
+        if (violations.isNotEmpty()) throw CatalogValidationException(violations)
     }
 
     private fun requireExpected(revision: ProductRevision, expected: Long) {

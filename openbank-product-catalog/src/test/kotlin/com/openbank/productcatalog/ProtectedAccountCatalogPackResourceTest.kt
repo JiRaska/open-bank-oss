@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.productcatalog
+
+import com.openbank.libs.testing.containers.PostgresTestResource
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.restassured.module.kotlin.extensions.Extract
+import io.restassured.module.kotlin.extensions.Given
+import io.restassured.module.kotlin.extensions.Then
+import io.restassured.module.kotlin.extensions.When
+import jakarta.inject.Inject
+import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.hasItem
+import org.hamcrest.Matchers.hasItems
+import org.hamcrest.Matchers.not
+import org.junit.jupiter.api.Test
+import java.util.UUID
+import javax.sql.DataSource
+
+/**
+ * ADR-0405: the protected account is a banking-pack product whose fee restriction is owned by the
+ * jurisdiction pack. Driven through the real `/api/v2` surface against the bundled CZ/SK/DE packs,
+ * so removing the binding check from `GenericCatalogService` turns the rejections here green-to-red.
+ */
+@QuarkusTest
+@QuarkusTestResource(
+    value = PostgresTestResource::class,
+    initArgs = [ResourceArg(name = "db", value = "openbank_products")],
+)
+@TestSecurity(user = "protected-account-operator", roles = ["ROLE_OPERATOR"])
+class ProtectedAccountCatalogPackResourceTest {
+
+    @Inject
+    lateinit var dataSource: DataSource
+
+    @Test
+    fun `a fee-free CZ revision drafts and publishes`() {
+        val offeringId = createOffering("PA_OK", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        setMaker(revisionId, "independent-protected-account-maker")
+        publish(offeringId, revisionId) Then {
+            statusCode(200)
+            body("state", equalTo("PUBLISHED"))
+        }
+    }
+
+    @Test
+    fun `a maintenance fee is rejected at draft write`() {
+        val offeringId = createOffering("PA_FEE_WRITE", listOf("CZ"))
+        Given {
+            contentType("application/json")
+            body(revisionPayload(MONTHLY_FEE))
+        } When {
+            post("/api/v2/offerings/$offeringId/revisions")
+        } Then {
+            statusCode(422)
+            body(containsString("protected-account-fees"))
+        }
+    }
+
+    @Test
+    fun `adding a fee to an existing draft is rejected`() {
+        val offeringId = createOffering("PA_FEE_UPDATE", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        Given {
+            contentType("application/json")
+            body(revisionPayload(MONTHLY_FEE))
+            header("If-Match", "\"0\"")
+        } When {
+            put("/api/v2/offerings/$offeringId/revisions/$revisionId")
+        } Then {
+            statusCode(422)
+        }
+    }
+
+    @Test
+    fun `publishing a revision that carries a fee is rejected even when the draft bypassed the write check`() {
+        val offeringId = createOffering("PA_FEE_PUBLISH", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        // Simulates a draft written before the binding existed: the fee reaches the row directly.
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "UPDATE catalog_revisions SET maker_id = 'independent-maker', " +
+                    "content = jsonb_set(content, '{prices}', CAST(? AS jsonb)) WHERE id = ?",
+            ).use { statement ->
+                statement.setString(1, "[$MONTHLY_FEE]")
+                statement.setObject(2, revisionId)
+                statement.executeUpdate()
+            }
+        }
+        publish(offeringId, revisionId) Then {
+            statusCode(422)
+            body(containsString("protected-account-fees"))
+        }
+        Given { this } When {
+            get("/api/v2/revisions/$revisionId")
+        } Then {
+            statusCode(200)
+            body("state", equalTo("DRAFT"))
+        }
+    }
+
+    @Test
+    fun `a market whose jurisdiction pack does not declare the product is refused`() {
+        val offeringId = createOffering("PA_SK", listOf("SK"))
+        Given {
+            contentType("application/json")
+            body(revisionPayload(""))
+        } When {
+            post("/api/v2/offerings/$offeringId/revisions")
+        } Then {
+            statusCode(422)
+            body(containsString("SK"))
+        }
+    }
+
+    @Test
+    fun `studio reads the statutory terms from the pack with its revision`() {
+        val offeringId = createOffering("PA_TERMS", listOf("CZ"))
+        Given { this } When {
+            get("/api/v2/offerings/$offeringId/legal-terms")
+        } Then {
+            statusCode(200)
+            body("bound", equalTo(true))
+            body("requiredRequirement", equalTo("protected-account-link"))
+            body("priceRules[0].requirement", equalTo("protected-account-fees"))
+            body("jurisdictions[0].country", equalTo("CZ"))
+            body("jurisdictions[0].packPresent", equalTo(true))
+            body("jurisdictions[0].packRevision", equalTo(2))
+            body("jurisdictions[0].packSha256", not(equalTo(null)))
+            body(
+                "jurisdictions[0].requirements.id",
+                hasItems("protected-account-fees", "protected-account-establishment", "one-protected-account-per-debtor"),
+            )
+            body("jurisdictions[0].requirements.id", not(hasItem("disclosure-scope")))
+            body("jurisdictions[0].parameters.id", hasItem("subsistence-minimum-individual"))
+        }
+    }
+
+    @Test
+    fun `an unbound offering reports bound false`() {
+        val specificationId = createSpecification("PA_UNBOUND_LOAN", "org.openbank.banking.loan", 1)
+        val offeringId = createOffering("PA_UNBOUND", listOf("CZ"), specificationId)
+        Given { this } When {
+            get("/api/v2/offerings/$offeringId/legal-terms")
+        } Then {
+            statusCode(200)
+            body("bound", equalTo(false))
+        }
+    }
+
+    // --- fixtures -----------------------------------------------------------------------------
+
+    private fun publish(offeringId: UUID, revisionId: UUID) = Given {
+        contentType("application/json")
+        body("""{"reason":"protected account launch"}""")
+        header("If-Match", "\"0\"")
+    } When {
+        post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish")
+    }
+
+    private fun createSpecification(code: String, schemaId: String, version: Int): UUID = UUID.fromString(
+        Given {
+            contentType("application/json")
+            body("""{"code":"$code","schemaRef":{"id":"$schemaId","version":$version}}""")
+        } When {
+            post("/api/v2/specifications")
+        } Then {
+            statusCode(201)
+        } Extract {
+            path<String>("id")
+        },
+    )
+
+    private fun createOffering(
+        code: String,
+        countries: List<String>,
+        specificationId: UUID = createSpecification("${code}_SPEC", SCHEMA_ID, 1),
+    ): UUID = UUID.fromString(
+        Given {
+            contentType("application/json")
+            body(
+                """{"specificationId":"$specificationId","code":"$code",""" +
+                    """"market":{"countries":[${countries.joinToString(",") { "\"$it\"" }}]}}""",
+            )
+        } When {
+            post("/api/v2/offerings")
+        } Then {
+            statusCode(201)
+        } Extract {
+            path<String>("id")
+        },
+    )
+
+    private fun createRevision(offeringId: UUID, prices: String): UUID = UUID.fromString(
+        Given {
+            contentType("application/json")
+            body(revisionPayload(prices))
+        } When {
+            post("/api/v2/offerings/$offeringId/revisions")
+        } Then {
+            statusCode(201)
+            body("state", equalTo("DRAFT"))
+        } Extract {
+            path<String>("id")
+        },
+    )
+
+    private fun revisionPayload(prices: String): String =
+        """{"schemaRef":{"id":"$SCHEMA_ID","version":1},"name":{"en":"Protected account"},""" +
+            """"attributes":{"currency":"CZK","capability":"legal.protected-account",""" +
+            """"features":{"debitCard":false,"overdraft":false,"onlineBanking":true},""" +
+            """"accountingClass":"CUSTOMER_DEPOSIT_DEMAND",""" +
+            """"regulatoryClass":{"finrepInstrument":"DEPOSITS_OVERNIGHT","counterpartySector":"HOUSEHOLDS"}},""" +
+            """"prices":[$prices]}"""
+
+    private fun setMaker(revisionId: UUID, maker: String) {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement("UPDATE catalog_revisions SET maker_id = ? WHERE id = ?").use { statement ->
+                statement.setString(1, maker)
+                statement.setObject(2, revisionId)
+                statement.executeUpdate()
+            }
+        }
+    }
+
+    private companion object {
+        const val SCHEMA_ID = "org.openbank.banking.protected-account"
+        const val MONTHLY_FEE = """{"code":"MAINTENANCE","kind":"AMOUNT","value":"49.00","currency":"CZK",""" +
+            """"unit":"CZK","cadence":"MONTHLY","taxTreatment":"UNSPECIFIED","role":"FEE"}"""
+    }
+}

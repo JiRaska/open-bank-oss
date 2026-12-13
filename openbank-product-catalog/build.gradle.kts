@@ -167,3 +167,13 @@ kover {
         }
     }
 }
+
+// ADR-0405: the jurisdiction packs that own statutory product terms ship inside the image, so the
+// catalog validates legally bound offerings and studio shows the terms from ONE source. Derived
+// from openbank-libs/governance/legal-process at build time — never hand-edit a copy here.
+tasks.named<Copy>("processResources") {
+    from(rootProject.file("openbank-libs/governance/legal-process")) {
+        include("*.json")
+        into("legal-packs")
+    }
+}

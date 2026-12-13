@@ -104,6 +104,24 @@ so a restart forgets the cutover. A consumer with a store should derive the cuto
 (the lowest revision number per product carrying an ML-DSA half). A revision with no signature at
 all is `BROKEN_UNSIGNED`.
 
+## Statutory product terms from jurisdiction packs (ADR-0405)
+
+A pack schema may declare `legalBinding` in `pack.json`; the banking `protected-account` v1 schema
+does. Every draft write and every publish then checks the offering's market countries and prices
+against the jurisdiction packs bundled into the image from `openbank-libs/governance/legal-process`.
+`GET /api/v2/offerings/{id}/legal-terms` is a `catalog.read` view of those terms for product studio.
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| L1 | A product owner publishes a fee on a product the law makes fee-free | The pack's requirement (`protected-account-fees`) drives a price rule; a non-zero FEE (or an unclassified AMOUNT) outside the exempt cadence is refused with 422 at create, at update and again at publish, so a row that bypassed the write path still cannot become pinnable. | `ProtectedAccountCatalogPackResourceTest`, `LegalBindingTest` |
+| L2 | The product is offered in a market whose law has no such product (SK, DE per ADR-0395) | Every market country must have a pack carrying `protected-account-link`; no pack, or a pack without it, refuses the write and the publish. An empty market is refused too. | `ProtectedAccountCatalogPackResourceTest` (`SK`), `LegalBindingTest` |
+| L3 | Studio shows terms from a different pack than the one enforced | One source: the same bundled JSON feeds the rule and the read view, with the pack revision and its manifest SHA-256 in the response. The copy is produced by `processResources`, never committed. | `ProtectedAccountCatalogPackResourceTest` (`packRevision`, `packSha256`) |
+| L4 | A malformed binding silently binds nothing | `ClasspathLegalTerms` is `@Startup` and parses in its constructor; an unknown role or cadence, or a rule with no requirement, fails boot. | boot of every `@QuarkusTest` |
+
+Residual: the legal-terms read discloses only pack content that is already public in this
+repository. Changing a pack rebuilds the catalog only when the catalog module is also built; CI
+path scoping does not yet select the catalog for a pack-only change.
+
 ## Residual risk / follow-ups
 - **No subject-evidence writer exists yet.** `admit_passport_account` requires an unexpired row
   in `passport_grant_subject_evidence`, and nothing in this change writes one. In production,
