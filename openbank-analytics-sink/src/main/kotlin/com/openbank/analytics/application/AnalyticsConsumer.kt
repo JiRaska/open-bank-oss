@@ -10,7 +10,6 @@ import com.openbank.analytics.application.port.out.AnalyticsSink
 import com.openbank.analytics.application.port.out.DeadLetterRecord
 import com.openbank.analytics.application.port.out.DeadLetterSink
 import com.openbank.libs.analytics.AnalyticsEnvelope
-import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.messaging.EventRetry
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -242,9 +241,7 @@ class AnalyticsConsumer {
     fun toEnvelope(node: JsonNode, address: EventAddress): AnalyticsEnvelope {
         val aggregateType = resolveAggregateType(node, address)
         return AnalyticsEnvelope(
-            eventId = node["eventId"]?.asText()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-                // ADR-0106: a synthesised dedupe key is a durable, indexed identifier -> UUIDv7.
-                ?: Ids.newId(),
+            eventId = resolveEventId(node, address),
             aggregateType = aggregateType,
             aggregateId = resolveAggregateId(node, aggregateType, address),
             aggregateVersion = resolveAggregateVersion(node),
@@ -273,6 +270,25 @@ class AnalyticsConsumer {
      * account into a single aggregate in silver — a corrupted read model that no test over
      * one event can see. Resolve the id FROM the resolved type instead.
      */
+    /**
+     * The bronze dedupe key is (aggregate_type, aggregate_id, event_id), so the id must be a pure
+     * function of the record: a redelivery or DLQ replay of the same record must land on the same
+     * key, or ReplacingMergeTree keeps both rows. Chain: body `eventId` -> `ce-id` header -> a
+     * name-based UUID over source topic + payload hash. Never random, and never partition/offset
+     * (a replay gets a new offset).
+     */
+    private fun resolveEventId(node: JsonNode, address: EventAddress): UUID =
+        node["eventId"]?.asText()?.let(::uuidOrNull)
+            ?: address.ceId?.let(::uuidOrNull)
+            ?: UUID.nameUUIDFromBytes(
+                (
+                    "openbank.analytics.event-id:${address.topic.orEmpty()}:" +
+                        (address.payloadHash ?: EventAddress.sha256Hex(node.toString()))
+                    ).toByteArray(Charsets.UTF_8),
+            )
+
+    private fun uuidOrNull(s: String): UUID? = runCatching { UUID.fromString(s) }.getOrNull()
+
     private fun resolveAggregateId(node: JsonNode, aggregateType: String, address: EventAddress): String =
         node["aggregateId"]?.asText()
             ?: idForType(aggregateType, node)

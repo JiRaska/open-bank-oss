@@ -34,6 +34,13 @@ data class EventAddress(
     val ceType: String? = null,
     /** Durable synthetic-origin header reconstructed from the outbox entry. */
     val synthetic: Boolean = false,
+    /** `ce-id` header — the outbox event id, when the producer stamped one. */
+    val ceId: String? = null,
+    /**
+     * SHA-256 (hex) of the raw record payload bytes. Stable across a redelivery or DLQ replay,
+     * unlike partition/offset, which a replay changes. Feeds the deterministic event-id fallback.
+     */
+    val payloadHash: String? = null,
 ) {
     companion object {
         val NONE = EventAddress()
@@ -54,6 +61,11 @@ data class EventAddress(
                 ?.value()
                 ?.toString(Charsets.UTF_8)
                 ?.takeIf { it.isNotBlank() }
+            val ceId = record.headers
+                ?.lastHeader(OutboxKafkaHeaders.HEADER_EVENT_ID)
+                ?.value()
+                ?.toString(Charsets.UTF_8)
+                ?.takeIf { it.isNotBlank() }
             val synthetic = record.headers
                 ?.lastHeader(SyntheticTaint.KAFKA_HEADER)
                 ?.value()
@@ -65,8 +77,14 @@ data class EventAddress(
                 key = record.key?.toString()?.takeIf { it.isNotBlank() },
                 ceType = ceType,
                 synthetic = synthetic,
+                ceId = ceId,
+                payloadHash = message.payload?.let(::sha256Hex),
             )
         }
+
+        internal fun sha256Hex(s: String): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
     }
 }
 
