@@ -19,6 +19,9 @@ services away from its cause.
 | `consent-service` | 2000 | 5000 |
 | `transaction-service` | 2000 | 5000 |
 
+The hosted bank MCP client applies a five-second Vert.x response-idle timeout and a
+separate five-second coroutine deadline covering request acquisition and the full response.
+
 ## Reactive datasource pool self-heal
 
 Quarkus leaves `idle-timeout` / `max-lifetime` / `max-size` off by default, so a
