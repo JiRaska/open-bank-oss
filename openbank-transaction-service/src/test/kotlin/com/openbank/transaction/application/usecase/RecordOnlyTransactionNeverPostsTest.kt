@@ -72,6 +72,7 @@ class RecordOnlyTransactionNeverPostsTest {
                 status = "POSTED",
                 entryDate = "2026-11-30",
                 valueDate = "2026-11-30",
+                synthetic = false,
                 lines = listOf(
                     JournalLineView(pocket, "DEBIT", BigDecimal("49.00"), "CZK"),
                     JournalLineView(null, "CREDIT", BigDecimal("49.00"), "CZK"),
