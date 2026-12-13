@@ -17,6 +17,7 @@ import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response.Status
 import org.eclipse.microprofile.rest.client.inject.RestClient
 
 @ApplicationScoped
@@ -57,14 +58,21 @@ class InterestRecordOnlyOutbox(
             failure.response.status
         }
         when (status) {
-            200, 201 -> Unit
-            400, 403, 409, 422 -> throw TerminalRecordOnlyFailure("HTTP $status")
+            Status.OK.statusCode, Status.CREATED.statusCode -> Unit
+
+            Status.BAD_REQUEST.statusCode,
+            Status.FORBIDDEN.statusCode,
+            Status.CONFLICT.statusCode,
+            HTTP_UNPROCESSABLE_ENTITY,
+            -> throw TerminalRecordOnlyFailure("HTTP $status")
+
             else -> error("Record-only transaction service returned HTTP $status")
         }
     }
 
     companion object {
         const val EVENT_TYPE = "interest.record-only.command.v1"
+        private const val HTTP_UNPROCESSABLE_ENTITY = 422
     }
 }
 
