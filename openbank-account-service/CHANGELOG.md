@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.5...account-service-v0.42.0) (2026-12-13)
+
+
+### Features
+
+* **account:** shadow-compare openings with the product IR onOpen hook ([#18618](https://github.com/JiRaska/open-bank-oss/issues/18618)) ([c2f706b](https://github.com/JiRaska/open-bank-oss/commit/c2f706b9fe2b157f412c558c4dfc4ed92f84a5be))
+
 ## [0.41.5](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.4...account-service-v0.41.5) (2026-12-12)
 
 
