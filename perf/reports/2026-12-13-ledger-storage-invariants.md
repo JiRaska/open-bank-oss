@@ -1,0 +1,33 @@
+# Ledger storage invariant trigger cost
+
+Measured on 2026-12-13 against the ledger migrations at `59bd06df915` using PostgreSQL 18.6.
+The benchmark creates two databases from the same migrated synthetic fixture in a disposable
+container with no network. The control database disables the eight V44 journal guards.
+Both databases commit the same balanced CZK workload with one pgbench client.
+
+From the repository root:
+
+```sh
+bash perf/scripts/benchmark-ledger-storage-invariants.sh
+```
+
+Each cell reports the two observed mean transaction times, in milliseconds. Each sample contains
+25 transactions. The run alternated guards on, off, off, on for each workload. All 300 transactions
+committed successfully.
+
+| Journals per transaction | Lines per journal | Guards on, ms | Control, ms |
+| ---: | ---: | ---: | ---: |
+| 30 | 2 | 128.240, 12.225 | 18.295, 11.930 |
+| 10 | 20 | 98.787, 132.178 | 24.296, 35.938 |
+| 1 | 500 | 137.966, 143.027 | 26.684, 194.556 |
+
+An earlier run on the same host measured 245–282 ms with guards and 37–72 ms in the control for
+the 500-line journal. Builds were concurrent with both measurements. The spread, including the
+194.556 ms control sample, precludes a stable production overhead estimate. V44 schedules a
+deferred validation per changed line, and each validation scans the whole journal. That repeated
+work makes a wide journal the first case to remeasure on a quiet runner.
+
+The benchmark measures direct PostgreSQL writes and commit time. The ledger HTTP path and the
+day-end, capitalization and year-end allocation workflows still need end-to-end latency samples
+before using these results for a production budget. `LedgerStorageInvariantIT` separately
+executed ten tests with zero failures and zero skips against PostgreSQL.
