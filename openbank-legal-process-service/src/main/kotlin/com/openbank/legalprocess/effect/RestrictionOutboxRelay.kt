@@ -115,6 +115,8 @@ class RestrictionOutboxRelay internal constructor(
                 store.delivered(row.id, "ACKED")
                 registry.counter(DELIVERED, "target", "topic", "outcome", "acked").increment()
             } catch (e: Exception) {
+                // observed-by: the outbox row stays undelivered (retry with backoff), so
+                // LegalRestrictionEffectPending fires on its age. Nothing is acked away.
                 retry(row, e.javaClass.simpleName)
             }
         }
