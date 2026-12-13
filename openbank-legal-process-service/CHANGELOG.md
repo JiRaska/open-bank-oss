@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.5.0...legal-process-service-v0.6.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** emit case restrictions to ledger and snapshots ([#18776](https://github.com/JiRaska/open-bank-oss/issues/18776)) ([c0ca410](https://github.com/JiRaska/open-bank-oss/commit/c0ca410868fe3b2121c700f13b789cb783f02b2d))
+
 ## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.4.0...legal-process-service-v0.5.0) (2026-12-13)
 
 
