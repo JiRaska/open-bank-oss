@@ -23,7 +23,7 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 ## Dependencies
 
 - **Upstream (this service consumes):** `isds`
-- **Downstream (depends on this service):** _none declared_
+- **Downstream (depends on this service):** `ledger-service`, `account-service`
 
 A failure here propagates to the downstream services above — check them when
 triaging an incident that starts on `legal-process`.

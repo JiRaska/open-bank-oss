@@ -39,6 +39,9 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `PRODUCT_IR_UNAVAILABLE` | `UNAVAILABLE` | true | The product's opening rules are temporarily unavailable | openbank-account-service.ProductIrOpeningErrorCode |
 | `PRODUCT_IR_UNDECIDABLE` | `RULE_VIOLATION` | false | The product's opening rules cannot decide this opening | openbank-account-service.ProductIrOpeningErrorCode |
 | `PRODUCT_NOT_FOUND` | `NOT_FOUND` | false | The product does not exist | openbank-product-catalog.CatalogErrorCode |
+| `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED` | `RULE_VIOLATION` | false | The publish simulation changed outcomes and requires an acknowledgement | openbank-product-catalog.CatalogErrorCode |
+| `PRODUCT_SIMULATION_INVALID` | `RULE_VIOLATION` | false | The revision's publish simulation is not valid | openbank-product-catalog.CatalogErrorCode |
+| `PRODUCT_SIMULATION_STALE` | `CONFLICT` | false | The publish simulation's baseline is no longer current | openbank-product-catalog.CatalogErrorCode |
 | `PROPOSAL_MANDATE_REFUSED` | `RULE_VIOLATION` | false | Refused by the customer's spending mandate | openbank-delegation-service.McpMandateErrorCode |
 | `RATE_LIMIT_EXCEEDED` | `RATE_LIMITED` | true | Too many requests | openbank-libs-domain.PlatformErrorCode |
 | `RECORD_ONLY_FACT_MISMATCH` | `CONFLICT` | false | The transaction id is recorded with different facts | openbank-transaction-service.RecordOnlyErrorCode |
