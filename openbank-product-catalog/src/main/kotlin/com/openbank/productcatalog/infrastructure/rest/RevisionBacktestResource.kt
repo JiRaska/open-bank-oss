@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
-import com.openbank.productcatalog.application.BacktestBusyException
 import com.openbank.productcatalog.application.BacktestCommand
 import com.openbank.productcatalog.application.CatalogForbiddenException
 import com.openbank.productcatalog.application.RevisionBacktestService
@@ -24,7 +23,6 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import org.jboss.resteasy.reactive.server.ServerExceptionMapper
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
@@ -66,14 +64,6 @@ class RevisionBacktestResource(
         val command = command(offeringId, revisionId, request)
         return Response.ok(service.backtest(command), MediaType.APPLICATION_JSON).build()
     }
-
-    /** Capacity exhausted: the fleet's limiter shape (libs-runtime `RateLimitFilter`), 429 + Retry-After. */
-    @ServerExceptionMapper
-    fun busy(e: BacktestBusyException): Response = Response.status(TOO_MANY_REQUESTS)
-        .header("Retry-After", RETRY_AFTER_SECONDS)
-        .type(MediaType.APPLICATION_JSON)
-        .entity(mapOf("error" to "TOO_MANY_REQUESTS", "message" to (e.message ?: "busy")))
-        .build()
 
     private fun command(offeringId: UUID, revisionId: UUID, request: JsonNode?): BacktestCommand {
         val body = requireNotNull(request) { "request body is required" }
@@ -126,8 +116,6 @@ class RevisionBacktestResource(
     companion object {
         /** Request budget on the document itself, before any parse of its accounts. */
         const val MAX_PORTFOLIO_CHARS: Int = 262_144
-        private const val TOO_MANY_REQUESTS = 429
-        private const val RETRY_AFTER_SECONDS = "5"
         private val MEMBERS = setOf("portfolio", "from", "to", "baselineRevisionId", "materialityThreshold")
         private val THRESHOLD = Regex("^[0-9]+(\\.[0-9]+)?$")
     }
