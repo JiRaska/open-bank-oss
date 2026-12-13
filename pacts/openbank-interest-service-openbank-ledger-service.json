@@ -48,6 +48,10 @@
               "subAccountId": null
             }
           ],
+          "origin": {
+            "kind": "INTEREST_CAPITALIZATION",
+            "sourceRecordId": "ed038eb6-817f-36e4-af3b-01a53bca2274"
+          },
           "transactionId": "ed038eb6-817f-36e4-af3b-01a53bca2274",
           "valueDate": "2026-01-20"
         },
@@ -136,6 +140,10 @@
               "subAccountId": "22222222-2222-2222-2222-222222222222"
             }
           ],
+          "origin": {
+            "kind": "INTEREST_CAPITALIZATION",
+            "sourceRecordId": "c2c8edbe-77ac-3ac6-9546-0f528a84572a"
+          },
           "transactionId": "c2c8edbe-77ac-3ac6-9546-0f528a84572a",
           "valueDate": "2026-01-20"
         },
