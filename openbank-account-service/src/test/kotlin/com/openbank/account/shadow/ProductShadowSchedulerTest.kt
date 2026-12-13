@@ -100,7 +100,7 @@ class ProductShadowSchedulerTest {
     }
 
     @Test
-    fun `ir with a verifier that cannot be built fails the boot, not the first opening`() {
+    fun `unit-level negative case - ir with a verifier that cannot be built makes the guard throw`() {
         assertThatThrownBy {
             ProductIrModeGuard("openbao", "ir", wiring("openbao", caFile = "/nonexistent/ca.pem"))
         }.hasMessageContaining("/nonexistent/ca.pem")

@@ -1440,7 +1440,7 @@ this change.
 prepared, before the passport opening is staged, and before the account row. The decision uses the pin
 instant (`pinnedAt`), the instant the revision was resolved at. A passport opening commits its `openedAt`
 later (on admission), but its revision and the decision are both fixed at submission. A pinless opening
-in `ir` is refused (`PRODUCT_IR_NO_IR`), never decided on legacy. The shadow keeps running alongside.
+in `ir` is refused as 422 `PRODUCT_IR_UNDECIDABLE` (reason `NO_IR` in the log and `refused_total{reason}`), never decided on legacy. The shadow keeps running alongside.
 
 | Threat | Control |
 |---|---|

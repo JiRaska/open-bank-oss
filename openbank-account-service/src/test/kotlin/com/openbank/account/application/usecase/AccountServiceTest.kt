@@ -187,13 +187,26 @@ class AccountServiceTest {
     @Test
     fun `decision-mode ir - a passport opening is decided before the passport intent is written`() {
         irDecides(IrOpeningOutcome.Rejected("open.kyc", null))
-        val command = openAccountCommand().copy(passportGrantId = UUID.randomUUID())
+        // prepare succeeds if reached, so only the ordering (not a missing stub) can make this test fail.
+        coEvery { passport.prepare(any()) } answers { firstArg() }
+        val command = openAccountCommand().copy(passportGrantId = UUID.randomUUID(), requestHash = "h".repeat(64))
         assertThatThrownBy { runBlocking { service.openAccount(command) } }
             .isInstanceOf(ProductIrOpeningRejectedException::class.java)
-        coVerify(exactly = 0) {
-            passport.prepare(any())
-            accountRepository.saveNewAccount(any(), any(), any(), any(), any())
-        }
+        coVerify(exactly = 0) { passport.prepare(any()) }
+        coVerify(exactly = 0) { accountRepository.saveNewAccount(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `decision-mode ir - a pinless opening is refused as undecidable, never decided on legacy`() {
+        // The null-pin branch of decideWithIr, reached directly: the wire code is PRODUCT_IR_UNDECIDABLE,
+        // the NO_IR reason is only logged and counted.
+        service.irOpening = ProductIrOpeningDecision { error("a pinless opening must not reach the IR") }
+        val thrown = runCatching { runBlocking { service.decideWithIr(null, "CZK", null) } }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(ProductIrOpeningRefusedException::class.java)
+        val e = thrown as ProductIrOpeningRefusedException
+        assertThat(e.reason).isEqualTo(IrOpeningRefusal.NO_IR)
+        assertThat(e.errorCode).isEqualTo(ProductIrOpeningErrorCode.PRODUCT_IR_UNDECIDABLE)
+        assertThat(e.retryAfter).isNull()
     }
 
     @Test

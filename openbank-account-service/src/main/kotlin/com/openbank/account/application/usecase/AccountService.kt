@@ -376,7 +376,7 @@ class AccountService(
      * `decision-mode: ir` only: the IR's `onOpen` verdict, before anything is staged or written. In shadow
      * ([ProductIrOpeningDecision.LegacyDecides]) it returns before touching anything, so shadow is unchanged.
      */
-    private suspend fun decideWithIr(accountId: UUID?, currency: String, pin: ProductRevisionPin?) {
+    internal suspend fun decideWithIr(accountId: UUID?, currency: String, pin: ProductRevisionPin?) {
         val decision = irOpening
         if (decision === ProductIrOpeningDecision.LegacyDecides) return
         // A pinless opening in `ir` has nothing the IR could decide on: refused, never decided on legacy.
