@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.4.0...legal-process-service-v0.5.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** send §304c(1) court notifications for protected accounts ([#18741](https://github.com/JiRaska/open-bank-oss/issues/18741)) ([822cace](https://github.com/JiRaska/open-bank-oss/commit/822cace69a49d9e21e07e9f85e6cbf5eed616f9e))
+
 ## [0.4.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.3.0...legal-process-service-v0.4.0) (2026-12-13)
 
 
