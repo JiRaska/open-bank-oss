@@ -41,6 +41,8 @@ Služba používá sdílenou Gradle konvenci `openbank.quarkus-service`; Dockerf
 | OTel OTLP endpoint | `http://localhost:4317` | tracing |
 | `openbank.rate-limit.max-concurrent-requests` | `200` | strop souběžnosti |
 | `openbank.card.pan-vault-backfill.enabled` | `true` | při startu vygeneruje syntetický PAN pro neterminální karty vydané před trezorem (`pan_encrypted IS NULL`) a zachová jim zobrazené poslední 4 číslice. Idempotentní, neblokující a nikdy neshodí start; při každém startu zaloguje jednu souhrnnou řádku `[pan-vault-backfill]` |
+| `openbank.card.envelope.bao-addr` | `https://openbao.vault.svc:8203` | OpenBao Transit pro rozbalení DEK (ADR-0262); od #18710 pouze TLS |
+| `openbank.card.envelope.bao-ca-file` | nenastaveno | PEM CA, které se pro spojení s OpenBao věří (a ničemu jinému); nasazení připojuje `ca.crt` z openbank-ca |
 
 Bezpečnostní hlavičky (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS atd.) jsou globálně nastaveny v `application.yaml`. Logy jsou JSON v ne-dev profilech.
 

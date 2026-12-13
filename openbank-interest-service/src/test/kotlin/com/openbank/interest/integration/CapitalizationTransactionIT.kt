@@ -8,6 +8,7 @@ import com.openbank.interest.domain.model.AccrualStatus
 import com.openbank.interest.domain.model.InterestCapitalization
 import com.openbank.interest.domain.tax.WithholdingTax
 import com.openbank.interest.domain.tax.WithholdingTreatment
+import com.openbank.interest.infrastructure.outbox.InterestRecordOnlyOutbox
 import com.openbank.interest.infrastructure.persistence.entity.InterestAccrualEntity
 import com.openbank.interest.infrastructure.persistence.entity.InterestRateConfigEntity
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -15,6 +16,8 @@ import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
@@ -46,11 +49,16 @@ import java.util.UUID
  * Also exercises the V6 partial unique index, the DB backstop for the same invariant.
  */
 @QuarkusTest
+@TestProfile(CapitalizationTransactionIT.Profile::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_interest_it")],
 )
 class CapitalizationTransactionIT {
+    class Profile : QuarkusTestProfile {
+        override fun getConfigOverrides(): Map<String, String> =
+            mapOf("openbank.interest.record-only-enabled" to "true")
+    }
 
     @Inject
     lateinit var capitalizationRepo: InterestCapitalizationRepository
@@ -177,13 +185,20 @@ class CapitalizationTransactionIT {
     fun `commits the capitalization, withholding, event and accrual flip together`() {
         val accountId = UUID.randomUUID()
         val accrualId = persistAccrual(accountId, "SAVINGS_CZK", AccrualStatus.CAPITALIZING)
-        val cap = capitalizationOf(accountId)
+        val cap = capitalizationOf(accountId).copy(ledgerEntryId = UUID.randomUUID())
 
         saveCapitalization(cap, listOf(accrualId))
 
         assertThat(capRows(cap.id)).isEqualTo(1)
         assertThat(whtRows(cap.id)).isEqualTo(1)
-        assertThat(outboxRows(cap.id)).isEqualTo(1)
+        assertThat(outboxRows(cap.id)).isEqualTo(2)
+        assertThat(
+            countWhere(
+                "SELECT o.eventId FROM InterestOutboxEntity o WHERE o.aggregateId = :id " +
+                    "AND o.eventType = '${InterestRecordOnlyOutbox.EVENT_TYPE}'",
+                cap.id,
+            ),
+        ).isEqualTo(1)
         assertThat(accrualStatus(accrualId)).isEqualTo(AccrualStatus.CAPITALIZED)
     }
 
@@ -193,7 +208,7 @@ class CapitalizationTransactionIT {
         // Simulates the concurrent/retry case: this accrual was ALREADY capitalized, so the
         // status-guarded UPDATE matches 0 rows instead of 1 and the transaction must abort.
         val accrualId = persistAccrual(accountId, "SAVINGS_CZK", AccrualStatus.CAPITALIZED)
-        val cap = capitalizationOf(accountId)
+        val cap = capitalizationOf(accountId).copy(ledgerEntryId = UUID.randomUUID())
 
         assertThatThrownBy { saveCapitalization(cap, listOf(accrualId)) }
             .isInstanceOf(IllegalStateException::class.java)

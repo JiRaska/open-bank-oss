@@ -1227,3 +1227,24 @@ A Ready candidate pod with no server-side workflow or activity poller is unavail
 Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For domestic-payment this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied payment-rail references.
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
+## 2026-12-13 — Available balance before releasing an AML hold (ADR-0374, #15999)
+
+**Trust boundary and information disclosure.** After a case clears a held payment and the rail
+re-evaluates its admission controls, domestic-payment reads the debtor account through
+`GET /api/v1/accounts/{accountId}/balance`. The client sends its existing OIDC client-credentials
+bearer and account-service authorizes the operation with `account.read`. The account identifier
+comes from the persisted payment. The rail uses the returned account identifier, currency and
+available amount exclusively for the release decision. A failed lookup logs the exception class.
+
+**Integrity and availability.** A balance is usable only when the response identifies the debtor
+account and the payment currency and supplies an available amount. Insufficient funds rejects
+before scheme submission. A missing, mismatched or unavailable response keeps the payment HELD
+and lets the workflow retry within the original expiry. If that expiry passes while the read is
+in progress, the rail rejects the payment on expiry. The held-payment HTTP/DB tests cover enough
+funds, insufficient funds, and a balance endpoint outage with recovery. The account Pact binds the
+response fields the check relies on.
+
+**Residual risk.** The balance is a point-in-time read. Another debit can consume funds between
+this read and scheme submission. Binding funds across that interval requires the reservation
+step in ADR-0374.

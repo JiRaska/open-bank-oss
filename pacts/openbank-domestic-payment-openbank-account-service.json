@@ -4,6 +4,50 @@
   },
   "interactions": [
     {
+      "description": "GET available debtor funds before releasing a held domestic payment",
+      "providerStates": [
+        {
+          "name": "a CZK balance exists for the pact account"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/balance"
+      },
+      "response": {
+        "body": {
+          "accountId": "11111111-2222-4333-8444-555555555555",
+          "availableBalance": 0,
+          "currencyCode": "CZK"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.accountId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.availableBalance": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "number"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET the debtor account with its standing before a domestic payment is admitted",
       "providerStates": [
         {

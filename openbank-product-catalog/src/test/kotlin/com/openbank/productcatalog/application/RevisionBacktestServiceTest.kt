@@ -4,6 +4,7 @@
 
 package com.openbank.productcatalog.application
 
+import com.openbank.libs.domain.error.RateLimitExceeded
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.productcatalog.domain.catalog.ProductRevision
@@ -19,6 +20,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -97,5 +99,61 @@ class RevisionBacktestServiceTest {
         service.engine = RevisionBacktestService.Engine { _, _, _, _, _ -> "ok".also { done.complete(it) } }
         assertThat(service.backtest(command)).isEqualTo("ok")
         assertThat(done.isCompleted).isTrue()
+    }
+
+    private val explainCommand = ExplainCommand(
+        offeringId = offeringId,
+        revisionId = UUID.randomUUID(),
+        accountId = "a1",
+        from = command.from,
+        to = command.to,
+        portfolioJson = command.portfolioJson,
+    )
+
+    @Test
+    fun `explain shares the cap - a third concurrent replay is refused and admitted once a permit frees`(): Unit =
+        runBlocking {
+            val entered = CountDownLatch(RevisionBacktestService.MAX_CONCURRENT)
+            val release = CountDownLatch(1)
+            service.explainEngine = RevisionBacktestService.ExplainEngine { _, _, _, _ ->
+                entered.countDown()
+                check(release.await(30, TimeUnit.SECONDS)) { "test latch never released" }
+            }
+            val held = List(RevisionBacktestService.MAX_CONCURRENT) {
+                async(Dispatchers.Default) { service.explain(explainCommand) }
+            }
+            assertThat(entered.await(30, TimeUnit.SECONDS)).isTrue()
+            assertThat(service.availablePermits).isZero()
+            // Explain and backtest draw on the same permits: neither gets in.
+            assertThatThrownBy { runBlocking { service.explain(explainCommand) } }
+                .isInstanceOf(BacktestBusyException::class.java)
+            assertThatThrownBy { runBlocking { service.backtest(command) } }
+                .isInstanceOf(BacktestBusyException::class.java)
+
+            release.countDown()
+            withTimeout(30_000) { held.forEach { it.await() } }
+            assertThat(service.availablePermits).isEqualTo(RevisionBacktestService.MAX_CONCURRENT)
+        }
+
+    @Test
+    fun `an explain whose replay fails gives its permit back`(): Unit = runBlocking {
+        service.explainEngine = RevisionBacktestService.ExplainEngine { _, _, _, _ -> error("replay defect") }
+        repeat(RevisionBacktestService.MAX_CONCURRENT + 1) {
+            assertThatThrownBy { runBlocking { service.explain(explainCommand) } }.hasMessage("replay defect")
+        }
+        assertThat(service.availablePermits).isEqualTo(RevisionBacktestService.MAX_CONCURRENT)
+        // An unknown account is refused inside the permit, and still returns it.
+        assertThatThrownBy { runBlocking { service.explain(explainCommand.copy(accountId = "nope")) } }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(service.availablePermits).isEqualTo(RevisionBacktestService.MAX_CONCURRENT)
+    }
+
+    @Test
+    fun `capacity exhaustion is the shared rate-limited domain error with a five-second Retry-After`() {
+        val e = BacktestBusyException()
+        assertThat(e).isInstanceOf(RateLimitExceeded::class.java)
+        assertThat(e.isConsistent).isTrue()
+        assertThat(e.retryAfter).isEqualTo(Duration.ofSeconds(5))
+        assertThat(e.legacyError).isEqualTo("TOO_MANY_REQUESTS")
     }
 }
