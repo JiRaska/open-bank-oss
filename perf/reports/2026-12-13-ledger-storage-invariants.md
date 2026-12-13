@@ -71,3 +71,24 @@ The two narrower profiles overlapped. With only 12 observations per batch,
 a nearest-rank p95 is that batch's maximum. This run measures the journal HTTP
 endpoint and cannot establish the latency budget for day-end, interest capitalization,
 or year-end workflows at representative concurrency.
+
+## Local HTTP comparison with four concurrent clients
+
+The same disposable Ledger fixture used four workers against PostgreSQL 18.6,
+with up to four HTTP requests in flight. For each width it alternated guards on, off, off, on
+with 32 timed requests per batch. All 256 timed requests and 24 warm-up requests
+returned 201 and had the expected durable line count. Timing covers each HTTP
+request and receipt decoding. Work scheduled ahead of a request in the client
+pool and the subsequent database verification are outside that request's measurement.
+
+| Lines in each journal | Guards on p50, ms | Control p50, ms | Guards on p95, ms | Control p95, ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 200 | 245.2–333.3 | 137.6–147.0 | 343.2–666.0 | 192.4–294.1 |
+| 500 | 391.3–432.0 | 288.0–328.2 | 477.3–788.6 | 418.9–505.2 |
+
+The p50 and p95 use nearest rank. Ranges span two batches per configuration.
+Both guarded medians exceeded both
+control medians at each width. The 500-line p95 ranges overlap. The clients reused
+the same two fixture GL accounts, so the workload includes that contention pattern.
+Authorization ran in advisory mode. Production budgets still require the approved
+workload mix and measurements of the full workflows on representative infrastructure.
