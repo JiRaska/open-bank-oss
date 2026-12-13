@@ -307,11 +307,17 @@ def baseline_contract_errors(block: str, baseline: dict) -> list[str]:
     """Every key needs its own issue ref, and the dict must hold exactly the annotated lines --
     so a key added outside the marked block (or in a form the line scan cannot read) fails."""
     errors = [f"baseline key without its own issue reference: {k}" for k in unattributed_keys(block)]
-    annotated = sum(1 for ln in block.splitlines()
-                    if (m := KEY_LINE_RE.match(ln)) and ISSUE_REF_RE.search(m.group("tail")))
-    if len(baseline) != annotated:
-        errors.append(f"BASELINE holds {len(baseline)} key(s) but the marked block has {annotated} annotated "
-                      f"key line(s) — every key must be a line inside BASELINE-START/END with its own issue.")
+    annotated = [m.group("key") for ln in block.splitlines()
+                 if (m := KEY_LINE_RE.match(ln)) and ISSUE_REF_RE.search(m.group("tail"))]
+    dupes = sorted({k for k in annotated if annotated.count(k) > 1})
+    if dupes:
+        errors.append(f"baseline key line(s) appear more than once in the marked block: {dupes}")
+    extra = sorted(set(baseline) - set(annotated))
+    missing = sorted(set(annotated) - set(baseline))
+    if extra or missing:
+        errors.append(f"BASELINE keys do not equal the annotated key lines in BASELINE-START/END: "
+                      f"not in the block {extra}, not in the dict {missing} — every key must be exactly "
+                      f"one line inside the block with its own issue.")
     return errors
 
 
@@ -351,6 +357,11 @@ def self_test() -> int:
           "contract: a single-quoted bare key plus its dict entry FAILS")
     check(bool(baseline_contract_errors(good, {"a.kt|f": 1, "x.kt|f": 1})),
           "contract: a dict entry with no line in the block FAILS")
+    # count-equal but set-unequal: one key outside the block, one line duplicated inside it
+    check(bool(baseline_contract_errors(good + good, {"a.kt|f": 1, "x.kt|f": 1})),
+          "contract: a key outside the block plus a duplicated line inside it FAILS")
+    check(bool(baseline_contract_errors(good + good, {"a.kt|f": 1})),
+          "contract: a duplicated annotated line alone FAILS")
     check(not baseline_contract_errors(baseline_block(), BASELINE), "contract: the real baseline satisfies it")
     print(f"\nself-test: {failures} failure(s)")
     return 0 if failures == 0 else 2
