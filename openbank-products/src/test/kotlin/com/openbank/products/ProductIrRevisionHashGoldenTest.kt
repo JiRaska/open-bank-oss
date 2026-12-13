@@ -64,6 +64,14 @@ class ProductIrRevisionHashGoldenTest {
     }
 
     @Test
+    fun `IR v2 revisionHashes are pinned (DSL-authored, frozen 2026-12-12)`() {
+        assertThat(ProductIrParser.parse(fixture("savings-v2-capitalisation.json")).revisionHash)
+            .isEqualTo(SAVINGS_V2_CAPITALISATION_HASH)
+        assertThat(ProductIrParser.parse(fixture("savings-v2-fee-floor.json")).revisionHash)
+            .isEqualTo(SAVINGS_V2_FEE_FLOOR_HASH)
+    }
+
+    @Test
     fun `savings-fixed signing-input envelope digest is pinned`() {
         val identity = RevisionIdentity("SAVINGS-FIXED", REVISION_ID, 1, 1, SAVINGS_FIXED_HASH)
         assertThat(sha256Hex(identity.signingInput())).isEqualTo(SAVINGS_FIXED_ENVELOPE)
@@ -79,6 +87,8 @@ class ProductIrRevisionHashGoldenTest {
         val REVISION_ID: UUID = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
         const val SAVINGS_FIXED_HASH = "7110400e90dab544d4e97858225e6240b8a61b888d2c14c09d1d50effa854c3e"
         const val TERM_DEPOSIT_HASH = "a2de3c95e2fa45fb96bdc5236ecee29899d308dfa39df81f0c42a49a2cab52df"
+        const val SAVINGS_V2_CAPITALISATION_HASH = "de2abc12a362975315a14001b619824c0cd2456a8b4aff9ef0ff6a286691942d"
+        const val SAVINGS_V2_FEE_FLOOR_HASH = "512da97de0acb9baa1bb6acbb73205c855c232648c02ad24b2ef99e51f78ff0a"
         const val SAVINGS_FIXED_ENVELOPE = "bcb76e67c543484f868848dabf891a7a6edb48c7bb0b087808ba445d09323743"
         const val TERM_DEPOSIT_ENVELOPE = "cd456f85ab3f3b3c7cc82f693283fec19183c69531dd505177dceee6ddea8578"
     }

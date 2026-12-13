@@ -14,6 +14,7 @@ import { PartySearch, partyDisplayName, type PartyHit } from '@/components/party
 import { AdverseStatePanel } from '@/components/party/AdverseStatePanel'
 import { LipaPanel } from '@/components/party/LipaPanel'
 import { DevicesPanel } from '@/components/party/DevicesPanel'
+import { LegalPanel } from '@/components/party/LegalPanel'
 import { DocumentsPanel } from '@/components/party/DocumentsPanel'
 import { CustomerPortfolioPanel } from '@/components/party/CustomerPortfolioPanel'
 import { CustomerContextGraph } from '@/components/party/CustomerContextGraph'
@@ -139,6 +140,7 @@ export default function Customer360Page() {
       {selected && <LipaPanel key={`lipa:${selected.id}`} partyId={selected.id} />}
       {selected && <CustomerPortfolioPanel key={`portfolio:${selected.id}`} partyId={selected.id} />}
       {selected && <DevicesPanel key={`devices:${selected.id}`} partyId={selected.id} />}
+      {selected && <LegalPanel key={`legal:${selected.id}`} partyId={selected.id} />}
       {selected && <DocumentsPanel key={`documents:${selected.id}`} partyId={selected.id} />}
 
       {loading && (

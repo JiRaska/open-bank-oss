@@ -56,6 +56,9 @@ why.
 - `signature_mismatch`: the signature did not verify under the key's own public key, which points
   at a wrong key behind the alias or a signer fault. Nothing is stored. Check the alias target, and
   escalate.
+- `signature_malformed`: with receipt v2 on, the ML-DSA-87 key answered with a signature that is not
+  4627 bytes. Nothing is stored. Check that `DELEGATION_RECEIPT_ML_DSA_KMS_KEY_ID` names an
+  `ML_DSA_87` key, or set `DELEGATION_RECEIPT_FORMAT=v1` to sign v1 again, and escalate.
 - `other`: a code defect. Escalate it. Do not edit the row.
 
 

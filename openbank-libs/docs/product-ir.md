@@ -59,6 +59,29 @@ revision and lets a consumer load it only after verification.
   CA, `OpenBaoTransport.pemTrustSslContext(caFile)` builds an `SSLContext` that
   trusts only the CA certificates in that PEM file; hostname verification stays
   on. Each service passes it through its optional `...openbao.ca-file` setting.
+- ML-DSA-87 half (ADR-0403 D5). `MlDsaIrSignature(keyId, signature)` is an
+  additive second signature over the same envelope. The signature is base64 of
+  the raw 4627-byte pure ML-DSA-87 signature with an empty context.
+  `OpenBaoTransitMlDsaIrSigner` signs with an OpenBao Transit `mldsa-87` key
+  (OpenBao 2.7.0+). It sends no `hash_algorithm` and uses no prehash. Before
+  returning a half, it checks that the half is exactly 4627 bytes and that it
+  verifies under the public key from configuration. `bootProbe()` signs a
+  domain-separated probe the same way, which proves the key type with a
+  sign-only policy. `IrMlDsa87.publicKey` accepts the raw 2592-byte key that
+  Transit reports, or an SPKI. It refuses any key that is not ML-DSA-87.
+  `LocalMlDsaIrSigner` holds an in-memory key pair, for dev and test only.
+- `DualIrSignatureVerifier` checks the classical half as before. If an ML-DSA
+  half is present, it must verify under a key from the configured trusted set,
+  even when the classical half is valid. A missing half is broken in two cases.
+  The first is when the classical key is in the dual-required set (the key
+  marker). The second is when an earlier revision of the same product is dual
+  (`IrMlDsaCutover`, the data-derived cutover). Revisions signed before the
+  cutover still verify. A revision with no signature at all is
+  `BROKEN_UNSIGNED`. Every verdict is its own `DualIrVerdict` value.
+  `ObservedIrMlDsaCutover` is in memory and empty on every boot, so the key
+  marker from configuration is the mandatory control; a consumer with a store
+  should derive the cutover from it. No consumer calls this verifier yet:
+  billing, interest and simulation verify the classical half only (#18533).
 - `HmacIrSigner` (HMAC-SHA256) is for development and tests only. A shared
   secret cannot show who signed, so a deployment must use the Transit signer.
 - `PinnedRevisionLoader.load(pin)` loads a revision by its full
@@ -99,7 +122,7 @@ what the legacy code decided.
 | `openbank_product_shadow_inputs_total` | inputs queued, counted after the authoritative transaction commits |
 | `openbank_product_shadow_compared_total` | inputs where the IR result was compared with the authoritative one |
 | `openbank_product_shadow_diverged_total` | comparisons that disagreed |
-| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, or IR evaluation failed |
+| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it). A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
@@ -183,6 +206,63 @@ closed objects, closed enums, local `$ref` only):
 | `conservation.a`, `conservation.b` | debit and credit totals per currency of every `Post`, and whether they balance |
 
 Rows list only buckets whose two sides differ, so identical revisions give empty lists.
+
+### The diff input document (`obp diff --behavioural`, MCP `product_diff`)
+
+Both authoring surfaces take the same JSON document and parse it with
+`BehaviouralDiffInput.parse` (`com.openbank.libs.product.toolkit`) into exactly the arguments of
+`ProductBehaviourDiff.diff`. They then print the diff's `canonicalJson` unchanged, so the CLI's
+stdout is the MCP text followed by exactly one newline (gate `product-ir-authoring-parity`):
+
+```json
+{
+  "range": {"from": "2026-01-01", "to": "2026-03-31", "zone": "UTC"},
+  "materialityThreshold": "1.00",
+  "seed": "42",
+  "accounts": [
+    {"id": "acc-1",
+     "initialState": {"currency": "EUR", "balance": "500.00", "openedOn": "2026-01-01"},
+     "postings": [{"on": "2026-01-15", "kind": "DEPOSIT", "direction": "CREDIT", "amount": "100.00"}]}
+  ]
+}
+```
+
+| Member | Maps to | |
+|---|---|---|
+| `range.from`, `range.to`, `range.zone` | `ReplayRange` | required; ISO dates, both inclusive; a zone id |
+| `materialityThreshold` | `DiffOptions` | optional decimal string, default `1.00`, not negative |
+| `seed` | `ReplayPortfolio.seed` | optional integer (or integer string) |
+| `accounts[].id`, `initialState`, `postings` | `ReplayAccount` | required; ids unique; `initialState` is the golden scenario's state grammar, closed (unknown members rejected, nested ones too), with `currency` and `balance` required |
+| `postings[].on`, `kind`, `direction`, `amount` | `ReplayPosting` | required; ISO date inside `range` and not before `initialState.openedOn` (the replay would silently skip either), `EventKind`, `CREDIT`/`DEBIT`, decimal; in date order |
+
+The parser is strict and total: an unknown member, a missing or mistyped field, or a value a
+`ReplayModel` invariant rejects is a `ProductInputException` naming the field's path
+(`portfolio.accounts[1].postings[0].on: …`). obp prints it as `{"ok":false,"inputError":…}` and
+exits 65; MCP returns the same line with `isError`. A diff whose `valid` is false is never shown
+as a result: both surfaces report `{"ok":false,"error":…,"conservation":…}` (obp exits 1).
+`openbank-products/portfolios/savings-diff.json` is the reference document.
+
+The MCP tool runs the diff in-process on caller input, so the parser also enforces a work budget
+and monetary bounds before any replay starts. Each violation is a `ProductInputException` naming
+the field and the limit:
+
+| Limit | Value |
+|---|---|
+| `MAX_RANGE_DAYS` | 3 660 days in `range` |
+| `MAX_ACCOUNT_DAYS` | 200 000 for accounts × range days. Replay cost is about linear in this product. The cap comes from `BehaviouralDiffBudgetTiming` (libs-domain tests, off by default: `OPENBANK_PERF=1 ./gradlew :openbank-libs-domain:test --tests '*BehaviouralDiffBudgetTiming*'`). It diffs savings-fixed against a repriced copy over one year at 199 655 account-days, which took about 1.6 to 2.7 s across six timed runs in two builds on a developer laptop on 2026-12-11. A revision with more schedules costs more per day; that worst case is unmeasured |
+| `MAX_POSTINGS_PER_ACCOUNT` | 1 000 per account. The document bound below caps the account count and the posting total |
+| `MAX_DOCUMENT_CHARS` | 262 144 characters, counted by the parser on both surfaces. Before that, obp and MCP refuse anything over the `MAX_DOCUMENT_CEILING` of 4 × that without parsing it, both as an `inputError` (exit 65 for obp). obp measures the file in bytes and MCP the argument in characters, so the ceiling message names its unit |
+| decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
+
+Recorded history reaches it through `RecordedPortfolio.parse` (`openbank-libs-domain`, package
+`com.openbank.libs.product.toolkit`). It reads the `obp simulate` fixture grammar as a
+`ReplayPortfolio` with a null `seed`, enforces caller-given budgets before any replay, and is strict where the golden
+fixture grammar is lenient: a step is exactly `{at, hook: "prePosting", posting: {kind, direction,
+amount}}` inside the range, the amount is strictly positive, and the kind is a customer movement
+(`RecordedPortfolio.CUSTOMER_KINDS`), because `INTEREST`, `FEE` and `PENALTY` are posted by the
+replay itself. Anything else is refused, never dropped or read as zero. The product catalog
+serves it as the repricing backtest, `POST /api/v2/offerings/{o}/revisions/{r}/backtest`, which
+diffs a revision against the currently effective published one for the Studio approval panel.
 
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible
 portfolio for it. The balances are skewed like a retail book. It adds accounts a cent either side
@@ -303,8 +383,8 @@ With no v2 key present, each must emit the same canonical instructions once
 `v2-fee-floor-dormant-account` and `v2-capitalisation-down-and-final-residue`.
 The running-state difference below is listed and has its own test.
 
-This PR does not cover the monotonicity question for v2 (comment on #14210) or the
-`ProductReplayScenario` switch from the `v1-capitalisation-residue` bound to an
+The monotonicity question for v2 is answered below ("Monotonicity under IR v2").
+This PR does not cover the `ProductReplayScenario` switch from the `v1-capitalisation-residue` bound to an
 exact-zero closure check for v2 revisions. Both are follow-ups.
 
 ## Testing
@@ -327,14 +407,22 @@ Its golden fixtures are indexed by `product-golden/index.txt`.
 ## Known v1 language limitation: accrual is not guaranteed monotone
 
 IR v1 does not guarantee that a higher balance accrues at least as much
-interest. Three constructs are legal in v1 and can each make accrual *fall*
+interest. These constructs are legal in v1 and can each make accrual *fall*
 as the balance rises:
 
-- a tier whose rate is lower than the rate of the tier below it;
+- a `Reject` on the same hook as an accrual, gated by a predicate that can
+  switch on as the balance rises. A rejected evaluation emits the `Reject`
+  alone, so the accrual is discarded above the threshold;
 - a bonus gated by a balance-reading predicate that can turn false as the
   balance rises, such as `BALANCE LT x`, `not (BALANCE GTE x)`, an `EQ`/`NEQ`
   comparison, or `balanceMin(window) LT x`;
 - an accrue rule whose `when` gate has the same shape.
+
+A tier whose rate is lower than the rate of the tier below it is also
+flagged, conservatively, but it cannot make accrual fall. Tiered accrual is
+marginal: each band earns its own rate on the part of the balance inside it
+(`DepositInterest.tieredDailyAccrual`), so a lower higher-band rate only makes
+accrual grow more slowly.
 
 v1 semantics are frozen, so none of these is rejected. Instead,
 `ProductMonotonicity.findings(revision)` in `com.openbank.libs.product.ir`
@@ -342,4 +430,64 @@ flags each one statically. The check is conservative: under `or` or `not` it
 flags any leaf that could fall. `ProductFormalPropertiesTest` holds the
 monotone-accrual property for every revision the check passes. `obp lint` and
 the MCP lint tool should report the same findings once the shared toolkit
-lands (#14205). Whether IR v2 forbids these constructs is tracked in #14210.
+lands (#14205).
+
+### Monotonicity under IR v2 (#14210, answered)
+
+IR v2 guarantees monotone accrual on the same condition as v1: a revision
+accrues at least as much on a higher balance when
+`ProductMonotonicity.findings(revision)` is empty. Without that, there is no
+guarantee. The v2 parser accepts every falling construct. The check is advice,
+not validation. As in v1, a falling tier rate cannot reduce accrual under
+marginal bands; it is flagged only conservatively. A balance-gated `Reject`
+on a `prePosting` hook that also accrues is flagged in every irVersion.
+
+v2 adds one construct the check must know about. A v2 accrual is computed on
+the snapshot balance plus whatever the same evaluation has already moved into
+or out of the deposit. So a rule that runs earlier on the same hook and
+trigger feeds its own gate into the accrual base. For v2 revisions the check
+also flags:
+
+- a `CHARGE_FEE` or early-withdrawal penalty before an accrual, when its `when`
+  can switch on as the balance rises, or its fee's waiver can switch off
+  (for example a fee waived by `BALANCE LT 40000.00`);
+- a `CAPITALISE_INTEREST` before an accrual, when its `when` can switch off as
+  the balance rises.
+
+v1 accrues on the snapshot and is not affected.
+
+Pinned counterexamples (stub arithmetic, `ProductIrV2MonotonicityTest`):
+
+- a 1% bonus gated by `BALANCE LT 40000.00` accrues less at 40 000.00 than at
+  39 999.99. Per day the loss is at most the gated bonus accrual on the
+  balance.
+- onClose `[CHARGE_FEE, ACCRUE_INTEREST]` with the fee waived below 40 000.00:
+  above the threshold the fee lowers the accrual base. Per day the loss is at
+  most the accrual on the fee amount.
+
+The v2 constructs are monotone themselves:
+
+- **Capitalisation.** Under `HALF_UP` and `DOWN`, the posted amount is
+  non-decreasing in the accrued amount. `DOWN` posts at most what has accrued,
+  and leaves less than one minor unit behind. A final `WRITE_OFF`
+  capitalisation leaves accrued interest at exactly zero.
+- **Fee floor.** Without a waiver, the post-fee balance is non-decreasing in
+  the pre-fee balance and never below `min(balance, floor)`.
+
+`ProductIrV2MonotonicityPropertyTest` (openbank-libs-finance) holds all of
+this on the production arithmetic. It generates v2 revisions with:
+
+- tiers in any rate order and bonus gates;
+- every fixed-scale accrual rounding policy and day count, with generated days;
+- both capitalisation rounding modes and both residue rules;
+- one evaluation running capitalise, charge-fee and accrue in any order, each
+  optionally gated;
+- fees of any amount with a non-zero floor and an optional waiver.
+
+Gates are `and` / `or` / `not` trees over `BALANCE` (all six operators) and
+`balanceMin`. A `prePosting` evaluation adds an optionally gated `Reject`.
+Balances range from overdrawn to positive (an overdrawn balance accrues
+nothing, so it is monotone trivially), and the pairs include each threshold's
+own edges. The test also
+requires the same generator to find falling revisions, and every one of them
+must be flagged, so the accrual property cannot pass vacuously.

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.36.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.35.0...agent-service-v1.36.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** add product_diff MCP tool over the canonical behavioural diff ([#18635](https://github.com/JiRaska/open-bank-oss/issues/18635)) ([643140e](https://github.com/JiRaska/open-bank-oss/commit/643140e76fc6292be3b437fa8df49ee7f0cb36c0))
+
 ## [1.35.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.34.2...agent-service-v1.35.0) (2026-12-12)
 
 

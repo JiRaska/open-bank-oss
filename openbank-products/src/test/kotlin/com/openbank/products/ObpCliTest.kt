@@ -129,7 +129,7 @@ class ObpCliTest {
     }
 
     @Test
-    fun `diff --behavioural reports per-rule posting deltas over a portfolio and nothing for identical revisions`(
+    fun `diff --behavioural prints the canonical behavioural diff and identical for identical revisions`(
         @TempDir dir: Path,
     ) {
         val a = dir.resolve("a.json")
@@ -142,19 +142,18 @@ class ObpCliTest {
                 a,
             ).replace("\"amount\":\"2.0000\"", "\"amount\":\"4.0000\"").replace("0.0250000000", "0.0350000000"),
         )
-        val portfolio = Path.of("portfolios", "savings-sample.json").toString()
+        val portfolio = Path.of("portfolios", "savings-diff.json").toString()
 
         val (code, out, err) = run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", portfolio)
         assertThat(code).isEqualTo(Obp.EXIT_OK)
         val report = json(out)
-        assertThat(report["accounts"].toString()).isEqualTo("3")
-        assertThat(report["changedRules"].toString()).isNotEqualTo("0")
-        // The fee doubles (-2.00 per charge) and the capitalised interest grows; the accrual itself never touches
-        // the customer deposit, so interest.base is NOT a changed rule even though its amounts differ.
-        assertThat(out).contains("\"ruleId\":\"scheduled.fee\"", "\"customerDepositDelta\":\"-2.000000000000\"")
-        assertThat(out).contains("\"ruleId\":\"scheduled.capitalise\"")
-        assertThat(out).doesNotContain("\"ruleId\":\"interest.base\"")
-        assertThat(err).contains("post differently")
+        // The canonical ProductBehaviourDiff, printed unchanged.
+        assertThat(report["schema"]).isEqualTo("openbank.product-behaviour-diff.v1")
+        assertThat(report["valid"]).isEqualTo(true)
+        assertThat(report["identical"]).isEqualTo(false)
+        assertThat(report["changedAccounts"].toString()).isNotEqualTo("0")
+        assertThat(out).contains("\"ruleId\":\"scheduled.fee\"")
+        assertThat(err).contains("behave differently")
 
         val (same, sameOut, sameErr) = run(
             "diff",
@@ -165,8 +164,32 @@ class ObpCliTest {
             portfolio,
         )
         assertThat(same).isEqualTo(Obp.EXIT_OK)
-        assertThat(json(sameOut)["changedRules"].toString()).isEqualTo("0")
+        assertThat(json(sameOut)["identical"]).isEqualTo(true)
         assertThat(sameErr).isEmpty()
+
+        // The simulate fixture is not a diff document: a strict parse names the field, exit 65.
+        val (badCode, _, badErr) = run(
+            "diff",
+            a.toString(),
+            b.toString(),
+            "--behavioural",
+            "--portfolio",
+            Path.of("portfolios", "savings-sample.json").toString(),
+        )
+        assertThat(badCode).isEqualTo(Obp.EXIT_INPUT)
+        assertThat(badErr).contains("\"inputError\":\"portfolio: unknown member(s)")
+        // One character over the shared bound: the parser's message, the same one MCP gives.
+        val over = dir.resolve("over.json").also { Files.writeString(it, " ".repeat(262_145)) }
+        val (overCode, _, overErr) =
+            run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", over.toString())
+        assertThat(overCode).isEqualTo(Obp.EXIT_INPUT)
+        assertThat(overErr).contains("262145 characters exceeds MAX_DOCUMENT_CHARS 262144")
+        // Past the byte safety ceiling (4 bytes per char): refused before the file is read whole.
+        val huge = dir.resolve("huge.json").also { Files.writeString(it, " ".repeat(4 * 262_144 + 1)) }
+        val (hugeCode, _, hugeErr) =
+            run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", huge.toString())
+        assertThat(hugeCode).isEqualTo(Obp.EXIT_INPUT)
+        assertThat(hugeErr).contains("over the 1048576-byte ceiling")
 
         assertThat(run("diff", a.toString(), b.toString()).first).isEqualTo(Obp.EXIT_USAGE)
         assertThat(run("diff", a.toString(), "--behavioural", "--portfolio", portfolio).first).isEqualTo(Obp.EXIT_USAGE)
@@ -437,6 +460,65 @@ class ObpCliTest {
             ),
         )
         for (c in commands) assertThat(run(*c)).describedAs(c.joinToString(" ")).isEqualTo(run(*c))
+    }
+
+    @Test
+    fun `v2 documents lint, compile, explain, simulate and diff end to end, and a v2 key under v1 is refused`(
+        @TempDir dir: Path,
+    ) {
+        val floorHash = ReferenceProducts.savingsV2FeeFloor.compile().revisionHash
+        // lint + hash: by product name and by file, one hash.
+        val (lintCode, lintOut, _) = run("lint", "savings-v2-fee-floor")
+        assertThat(lintCode).isEqualTo(Obp.EXIT_OK)
+        assertThat(json(lintOut)["revisionHash"]).isEqualTo(floorHash)
+        val a = dir.resolve("a.json")
+        Files.writeString(a, ReferenceProducts.savingsV2FeeFloor.canonicalJson())
+        assertThat(json(run("lint", a.toString()).second)["revisionHash"]).isEqualTo(floorHash)
+        assertThat(run("compile", a.toString()).second.trimEnd())
+            .isEqualTo(ReferenceProducts.savingsV2FeeFloor.canonicalJson())
+
+        // explain: a v2 rule maps to its IR path and DSL source line.
+        val (exCode, exOut, _) = run("explain", "savings-v2-fee-floor", "--rule", "fee.maintenance")
+        assertThat(exCode).isEqualTo(Obp.EXIT_OK)
+        assertThat(json(exOut)["irPath"]).isEqualTo("/fees/0")
+        assertThat(json(exOut)["source"].toString()).startsWith("ReferenceProducts.kt:")
+
+        // simulate: the floor bites on a dormant account — 1.50 charged, 0.50 reported, never dropped.
+        val dormant = Path.of("portfolios", "v2-fee-floor-dormant.json").toString()
+        val (simCode, simOut, _) = run("simulate", "savings-v2-fee-floor", "--portfolio", dormant)
+        assertThat(simCode).isEqualTo(Obp.EXIT_OK)
+        assertThat(simOut).contains(floorHash, "product.fee.uncollected", "\"uncollected\":\"0.5")
+        assertThat(run("simulate", "savings-v2-fee-floor", "--portfolio", dormant).second).isEqualTo(simOut)
+        val capOut = run(
+            "simulate",
+            "savings-v2-capitalisation",
+            "--portfolio",
+            Path.of("portfolios", "savings-sample.json").toString(),
+        )
+        assertThat(capOut.first).isEqualTo(Obp.EXIT_OK)
+        assertThat(capOut.second)
+            .contains(ReferenceProducts.savingsV2Capitalisation.compile().revisionHash, "\"ok\":true")
+
+        // diff: two v2 revisions that differ in the fee behave differently.
+        val b = dir.resolve("b.json")
+        Files.writeString(b, Files.readString(a).replace("\"amount\":\"2.0000\"", "\"amount\":\"4.0000\""))
+        assertThat(Files.readString(b)).isNotEqualTo(Files.readString(a))
+        val portfolio = Path.of("portfolios", "savings-diff.json").toString()
+        val (diffCode, diffOut, _) =
+            run("diff", a.toString(), b.toString(), "--behavioural", "--portfolio", portfolio)
+        assertThat(diffCode).isEqualTo(Obp.EXIT_OK)
+        assertThat(json(diffOut)["valid"]).isEqualTo(true)
+        assertThat(json(diffOut)["identical"]).isEqualTo(false)
+        val same = run("diff", a.toString(), a.toString(), "--behavioural", "--portfolio", portfolio)
+        assertThat(json(same.second)["identical"]).isEqualTo(true)
+
+        // Negative: the same document re-tagged irVersion 1 names a v2-only key and is refused.
+        val v1 = dir.resolve("v1.json")
+        Files.writeString(v1, Files.readString(a).replace("\"irVersion\":2", "\"irVersion\":1"))
+        assertThat(Files.readString(v1)).contains("\"irVersion\":1")
+        val (bad, _, badErr) = run("lint", v1.toString())
+        assertThat(bad).isEqualTo(Obp.EXIT_FAILURE)
+        assertThat(badErr).contains("floor")
     }
 
     @Test

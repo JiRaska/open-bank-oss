@@ -636,6 +636,50 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt",
+      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FMlDsaReceiptSigners.kt",
+      "kind": "code-signer",
+      "subject": "openbank-delegation-service: MlDsaReceiptSigners.kt",
+      "algorithm": "ML-DSA",
+      "implicit": false,
+      "family": "ML-DSA",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D3 step 2: the ML-DSA-87 half of receipt v2 (KMS ML_DSA_87, ML_DSA_SHAKE_256, RAW); v2 is behind openbank.delegation.receipt.format, default v1 until the operator flips it.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptEnvelopes.kt",
+      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptEnvelopes.kt",
+      "kind": "code-signer",
+      "subject": "openbank-delegation-service: ReceiptEnvelopes.kt",
+      "algorithm": "ECDSA+ML-DSA",
+      "implicit": false,
+      "family": "EC",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D3 step 2: builds and self-verifies receipt v2 (ES256 + ML-DSA-87 over one signing input); v2 is behind openbank.delegation.receipt.format, default v1 until the operator flips it.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptEnvelopes.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigners.kt",
       "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigners.kt",
       "kind": "code-signer",
@@ -644,36 +688,14 @@
       "implicit": false,
       "family": "EC",
       "exception": null,
-      "pqStatus": "pending-dual",
+      "pqStatus": "dual",
       "pq": {
         "counterparty": null,
-        "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5: the receipt signer emits ES256 only until the ML-DSA-87 KMS signer lands.",
+        "reviewDate": "",
+        "reason": "ADR-0403 D3 step 2: the ES256 receipt signer and the format selection that pairs it with the ML-DSA-87 key for v2; default v1 until the operator flips it.",
         "owner": "platform-security",
         "issue": "#18533",
-        "evidence": null
-      }
-    },
-    {
-      "realm": null,
-      "signer": "unknown",
-      "exposure": "internal",
-      "file": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt",
-      "id": "code-signer:openbank-delegation-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fdelegation%2Finfrastructure%2Freceipt%2FReceiptSigning.kt",
-      "kind": "code-signer",
-      "subject": "openbank-delegation-service: ReceiptSigning.kt",
-      "algorithm": "ECDSA",
-      "implicit": false,
-      "family": "EC",
-      "exception": null,
-      "pqStatus": "pending-dual",
-      "pq": {
-        "counterparty": null,
-        "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5: the receipt verifier checks ES256 only until the ML-DSA half lands.",
-        "owner": "platform-security",
-        "issue": "#18533",
-        "evidence": null
+        "evidence": "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/MlDsaReceiptSigners.kt"
       }
     },
     {
@@ -882,18 +904,18 @@
       "id": "code-signer:openbank-libs-runtime%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flibs%2Fproductrevision%2FOpenBaoTransitIrSigner.kt",
       "kind": "code-signer",
       "subject": "openbank-libs-runtime: OpenBaoTransitIrSigner.kt",
-      "algorithm": "unresolved",
+      "algorithm": "ML-DSA",
       "implicit": false,
-      "family": "other",
+      "family": "ML-DSA",
       "exception": null,
-      "pqStatus": "pending-dual",
+      "pqStatus": "dual",
       "pq": {
         "counterparty": null,
-        "reviewDate": "2027-03-31",
-        "reason": "ADR-0403 D5: IR revision signatures (OpenBao Transit, ADR-0352) gain an ML-DSA-87 signature next to the classical one.",
+        "reviewDate": "",
+        "reason": "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. DualIrSignatureVerifier (key marker, data-derived cutover) exists in the library, but no consumer calls it yet: billing, interest and simulation still verify the classical half only, so consumer enforcement is pending (#18533).",
         "owner": "platform-security",
         "issue": "#18533",
-        "evidence": null
+        "evidence": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
       }
     },
     {
@@ -1202,6 +1224,28 @@
         "owner": "platform-security",
         "issue": "#18533",
         "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
+      "file": "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/persistence/CatalogEntities.kt",
+      "id": "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fpersistence%2FCatalogEntities.kt",
+      "kind": "code-signer",
+      "subject": "openbank-product-catalog: CatalogEntities.kt",
+      "algorithm": "ML-DSA",
+      "implicit": false,
+      "family": "ML-DSA",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D5: persists the additive ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature, V25) of a dual-signed IR revision; signs nothing itself.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/IrSignerProducer.kt"
       }
     },
     {

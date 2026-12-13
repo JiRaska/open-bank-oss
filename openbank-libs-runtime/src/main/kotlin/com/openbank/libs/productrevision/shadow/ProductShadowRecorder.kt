@@ -39,6 +39,12 @@ enum class ShadowNotComparable {
      * currency. An interpreter defect, never a ledger error to discover later (ADR-0352 §8).
      */
     IR_EVALUATION_FAILED,
+
+    /**
+     * The revision reads a fact this consumer has no read port for. The `ir` decision mode would refuse
+     * every such input, so in shadow this is the pre-switch signal that the switch is not yet safe.
+     */
+    IR_FACT_UNSUPPORTED,
     ;
 
     val tag: String get() = name.lowercase()
@@ -89,10 +95,22 @@ class ProductShadowRecorder(private val registry: MeterRegistry?, private val co
     }
 
     fun notComparable(reason: ShadowNotComparable) {
-        val reg = registry ?: return
-        Counter.builder(NOT_COMPARABLE).tag(TAG_CONSUMER, consumer).tag("reason", reason.tag)
+        notComparableCounter(reason)?.increment()
+    }
+
+    /**
+     * Registers the series for [reasons] at zero, so a reason an alert reads is present before its first
+     * occurrence: an absent series and a zero one are different answers (ADR-0252 phase 0).
+     */
+    fun registerEagerly(vararg reasons: ShadowNotComparable) {
+        reasons.forEach { notComparableCounter(it) }
+    }
+
+    private fun notComparableCounter(reason: ShadowNotComparable): Counter? {
+        val reg = registry ?: return null
+        return Counter.builder(NOT_COMPARABLE).tag(TAG_CONSUMER, consumer).tag("reason", reason.tag)
             .description("Legacy decisions the shadow could not compare, by reason (ADR-0352)")
-            .register(reg).increment()
+            .register(reg)
     }
 
     companion object {
