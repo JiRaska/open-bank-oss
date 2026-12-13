@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: onboarding-service
     app.kubernetes.io/part-of: onboarding
   annotations:
-    openbank.tech/policy-checksum: "15876e5dc83e7f21"
+    openbank.tech/policy-checksum: "642cb91393d4848f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -957,6 +957,13 @@ data:
     prohibited if {
     	admin_elevated
     	input.action in data.rules.admin_elevation.excluded_actions
+    }
+
+    # Tipping-off clearance is never part of an elevation (ADR-0406 D7), whatever the record says.
+    prohibited if {
+    	admin_elevated
+    	some role in object.get(input, ["attributes", "admin_elevation_roles"], [])
+    	not role in data.rules.admin_elevation.elevatable_roles
     }
 
     prohibited if {
@@ -2296,6 +2303,14 @@ data:
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:
         - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+      # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
+      # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
+      elevatable_roles:
+        - ROLE_LEGAL_INTAKE
+        - ROLE_LEGAL_OFFICER
+        - ROLE_LEGAL_APPROVER
+        - ROLE_LEGAL_COUNSEL
+        - ROLE_LEGAL_SUPERVISOR
       # A READ elevation reaches only these actions; anything unlisted counts as a write (fail closed).
       read_actions:
         - legal.inbox.runs.inspect
