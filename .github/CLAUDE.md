@@ -395,7 +395,7 @@
   scoped to this repository, so a **private** repo in the same account answers `404` byte for
   byte like a deleted one; `gh` on the owner's machine sees it fine. `check-stale-comment-
   references.py` shipped a rule reading 404 as "this repo no longer exists", passed every local
-  run, and went red in CI on `JiRaska/openbank-app` — private, alive, correctly referenced. There
+  run, and went red in CI on a private companion app repository — private, alive, correctly referenced. There
   is no API field that separates the two, so that half of the rule was **dropped** rather than
   tuned; only `archived` is claimed, since observing it requires read access and is therefore
   unambiguous. Generalize: before asserting anything from an API response, ask which identity the

@@ -41,7 +41,7 @@ name is the span name**. That is why `RumScreenCardinalityHigh` counts `by (span
    ```
 2. The usual cause is a dynamic id interpolated into a screen name
    (`screen.ACCOUNT_1f0c…` rather than `screen.ACCOUNT_DETAIL`). The fix belongs in the app
-   (`JiRaska/openbank-app`), not here.
+   (the private customer-app repository), not here.
 3. The stop-gap that *is* in this repo: add a `transform` processor entry in
    `openbank-infra/gitops/apps/rum-gateway.yaml` to normalise the span name before it reaches
    Tempo. Note the gateway already runs `probabilistic_sampler` at 25%, so cardinality is being
