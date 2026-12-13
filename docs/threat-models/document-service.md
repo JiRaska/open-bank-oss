@@ -92,6 +92,11 @@ edge, which base `rest.rego` otherwise grants the whole `document.` family.
 
 ## Change log
 
+- **2026-12-12** — **OpenBao PKI leg moves to TLS** (#18710). `OpenBaoClientSignatureAdapter` sent the
+  Kubernetes-auth JWT, the client token and the returned one-time signing private key over plaintext
+  `http://openbao.vault.svc:8200`. It now calls `https://openbao.vault.svc:8203` and trusts only the PEM CA named by
+  `openbank.signature.client-pki.bao-ca-file` (the openbank-ca root already mounted as `internal-tls/ca.crt`)
+  (**S/I/T**). No new caller, route or authority. Residual: the 8200 listener remains until the follow-up removes it.
 - **2026-11-12** — **Ownership projection endpoint added** (ADR-0375 D5). New inbound route
   `GET /api/v1/documents/{id}/owner` returning `{id, partyId}` only, under the new OPA action
   `document.verifyOwnership` pinned to `service-account-openbank-delegation` with an explicit veto

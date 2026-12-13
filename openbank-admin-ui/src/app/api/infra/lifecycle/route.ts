@@ -74,7 +74,7 @@ const VERSION_PROBES: Record<string, { url: string; pick: (j: unknown) => string
   openbao: {
     // OpenBao replaced Vault (runbook 0005). /sys/health is API-compatible and
     // self-reports a clean version (e.g. "2.5.4"); Service is openbao.vault.svc.
-    url: 'http://openbao.vault.svc:8200/v1/sys/health',
+    url: 'https://openbao.vault.svc:8203/v1/sys/health',
     pick: j => (j as { version?: string })?.version ?? null,
   },
   grafana: {
