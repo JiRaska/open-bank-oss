@@ -24,7 +24,7 @@ info:
   # 2.22.0 -> 2.23.0 (ADR-0352 §11.4 phase 4): additive POST .../revisions/{revisionId}/backtest, the
   # repricing backtest: canonical behaviour-diff.v1 of a revision against the published one over a
   # caller-supplied recorded portfolio. Read-only (action catalog.author); stores nothing.
-  version: 2.23.0
+  version: 2.24.0
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -758,6 +758,43 @@ paths:
         '409': { $ref: '#/components/responses/CatalogConflict' }
         '429':
           description: Backtest capacity of this replica exhausted (two concurrent per replica); retry after the Retry-After seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v2/offerings/{offeringId}/revisions/{revisionId}/explain:
+    post:
+      tags: [Revision Backtest]
+      summary: Explain which rule produced each instruction for one account (ADR-0352 phase 5)
+      description: >-
+        Replays one account of the caller's recorded portfolio under this revision through the pure
+        product interpreter (the same code production runs) and returns the canonical
+        `openbank.product-explain.v1` trace: for every day that emitted anything, each instruction
+        (POST, REJECT, SCHEDULE, ...) with the `ruleId` that emitted it and that rule's JSON pointer
+        (`irPath`) in the revision's canonical IR, plus the set of rules that fired. Maker-side and
+        read-only (action catalog.author, verified human staff): nothing is stored. Same portfolio
+        grammar and budget as the backtest; unknown request members are refused; shares the
+        backtest's two permits per replica (429 with Retry-After beyond that).
+      operationId: explainOfferingRevisionV2
+      parameters:
+        - { name: offeringId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: revisionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExplainRequest' }
+      responses:
+        '200':
+          description: Canonical explain trace (keys sorted, amounts as scale-12 decimal strings)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExplainTrace' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/CatalogNotFound' }
+        '409': { $ref: '#/components/responses/CatalogConflict' }
+        '429':
+          description: Replay capacity of this replica exhausted (two concurrent per replica); retry after the Retry-After seconds.
           headers:
             Retry-After: { schema: { type: integer } }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1570,6 +1607,53 @@ components:
           pattern: '^[0-9]+(\.[0-9]+)?$'
           description: Outcome move at which an account is listed as crossing it; default 1.00.
       required: [portfolio, from, to]
+    ExplainRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        portfolio:
+          type: object
+          additionalProperties: true
+          description: Recorded history, same grammar and limits as BacktestRequest.portfolio.
+        accountId: { type: string, minLength: 1, description: The portfolio account to explain. }
+        from: { type: string, format: date, description: First replayed day (inclusive). }
+        to: { type: string, format: date, description: Last replayed day (inclusive). }
+      required: [portfolio, accountId, from, to]
+    ExplainTrace:
+      type: object
+      additionalProperties: false
+      description: The canonical `openbank.product-explain.v1` document.
+      properties:
+        schema: { type: string, const: openbank.product-explain.v1 }
+        productCode: { type: string }
+        revisionHash: { type: string }
+        accountId: { type: string }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        trace:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              'on': { type: string, format: date }
+              instructions:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                  description: The canonical instruction, plus `irPath` (JSON pointer of its rule in the IR).
+                  properties:
+                    ruleId: { type: string }
+                    type: { type: string }
+                    irPath: { type: [string, "null"] }
+                  required: [ruleId, type]
+            required: ['on', instructions]
+        rules:
+          type: object
+          description: Every ruleId that fired, mapped to its JSON pointer in the canonical IR.
+          additionalProperties: { type: [string, "null"] }
+      required: [schema, productCode, revisionHash, accountId, from, to, trace, rules]
     BehaviourDiff:
       type: object
       additionalProperties: true

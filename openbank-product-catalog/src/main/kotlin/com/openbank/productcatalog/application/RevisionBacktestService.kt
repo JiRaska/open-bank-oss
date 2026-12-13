@@ -4,13 +4,18 @@
 
 package com.openbank.productcatalog.application
 
+import com.openbank.libs.audit.CanonicalJson
+import com.openbank.libs.product.ir.Instruction
+import com.openbank.libs.product.ir.InstructionCanonical
 import com.openbank.libs.product.ir.ProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.product.replay.DiffOptions
 import com.openbank.libs.product.replay.ProductBehaviourDiff
+import com.openbank.libs.product.replay.ProductReplay
 import com.openbank.libs.product.replay.ReplayListener
+import com.openbank.libs.product.toolkit.ProductToolkit
 import com.openbank.libs.product.toolkit.RecordedPortfolio
 import com.openbank.productcatalog.domain.catalog.ProductRevision
 import jakarta.enterprise.context.ApplicationScoped
@@ -36,6 +41,19 @@ data class BacktestCommand(
     val portfolioJson: String,
 )
 
+/**
+ * One explain request: replay [accountId] of the recorded portfolio under one revision and report every
+ * instruction it emitted together with the rule that emitted it.
+ */
+data class ExplainCommand(
+    val offeringId: UUID,
+    val revisionId: UUID,
+    val accountId: String,
+    val from: LocalDate,
+    val to: LocalDate,
+    val portfolioJson: String,
+)
+
 /** Every backtest permit is in use; the caller retries later (429 + Retry-After). */
 class BacktestBusyException : RuntimeException("backtest capacity exhausted")
 
@@ -56,6 +74,8 @@ class RevisionBacktestService(
 ) {
 
     private val diff = ProductBehaviourDiff(ProductInterpreter(arithmetic))
+
+    private val replay = ProductReplay(ProductInterpreter(arithmetic))
 
     /** At most [MAX_CONCURRENT] replays at once per replica; a request beyond that is refused, never queued. */
     private val permits = Semaphore(MAX_CONCURRENT)
@@ -103,6 +123,64 @@ class RevisionBacktestService(
         }
     }
 
+    /**
+     * ADR-0352 phase 5 per-rule explain: replays one account of a recorded history under one revision
+     * through the same pure interpreter production runs, and returns the canonical
+     * `openbank.product-explain.v1` trace — every emitted instruction, the `ruleId` that emitted it and
+     * that rule's JSON pointer in the revision's canonical IR. Nothing is interpreted outside the
+     * interpreter: the caller (Studio) only renders this document. Shares the backtest's permits.
+     */
+    suspend fun explain(command: ExplainCommand): String {
+        val revision = revisionOf(command.offeringId, command.revisionId)
+        val ir = irOf(revision, "explained")
+        if (!permits.tryAcquire()) throw BacktestBusyException()
+        try {
+            return withContext(Dispatchers.Default) {
+                val parsed = RecordedPortfolio.parse(command.portfolioJson, command.from, command.to, LIMITS)
+                val account = parsed.portfolio.accounts.firstOrNull { it.id == command.accountId }
+                    ?: throw IllegalArgumentException("portfolio holds no account '${command.accountId}'")
+                val paths = ProductToolkit.ruleIdPaths(ir)
+                val job = coroutineContext.job
+                val trace = mutableListOf<Map<String, Any?>>()
+                val fired = sortedMapOf<String, String?>()
+                val listener = object : ReplayListener {
+                    override fun onInstructions(
+                        accountId: String,
+                        on: LocalDate,
+                        currency: String,
+                        instructions: List<Instruction>,
+                    ) {
+                        if (instructions.isEmpty()) return
+                        trace += mapOf(
+                            "on" to on.toString(),
+                            "instructions" to instructions.map { i ->
+                                fired[i.ruleId] = paths[i.ruleId]
+                                InstructionCanonical.tree(i) + ("irPath" to paths[i.ruleId])
+                            },
+                        )
+                    }
+
+                    override fun onDayEnd(on: LocalDate) = job.ensureActive()
+                }
+                replay.run(ir, parsed.portfolio.copy(accounts = listOf(account)), parsed.range, listener)
+                CanonicalJson.write(
+                    mapOf(
+                        "schema" to EXPLAIN_SCHEMA,
+                        "productCode" to ir.productCode,
+                        "revisionHash" to ir.revisionHash,
+                        "accountId" to account.id,
+                        "from" to command.from.toString(),
+                        "to" to command.to.toString(),
+                        "trace" to trace,
+                        "rules" to fired,
+                    ),
+                )
+            }
+        } finally {
+            permits.release()
+        }
+    }
+
     private suspend fun revisionOf(offeringId: UUID, revisionId: UUID): ProductRevision {
         val revision = catalog.findRevision(revisionId)
         // Another offering's revision is reported exactly like a missing one: no cross-offering probe.
@@ -131,6 +209,8 @@ class RevisionBacktestService(
          * account-days that keeps one request to seconds of CPU on one core.
          */
         const val MAX_CONCURRENT: Int = 2
+
+        const val EXPLAIN_SCHEMA: String = "openbank.product-explain.v1"
 
         val LIMITS = RecordedPortfolio.Limits(
             maxAccounts = 1_000,
