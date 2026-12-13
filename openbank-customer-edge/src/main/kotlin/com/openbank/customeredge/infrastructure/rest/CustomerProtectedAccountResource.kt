@@ -87,12 +87,14 @@ class CustomerProtectedAccountResource(
         val party = humanPartyId()
         val response = upstream.get("$accountServiceUrl/api/v1/parties/$party/protection", party.toString())
         return when (response.status) {
-            200 -> runCatching { objectMapper.readTree(response.entity as String) }.getOrNull()
-                ?.takeIf { it.isObject }?.let(::projectStatus)
-            404 -> objectMapper.createObjectNode().put("protected", false)
+            Response.Status.OK.statusCode -> parseObject(response.entity as? String)?.let(::projectStatus)
+            Response.Status.NOT_FOUND.statusCode -> objectMapper.createObjectNode().put("protected", false)
             else -> null
         }
     }
+
+    private fun parseObject(body: String?): JsonNode? =
+        body?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }?.takeIf { it.isObject }
 
     internal fun projectStatus(upstream: JsonNode): ObjectNode {
         val out = objectMapper.createObjectNode()

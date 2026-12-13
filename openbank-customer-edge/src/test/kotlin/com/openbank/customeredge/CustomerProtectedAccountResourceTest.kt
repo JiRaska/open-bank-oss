@@ -64,8 +64,17 @@ class CustomerProtectedAccountResourceTest {
         assertThat(response.status).isEqualTo(200)
         val out = mapper.readTree(response.entity as String)
         assertThat(out.fieldNames().asSequence().toList())
-            .containsExactlyInAnyOrder("protected", "status", "designatedAccountId", "designatedAt", "protectedAmount", "remaining")
-        assertThat(out.path("protectedAmount").fieldNames().asSequence().toList()).containsExactlyInAnyOrder("amount", "currency")
+            .containsExactlyInAnyOrder(
+                "protected",
+                "status",
+                "designatedAccountId",
+                "designatedAt",
+                "protectedAmount",
+                "remaining",
+            )
+        assertThat(
+            out.path("protectedAmount").fieldNames().asSequence().toList(),
+        ).containsExactlyInAnyOrder("amount", "currency")
         assertThat(out.path("remaining").asText()).isEqualTo("12000.50")
         assertThat(response.entity as String).doesNotContain("staff-1", "EXE", "someone", human.toString())
     }

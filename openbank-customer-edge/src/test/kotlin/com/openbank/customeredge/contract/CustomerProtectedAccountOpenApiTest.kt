@@ -22,8 +22,10 @@ class CustomerProtectedAccountOpenApiTest {
             val route = spec.path("paths").path(path)
             assertThat(route.fieldNames().asSequence().toList()).describedAs(path).containsExactly("get")
         }
-        assertThat(spec.path("paths").path("/me/protected-account/accounts/{accountId}").path("get")
-            .path("responses").has("404")).isTrue()
+        assertThat(
+            spec.path("paths").path("/me/protected-account/accounts/{accountId}").path("get")
+                .path("responses").has("404"),
+        ).isTrue()
     }
 
     @Test

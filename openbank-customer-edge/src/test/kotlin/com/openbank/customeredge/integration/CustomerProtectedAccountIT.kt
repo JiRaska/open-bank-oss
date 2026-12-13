@@ -13,9 +13,9 @@ import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.not
-import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -43,8 +43,9 @@ class CustomerProtectedAccountIT {
         StubUpstreamResource.reset()
         StubUpstreamResource.stub(
             PA_PATH,
-            body = """{"protected":true,"requestId":"r-1","status":"ESTABLISHED","designatedAccountId":"$PA_OWN_ACCOUNT",
-                "designatedAt":"2026-12-01","protectedAmount":"23000.00","remaining":"9000.00","approvedBy":"staff-x"}""",
+            body = """{"protected":true,"requestId":"r-1","status":"ESTABLISHED",
+                "designatedAccountId":"$PA_OWN_ACCOUNT","designatedAt":"2026-12-01",
+                "protectedAmount":"23000.00","remaining":"9000.00","approvedBy":"staff-x"}""",
         )
         StubUpstreamResource.stub(
             PA_OTHER_PATH,
