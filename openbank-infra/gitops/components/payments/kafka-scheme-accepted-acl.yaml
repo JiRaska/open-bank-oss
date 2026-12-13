@@ -564,6 +564,10 @@ rules:
       # the keystore ExternalSecret sits at SecretSyncedError, ArgoCD never advances past
       # sync-wave -1, and no pod is ever created — the #2749 failure class.
       - tax-reporting-service
+      # #18099: §304c(1) court-notification consumer, ns legal-process (first ESO client there).
+      # Without this the keystore ExternalSecret sits at SecretSyncedError and no pod is ever
+      # created (#2749).
+      - legal-process-service
       # ADR-0303: complaint and ICT-incident projection consumer, ns context.
       - context-service
       # ADR-0314: balance-sheet risk engine, FX fixing consumer, ns risk. Without this the

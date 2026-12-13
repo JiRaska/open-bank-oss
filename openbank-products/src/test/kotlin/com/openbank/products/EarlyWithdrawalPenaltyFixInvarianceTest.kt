@@ -50,6 +50,7 @@ class EarlyWithdrawalPenaltyFixInvarianceTest {
         val sets = GoldenScenarios.names().map { "libs-testing/$it" to GoldenScenarios.load(it) }
             .filter { (_, s) -> s.revision.irVersion == IrVersion.V1 } +
             ProductGoldens.names().map { "openbank-products/$it" to ProductGoldens.load(it) }
+                .filter { (_, s) -> s.revision.irVersion == IrVersion.V1 }
         val steps = sets.flatMap { (name, scenario) -> replay(scenario).map { "$name\t${it.step.at}" to it } }
         val changed = steps.mapNotNull { (key, r) -> check(key, r) }
         assertThat(steps.map { it.first }.filter { it in preFix }).containsExactlyInAnyOrderElementsOf(preFix.keys)

@@ -122,7 +122,7 @@ what the legacy code decided.
 | `openbank_product_shadow_inputs_total` | inputs queued, counted after the authoritative transaction commits |
 | `openbank_product_shadow_compared_total` | inputs where the IR result was compared with the authoritative one |
 | `openbank_product_shadow_diverged_total` | comparisons that disagreed |
-| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, or IR evaluation failed |
+| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it). A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
@@ -254,6 +254,16 @@ the field and the limit:
 | `MAX_DOCUMENT_CHARS` | 262 144 characters, counted by the parser on both surfaces. Before that, obp and MCP refuse anything over the `MAX_DOCUMENT_CEILING` of 4 × that without parsing it, both as an `inputError` (exit 65 for obp). obp measures the file in bytes and MCP the argument in characters, so the ceiling message names its unit |
 | decimals | scale 0..12 and at most 18 integer digits, so `1e999999999` and `1E+5` are rejected. Posting amounts and `materialityThreshold` must not be negative. The bounds apply to every decimal in `initialState` too |
 
+Recorded history reaches it through `RecordedPortfolio.parse` (`openbank-libs-domain`, package
+`com.openbank.libs.product.toolkit`). It reads the `obp simulate` fixture grammar as a
+`ReplayPortfolio` with a null `seed`, enforces caller-given budgets before any replay, and is strict where the golden
+fixture grammar is lenient: a step is exactly `{at, hook: "prePosting", posting: {kind, direction,
+amount}}` inside the range, the amount is strictly positive, and the kind is a customer movement
+(`RecordedPortfolio.CUSTOMER_KINDS`), because `INTEREST`, `FEE` and `PENALTY` are posted by the
+replay itself. Anything else is refused, never dropped or read as zero. The product catalog
+serves it as the repricing backtest, `POST /api/v2/offerings/{o}/revisions/{r}/backtest`, which
+diffs a revision against the currently effective published one for the Studio approval panel.
+
 openbank-libs-testing's `SyntheticPortfolio.generate(seed, size, shape)` builds a reproducible
 portfolio for it. The balances are skewed like a retail book. It adds accounts a cent either side
 of each tier or threshold, month-end credits, card spending, withdrawals, savers that never
@@ -373,8 +383,8 @@ With no v2 key present, each must emit the same canonical instructions once
 `v2-fee-floor-dormant-account` and `v2-capitalisation-down-and-final-residue`.
 The running-state difference below is listed and has its own test.
 
-This PR does not cover the monotonicity question for v2 (comment on #14210) or the
-`ProductReplayScenario` switch from the `v1-capitalisation-residue` bound to an
+The monotonicity question for v2 is answered below ("Monotonicity under IR v2").
+This PR does not cover the `ProductReplayScenario` switch from the `v1-capitalisation-residue` bound to an
 exact-zero closure check for v2 revisions. Both are follow-ups.
 
 ## Testing
@@ -397,14 +407,22 @@ Its golden fixtures are indexed by `product-golden/index.txt`.
 ## Known v1 language limitation: accrual is not guaranteed monotone
 
 IR v1 does not guarantee that a higher balance accrues at least as much
-interest. Three constructs are legal in v1 and can each make accrual *fall*
+interest. These constructs are legal in v1 and can each make accrual *fall*
 as the balance rises:
 
-- a tier whose rate is lower than the rate of the tier below it;
+- a `Reject` on the same hook as an accrual, gated by a predicate that can
+  switch on as the balance rises. A rejected evaluation emits the `Reject`
+  alone, so the accrual is discarded above the threshold;
 - a bonus gated by a balance-reading predicate that can turn false as the
   balance rises, such as `BALANCE LT x`, `not (BALANCE GTE x)`, an `EQ`/`NEQ`
   comparison, or `balanceMin(window) LT x`;
 - an accrue rule whose `when` gate has the same shape.
+
+A tier whose rate is lower than the rate of the tier below it is also
+flagged, conservatively, but it cannot make accrual fall. Tiered accrual is
+marginal: each band earns its own rate on the part of the balance inside it
+(`DepositInterest.tieredDailyAccrual`), so a lower higher-band rate only makes
+accrual grow more slowly.
 
 v1 semantics are frozen, so none of these is rejected. Instead,
 `ProductMonotonicity.findings(revision)` in `com.openbank.libs.product.ir`
@@ -412,4 +430,64 @@ flags each one statically. The check is conservative: under `or` or `not` it
 flags any leaf that could fall. `ProductFormalPropertiesTest` holds the
 monotone-accrual property for every revision the check passes. `obp lint` and
 the MCP lint tool should report the same findings once the shared toolkit
-lands (#14205). Whether IR v2 forbids these constructs is tracked in #14210.
+lands (#14205).
+
+### Monotonicity under IR v2 (#14210, answered)
+
+IR v2 guarantees monotone accrual on the same condition as v1: a revision
+accrues at least as much on a higher balance when
+`ProductMonotonicity.findings(revision)` is empty. Without that, there is no
+guarantee. The v2 parser accepts every falling construct. The check is advice,
+not validation. As in v1, a falling tier rate cannot reduce accrual under
+marginal bands; it is flagged only conservatively. A balance-gated `Reject`
+on a `prePosting` hook that also accrues is flagged in every irVersion.
+
+v2 adds one construct the check must know about. A v2 accrual is computed on
+the snapshot balance plus whatever the same evaluation has already moved into
+or out of the deposit. So a rule that runs earlier on the same hook and
+trigger feeds its own gate into the accrual base. For v2 revisions the check
+also flags:
+
+- a `CHARGE_FEE` or early-withdrawal penalty before an accrual, when its `when`
+  can switch on as the balance rises, or its fee's waiver can switch off
+  (for example a fee waived by `BALANCE LT 40000.00`);
+- a `CAPITALISE_INTEREST` before an accrual, when its `when` can switch off as
+  the balance rises.
+
+v1 accrues on the snapshot and is not affected.
+
+Pinned counterexamples (stub arithmetic, `ProductIrV2MonotonicityTest`):
+
+- a 1% bonus gated by `BALANCE LT 40000.00` accrues less at 40 000.00 than at
+  39 999.99. Per day the loss is at most the gated bonus accrual on the
+  balance.
+- onClose `[CHARGE_FEE, ACCRUE_INTEREST]` with the fee waived below 40 000.00:
+  above the threshold the fee lowers the accrual base. Per day the loss is at
+  most the accrual on the fee amount.
+
+The v2 constructs are monotone themselves:
+
+- **Capitalisation.** Under `HALF_UP` and `DOWN`, the posted amount is
+  non-decreasing in the accrued amount. `DOWN` posts at most what has accrued,
+  and leaves less than one minor unit behind. A final `WRITE_OFF`
+  capitalisation leaves accrued interest at exactly zero.
+- **Fee floor.** Without a waiver, the post-fee balance is non-decreasing in
+  the pre-fee balance and never below `min(balance, floor)`.
+
+`ProductIrV2MonotonicityPropertyTest` (openbank-libs-finance) holds all of
+this on the production arithmetic. It generates v2 revisions with:
+
+- tiers in any rate order and bonus gates;
+- every fixed-scale accrual rounding policy and day count, with generated days;
+- both capitalisation rounding modes and both residue rules;
+- one evaluation running capitalise, charge-fee and accrue in any order, each
+  optionally gated;
+- fees of any amount with a non-zero floor and an optional waiver.
+
+Gates are `and` / `or` / `not` trees over `BALANCE` (all six operators) and
+`balanceMin`. A `prePosting` evaluation adds an optionally gated `Reject`.
+Balances range from overdrawn to positive (an overdrawn balance accrues
+nothing, so it is monotone trivially), and the pairs include each threshold's
+own edges. The test also
+requires the same generator to find falling revisions, and every one of them
+must be flagged, so the accrual property cannot pass vacuously.

@@ -487,6 +487,23 @@ class ReplyWorkflowTest {
         store.withdraw(overdue.replyId, officer, 0)
     }
 
+    @Test
+    fun `deadline at-risk gauge counts open replies due within two days, not later ones`() {
+        val metrics = ReplyMetrics(null)
+        assertNull(metrics.value(ReplyMetrics.AT_RISK), "a gauge existed before any measurement")
+        ReplySla(db.dataSource).measure(metrics)
+        val before = metrics.value(ReplyMetrics.AT_RISK)!!
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Prague"))
+        val soon = draft(dueDate = today.plusDays(1))
+        val later = draft(dueDate = today.plusDays(10))
+        ReplySla(db.dataSource).measure(metrics)
+        assertEquals(before + 1, metrics.value(ReplyMetrics.AT_RISK), "only the reply due tomorrow is at risk")
+        store.withdraw(soon.replyId, officer, 0)
+        ReplySla(db.dataSource).measure(metrics)
+        assertEquals(before, metrics.value(ReplyMetrics.AT_RISK), "a withdrawn reply is no longer at risk")
+        store.withdraw(later.replyId, officer, 0)
+    }
+
     // ----------------------------------------------------------------------------------------
 
     private inner class FakeIsds : IsdsOutbound {

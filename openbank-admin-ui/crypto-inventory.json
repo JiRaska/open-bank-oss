@@ -19,7 +19,7 @@
       "unknown-default": 80
     },
     "at-rest": {
-      "compliant": 97,
+      "compliant": 98,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -3579,6 +3579,17 @@
       "acknowledged": null
     },
     {
+      "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Flegal-process%2Fpostgres.yaml:legal-process%2Flegal-process-db",
+      "category": "at-rest",
+      "kind": "cnpg-backup",
+      "file": "openbank-infra/gitops/components/legal-process/postgres.yaml",
+      "subject": "legal-process/legal-process-db",
+      "algorithm": "S3 default SSE-S3 (AES-256)",
+      "cnsaStatus": "compliant",
+      "basis": "barman data/wal encryption, or S3's default object encryption (AES-256)",
+      "acknowledged": null
+    },
+    {
       "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Flending%2Fpostgres.yaml:lending%2Flending-db",
       "category": "at-rest",
       "kind": "cnpg-backup",
@@ -3997,11 +4008,11 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%40898",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%40993",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "StorageClass@898",
+      "subject": "StorageClass@993",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS CSI StorageClass parameters.encrypted",

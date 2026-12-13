@@ -832,6 +832,101 @@ resource "helm_release" "argocd" {
       name  = "controller.resources.limits.memory"
       value = "3584Mi"
     },
+    # Repo-server and redis join the controller on the on-demand `stateful` pool.
+    # Both held only emptyDir/in-memory caches on spot `default` nodes with no PDB,
+    # so every Karpenter consolidation or spot interruption threw the cache away:
+    # nine repo-server pods in 24h, one of which re-fetched ~22 GB while rebuilding
+    # its git/helm cache, and each redis restart forces the controller to recompute
+    # every app. That churn is what put the argocd namespace over the 50 GB/day
+    # egress alert. `stateful` consolidates only WhenEmpty and is never interrupted,
+    # so the caches survive; it also keeps the three components in the same pool
+    # (mostly one AZ) instead of crossing AZs on every refresh.
+    {
+      name  = "repoServer.nodeSelector.karpenter\\.sh/nodepool"
+      value = "stateful"
+    },
+    {
+      name  = "repoServer.tolerations[0].key"
+      value = "openbank.io/stateful"
+    },
+    {
+      name  = "repoServer.tolerations[0].operator"
+      value = "Equal"
+    },
+    {
+      name  = "repoServer.tolerations[0].value"
+      value = "true"
+      type  = "string"
+    },
+    {
+      name  = "repoServer.tolerations[0].effect"
+      value = "NoSchedule"
+    },
+    {
+      name  = "repoServer.tolerations[1].key"
+      value = "open-bank.tech/stateful"
+    },
+    {
+      name  = "repoServer.tolerations[1].operator"
+      value = "Equal"
+    },
+    {
+      name  = "repoServer.tolerations[1].value"
+      value = "true"
+      type  = "string"
+    },
+    {
+      name  = "repoServer.tolerations[1].effect"
+      value = "NoSchedule"
+    },
+    {
+      name  = "redis.nodeSelector.karpenter\\.sh/nodepool"
+      value = "stateful"
+    },
+    {
+      name  = "redis.tolerations[0].key"
+      value = "openbank.io/stateful"
+    },
+    {
+      name  = "redis.tolerations[0].operator"
+      value = "Equal"
+    },
+    {
+      name  = "redis.tolerations[0].value"
+      value = "true"
+      type  = "string"
+    },
+    {
+      name  = "redis.tolerations[0].effect"
+      value = "NoSchedule"
+    },
+    {
+      name  = "redis.tolerations[1].key"
+      value = "open-bank.tech/stateful"
+    },
+    {
+      name  = "redis.tolerations[1].operator"
+      value = "Equal"
+    },
+    {
+      name  = "redis.tolerations[1].value"
+      value = "true"
+      type  = "string"
+    },
+    {
+      name  = "redis.tolerations[1].effect"
+      value = "NoSchedule"
+    },
+    # Repo-server shipped BestEffort (no requests): first in line for node-pressure
+    # eviction and invisible to bin-packing. Measured ~40m / ~200Mi steady state.
+    {
+      name  = "repoServer.resources.requests.cpu"
+      value = "100m"
+    },
+    {
+      name  = "repoServer.resources.requests.memory"
+      value = "512Mi"
+    },
     # Application-controller metrics. Both default to false in argo-cd 9.5.21, which is
     # why Prometheus holds 4128 metric names and NOT ONE starts with `argocd`: nothing was
     # ever scraped, so no rule could be written and none was. The cost was concrete — two
