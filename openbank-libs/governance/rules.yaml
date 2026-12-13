@@ -1261,7 +1261,6 @@ pocket_posting_modules:
     openbank-interest-service:
       customer_pocket: true                 # capitalization credits the customer's deposit-control pocket
       record_only: client
-      baseline: "#17822"
     openbank-billing-service:
       customer_pocket: true                 # fee debit on the customer's deposit-control pocket
       record_only: client
