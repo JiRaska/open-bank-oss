@@ -4,6 +4,8 @@
 
 package com.openbank.libs.vertx
 
+import io.mockk.every
+import io.mockk.mockk
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
 import io.smallrye.common.vertx.VertxContext
 import io.smallrye.mutiny.coroutines.asUni
@@ -14,11 +16,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.future.await
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 class SafeVertxContextTest {
 
@@ -114,5 +121,59 @@ class SafeVertxContextTest {
         }
         assertThat(onPlain.context).isNull()
         assertThat(onPlain.thread).startsWith("jdk-http-like")
+    }
+
+    /** The Uni's failure, or null if it succeeded; times out (fails the test) if it never completes. */
+    private fun failureOf(uni: io.smallrye.mutiny.Uni<*>): Throwable? {
+        val out = CompletableFuture<Throwable?>()
+        uni.subscribe().with({ out.complete(null) }, { out.complete(it) })
+        return out.get(5, TimeUnit.SECONDS)
+    }
+
+    @Test
+    fun `an exception thrown after an await fails the Uni with that exception`() {
+        val ctx = safeDuplicatedContext()
+        val out = CompletableFuture<Any>()
+        ctx.runOnContext {
+            asUniOnContext<Any>(ctx) {
+                completedOnPlainThread().await()
+                throw IllegalArgumentException("boom")
+            }.subscribe().with(out::complete, out::completeExceptionally)
+        }
+        assertThatThrownBy { out.get(5, TimeUnit.SECONDS) }
+            .isInstanceOf(ExecutionException::class.java)
+            .hasCauseInstanceOf(IllegalArgumentException::class.java)
+            .hasRootCauseMessage("boom")
+    }
+
+    @Test
+    fun `a cancelled block fails the Uni instead of hanging`() {
+        val ctx = safeDuplicatedContext()
+        val out = CompletableFuture<Any>()
+        ctx.runOnContext {
+            asUniOnContext<Any>(ctx) {
+                completedOnAnotherContext().await()
+                throw CancellationException("cancelled")
+            }.subscribe().with(out::complete, out::completeExceptionally)
+        }
+        // Completes (does not hang) and carries the cancellation as the failure.
+        assertThat(out.handle { _, t -> t }.get(5, TimeUnit.SECONDS)).isInstanceOf(CancellationException::class.java)
+    }
+
+    @Test
+    fun `a context that refuses the continuation fails the Uni instead of stranding the caller`() {
+        val closed = mockk<Context>()
+        every { closed.runOnContext(any()) } throws RejectedExecutionException("event loop shut down")
+        val failure = failureOf(asUniOnContext(closed) { completedOnPlainThread().await() })
+        assertThat(failure).isInstanceOf(CancellationException::class.java)
+        assertThat(failure).hasRootCauseInstanceOf(RejectedExecutionException::class.java)
+    }
+
+    @Test
+    fun `no current Vert_x context fails fast`() {
+        assertThat(Vertx.currentContext()).isNull()
+        assertThatThrownBy { uniOnCurrentContext { 1 } }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("no current Vert.x context")
     }
 }

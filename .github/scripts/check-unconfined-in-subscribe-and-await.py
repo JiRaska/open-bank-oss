@@ -16,15 +16,20 @@
 #   The fix is `com.openbank.libs.vertx.runOnSafeVertxContext(block)` (openbank-libs-runtime), which
 #   dispatches every continuation back onto the captured context.
 #
-# WHAT IS AND IS NOT A FINDING
-#   flagged   `Unconfined` (Dispatchers.Unconfined or an imported bare Unconfined) anywhere inside
-#             the braces of a `subscribeAndAwait { ... }` call, in */src/main/kotlin
-#   allowed   Unconfined outside any subscribeAndAwait block; subscribeAndAwait without Unconfined
-#   Comments and string literals are blanked before scanning, so prose naming the shape is inert.
+# WHAT IS AND IS NOT A FINDING (structural, file-scoped -- not block-scoped)
+#   flagged   every use of an `Unconfined` token -- `Dispatchers.Unconfined`, a bare imported
+#             `Unconfined`, or an import alias (`import kotlinx.coroutines.Dispatchers.Unconfined as U`
+#             makes every `U` a use) -- in a */src/main/kotlin file whose CODE also calls
+#             `subscribeAndAwait`. File scope on purpose: a dispatcher built in a helper or a field
+#             and passed into the block is the same defect and a brace-matcher cannot see it.
+#   allowed   files that do not call subscribeAndAwait; import lines themselves (only uses count)
+#   Comments, string and char literals are blanked before scanning, so prose naming the shape is
+#   inert and a '{' char literal cannot unbalance anything.
 #
 # RATCHET
-#   BASELINE holds "<path>|<enclosing fun>" keys. A NEW occurrence fails; a baseline entry that no
-#   longer occurs fails too ("stale -- remove it"), so the list only shrinks. Migration tracked in
+#   BASELINE maps "<path>|<enclosing fun>" to the number of uses under that key. A NEW key fails, a
+#   key whose count GROWS fails (a second use added under a baselined function is not grandfathered),
+#   and a key that no longer occurs or whose count shrank fails as stale, so the list only shrinks. Migration tracked in
 #   the follow-up issue named in the gate entry.
 #
 # EXIT CODES
@@ -41,43 +46,44 @@ import sys
 
 import gatelib
 
-BASELINE: set[str] = {
+BASELINE: dict[str, int] = {
     # BASELINE-START (generated 2026-12-13; shrink-only; migration tracked in #18759)
-    "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/CollectPolicyScanActivityImpl.kt|runOnVertxContext",
-    "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext",
-    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignEnrolmentSweepActivitiesImpl.kt|runBlockingOnWorker",
-    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignJourneyActivitiesImpl.kt|runBlockingOnWorker",
-    "openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/persistence/PostgresConversationStore.kt|vtx",
-    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CiGateProfileActivity.kt|collectGateProfile",
-    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CollectSignalsActivityImpl.kt|runOnVertxContext",
-    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CpuOptimizationAdvisoryActivity.kt|runOnVertxContext",
-    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext",
-    "openbank-docs-truth-agent/src/main/kotlin/com/openbank/docstruth/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext",
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/usecase/PaymentHoldResolutionService.kt|record",
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/DomesticPaymentActivitiesImpl.kt|vtx",
-    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/PaymentAdmissionActivitiesImpl.kt|vtx",
-    "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/CollectMetricsActivityImpl.kt|runOnVertxContext",
-    "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext",
-    "openbank-flaky-test-hunter/src/main/kotlin/com/openbank/flakytest/application/workflow/CollectTestScanActivityImpl.kt|runOnVertxContext",
-    "openbank-fx-service/src/main/kotlin/com/openbank/fx/application/workflow/FxActivitiesImpl.kt|vtx",
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/CollectMergedPrsActivityImpl.kt|runOnVertxContext",
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DetectViolationsActivityImpl.kt|runOnVertxContext",
-    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext",
-    "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxDispatchConformanceIT.kt|onEventLoop",
-    "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxRepositoryV2ConformanceIT.kt|onEventLoop",
-    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/exit/temporal/ExitTemporal.kt|vtx",
-    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/onboarding/temporal/PensionTemporal.kt|onWorker",
-    "openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/application/workflow/CollectRepoStateActivityImpl.kt|runOnVertxContext",
-    "openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext",
-    "openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/application/workflow/SepaPaymentActivitiesImpl.kt|runOnVertxContext",
-    "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/LedgerSettlementActivitiesImpl.kt|runOnVertxContext",
-    "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/SettlementActivitiesImpl.kt|runOnVertxContext",
-    "openbank-transaction-service/src/main/kotlin/com/openbank/transaction/application/workflow/PaymentActivitiesImpl.kt|runOnVertxContext",
+    "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/CollectPolicyScanActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignEnrolmentSweepActivitiesImpl.kt|runBlockingOnWorker": 1,
+    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/application/workflow/CampaignJourneyActivitiesImpl.kt|runBlockingOnWorker": 1,
+    "openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/persistence/PostgresConversationStore.kt|vtx": 1,
+    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CiGateProfileActivity.kt|collectGateProfile": 1,
+    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CollectSignalsActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/CpuOptimizationAdvisoryActivity.kt|runOnVertxContext": 1,
+    "openbank-devops-agent/src/main/kotlin/com/openbank/devops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-docs-truth-agent/src/main/kotlin/com/openbank/docstruth/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/usecase/PaymentHoldResolutionService.kt|record": 1,
+    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/DomesticPaymentActivitiesImpl.kt|vtx": 1,
+    "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/application/workflow/PaymentAdmissionActivitiesImpl.kt|vtx": 1,
+    "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/CollectMetricsActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-finops-agent/src/main/kotlin/com/openbank/finops/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-flaky-test-hunter/src/main/kotlin/com/openbank/flakytest/application/workflow/CollectTestScanActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-fx-service/src/main/kotlin/com/openbank/fx/application/workflow/FxActivitiesImpl.kt|vtx": 1,
+    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/CollectMergedPrsActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DetectViolationsActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxDispatchConformanceIT.kt|onEventLoop": 1,
+    "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/outbox/OutboxRepositoryV2ConformanceIT.kt|onEventLoop": 1,
+    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/exit/temporal/ExitTemporal.kt|vtx": 1,
+    "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/onboarding/temporal/PensionTemporal.kt|onWorker": 1,
+    "openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/application/workflow/CollectRepoStateActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/application/workflow/DiagnoseAndProposeActivityImpl.kt|runOnVertxContext": 1,
+    "openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/application/workflow/SepaPaymentActivitiesImpl.kt|runOnVertxContext": 1,
+    "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/LedgerSettlementActivitiesImpl.kt|runOnVertxContext": 1,
+    "openbank-settlement-service/src/main/kotlin/com/openbank/settlement/application/workflow/SettlementActivitiesImpl.kt|runOnVertxContext": 1,
+    "openbank-transaction-service/src/main/kotlin/com/openbank/transaction/application/workflow/PaymentActivitiesImpl.kt|runOnVertxContext": 1,
     # BASELINE-END
 }
 
-CALL_RE = re.compile(r"\bsubscribeAndAwait\s*(?:<[^>{}]*>\s*)?(\(\s*\)\s*)?\{")
-UNCONFINED_RE = re.compile(r"\bUnconfined\b")
+CALL_RE = re.compile(r"\bsubscribeAndAwait\b")
+ALIAS_RE = re.compile(r"^\s*import\s+kotlinx\.coroutines\.Dispatchers\.Unconfined\s+as\s+([A-Za-z_]\w*)", re.M)
+IMPORT_LINE_RE = re.compile(r"^\s*import\s.*$", re.M)
 FUN_RE = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[A-Za-z_][\w.]*\.)?([A-Za-z_]\w*)\s*\(")
 
 
@@ -113,6 +119,12 @@ def blank(src: str) -> str:
             j = n if j < 0 else j + 3
             wipe(i + 3, max(i + 3, j - 3))
             i = j
+        elif src[i] == "'":
+            j = i + 1
+            while j < n and src[j] != "'" and src[j] != "\n":
+                j += 2 if src[j] == "\\" else 1
+            wipe(i + 1, min(j, n))
+            i = j + 1
         elif src[i] == '"':
             j = i + 1
             while j < n and src[j] != '"' and src[j] != "\n":
@@ -138,19 +150,44 @@ def match_close(s: str, open_idx: int) -> int:
 
 def scan_source(src: str, path: str):
     s = blank(src)
-    for m in CALL_RE.finditer(s):
-        brace = m.end() - 1
-        end = match_close(s, brace)
-        if not UNCONFINED_RE.search(s, brace, end):
-            continue
-        funs = list(FUN_RE.finditer(s, 0, m.start()))
+    if not CALL_RE.search(s):
+        return
+    names = {"Unconfined"} | set(ALIAS_RE.findall(s))
+    token_re = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, names))) + r")\b")
+    code = IMPORT_LINE_RE.sub(lambda mm: " " * len(mm.group(0)), s)
+    for t in token_re.finditer(code):
+        funs = list(FUN_RE.finditer(code, 0, t.start()))
         symbol = funs[-1].group(1) if funs else "<top-level>"
         yield {
             "key": f"{path}|{symbol}",
             "file": path,
-            "line": s.count("\n", 0, m.start()) + 1,
+            "line": code.count("\n", 0, t.start()) + 1,
             "symbol": symbol,
         }
+
+
+def count_keys(findings) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for f in findings:
+        counts[f["key"]] = counts.get(f["key"], 0) + 1
+    return counts
+
+
+def evaluate(findings, baseline: dict[str, int]):
+    """Return (errors, baselined) for findings against a key -> count baseline."""
+    counts = count_keys(findings)
+    errors, ok = [], []
+    for key, n in sorted(counts.items()):
+        allowed = baseline.get(key, 0)
+        if n > allowed:
+            errors.append(f"{key}: {n} use(s), baseline allows {allowed}")
+        else:
+            ok.append(key)
+    for key, allowed in sorted(baseline.items()):
+        if counts.get(key, 0) < allowed:
+            errors.append(f"baseline entry '{key}' allows {allowed} but {counts.get(key, 0)} remain — "
+                          f"it shrank; lower or remove it.")
+    return errors, ok
 
 
 def scan(root: str):
@@ -171,6 +208,7 @@ SELF_TEST_SOURCE = '''
 package com.openbank.demo
 
 import kotlinx.coroutines.Dispatchers.Unconfined
+import kotlinx.coroutines.Dispatchers.Unconfined as U
 
 /** Prose: fun prose() = subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined) } stays inert. */
 class Demo {
@@ -181,11 +219,20 @@ class Demo {
     private fun <T> flagBareImport(block: suspend () -> T): T =
         VertxContextSupport.subscribeAndAwait { CoroutineScope(Unconfined).async { block() }.asUni() }
 
-    fun flagNested() {
-        VertxContextSupport.subscribeAndAwait {
-            val x = listOf(1).map { it + 1 }
-            CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).async { x }.asUni()
-        }
+    private fun <T> flagAlias(block: suspend () -> T): T =
+        VertxContextSupport.subscribeAndAwait { CoroutineScope(U).async { block() }.asUni() }
+
+    // char literals must not unbalance anything: '{' '}' '\\''
+    fun flagAfterCharLiteral() {
+        val open = '{'
+        val close = '}'
+        VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { open }.asUni() }
+    }
+
+    // the dispatcher is built OUTSIDE the block and passed in: same defect, same finding
+    fun flagHoisted() {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        VertxContextSupport.subscribeAndAwait { scope.async { 1 }.asUni() }
     }
 
     fun okHelper() = runOnSafeVertxContext { 1 }
@@ -194,35 +241,49 @@ class Demo {
         CoroutineScope(Dispatchers.Default).async { 1 }.asUni()
     }
 
-    fun okOutside() {
-        CoroutineScope(Dispatchers.Unconfined).launch { }
-        VertxContextSupport.subscribeAndAwait { Uni.createFrom().item(1) }
-    }
-
     // fun commentedOut() = subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined) }
     fun okLiteral() = "subscribeAndAwait { Dispatchers.Unconfined }"
 }
 '''
 
-SELF_TEST_FLAG = {"flagDispatchers", "flagBareImport", "flagNested"}
-SELF_TEST_ALLOW = {"okHelper", "okOtherDispatcher", "okOutside", "commentedOut", "okLiteral", "prose"}
+NO_CALL_SOURCE = '''
+package com.openbank.demo
+// mentions subscribeAndAwait only in prose
+class Other {
+    fun okNoSubscribeAndAwait() = CoroutineScope(Dispatchers.Unconfined).launch { }
+}
+'''
+
+SELF_TEST_FLAG = {"flagDispatchers", "flagBareImport", "flagAlias", "flagAfterCharLiteral", "flagHoisted"}
+SELF_TEST_ALLOW = {"okHelper", "okOtherDispatcher", "commentedOut", "okLiteral", "prose",
+                   "okNoSubscribeAndAwait"}
 
 
 def self_test() -> int:
-    found = {f["symbol"] for f in scan_source(SELF_TEST_SOURCE, "Demo.kt")}
+    findings = list(scan_source(SELF_TEST_SOURCE, "Demo.kt")) + list(scan_source(NO_CALL_SOURCE, "Other.kt"))
+    found = {f["symbol"] for f in findings}
     failures = 0
+
+    def check(ok, what):
+        nonlocal failures
+        print(f"{'pass' if ok else 'FAIL'}  {what}")
+        failures += 0 if ok else 1
+
     for w in sorted(SELF_TEST_FLAG):
-        ok = w in found
-        print(f"{'pass' if ok else 'FAIL'}  must flag   {w}")
-        failures += 0 if ok else 1
+        check(w in found, f"must flag   {w}")
     for w in sorted(SELF_TEST_ALLOW):
-        ok = w not in found
-        print(f"{'pass' if ok else 'FAIL'}  must allow  {w}")
-        failures += 0 if ok else 1
+        check(w not in found, f"must allow  {w}")
     extra = found - SELF_TEST_FLAG
-    if extra:
-        print(f"FAIL  unexpected findings {sorted(extra)}")
-        failures += 1
+    check(not extra, f"no unexpected findings {sorted(extra)}")
+
+    # ratchet: counts, not key membership
+    one = [{"key": "A.kt|f"}]
+    two = [{"key": "A.kt|f"}, {"key": "A.kt|f"}]
+    check(not evaluate(one, {"A.kt|f": 1})[0], "ratchet: baselined key at its count passes")
+    check(bool(evaluate(two, {"A.kt|f": 1})[0]), "ratchet: second use under a baselined key FAILS")
+    check(bool(evaluate(one, {"A.kt|f": 2})[0]), "ratchet: shrunk count fails as stale")
+    check(bool(evaluate([], {"A.kt|f": 1})[0]), "ratchet: vanished key fails as stale")
+    check(bool(evaluate(one, {})[0]), "ratchet: new key fails")
     print(f"\nself-test: {failures} failure(s)")
     return 0 if failures == 0 else 2
 
@@ -241,26 +302,20 @@ def main() -> int:
 
     findings, walked = scan(args.root)
     if args.print_keys:
-        for k in sorted({f["key"] for f in findings}):
-            print(k)
+        for k, n in sorted(count_keys(findings).items()):
+            print(f"{k}\t{n}")
         return 0
     gatelib.subjects(walked, "non-test .kt files walked")
-    rc = 0
-    keys = {f["key"] for f in findings}
-    for f in sorted(findings, key=lambda x: (x["file"], x["line"])):
-        if f["key"] in BASELINE:
-            print(f"baselined {f['file']}:{f['line']} {f['symbol']}")
-            continue
-        rc = 1
-        print(f"::error file={f['file']},line={f['line']}::{f['symbol']} runs a coroutine on "
-              f"Dispatchers.Unconfined inside subscribeAndAwait — after its first await it leaves the safe "
-              f"Vert.x context and Hibernate Reactive refuses. Use "
-              f"com.openbank.libs.vertx.runOnSafeVertxContext(block) instead.")
-    for stale in sorted(BASELINE - keys):
-        rc = 1
-        print(f"::error::baseline entry '{stale}' no longer occurs — it was fixed; remove it from BASELINE.")
-    print(f"{len(findings)} finding(s), {len(BASELINE)} baseline key(s)")
-    return rc
+    errors, ok = evaluate(findings, BASELINE)
+    for key in ok:
+        print(f"baselined {key}")
+    for e in errors:
+        print(f"::error::{e} — Dispatchers.Unconfined in a file that bridges with subscribeAndAwait leaves "
+              f"the safe Vert.x context after the first await and Hibernate Reactive refuses. Use "
+              f"com.openbank.libs.vertx.runOnSafeVertxContext(block) instead (#18759).")
+    print(f"{len(findings)} use(s) under {len(count_keys(findings))} key(s); "
+          f"baseline {len(BASELINE)} key(s) / {sum(BASELINE.values())} use(s)")
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":

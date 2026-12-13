@@ -2343,14 +2343,7 @@ public final class com/openbank/libs/time/DefaultClockProducer {
 }
 
 public final class com/openbank/libs/vertx/SafeVertxContextKt {
-	public static final fun asUniOnContext (Lio/vertx/core/Context;Lkotlin/jvm/functions/Function1;)Lio/smallrye/mutiny/Uni;
 	public static final fun runOnSafeVertxContext (Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
-}
-
-public final class com/openbank/libs/vertx/VertxContextDispatcher : kotlinx/coroutines/CoroutineDispatcher {
-	public fun <init> (Lio/vertx/core/Context;)V
-	public fun dispatch (Lkotlin/coroutines/CoroutineContext;Ljava/lang/Runnable;)V
-	public fun isDispatchNeeded (Lkotlin/coroutines/CoroutineContext;)Z
 }
 
 public final class com/openbank/libs/warmup/StartupWarmup {
