@@ -65,7 +65,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: document-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-40e48fb4@sha256:c6c8342611ec4a30999d503a435683447eefe1204693f988fd183f3a89a4ec23
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-76c9ac4c@sha256:fc0a3145848a0eb3e3e5ccf11ed5343c302f05e61d0119c1d04d86bd6d6f77b3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
