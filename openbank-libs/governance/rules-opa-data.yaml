@@ -407,6 +407,34 @@ four_eyes:
     # every approved release. Dedicated client (openbank-balance), no human-reachable flow.
     ledger.restriction.revoke: [service-account-openbank-balance]
 
+admin_elevation:
+  gate: admin-elevation-prod-disabled
+  ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
+  flag: openbank.authz.admin-elevation.enabled
+  ttl_minutes: 60
+  # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
+  sandbox_manifests:
+    - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+  # A READ elevation reaches only these actions; anything unlisted counts as a write (fail closed).
+  read_actions:
+    - legal.inbox.runs.inspect
+    - legal.inbox.browse
+    - legal.inbox.receipt.inspect
+    - legal.inbox.evidence.download
+    - legal.reply.browse
+    - legal.reply.inspect
+    - legal.reply.attachment.download
+    - legal.court-notification.browse
+    - legal.court-notification.inspect
+    - legal.case.browse
+    - legal.case.inspect
+    - legal.case.timeline.inspect
+    - account.protected.read
+  # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
+  # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+  excluded_actions:
+    - legal.court-notification.unmatched.read
+
 step_up:
   gate: step-up-actions
   enforced: advisory
