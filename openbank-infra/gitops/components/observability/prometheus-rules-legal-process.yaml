@@ -251,9 +251,9 @@ spec:
             team: legal
           annotations:
             absence: "covered-by:LegalCourtNotificationMetricsAbsent"
-            summary: "{{ $value }} §304c court notifications are past their statutory date"
+            summary: "§304c court notifications are past their statutory date"
             description: >-
-              Protected-account court notifications are overdue. Open GET
+              {{ $value }} protected-account court notifications are overdue. Open GET
               /api/v1/legal-court-notifications (ordered by due date), draft each notice and have
               it approved; the obligation closes only on ISDS delivery.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalcourtnotificationoverdue"
