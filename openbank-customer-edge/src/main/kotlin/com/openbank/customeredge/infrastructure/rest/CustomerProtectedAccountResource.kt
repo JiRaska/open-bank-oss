@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.customeredge.infrastructure.rest
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
+import com.openbank.libs.authz.Authorize
+import io.smallrye.common.annotation.Blocking
+import jakarta.annotation.security.RolesAllowed
+import jakarta.inject.Inject
+import jakarta.ws.rs.ForbiddenException
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.Produces
+import jakarta.ws.rs.core.MediaType
+import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.eclipse.microprofile.jwt.JsonWebToken
+import java.util.UUID
+
+/**
+ * The customer's own Czech protected account (o.s.ř. §304c), read-only.
+ *
+ * Who: the party comes from the customer's token only ([PartyMergeResolver] follows a merged
+ * identity). No client-supplied party id exists on these routes, and `X-Acting-For` is not
+ * consulted — a protected account belongs to a natural-person debtor, never to a company the
+ * customer happens to act for.
+ *
+ * What: a strict PROJECTION of account-service's `GET /api/v1/parties/{partyId}/protection`.
+ * Only the fields named in [projectStatus] leave the edge; everything else account-service may
+ * return (staff identities, court notice, evidence versions, request ids) is dropped here, so a
+ * richer upstream answer cannot widen what the app sees.
+ *
+ * Per-account: `/me/protected-account/accounts/{accountId}` answers 404 unless [accountId] is the
+ * caller's own designated protected account — the same answer for "not protected" and "not
+ * yours", so the route cannot be used to probe other customers' accounts.
+ *
+ * The class path is the full route, not `/customer/v1/me`: JAX-RS matches the most specific
+ * class path first, so a bare `/me` root here would shadow every other `/me/...` route.
+ *
+ * Upstream failures are NOT passed through: any non-200/404 answer becomes a bare 502, so an
+ * account-service error body never reaches the client.
+ */
+@Path("/customer/v1/me/protected-account")
+@Produces(MediaType.APPLICATION_JSON)
+@RolesAllowed("ROLE_CUSTOMER")
+class CustomerProtectedAccountResource(
+    private val upstream: UpstreamClient,
+    private val partyMergeResolver: PartyMergeResolver,
+) {
+
+    @Inject
+    lateinit var jwt: JsonWebToken
+
+    @Inject
+    lateinit var objectMapper: ObjectMapper
+
+    @ConfigProperty(name = "openbank.edge.account-service-url")
+    lateinit var accountServiceUrl: String
+
+    @GET
+    @Authorize(action = "customer.protectedAccount.read")
+    @Blocking
+    fun status(): Response {
+        val status = fetch() ?: return upstreamUnavailable()
+        return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON).build()
+    }
+
+    @GET
+    @Path("/accounts/{accountId}")
+    @Authorize(action = "customer.protectedAccount.read")
+    @Blocking
+    fun forAccount(@PathParam("accountId") accountId: String?): Response {
+        val wanted = accountId?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return notFound()
+        val status = fetch() ?: return upstreamUnavailable()
+        val designated = status.path("designatedAccountId").asText(null)
+        if (!status.path("protected").asBoolean(false) || designated != wanted.toString()) return notFound()
+        return Response.ok(objectMapper.writeValueAsString(status)).type(MediaType.APPLICATION_JSON).build()
+    }
+
+    /** The projected status, `{"protected":false}` when account-service knows none, null on failure. */
+    private fun fetch(): ObjectNode? {
+        val party = humanPartyId()
+        val response = upstream.get("$accountServiceUrl/api/v1/parties/$party/protection", party.toString())
+        return when (response.status) {
+            200 -> runCatching { objectMapper.readTree(response.entity as String) }.getOrNull()
+                ?.takeIf { it.isObject }?.let(::projectStatus)
+            404 -> objectMapper.createObjectNode().put("protected", false)
+            else -> null
+        }
+    }
+
+    internal fun projectStatus(upstream: JsonNode): ObjectNode {
+        val out = objectMapper.createObjectNode()
+        val isProtected = upstream.path("protected").asBoolean(false)
+        out.put("protected", isProtected)
+        SCALAR_FIELDS.forEach { field ->
+            val value = upstream.path(field)
+            if (value.isTextual) out.put(field, value.asText())
+        }
+        MONEY_FIELDS.forEach { field ->
+            money(upstream.path(field))?.let { out.set<JsonNode>(field, it) }
+        }
+        return out
+    }
+
+    /** Amounts as account-service writes them: a decimal string/number, or `{amount, currency}` only. */
+    private fun money(node: JsonNode): JsonNode? = when {
+        node.isTextual || node.isNumber -> node
+        node.isObject -> objectMapper.createObjectNode().also { o ->
+            node.path("amount").takeIf { it.isTextual || it.isNumber }?.let { o.set<JsonNode>("amount", it) }
+            node.path("currency").takeIf { it.isTextual }?.let { o.set<JsonNode>("currency", it) }
+        }.takeIf { it.has("amount") }
+        else -> null
+    }
+
+    private fun humanPartyId(): UUID {
+        val claim = CustomerEdgeResource.resolvePartyIdClaim(jwt.getClaim<String>("party_id"), jwt.subject)
+            ?: throw ForbiddenException("Missing party_id/sub claim in customer token")
+        val claimed = runCatching { UUID.fromString(claim) }
+            .getOrElse { throw ForbiddenException("party_id claim is not a UUID") }
+        return partyMergeResolver.resolve(claimed)
+    }
+
+    private fun notFound(): Response = Response.status(Response.Status.NOT_FOUND)
+        .entity("""{"error":"NOT_FOUND"}""").type(MediaType.APPLICATION_JSON).build()
+
+    private fun upstreamUnavailable(): Response = Response.status(Response.Status.BAD_GATEWAY)
+        .entity("""{"error":"upstream unavailable"}""").type(MediaType.APPLICATION_JSON).build()
+
+    internal companion object {
+        /** The client-visible subset. requestId is deliberately absent: it is a back-office key. */
+        val SCALAR_FIELDS = listOf("status", "designatedAccountId", "designatedAt")
+        val MONEY_FIELDS = listOf("protectedAmount", "remaining")
+    }
+}
