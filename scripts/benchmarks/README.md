@@ -99,26 +99,3 @@ after the decision; this configuration does not guarantee retaining every error.
 Monitor refused spans, buffer pressure, early eviction and late-span behavior.
 Increase the healthy baseline from zero (for example to 10%) only after the
 deterministic checks pass and storage/diagnostic budgets are agreed.
-
-## Approved PR to merge
-
-Use authenticated `gh` to measure a fixed sample of small merged PRs. Pick the
-sample before reviewing the times. This command reproduces the first OpenBank
-sample of five `codex/` PRs with at most ten changed files and 300 changed lines.
-
-```sh
-python3 scripts/benchmarks/pr_flow.py 18784 18783 18775 18721 18720
-```
-
-The clock starts at the later of exact-head owner approval and completion of the
-checks currently required on `main`, excluding the merge train status itself.
-The script reads the app owner approval and GitHub check history on that head.
-It reports `unknown` when the required evidence is missing, revoked or still
-running at merge. Changing rules can make a historical PR unmeasurable.
-
-The first sample ranged from 50.2 to 297.7 minutes, with a median of 224.3
-minutes. This measures a period that can include batching, carrier CI and
-scheduling. Read the corresponding settle logs to attribute the wait before
-changing policy. First local proof is a separate manual timing with its own
-command and outcome. For the next five eligible changes, keep the same sample
-criteria and pass their PR numbers to the command once merged.
