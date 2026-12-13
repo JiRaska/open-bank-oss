@@ -27,7 +27,11 @@ info:
   # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
   # 1.31 -> 1.32 (#18548): additive — AccountStanding publishes optional restrictionReason
   # for ACCOUNT_RESTRICTED and fail-closed ACCOUNT_RESTRICTION_UNKNOWN projection outcomes.
-  version: 1.32.0
+  # 1.32 -> 1.35 (protected-account status read): additive — GET /api/v1/accounts/{accountId}/protection,
+  # GET /api/v1/accounts/parties/{partyId}/protection and POST
+  # /api/v1/protected-account-requests/{id}/client-documents. 1.33/1.34 are left for the two open
+  # protected-account PRs that both claim 1.33.0; re-bump against live main if either lands first.
+  version: 1.35.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -513,6 +517,98 @@ paths:
           description: Unknown request
         '422':
           description: No pending withdrawal, or the request can no longer be withdrawn
+  /api/v1/accounts/{accountId}/protection:
+    get:
+      tags: [ProtectedAccounts]
+      summary: Protected-account status of one account
+      description: >
+        Whether this account is a designated protected account (o.s.ř. §304c). protected is true
+        only for an ESTABLISHED request designating this account. Operator, supervisor, the four
+        legal roles, compliance or auditor; interactive staff only (admin, viewer and machines are
+        refused). Carries no debtor name and no court-notice detail.
+      operationId: getAccountProtectionStatus
+      parameters:
+        - $ref: '#/components/parameters/accountId'
+      responses:
+        '200':
+          description: The status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectionStatus'
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks a permitted role, or is not interactive staff
+        '404':
+          description: Unknown account
+  /api/v1/accounts/parties/{partyId}/protection:
+    get:
+      tags: [ProtectedAccounts]
+      summary: Protected-account status of one party
+      description: >
+        The party's ESTABLISHED protected account if any; otherwise its newest request still in
+        progress (reported with protected=false); otherwise protected=false with no request.
+        Same roles as the per-account read. 404 when account-service holds neither an account nor
+        a protected-account request for the party.
+      operationId: getPartyProtectionStatus
+      parameters:
+        - name: partyId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectionStatus'
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks a permitted role, or is not interactive staff
+        '404':
+          description: Unknown party
+  /api/v1/protected-account-requests/{id}/client-documents:
+    post:
+      tags: [ProtectedAccounts]
+      summary: Hand over a client-supplied document for a protected-account request
+      description: >
+        Front-line hand-over (operator, supervisor, legal intake, legal officer; interactive staff
+        only). The document is stored append-only and always UNVERIFIED. It does not change the
+        request's status, escalation or deadlines and never binds a court sourceMessageId; legal
+        still records and verifies the court's notice. Content optional; when present it is
+        application/pdf, image/png or image/jpeg, at most 5 MiB.
+      operationId: attachProtectedAccountClientDocument
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientDocumentHandOver'
+      responses:
+        '201':
+          description: Stored (UNVERIFIED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientDocument'
+        '400':
+          description: Missing or invalid field, disallowed type or oversize content
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks a permitted role, or is not interactive staff
+        '404':
+          description: Unknown request
+        '409':
+          description: The key is in use, or was previously used for another request.
   /api/v1/accounts/reporting/deposits:
     get:
       tags: [Accounts]
@@ -2158,6 +2254,62 @@ components:
       required: [reason]
       properties:
         reason: { type: string, maxLength: 500 }
+    ProtectionStatus:
+      type: object
+      required: [protected]
+      properties:
+        protected:
+          type: boolean
+        requestId:
+          type: [string, 'null']
+          format: uuid
+        status:
+          type: [string, 'null']
+          enum: [AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN, null]
+        designatedAccountId:
+          type: [string, 'null']
+          format: uuid
+        designatedAt:
+          type: [string, 'null']
+          format: date
+          description: Date the protected account was established.
+    ClientDocumentHandOver:
+      type: object
+      required: [kind, reference]
+      properties:
+        kind:
+          type: string
+          enum: [COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER]
+        reference:
+          type: string
+          maxLength: 128
+        fileName:
+          type: string
+          maxLength: 255
+        contentType:
+          type: string
+          enum: [application/pdf, image/png, image/jpeg]
+        contentBase64:
+          type: string
+          description: Base64 of at most 5 MiB.
+    ClientDocument:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        requestId: {type: string, format: uuid}
+        kind:
+          type: string
+          enum: [COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER]
+        reference: {type: string}
+        fileName: {type: [string, 'null']}
+        contentType: {type: [string, 'null']}
+        sizeBytes: {type: [integer, 'null']}
+        contentSha256: {type: [string, 'null']}
+        verification:
+          type: string
+          enum: [UNVERIFIED]
+        suppliedBy: {type: string}
+        suppliedAt: {type: string, format: date-time}
     ProtectedAccountRequest:
       type: object
       required: [id, partyId, status, declaredNoOtherProtectedAccount, requestedOn, dueBy, operationalDueBy,

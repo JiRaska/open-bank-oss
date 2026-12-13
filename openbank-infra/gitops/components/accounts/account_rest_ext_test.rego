@@ -359,3 +359,48 @@ test_transaction_cannot_mutate_account if {
 	not rest.allow with input as {"principal": {"service_account": true, "type": "HUMAN", "id": "service-account-openbank-transaction", "client_id": "openbank-transaction", "roles": ["ROLE_API"]}, "action": "account.update"}
 		with data.rules as rules_mock
 }
+
+# --- protection status + client-document hand-over (front-line, ADR-0397 D5) ---
+
+supervisor := {"service_account": false, "type": "HUMAN", "id": "u-sup", "roles": ["ROLE_SUPERVISOR"]}
+
+viewer := {"service_account": false, "type": "HUMAN", "id": "u-view", "roles": ["ROLE_VIEWER"]}
+
+test_protected_status_granted_to_frontline_legal_compliance_audit if {
+	every role in [
+		"ROLE_OPERATOR", "ROLE_SUPERVISOR", "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER",
+		"ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_COMPLIANCE", "ROLE_AUDITOR",
+	] {
+		rest.allow with input as {"principal": {"service_account": false, "type": "HUMAN", "id": "u", "roles": [role]}, "action": "account.protected.status", "resource": "r"}
+	}
+}
+
+test_protected_status_denied_admin_viewer_machine if {
+	not rest.allow with input as {"principal": admin, "action": "account.protected.status", "resource": "r"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": viewer, "action": "account.protected.status", "resource": "r"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.status", "resource": "r"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": shared, "action": "account.protected.status", "resource": "r"}
+		with data.rules as rules_mock
+}
+
+test_protected_client_document_frontline_and_intake_only if {
+	rest.allow with input as {"principal": operator, "action": "account.protected.client-document", "resource": "r"}
+	rest.allow with input as {"principal": supervisor, "action": "account.protected.client-document", "resource": "r"}
+	rest.allow with input as {"principal": legal_intake, "action": "account.protected.client-document", "resource": "r"}
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.client-document", "resource": "r"}
+	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.client-document", "resource": "r"}
+	not rest.allow with input as {"principal": admin, "action": "account.protected.client-document", "resource": "r"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": viewer, "action": "account.protected.client-document", "resource": "r"}
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.client-document", "resource": "r"}
+}
+
+test_protected_client_document_grant_does_not_open_court_notice if {
+	not rest.allow with input as {"principal": operator, "action": "account.protected.notice", "resource": "r"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": supervisor, "action": "account.protected.notice", "resource": "r"}
+		with data.rules as rules_mock
+}

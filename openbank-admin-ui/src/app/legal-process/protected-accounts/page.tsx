@@ -15,6 +15,7 @@ import { useAuth } from '@/lib/auth/useAuth'
 import { PageHeader } from '@/components/ui'
 import { postJson, protectedActions, refusalText, protectedFailureText, type ProtectedAction } from '@/lib/legal/ui'
 import { protectedRequestSchema, type ProtectedRequest } from '@/lib/legal/types'
+import { ClientDocumentHandOver } from '@/components/legal/ClientDocumentHandOver'
 
 const base = '/api/legal-protected-accounts'
 
@@ -151,6 +152,7 @@ export default function ProtectedAccountsPage() {
       <div className="flex flex-wrap gap-2 mt-3">
         {actions.filter(a => a !== 'court-notice').map(a => <button key={a} className={a.endsWith('approve') || a === 'proposal' ? 'btn btn-primary' : 'btn btn-secondary'} disabled={busy} onClick={() => void run(a)}>{label[a]}</button>)}
       </div>
+      <ClientDocumentHandOver requestId={request.id} />
     </section>}
   </>
 }

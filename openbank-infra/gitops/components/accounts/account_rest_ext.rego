@@ -68,6 +68,20 @@ protected_account_grants := {
 	# declined by an approver — a second identity (the service refuses the same person).
 	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
 	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
+	# Protection status of an account / party (the "Chráněný účet" badge): front-line operators
+	# and supervisors, the four legal roles, compliance and audit. Deliberately NOT `*.read` —
+	# base rest.rego's operator-read-any grants every `*.read` to ROLE_ADMIN as well, and
+	# ADR-0397 D5 keeps admin and viewer out. Status only: no debtor name, no court notice.
+	"account.protected.status": {
+		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
+		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+	},
+	# Front-line hand-over of a client-supplied document: stored UNVERIFIED, changes nothing on
+	# the request. Recording the court's notice itself stays account.protected.notice above.
+	"account.protected.client-document": {
+		"ROLE_OPERATOR", "ROLE_SUPERVISOR", "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER",
+	},
 }
 
 allowed_reasons contains "legal-protected-account" if {

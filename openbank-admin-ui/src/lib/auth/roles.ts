@@ -291,6 +291,12 @@ export const PERMISSIONS = {
   "legal:protected-record": [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER],
   "legal:court-notice":     [ROLES.LEGAL_INTAKE, ROLES.LEGAL_COUNSEL],
   "legal:propose":          [ROLES.LEGAL_OFFICER],
+  // Protection status (account-service account.protected.status): front-line, the four legal
+  // roles, compliance and audit. No ADMIN, no VIEWER (ADR-0397 D5) — mirrors the endpoint's
+  // @RolesAllowed and account_rest_ext.rego exactly.
+  "account:protected-status": [ROLES.OPERATOR, ROLES.SUPERVISOR, ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.COMPLIANCE, ROLES.AUDITOR],
+  // Front-line hand-over of a client-supplied (UNVERIFIED) document (account.protected.client-document).
+  "account:protected-client-document": [ROLES.OPERATOR, ROLES.SUPERVISOR, ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER],
   // Release of a permitted legal debit that never booked (balance-service void-requests).
   "legal:funds-request":    [ROLES.LEGAL_SUPERVISOR],
   // The release screen: its requester (supervisor) and its checker (approver).
