@@ -582,11 +582,15 @@ paths:
       parameters:
         - name: capability
           in: query
-          required: true
+          # Declared optional so the generated JAX-RS parameter is nullable; absent answers 400.
+          required: false
+          description: Mandatory in practice; an absent or malformed value answers 400.
           schema: { type: string, pattern: '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$', maxLength: 128 }
         - name: country
           in: query
-          required: true
+          # Declared optional so the generated JAX-RS parameter is nullable; absent answers 400.
+          required: false
+          description: Mandatory in practice; an absent or malformed value answers 400.
           schema: { type: string, pattern: '^[A-Z]{2}$' }
         - { name: effectiveAt, in: query, required: false, schema: { type: string, format: date-time } }
       responses:

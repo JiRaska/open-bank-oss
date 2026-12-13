@@ -150,7 +150,7 @@ class ProtectedAccountApiIT {
         val offering = TestQualifyingOfferingPort.ONE_OFFERING
         assertThat(db.query("SELECT product_id FROM accounts WHERE id = ?", account))
             .isEqualTo(offering.revision.offeringId.toString())
-        assertThat(db.query("SELECT currency FROM accounts WHERE id = ?", account)).isEqualTo(offering.currency)
+        assertThat(db.query("SELECT currency_code FROM accounts WHERE id = ?", account)).isEqualTo(offering.currency)
         assertThat(db.query("SELECT product_revision_id FROM accounts WHERE id = ?", account))
             .isEqualTo(offering.revision.revisionId.toString())
         assertThat(db.query("SELECT product_revision_number FROM accounts WHERE id = ?", account)).isEqualTo("3")
@@ -188,7 +188,10 @@ class ProtectedAccountApiIT {
         ],
     )
     fun `no qualifying offering or no catalog answer fails closed and opens nothing`() {
-        for ((mode, status) in listOf(TestQualifyingOfferingPort.Mode.NONE to 409, TestQualifyingOfferingPort.Mode.UNAVAILABLE to 503)) {
+        for ((mode, status) in listOf(
+            TestQualifyingOfferingPort.Mode.NONE to 409,
+            TestQualifyingOfferingPort.Mode.UNAVAILABLE to 503,
+        )) {
             val party = UUID.randomUUID()
             val id = db.seedPending(party, today)
             TestQualifyingOfferingPort.mode = mode

@@ -77,11 +77,7 @@ interface ProductCatalogPort {
  * One offering whose published revision declares a statutory capability in a market (ADR-0405 D6).
  * [currency] is the revision's own `currency` attribute, never a service-local constant.
  */
-data class QualifyingOffering(
-    val offeringCode: String,
-    val currency: String,
-    val revision: PublishedRevision,
-)
+data class QualifyingOffering(val offeringCode: String, val currency: String, val revision: PublishedRevision)
 
 /** The answer to "which published offerings carry this capability here?"; only [Answered] can open. */
 sealed interface QualifyingOfferings {

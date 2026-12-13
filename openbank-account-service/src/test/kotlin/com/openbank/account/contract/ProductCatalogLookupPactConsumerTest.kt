@@ -13,10 +13,10 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.account.domain.model.AccountBookingContext
-import com.fasterxml.jackson.core.type.TypeReference
 import com.openbank.account.infrastructure.client.CatalogQualifyingOfferingResponse
 import com.openbank.account.infrastructure.client.CatalogRevisionResponse
 import com.openbank.account.infrastructure.client.PassportAdmissionClient

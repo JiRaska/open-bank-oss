@@ -126,7 +126,8 @@ class AccountService(
         // opening before anything is written (issue #668 replaced; it used to proceed on an outage).
         val pending = passport.find(openingKey(command.idempotencyKey))
         pending?.requireSameOpening(command)
-        val pin = pending?.pin ?: command.pinnedRevision?.let { preResolvedPin(command, it) } ?: freshOpeningPin(command)
+        val pin =
+            pending?.pin ?: command.pinnedRevision?.let { preResolvedPin(command, it) } ?: freshOpeningPin(command)
         val passportOperation = pending ?: preparePassportOpening(command, pin)
 
         // #9044: a TERM_DEPOSIT must never open without a record of the terms version it was

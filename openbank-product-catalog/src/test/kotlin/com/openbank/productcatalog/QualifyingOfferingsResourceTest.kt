@@ -4,11 +4,10 @@
 
 package com.openbank.productcatalog
 
-import com.openbank.libs.testing.containers.PostgresTestResource
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.productcatalog.domain.catalog.JurisdictionPack
 import com.openbank.productcatalog.infrastructure.catalog.ClasspathLegalTerms
-import org.eclipse.microprofile.config.ConfigProvider
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusMock
@@ -19,6 +18,7 @@ import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
+import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
 import org.hamcrest.Matchers.hasItems
@@ -169,7 +169,8 @@ class QualifyingOfferingsResourceTest {
                     """"attributes":{"currency":"CZK","capability":"$CAPABILITY",""" +
                     """"features":{"debitCard":true,"overdraft":false,"onlineBanking":true},""" +
                     """"accountingClass":"CUSTOMER_DEPOSIT_DEMAND",""" +
-                    """"regulatoryClass":{"finrepInstrument":"DEPOSITS_OVERNIGHT","counterpartySector":"HOUSEHOLDS"}},""" +
+                    """"regulatoryClass":{"finrepInstrument":"DEPOSITS_OVERNIGHT",""" +
+                    """"counterpartySector":"HOUSEHOLDS"}},""" +
                     """"prices":[]}""",
             )
         } When {

@@ -41,11 +41,19 @@ class QualifyingOfferingAdapter(private val reads: ResilientProductCatalogReads)
                 }
             }
         } catch (e: Exception) {
-            Log.warnf("product-catalog unavailable for qualifying offerings %s/%s: %s", capability, country, e.toString())
+            Log.warnf(
+                "product-catalog unavailable for qualifying offerings %s/%s: %s",
+                capability,
+                country,
+                e.toString(),
+            )
             QualifyingOfferings.Unavailable
         }
 
-    private fun CatalogQualifyingOfferingResponse.toQualifying(capability: String, country: String): QualifyingOffering {
+    private fun CatalogQualifyingOfferingResponse.toQualifying(
+        capability: String,
+        country: String,
+    ): QualifyingOffering {
         require(revision.state == PUBLISHED) { "qualifying revision ${revision.id} is ${revision.state}" }
         require(UUID.fromString(offeringId) == UUID.fromString(revision.offeringId)) { "revision of another offering" }
         require(country in revision.marketCountries.orEmpty()) { "offering $offeringCode is outside $country" }

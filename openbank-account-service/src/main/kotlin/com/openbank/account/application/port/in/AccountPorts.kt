@@ -5,13 +5,13 @@
 package com.openbank.account.application.port.`in`
 
 import com.openbank.account.application.port.out.BalanceView
-import com.openbank.account.domain.model.ProductRevisionPin
 import com.openbank.account.domain.model.Account
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.AccountType
 import com.openbank.account.domain.model.CurrencyPocket
 import com.openbank.account.domain.model.MissingPocketPolicy
 import com.openbank.account.domain.model.PocketResolution
+import com.openbank.account.domain.model.ProductRevisionPin
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.domain.money.CurrencyCode
 import java.time.LocalDate

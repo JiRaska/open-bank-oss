@@ -10,8 +10,8 @@ import com.openbank.account.application.port.out.PartyDirectoryPort
 import com.openbank.account.application.port.out.QualifyingOffering
 import com.openbank.account.application.port.out.QualifyingOfferingPort
 import com.openbank.account.application.port.out.QualifyingOfferings
-import com.openbank.account.domain.model.ProductRevisionPin
 import com.openbank.account.domain.model.AccountType
+import com.openbank.account.domain.model.ProductRevisionPin
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.libs.audit.AuditChain
 import com.openbank.libs.domain.money.CurrencyCode
@@ -110,7 +110,9 @@ class DebtorIneligibleException(id: UUID, why: String) : IllegalStateException("
 
 /** product-catalog could not say which offering qualifies: nothing opens, retry later (503). */
 class ProtectedAccountProductUnavailableException(id: UUID) :
-    IllegalStateException("protected-account request $id: product-catalog could not resolve the protected-account offering")
+    IllegalStateException(
+        "protected-account request $id: product-catalog could not resolve the protected-account offering",
+    )
 
 /**
  * Zero or several published offerings qualify, so none can be chosen: nothing opens (ADR-0405 D6).
