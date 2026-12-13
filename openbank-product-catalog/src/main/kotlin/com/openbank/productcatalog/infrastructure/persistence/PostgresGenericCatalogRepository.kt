@@ -9,6 +9,7 @@ import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.productcatalog.application.CatalogConflictException
 import com.openbank.productcatalog.application.CatalogForbiddenException
 import com.openbank.productcatalog.application.CatalogPreconditionFailedException
+import com.openbank.productcatalog.application.PublishSimulationEvidence
 import com.openbank.productcatalog.application.port.out.GenericCatalogRepository
 import com.openbank.productcatalog.application.requireApprovable
 import com.openbank.productcatalog.application.requireVerifiedActor
@@ -236,6 +237,7 @@ class PostgresGenericCatalogRepository(
         contentHash: String,
         at: Instant,
         irSignature: RevisionIrSignature?,
+        simulation: PublishSimulationEvidence?,
     ): ProductRevision = translateOptimisticFailure {
         sessions.withTransaction { session ->
             session.find(CatalogRevisionEntity::class.java, revisionId, LockMode.PESSIMISTIC_WRITE)
@@ -254,6 +256,8 @@ class PostgresGenericCatalogRepository(
                     session.find(CatalogOfferingEntity::class.java, draft.offeringId, LockMode.PESSIMISTIC_WRITE)
                         .flatMap { offering ->
                             checkNotNull(offering) { "offering ${draft.offeringId} disappeared during publication" }
+                            session.requireCurrentBaseline(draft.offeringId, at, simulation)
+                        }.flatMap {
                             approvalPolicy(session, SchemaRef(draft.schemaId, draft.schemaVersion)).flatMap { policy ->
                                 policy?.requireVerifiedActor(checkerId, "checker")
                                 requireRoleApprovals(session, draft, policy).flatMap { approvedDigest ->
@@ -273,6 +277,9 @@ class PostgresGenericCatalogRepository(
                                 session.persist(approval(draft, checkerId, reason, at))
                             }.flatMap {
                                 session.persistIrSignature(draft.id, irSignature)
+                            }.flatMap {
+                                // A fresh id per publication: merge, never persist (an assigned @Id).
+                                session.recordSimulationEvidence(simulation)
                             }.flatMap {
                                 recordChange(session, "REVISION", draft.id, "REVISION_PUBLISHED", checkerId)
                             }.flatMap {
@@ -409,6 +416,9 @@ class PostgresGenericCatalogRepository(
             ).setParameter("offeringId", offeringId).setParameter("at", effectiveAt).resultList
                 .flatMap { session.withIrSignature(it.firstOrNull()) { r -> r.toDomain() } }
         }.awaitSuspending()
+
+    override suspend fun findSimulationEvidence(revisionId: UUID): PublishSimulationEvidence? =
+        sessions.withSession { it.findSimulationEvidence(revisionId) }.awaitSuspending()
 
     override suspend fun findPublishedForLegacyProduct(productId: UUID, effectiveAt: Instant): ProductRevision? {
         val offeringId = sessions.withSession { session ->

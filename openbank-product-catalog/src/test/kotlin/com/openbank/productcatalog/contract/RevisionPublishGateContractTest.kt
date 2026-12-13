@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.productcatalog.contract
+
+import com.openbank.libs.product.ir.ProductIrParser
+import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.productcatalog.application.GenericCatalogService
+import com.openbank.productcatalog.application.PublishSimulationGate
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
+import io.restassured.module.kotlin.extensions.Extract
+import io.restassured.module.kotlin.extensions.Given
+import io.restassured.module.kotlin.extensions.Then
+import io.restassured.module.kotlin.extensions.When
+import jakarta.inject.Inject
+import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.greaterThan
+import org.hamcrest.Matchers.nullValue
+import org.junit.jupiter.api.Test
+import java.util.UUID
+import javax.sql.DataSource
+
+/**
+ * ADR-0352 §11.4 / phase 5 simulation gate over HTTP and a real database (openapi.yaml 2.25.0):
+ * publish-ir simulates every IR publication over the server-side synthetic portfolio, refuses an
+ * invalid simulation, refuses a reprice that moves any holding unless the checker acknowledges it,
+ * refuses evidence whose baseline moved before the publishing transaction, and records the verdict
+ * plus the acknowledgement in the same transaction. Each refusal leaves the draft a draft and
+ * records nothing.
+ */
+@QuarkusTest
+@QuarkusTestResource(
+    value = PostgresTestResource::class,
+    initArgs = [ResourceArg(name = "db", value = "openbank_products")],
+)
+@TestSecurity(user = "test-operator", roles = ["ROLE_OPERATOR"])
+@OidcSecurity(
+    claims = [
+        Claim(key = "azp", value = "openbank-admin-ui"),
+        Claim(key = "sub", value = "u-op"),
+        Claim(key = "preferred_username", value = "test-operator"),
+    ],
+)
+class RevisionPublishGateContractTest {
+
+    @Inject
+    lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var gate: PublishSimulationGate
+
+    @Inject
+    lateinit var catalog: GenericCatalogService
+
+    private val irJson: String = checkNotNull(javaClass.getResourceAsStream("/product-ir/savings-fixed.json"))
+        .readBytes().toString(Charsets.UTF_8)
+    private val raisedJson: String = irJson.replace("\"rate\": \"0.0250\"", "\"rate\": \"0.0350\"")
+
+    @Test
+    fun `a first publication records a valid FIRST_PUBLISH verdict and needs no acknowledgement`() {
+        val (offeringId, revisionId) = publishedOffering()
+        Given { this } When {
+            get("/api/v2/offerings/$offeringId/revisions/$revisionId/simulation-evidence")
+        } Then {
+            statusCode(200)
+            body("revisionId", equalTo(revisionId.toString()))
+            body("verdict.kind", equalTo("FIRST_PUBLISH"))
+            body("verdict.valid", equalTo(true))
+            body("verdict.acknowledgementRequired", equalTo(false))
+            body("verdict.baselineHash", nullValue())
+            body("verdict.candidateHash", equalTo(ProductIrParser.parse(irJson).revisionHash))
+            body("verdict.portfolioSize", equalTo(PublishSimulationGate.PORTFOLIO_SIZE))
+            body("acknowledgedBy", nullValue())
+        }
+    }
+
+    @Test
+    fun `a reprice that moves holdings is refused without an acknowledgement and recorded with one`() {
+        val (offeringId, publishedId) = publishedOffering()
+        val draftId = createRevision(offeringId, raisedJson)
+        setMaker(draftId, "independent-ir-author")
+        Given { this } When {
+            post("/api/v2/offerings/$offeringId/revisions/$draftId/publish-simulation")
+        } Then {
+            statusCode(200)
+            body("kind", equalTo("REPRICE"))
+            body("acknowledgementRequired", equalTo(true))
+            body("changedAccounts", greaterThan(0))
+            body("baselineRevisionId", equalTo(publishedId.toString()))
+        }
+        publishIr(offeringId, draftId, """{"reason":"rate rise"}""") Then {
+            statusCode(422)
+            body("code", equalTo("PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED"))
+        }
+        assertDraftWithoutEvidence(offeringId, draftId)
+        // A blank acknowledgement is no acknowledgement.
+        publishIr(offeringId, draftId, """{"reason":"rate rise","simulationAcknowledgement":{"reason":" "}}""") Then {
+            statusCode(400)
+        }
+        assertDraftWithoutEvidence(offeringId, draftId)
+
+        publishIr(
+            offeringId,
+            draftId,
+            """{"reason":"rate rise","simulationAcknowledgement":{"reason":"moves reviewed with treasury"}}""",
+        ) Then {
+            statusCode(200)
+            body("state", equalTo("PUBLISHED"))
+        }
+        Given { this } When {
+            get("/api/v2/offerings/$offeringId/revisions/$draftId/simulation-evidence")
+        } Then {
+            statusCode(200)
+            body("verdict.kind", equalTo("REPRICE"))
+            body("verdict.acknowledgementRequired", equalTo(true))
+            body("verdict.baselineRevisionId", equalTo(publishedId.toString()))
+            body("verdict.baselineHash", equalTo(ProductIrParser.parse(irJson).revisionHash))
+            body("verdict.candidateHash", equalTo(ProductIrParser.parse(raisedJson).revisionHash))
+            body("acknowledgementReason", equalTo("moves reviewed with treasury"))
+        }
+        assertThat(acknowledgedBy(draftId)).isNotBlank()
+    }
+
+    @Test
+    fun `an identical revision publishes without an acknowledgement and its evidence says so`() {
+        val (offeringId, _) = publishedOffering()
+        val draftId = createRevision(offeringId, irJson)
+        setMaker(draftId, "independent-ir-author")
+        publishIr(offeringId, draftId, """{"reason":"re-issue"}""") Then { statusCode(200) }
+        Given { this } When {
+            get("/api/v2/offerings/$offeringId/revisions/$draftId/simulation-evidence")
+        } Then {
+            statusCode(200)
+            body("verdict.identical", equalTo(true))
+            body("verdict.changedAccounts", equalTo(0))
+            body("verdict.acknowledgementRequired", equalTo(false))
+        }
+    }
+
+    @Test
+    fun `an invalid simulation is refused even when acknowledged`() {
+        val (offeringId, draftId) = draftOnly(irJson)
+        setMaker(draftId, "independent-ir-author")
+        val original = gate.engine
+        gate.engine = PublishSimulationGate.Engine { _, _, _, _ ->
+            PublishSimulationGate.Outcome(false, false, 0, 0, "{}")
+        }
+        try {
+            publishIr(
+                offeringId,
+                draftId,
+                """{"reason":"first","simulationAcknowledgement":{"reason":"ignore it"}}""",
+            ) Then {
+                statusCode(422)
+                body("code", equalTo("PRODUCT_SIMULATION_INVALID"))
+            }
+        } finally {
+            gate.engine = original
+        }
+        assertDraftWithoutEvidence(offeringId, draftId)
+    }
+
+    @Test
+    fun `evidence whose baseline moved before the publishing transaction is refused as stale`() {
+        val (offeringId, publishedId) = publishedOffering()
+        val draftId = createRevision(offeringId, raisedJson)
+        setMaker(draftId, "independent-ir-author")
+        val original = catalog.beforePublishTransaction
+        // A concurrent change of the baseline, in the window between verdict and commit: the published
+        // revision stops being effective (triggers bypassed for this one session only).
+        catalog.beforePublishTransaction = {
+            dataSource.connection.use { c ->
+                c.createStatement().use { it.execute("SET session_replication_role = replica") }
+                c.prepareStatement(
+                    "UPDATE catalog_revisions SET effective_from = now() - interval '2 days', " +
+                        "effective_to = now() - interval '1 day' WHERE id = ?",
+                )
+                    .use { st ->
+                        st.setObject(1, publishedId)
+                        assertThat(st.executeUpdate()).isEqualTo(1)
+                    }
+                c.createStatement().use { it.execute("SET session_replication_role = origin") }
+            }
+        }
+        try {
+            publishIr(
+                offeringId,
+                draftId,
+                """{"reason":"rate rise","simulationAcknowledgement":{"reason":"reviewed"}}""",
+            ) Then {
+                statusCode(409)
+                body("code", equalTo("PRODUCT_SIMULATION_STALE"))
+            }
+        } finally {
+            catalog.beforePublishTransaction = original
+        }
+        assertDraftWithoutEvidence(offeringId, draftId)
+    }
+
+    @Test
+    @TestSecurity(user = "catalog-reader", roles = ["CATALOG_SCOPE_READ"])
+    fun `a read-only principal cannot run the preview`() {
+        Given { this } When {
+            post("/api/v2/offerings/${UUID.randomUUID()}/revisions/${UUID.randomUUID()}/publish-simulation")
+        } Then {
+            statusCode(403)
+        }
+    }
+
+    @Test
+    @TestSecurity
+    fun `an anonymous caller cannot read evidence`() {
+        Given { this } When {
+            get("/api/v2/offerings/${UUID.randomUUID()}/revisions/${UUID.randomUUID()}/simulation-evidence")
+        } Then {
+            statusCode(401)
+        }
+    }
+
+    private fun publishIr(offeringId: UUID, revisionId: UUID, body: String) = Given {
+        contentType("application/json")
+        body(body)
+        header("If-Match", "\"0\"")
+    } When {
+        post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir")
+    }
+
+    private fun assertDraftWithoutEvidence(offeringId: UUID, revisionId: UUID) {
+        Given { this } When { get("/api/v2/revisions/$revisionId") } Then {
+            statusCode(200)
+            body("state", equalTo("DRAFT"))
+        }
+        Given { this } When {
+            get("/api/v2/offerings/$offeringId/revisions/$revisionId/simulation-evidence")
+        } Then {
+            statusCode(404)
+        }
+    }
+
+    private fun acknowledgedBy(revisionId: UUID): String? = dataSource.connection.use { c ->
+        val st = c.prepareStatement(
+            "SELECT acknowledged_by FROM catalog_publish_simulation_evidence WHERE revision_id = ?",
+        )
+        st.setObject(1, revisionId)
+        val rs = st.executeQuery()
+        (if (rs.next()) rs.getString(1) else null).also { st.close() }
+    }
+
+    /** An offering whose first revision carries the savings IR and is published through publish-ir. */
+    private fun publishedOffering(): Pair<UUID, UUID> {
+        val (offeringId, revisionId) = draftOnly(irJson)
+        publish(offeringId, revisionId)
+        return offeringId to revisionId
+    }
+
+    private fun publish(offeringId: UUID, revisionId: UUID) {
+        setMaker(revisionId, "independent-ir-author")
+        Given {
+            contentType("application/json")
+            body("""{"reason":"first publication"}""")
+            header("If-Match", "\"0\"")
+        } When {
+            post("/api/v2/offerings/$offeringId/revisions/$revisionId/publish-ir")
+        } Then {
+            statusCode(200)
+        }
+    }
+
+    private fun draftOnly(behaviour: String): Pair<UUID, UUID> {
+        val suffix = UUID.randomUUID().toString().replace("-", "").take(8).uppercase()
+        val specificationId = UUID.fromString(
+            Given {
+                contentType("application/json")
+                body("""{"code":"SAV_GT_$suffix","schemaRef":{"id":"org.openbank.banking.deposit","version":2}}""")
+            } When {
+                post("/api/v2/specifications")
+            } Then {
+                statusCode(201)
+            } Extract { jsonPath().getString("id") },
+        )
+        val offeringId = UUID.fromString(
+            Given {
+                contentType("application/json")
+                body("""{"specificationId":"$specificationId","code":"SAV_GT_${suffix}_CZ","market":$MARKET}""")
+            } When {
+                post("/api/v2/offerings")
+            } Then {
+                statusCode(201)
+            } Extract { jsonPath().getString("id") },
+        )
+        return offeringId to createRevision(offeringId, behaviour)
+    }
+
+    private fun createRevision(offeringId: UUID, behaviour: String?, effectiveFrom: String? = null): UUID =
+        UUID.fromString(
+            Given {
+                contentType("application/json")
+                body(
+                    """{"schemaRef":{"id":"org.openbank.banking.deposit","version":2},""" +
+                        """"name":{"en":"Savings gate"},"attributes":$DEPOSIT_ATTRIBUTES""" +
+                        (behaviour?.let { ""","behaviour":$it""" } ?: "") +
+                        (effectiveFrom?.let { ""","effectiveFrom":"$it"""" } ?: "") + "}",
+                )
+            } When {
+                post("/api/v2/offerings/$offeringId/revisions")
+            } Then {
+                statusCode(201)
+            } Extract { jsonPath().getString("id") },
+        )
+
+    private fun setMaker(revisionId: UUID, maker: String) {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement("UPDATE catalog_revisions SET maker_id = ? WHERE id = ?").use { statement ->
+                statement.setString(1, maker)
+                statement.setObject(2, revisionId)
+                assertThat(statement.executeUpdate()).isEqualTo(1)
+            }
+        }
+    }
+
+    private companion object {
+        const val MARKET = """{"countries":["CZ"],"channels":["WEB"],"locales":["cs-CZ"]}"""
+        const val DEPOSIT_ATTRIBUTES =
+            """{"currency":"CZK","productType":"SAVINGS","interest":{"rateType":"FIXED","dayCount":"ACT_365","payoutFrequency":"MONTHLY","annualRate":"0.0425"}}"""
+    }
+}
