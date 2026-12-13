@@ -81,6 +81,12 @@ parameters by owner.
    currency constant. It asks the catalog for PUBLISHED offerings whose schema carries capability
    `legal.protected-account` and whose market includes the debtor's jurisdiction, takes the
    currency from the pinned revision, and fails closed when zero or more than one qualifies.
+   Measured constraint for that slice: account opening today validates the product through the v1
+   lookup (`ProductRevisionPinning`: `findById`, then
+   `/api/v2/legacy-products/{productId}/published-revision`), and only deposit schemas are projected
+   into v1 (`BankV1CompatibilityProjector`). A v2-only specification is therefore refused at
+   opening. Slice 2 must either project this schema into the v1 compatibility layer or give
+   opening a v2 offering pin; that choice is left to the slice 2 PR and recorded here when made.
 
 ## Alternatives considered
 
