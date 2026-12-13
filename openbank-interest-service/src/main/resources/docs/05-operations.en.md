@@ -68,11 +68,17 @@ a posted journal and a positive net credit writes an internal `interest.record-o
 outbox row in the same database transaction as the capitalization and withholding records.
 The dispatcher uses the existing interest producer credentials to ask transaction-service to
 record the net credit against the posted journal. Transaction-service verifies the journal and
-uses its stable transaction ID to make repeated deliveries idempotent. The dispatcher restores
-the stored synthetic marker for the outgoing HTTP request.
+uses its stable transaction ID to make repeated deliveries idempotent. Interest stores the
+synthetic classification returned in a successful Ledger receipt. The dispatcher restores that
+marker for the outgoing HTTP request.
 
 Deploy dispatcher support across all interest replicas and verify that transaction-service
-preserves the journal's synthetic classification before enabling command creation. Keep the
+preserves the journal's synthetic classification before enabling command creation. Verify that
+the deployed Interest principal is trusted to forward the synthetic marker to Ledger and that
+the scheduled recovery can resume a synthetic claim with its original classification. The
+scheduler currently lacks a persisted source for that marker when reposting. Ledger rejects
+a replay whose classification differs from the original journal. Keep the flag off for this
+rollout until the synthetic recovery path is verified. Keep the
 flag off until all replicas that post capitalization journals write the authenticated interest
 origin. Reconcile all outstanding capitalization claims from before that cutover against Ledger
 by their original idempotency key and complete their recovery before enabling command creation.

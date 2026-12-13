@@ -68,11 +68,17 @@ kapitalizace se zaúčtovaným journalem a kladnou čistou částkou interní p�
 `interest.record-only.command.v1` do outboxu ve stejné databázové transakci jako kapitalizaci
 a srážkovou daň. Dispatcher pod stávající identitou interest služby požádá transaction-service
 o záznam čisté částky k zaúčtovanému journalu. Transaction-service ověří journal a použije jeho
-stabilní identifikátor transakce, aby opakované doručení vytvořilo jedinou položku. Dispatcher
-přenese uložené označení syntetických dat do odchozího HTTP požadavku.
+stabilní identifikátor transakce, aby opakované doručení vytvořilo jedinou položku. Interest
+uloží označení syntetických dat z úspěšného potvrzení Ledgeru. Dispatcher přenese uložené
+označení do odchozího HTTP požadavku.
 
 Před zapnutím nasaďte podporu dispatchingu na všechny repliky služby a ověřte, že
-transaction-service přebírá z journalu označení syntetických dat. Příznak ponechte vypnutý,
+transaction-service přebírá z journalu označení syntetických dat. Ověřte, že používaná
+identita služby Interest smí předávat označení syntetických dat Ledgeru a že plánovaná
+obnova dokáže dokončit syntetický případ s původním označením. Plánovač při opakovaném
+požadavku v současnosti nemá uložený zdroj tohoto označení. Ledger odmítne opakování,
+jehož označení se liší od původního journalu. Příznak při tomto nasazení ponechte vypnutý,
+dokud neověříte obnovu syntetického případu. Příznak ponechte vypnutý,
 dokud všechny repliky účtující kapitalizaci nezapisují ověřený původ služby interest. Všechny
 neuzavřené případy kapitalizace z doby před tímto přechodem porovnejte s Ledgerem podle
 původního klíče idempotence a dokončete jejich obnovu před zapnutím vytváření příkazů.

@@ -123,6 +123,7 @@ class InterestLedgerPostJournalPactConsumerTest {
                 o.uuid("id")
                 o.uuid("transactionId")
                 o.stringValue("status", "POSTED")
+                o.booleanValue("synthetic", false)
             }.build(),
         )
         .toPact()
@@ -143,6 +144,7 @@ class InterestLedgerPostJournalPactConsumerTest {
                 o.uuid("id")
                 o.uuid("transactionId")
                 o.stringValue("status", "POSTED")
+                o.booleanValue("synthetic", false)
             }.build(),
         )
         .toPact()
@@ -159,6 +161,7 @@ class InterestLedgerPostJournalPactConsumerTest {
         assertThat(body.getString("id")).isNotBlank()
         assertThat(body.getString("transactionId")).isNotBlank()
         assertThat(body.getString("status")).isNotBlank()
+        assertThat(body.getBoolean("synthetic")).isFalse()
     }
 
     @Test
@@ -179,6 +182,7 @@ class InterestLedgerPostJournalPactConsumerTest {
         assertThat(body.getString("id")).isNotBlank()
         assertThat(body.getString("transactionId")).isNotBlank()
         assertThat(body.getString("status")).isNotBlank()
+        assertThat(body.getBoolean("synthetic")).isFalse()
     }
 
     private fun postJournal(mockServer: MockServer, body: String) = given()

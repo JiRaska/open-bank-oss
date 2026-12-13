@@ -69,4 +69,4 @@ data class JournalLineRequest(
     val subAccountId: UUID? = null,
 )
 
-data class JournalResponse(val id: UUID, val transactionId: UUID, val status: String)
+data class JournalResponse(val id: UUID, val transactionId: UUID, val status: String, val synthetic: Boolean?)
