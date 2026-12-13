@@ -4,9 +4,13 @@
 
 package com.openbank.productcatalog
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.productcatalog.domain.catalog.JurisdictionPack
+import com.openbank.productcatalog.infrastructure.catalog.ClasspathLegalTerms
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Extract
@@ -14,6 +18,7 @@ import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
+import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
@@ -39,14 +44,106 @@ class ProtectedAccountCatalogPackResourceTest {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var mapper: ObjectMapper
+
+    /**
+     * The bundled CZ pack is a `design` pack, which refuses publication. Tests of the price and
+     * attribute rules AT publish swap in the same packs reported as `approved`, so the rule under
+     * test, not the pack state, is what refuses.
+     */
+    private fun packsApproved() {
+        val enabled = ConfigProvider.getConfig().getOptionalValue("openbank.catalog.packs", String::class.java)
+        QuarkusMock.installMockForType(
+            object : ClasspathLegalTerms(mapper, enabled) {
+                override fun pack(country: String): JurisdictionPack? = super.pack(country)?.copy(state = "approved")
+            },
+            ClasspathLegalTerms::class.java,
+        )
+    }
+
     @Test
-    fun `a fee-free CZ revision drafts and publishes`() {
+    fun `a fee-free CZ revision drafts and publishes once the pack is approved`() {
+        packsApproved()
         val offeringId = createOffering("PA_OK", listOf("CZ"))
         val revisionId = createRevision(offeringId, prices = "")
         setMaker(revisionId, "independent-protected-account-maker")
         publish(offeringId, revisionId) Then {
             statusCode(200)
             body("state", equalTo("PUBLISHED"))
+        }
+    }
+
+    @Test
+    fun `a revision cannot be published against a design-state jurisdiction pack`() {
+        val offeringId = createOffering("PA_DESIGN", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        setMaker(revisionId, "independent-protected-account-maker")
+        publish(offeringId, revisionId) Then {
+            statusCode(422)
+            body(containsString("state design"))
+        }
+        Given { this } When {
+            get("/api/v2/revisions/$revisionId")
+        } Then {
+            statusCode(200)
+            body("state", equalTo("DRAFT"))
+        }
+    }
+
+    @Test
+    fun `a debit card is allowed`() {
+        val offeringId = createOffering("PA_CARD", listOf("CZ"))
+        createRevision(offeringId, prices = "", debitCard = true)
+    }
+
+    @Test
+    fun `an overdraft is rejected at draft write`() {
+        val offeringId = createOffering("PA_OD_WRITE", listOf("CZ"))
+        Given {
+            contentType("application/json")
+            body(revisionPayload("", overdraft = true))
+        } When {
+            post("/api/v2/offerings/$offeringId/revisions")
+        } Then {
+            statusCode(422)
+            body(containsString("protected-account-credit-facilities"))
+        }
+    }
+
+    @Test
+    fun `adding an overdraft to an existing draft is rejected`() {
+        val offeringId = createOffering("PA_OD_UPDATE", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        Given {
+            contentType("application/json")
+            body(revisionPayload("", overdraft = true))
+            header("If-Match", "\"0\"")
+        } When {
+            put("/api/v2/offerings/$offeringId/revisions/$revisionId")
+        } Then {
+            statusCode(422)
+            body(containsString("protected-account-credit-facilities"))
+        }
+    }
+
+    @Test
+    fun `publishing a revision that carries an overdraft is rejected even when the draft bypassed the write check`() {
+        packsApproved()
+        val offeringId = createOffering("PA_OD_PUBLISH", listOf("CZ"))
+        val revisionId = createRevision(offeringId, prices = "")
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "UPDATE catalog_revisions SET maker_id = 'independent-maker', " +
+                    "content = jsonb_set(content, '{attributes,features,overdraft}', 'true'::jsonb) WHERE id = ?",
+            ).use { statement ->
+                statement.setObject(1, revisionId)
+                statement.executeUpdate()
+            }
+        }
+        publish(offeringId, revisionId) Then {
+            statusCode(422)
+            body(containsString("protected-account-credit-facilities"))
         }
     }
 
@@ -81,6 +178,7 @@ class ProtectedAccountCatalogPackResourceTest {
 
     @Test
     fun `publishing a revision that carries a fee is rejected even when the draft bypassed the write check`() {
+        packsApproved()
         val offeringId = createOffering("PA_FEE_PUBLISH", listOf("CZ"))
         val revisionId = createRevision(offeringId, prices = "")
         // Simulates a draft written before the binding existed: the fee reaches the row directly.
@@ -132,7 +230,7 @@ class ProtectedAccountCatalogPackResourceTest {
             body("priceRules[0].requirement", equalTo("protected-account-fees"))
             body("jurisdictions[0].country", equalTo("CZ"))
             body("jurisdictions[0].packPresent", equalTo(true))
-            body("jurisdictions[0].packRevision", equalTo(2))
+            body("jurisdictions[0].packRevision", equalTo(3))
             body("jurisdictions[0].packSha256", not(equalTo(null)))
             body(
                 "jurisdictions[0].requirements.id",
@@ -140,6 +238,8 @@ class ProtectedAccountCatalogPackResourceTest {
                     "protected-account-fees",
                     "protected-account-establishment",
                     "one-protected-account-per-debtor",
+                    "protected-account-credit-facilities",
+                    "protected-account-source-renomination",
                 ),
             )
             body("jurisdictions[0].requirements.id", not(hasItem("disclosure-scope")))
@@ -202,10 +302,10 @@ class ProtectedAccountCatalogPackResourceTest {
         },
     )
 
-    private fun createRevision(offeringId: UUID, prices: String): UUID = UUID.fromString(
+    private fun createRevision(offeringId: UUID, prices: String, debitCard: Boolean = false): UUID = UUID.fromString(
         Given {
             contentType("application/json")
-            body(revisionPayload(prices))
+            body(revisionPayload(prices, debitCard = debitCard))
         } When {
             post("/api/v2/offerings/$offeringId/revisions")
         } Then {
@@ -216,10 +316,10 @@ class ProtectedAccountCatalogPackResourceTest {
         },
     )
 
-    private fun revisionPayload(prices: String): String =
+    private fun revisionPayload(prices: String, debitCard: Boolean = false, overdraft: Boolean = false): String =
         """{"schemaRef":{"id":"$SCHEMA_ID","version":1},"name":{"en":"Protected account"},""" +
             """"attributes":{"currency":"CZK","capability":"legal.protected-account",""" +
-            """"features":{"debitCard":false,"overdraft":false,"onlineBanking":true},""" +
+            """"features":{"debitCard":$debitCard,"overdraft":$overdraft,"onlineBanking":true},""" +
             """"accountingClass":"CUSTOMER_DEPOSIT_DEMAND",""" +
             """"regulatoryClass":{"finrepInstrument":"DEPOSITS_OVERNIGHT","counterpartySector":"HOUSEHOLDS"}},""" +
             """"prices":[$prices]}"""
@@ -235,7 +335,7 @@ class ProtectedAccountCatalogPackResourceTest {
     }
 
     private companion object {
-        const val SCHEMA_ID = "org.openbank.banking.protected-account"
+        const val SCHEMA_ID = "org.openbank.banking.statutory-protection"
         const val MONTHLY_FEE = """{"code":"MAINTENANCE","kind":"AMOUNT","value":"49.00","currency":"CZK",""" +
             """"unit":"CZK","cadence":"MONTHLY","taxTreatment":"UNSPECIFIED","role":"FEE"}"""
     }

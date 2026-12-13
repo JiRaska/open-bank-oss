@@ -15,6 +15,10 @@ import java.math.BigDecimal
  *   the offering cannot be drafted or published for that market.
  * - [priceRules]: while a country's pack carries a rule's requirement, the revision's prices must
  *   obey it.
+ * - [attributeRules]: while a country's pack list carries an entry, the named boolean attributes
+ *   must not be true.
+ * - [refusePublishInPackStates]: a revision cannot be PUBLISHED for a market whose pack is in one
+ *   of these states (a design-state pack is not law the bank may sell against yet).
  * - [terms]: which pack requirements studio shows as the product's read-only statutory terms.
  */
 data class LegalBinding(
@@ -22,7 +26,12 @@ data class LegalBinding(
     val priceRules: List<LegalPriceRule> = emptyList(),
     /** Requirement ids shown read-only in studio; empty shows every requirement of the pack. */
     val terms: List<String> = emptyList(),
+    val attributeRules: List<LegalAttributeRule> = emptyList(),
+    val refusePublishInPackStates: Set<String> = emptySet(),
 )
+
+/** While the pack's [list] carries [entry], every attribute at a JSON pointer in [forbidTrue] must not be true. */
+data class LegalAttributeRule(val list: String, val entry: String, val forbidTrue: List<String>)
 
 data class LegalPriceRule(
     val requirement: String,
@@ -47,6 +56,8 @@ data class JurisdictionPack(
     val currency: String?,
     val requirements: List<JurisdictionRequirement>,
     val parameters: List<Map<String, Any?>>,
+    /** Pack `lists`, id to entries. */
+    val lists: Map<String, List<String>> = emptyMap(),
 ) {
     fun requirement(id: String): JurisdictionRequirement? = requirements.firstOrNull { it.id == id }
 }
@@ -67,6 +78,7 @@ fun LegalBinding.violations(
     countries: Set<String>,
     prices: List<PriceComponent>,
     packFor: (String) -> JurisdictionPack?,
+    attributes: CatalogValue.ObjectValue = CatalogValue.ObjectValue(emptyMap()),
 ): List<SchemaViolation> {
     if (countries.isEmpty()) {
         return listOf(
@@ -91,20 +103,59 @@ fun LegalBinding.violations(
                 ),
             )
         } else {
-            priceRules.filter { pack.requirement(it.requirement) != null }.flatMap { rule ->
-                prices.withIndex().filter { (_, price) -> rule.forbids(price) }.map { (index, price) ->
-                    SchemaViolation(
-                        instancePath = "/prices/$index",
-                        schemaPath = "legalBinding/priceRules/${rule.requirement}",
-                        keyword = "legalBinding",
-                        message = "price ${price.code} is forbidden in $country by jurisdiction requirement " +
-                            "${rule.requirement}" +
-                            (pack.requirement(rule.requirement)?.provision?.let { " ($it)" } ?: ""),
-                    )
+            attributeViolations(country, pack, attributes) +
+                priceRules.filter { pack.requirement(it.requirement) != null }.flatMap { rule ->
+                    prices.withIndex().filter { (_, price) -> rule.forbids(price) }.map { (index, price) ->
+                        SchemaViolation(
+                            instancePath = "/prices/$index",
+                            schemaPath = "legalBinding/priceRules/${rule.requirement}",
+                            keyword = "legalBinding",
+                            message = "price ${price.code} is forbidden in $country by jurisdiction requirement " +
+                                "${rule.requirement}" +
+                                (pack.requirement(rule.requirement)?.provision?.let { " ($it)" } ?: ""),
+                        )
+                    }
                 }
-            }
         }
     }
+}
+
+/** Publish-only violations: a market country whose pack state refuses publication. */
+fun LegalBinding.publishViolations(
+    countries: Set<String>,
+    packFor: (String) -> JurisdictionPack?,
+): List<SchemaViolation> = countries.sorted().mapNotNull { country ->
+    packFor(country)?.takeIf { it.state in refusePublishInPackStates }?.let { pack ->
+        SchemaViolation(
+            instancePath = "/market/countries",
+            schemaPath = "legalBinding/refusePublishInPackStates",
+            keyword = "legalBinding",
+            message = "jurisdiction pack for $country is in state ${pack.state} (revision ${pack.revision}); " +
+                "a legally bound revision cannot be published against it",
+        )
+    }
+}
+
+private fun LegalBinding.attributeViolations(
+    country: String,
+    pack: JurisdictionPack,
+    attributes: CatalogValue.ObjectValue,
+): List<SchemaViolation> = attributeRules.filter { pack.lists[it.list]?.contains(it.entry) == true }.flatMap { rule ->
+    rule.forbidTrue.filter { attributes.at(it) == CatalogValue.BooleanValue(true) }.map { pointer ->
+        SchemaViolation(
+            instancePath = "/attributes$pointer",
+            schemaPath = "legalBinding/attributeRules/${rule.list}",
+            keyword = "legalBinding",
+            message = "attribute $pointer must not be true in $country: jurisdiction list ${rule.list} " +
+                "carries ${rule.entry} (pack revision ${pack.revision})",
+        )
+    }
+}
+
+private fun CatalogValue.ObjectValue.at(pointer: String): CatalogValue? {
+    var node: CatalogValue? = this
+    for (key in pointer.removePrefix("/").split('/')) node = (node as? CatalogValue.ObjectValue)?.values?.get(key)
+    return node
 }
 
 /**

@@ -34,6 +34,7 @@ import com.openbank.productcatalog.domain.catalog.SchemaRef
 import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import com.openbank.productcatalog.domain.catalog.catalogPrincipalKey
+import com.openbank.productcatalog.domain.catalog.publishViolations
 import com.openbank.productcatalog.domain.catalog.violations
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import com.openbank.productcatalog.infrastructure.catalog.toPlainTree
@@ -261,7 +262,7 @@ class GenericCatalogService(
         validateOrThrow(draft.schemaRef, draft.content.attributes)
         // Re-checked at publication: the offering's market, or the bundled pack, may have changed
         // since the draft was written (ADR-0405).
-        requireLegalBinding(findOffering(draft.offeringId), draft.schemaRef, draft.content)
+        requireLegalBinding(findOffering(draft.offeringId), draft.schemaRef, draft.content, publishing = true)
         val publicationAt = Instant.now(clock)
         requirePublishableBundleComponents(draft, draft.effectiveFrom ?: publicationAt)
         val hash = catalogJson.sha256(catalogJson.toContentNode(draft.content))
@@ -376,9 +377,17 @@ class GenericCatalogService(
         )
     }
 
-    private fun requireLegalBinding(offering: ProductOffering, schemaRef: SchemaRef, content: RevisionContent) {
+    private fun requireLegalBinding(
+        offering: ProductOffering,
+        schemaRef: SchemaRef,
+        content: RevisionContent,
+        publishing: Boolean = false,
+    ) {
         val binding = legalTerms.binding(schemaRef) ?: return
-        val violations = binding.violations(offering.market.countries, content.prices, legalTerms::pack)
+        val countries = offering.market.countries
+        val written = binding.violations(countries, content.prices, legalTerms::pack, content.attributes)
+        val published = if (publishing) binding.publishViolations(countries, legalTerms::pack) else emptyList()
+        val violations = written + published
         if (violations.isNotEmpty()) throw CatalogValidationException(violations)
     }
 

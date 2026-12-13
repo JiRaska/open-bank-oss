@@ -239,10 +239,13 @@ granty; granty se čtou přes event feed `passport-grant.changed` na `GET /api/v
 ### Zákonné podmínky produktu (ADR-0405)
 
 Schéma balíčku může v `pack.json` deklarovat `legalBinding`. Bankovní schéma
-`org.openbank.banking.protected-account` v1 (chráněný účet, o.s.ř. §304c) to dělá: každá země trhu
+`org.openbank.banking.statutory-protection` v1 (chráněný účet, o.s.ř. §304c) to dělá: každá země trhu
 musí mít jurisdikční balíček s požadavkem `protected-account-link` a dokud balíček obsahuje
 `protected-account-fees`, nenulová cenová složka `FEE` (nebo neklasifikovaná `AMOUNT`) mimo
-frekvenci `USAGE` je odmítnuta s `422` při založení, úpravě i publikaci revize. Jurisdikční
+frekvenci `USAGE` je odmítnuta s `422` při založení, úpravě i publikaci revize. Dokud seznam
+balíčku `protected-account-credit-facilities` obsahuje `forbidden`, je stejně odmítnuto
+`features.overdraft` nastavené na true; debetní karta je povolena. Publikace je odmítnuta, dokud
+je balíček kterékoli země trhu ve stavu `design`. Jurisdikční
 balíčky se při sestavení přibalí z `openbank-libs/governance/legal-process`.
 
 `GET /api/v2/offerings/{id}/legal-terms` (`catalog.read`) vrací podmínky jen pro čtení pro
