@@ -34,8 +34,10 @@ data:
     # -------------------------------------------------------------------------
     # OpenBao document-signing PKI — idempotent setup (ADR-0162 D4 continued)
     # -------------------------------------------------------------------------
-    BAO_ADDR="${BAO_ADDR:-http://openbao.vault.svc:8200}"
-    export BAO_ADDR
+    # #18710: OpenBao is reached over TLS only (listener 8203, CA openbank-ca).
+    BAO_ADDR="${BAO_ADDR:-https://openbao.vault.svc:8203}"
+    BAO_CACERT="${BAO_CACERT:-/openbao-ca/ca.crt}"
+    export BAO_ADDR BAO_CACERT
 
     # Authenticate via the Kubernetes auth method (role document-signing-admin, bootstrapped
     # out-of-band by runbook 0008 — mirrors agent-identity-admin, runbook 0007).
@@ -180,7 +182,10 @@ spec:
                     - ALL
               env:
                 - name: BAO_ADDR
-                  value: "http://openbao.vault.svc:8200"
+                  value: "https://openbao.vault.svc:8203"
+                # #18710: trust anchor for the TLS listener (openbank-ca root, from Secret openbao-tls).
+                - name: BAO_CACERT
+                  value: /openbao-ca/ca.crt
                 # BAO_TOKEN intentionally unset; configure.sh logs in via the Kubernetes auth
                 # method using the pod's projected SA token (zero standing token, ADR-0034).
               resources:
@@ -194,7 +199,17 @@ spec:
                 - name: config
                   mountPath: /config
                   readOnly: true
+                - name: openbao-ca
+                  mountPath: /openbao-ca
+                  readOnly: true
           volumes:
+            # Only ca.crt is projected; the listener's private key never leaves the server pod.
+            - name: openbao-ca
+              secret:
+                secretName: openbao-tls
+                items:
+                  - key: ca.crt
+                    path: ca.crt
             - name: config
               configMap:
                 name: openbao-document-signing-config
