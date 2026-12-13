@@ -22,9 +22,9 @@ import javax.sql.DataSource
 
 /**
  * Front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) serve the debtor who ASKED for the protected
- * account: over real HTTP they read the request, file it, attach the client's court/executor
- * notice and record the client's withdrawal — and every decision (propose, approve, withdrawal
- * confirm) stays 403. Admin, viewer and a machine holding ROLE_OPERATOR are refused outright.
+ * account: over real HTTP they read the request, file it and record the client's withdrawal. The
+ * court notice is evidence that unlocks the duty, so recording it stays legal-only (403 here, also
+ * when embedded in the filing), as does every decision (propose, approve, withdrawal confirm). Admin, viewer and a machine holding ROLE_OPERATOR are refused outright.
  * Shares [ProtectedAccountApiIT.Profile], so Quarkus reuses that application instance.
  */
 @QuarkusTest
@@ -46,16 +46,13 @@ class ProtectedAccountFrontlineIT {
             Claim(key = "sub", value = "frontline-operator"),
         ],
     )
-    fun `an operator files, reads, attaches the client's notice and records a withdrawal, but decides nothing`() {
+    fun `an operator files, reads and records a withdrawal, but never records the notice or decides`() {
         val id = json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(201)
             .extract().jsonPath().getString("id")
         call().get("$PATH/$id").then().statusCode(200)
             .extract().jsonPath().also { assertThat(it.getString("status")).isEqualTo("AWAITING_COURT_NOTICE") }
-        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(200)
-            .extract().jsonPath().also {
-                assertThat(it.getString("status")).isEqualTo("READY")
-                assertThat(it.getString("courtNoticeRecordedBy")).isEqualTo("frontline-operator")
-            }
+        json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(403)
+        assertThat(db.status(UUID.fromString(id))).isEqualTo("AWAITING_COURT_NOTICE")
 
         call().post("$PATH/$id/proposal").then().statusCode(403)
         call().post("$PATH/$id/proposal/approve").then().statusCode(403)
@@ -66,7 +63,7 @@ class ProtectedAccountFrontlineIT {
             .extract().jsonPath().also { assertThat(it.getBoolean("withdrawalPending")).isTrue() }
         call().post("$PATH/$id/withdrawal/confirm").then().statusCode(403)
         call().post("$PATH/$id/withdrawal/decline").then().statusCode(403)
-        assertThat(db.status(UUID.fromString(id))).isEqualTo("READY")
+        assertThat(db.status(UUID.fromString(id))).isEqualTo("AWAITING_COURT_NOTICE")
     }
 
     @Test
@@ -78,8 +75,10 @@ class ProtectedAccountFrontlineIT {
             Claim(key = "sub", value = "frontline-supervisor"),
         ],
     )
-    fun `a supervisor files with the notice attached and reads, but cannot approve`() {
-        val id = json().body(requestBody(UUID.randomUUID()) + ("courtNotice" to noticeBody())).post(PATH)
+    fun `a supervisor files and reads, but cannot embed the notice or approve`() {
+        json().body(requestBody(UUID.randomUUID()) + ("courtNotice" to noticeBody())).post(PATH)
+            .then().statusCode(403)
+        val id = json().body(requestBody(UUID.randomUUID())).post(PATH)
             .then().statusCode(201).extract().jsonPath().getString("id")
         call().get("$PATH/$id").then().statusCode(200)
         val pending = db.seedPending(UUID.randomUUID(), today)

@@ -28,8 +28,8 @@ info:
   # 1.31 -> 1.32 (#18548): additive — AccountStanding publishes optional restrictionReason
   # for ACCOUNT_RESTRICTED and fail-closed ACCOUNT_RESTRICTION_UNKNOWN projection outcomes.
   # 1.32 -> 1.33: additive authorization — front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) may
-  # read protected-account requests, file one for the client, attach the client's court notice
-  # and record the client's withdrawal; every decision stays with the legal roles.
+  # read protected-account requests, file one for the client and record the client's withdrawal;
+  # the court notice and every decision stay with the legal roles.
   version: 1.33.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
@@ -235,7 +235,7 @@ paths:
         account (o.s.ř. §304c). The statutory deadline is five working days from requestedOn.
         Without the court's §304d(3) notice the request is held (AWAITING_COURT_NOTICE) and
         escalated when the deadline passes. An embedded courtNotice may only be recorded by
-        ROLE_LEGAL_INTAKE, ROLE_LEGAL_COUNSEL, ROLE_OPERATOR or ROLE_SUPERVISOR.
+        ROLE_LEGAL_INTAKE or ROLE_LEGAL_COUNSEL (front-line staff file without it).
       operationId: createProtectedAccountRequest
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
@@ -290,8 +290,7 @@ paths:
       tags: [ProtectedAccounts]
       summary: Record the court's §304d(3) notice for a held request
       description: >
-        ROLE_LEGAL_INTAKE, ROLE_LEGAL_COUNSEL, ROLE_OPERATOR or ROLE_SUPERVISOR (the client
-        usually brings the notice); the recorder can never propose or approve.
+        ROLE_LEGAL_INTAKE or ROLE_LEGAL_COUNSEL only; the recorder can never propose or approve.
         The notice names the payer's account and the debtor's enforced account, and is checked
         against the inbound data-box store, which must name this debtor (VERIFIED / UNVERIFIED).
         One inbound message backs one request only (422 on reuse). A notice received

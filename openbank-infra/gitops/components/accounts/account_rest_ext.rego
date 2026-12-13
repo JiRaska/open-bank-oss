@@ -54,9 +54,9 @@ allowed_reasons contains "operator-account-write" if {
 # Not in rules.yaml role_action_matrix on purpose — a matrix line is a machine grant no policy vetoes.
 #
 # Front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) serve the debtor who ASKED for the account:
-# they read the request, file it on the client's behalf, attach the court/executor notice the
-# client brings, and record the client's withdrawal. Every DECISION (propose, approve/reject,
-# withdrawal confirm/decline) stays with the legal roles, so four-eyes is unchanged. These are
+# they read the request, file it on the client's behalf and record the client's withdrawal.
+# Recording the court notice (the evidence that unlocks the duty) and every DECISION (propose,
+# approve/reject, withdrawal confirm/decline) stay with the legal roles; four-eyes is unchanged. These are
 # explicit grants: account.protected.* is excluded from operator-read-any and operator writes.
 protected_account_grants := {
 	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
@@ -64,10 +64,10 @@ protected_account_grants := {
 		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
 		"ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_SUPERVISOR",
 	},
-	# The notice can unlock an enforcement exception, so it is never recorded by the officer who
-	# proposes; the service also refuses recorder == maker/checker and verifies it against the
-	# inbound data-box message before an opening can be approved.
-	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
+	# The notice can unlock an enforcement exception, so it is recorded by intake or counsel,
+	# never by the officer who proposes nor by front-line staff (the service also refuses
+	# recorder == maker/checker).
+	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL"},
 	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
 	# approve AND reject: both are the checker's decision on a proposal.
 	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},

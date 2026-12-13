@@ -344,8 +344,8 @@ test_protected_withdraw_by_officer_not_approver if {
 		with data.rules as rules_mock
 }
 
-# Front-line staff serve the debtor who asked for the account: read, file, attach the client's
-# notice, record the client's withdrawal. Never decide. Explicit grants, not operator-read-any.
+# Front-line staff serve the debtor who asked for the account: read, file, record the client's
+# withdrawal. Never record the court notice (evidence), never decide. Explicit grants, not operator-read-any.
 supervisor := {"service_account": false, "type": "HUMAN", "id": "u-sup", "roles": ["ROLE_SUPERVISOR"]}
 
 viewer := {"service_account": false, "type": "HUMAN", "id": "u-view", "roles": ["ROLE_VIEWER"]}
@@ -355,9 +355,9 @@ viewer := {"service_account": false, "type": "HUMAN", "id": "u-view", "roles": [
 # access must come from the explicit grant, and admin must stay denied (ADR-0397 D5).
 protected_read_excluded := ["account.protected.read"]
 
-frontline_actions := {"account.protected.read", "account.protected.request", "account.protected.notice", "account.protected.withdraw"}
+frontline_actions := {"account.protected.read", "account.protected.request", "account.protected.withdraw"}
 
-decision_actions := {"account.protected.propose", "account.protected.establish", "account.protected.withdrawDecide"}
+decision_actions := {"account.protected.notice", "account.protected.propose", "account.protected.establish", "account.protected.withdrawDecide"}
 
 test_protected_frontline_files_and_reads if {
 	every p in [operator, supervisor] {

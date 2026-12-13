@@ -1435,15 +1435,19 @@ this change.
 ## 2026-12-13 — Protected account: front-line staff file and read, legal decides
 
 **Change.** `ROLE_OPERATOR` and `ROLE_SUPERVISOR` gain explicit `account_rest_ext.rego` grants
-(and matching `@RolesAllowed`) for `account.protected.read`, `account.protected.request`,
-`account.protected.notice` and `account.protected.withdraw`: reading a request, filing one for the
-client, attaching the court/executor notice the client brings, and recording the client's
-withdrawal. A §304c protected account is something the debtor asks for; the client already holds
-the enforcement documents, so the staff serving that client are not a tipping-off audience.
+(and matching `@RolesAllowed`) for `account.protected.read`, `account.protected.request` and
+`account.protected.withdraw`: reading a request, filing one for the client, and recording the
+client's withdrawal. A §304c protected account is something the debtor asks for; the client
+already holds the enforcement documents, so the staff serving that client are not a tipping-off
+audience. Recording the court notice (`account.protected.notice`) is NOT granted: it is the
+evidence that makes the duty arise, moves the request to READY and clears the escalation, so it
+stays with `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL`; a filing with an embedded `courtNotice` from
+front-line staff is refused (403). A separate client-document hand-over action is a follow-up.
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|
-| E | Front-line staff open a protected account alone | Decisions are unchanged and legal-only: `account.protected.propose` (`ROLE_LEGAL_OFFICER`), `account.protected.establish` and `account.protected.withdrawDecide` (`ROLE_LEGAL_APPROVER`). The domain four-eyes rule still refuses the notice recorder as maker or checker, and the notice must still verify against the inbound data-box message before an opening is approved. Rego tests and `ProtectedAccountFrontlineIT` require 403 for operator/supervisor on propose, approve, reject, confirm and decline. |
+| E | Front-line staff open a protected account alone | Decisions are unchanged and legal-only: `account.protected.propose` (`ROLE_LEGAL_OFFICER`), `account.protected.establish` and `account.protected.withdrawDecide` (`ROLE_LEGAL_APPROVER`). |
+| S/E | Front-line staff inject unverified evidence | `account.protected.notice` stays legal-only in rego, `@RolesAllowed` and `requireNoticeRecorder` (also for a notice embedded in the filing). Rego tests and `ProtectedAccountFrontlineIT` require 403 for operator/supervisor on court-notice, propose, approve, reject, confirm and decline. |
 | E | Grant leaks via a generic path | Grants are explicit, not via `operator-read-any` (`account.protected.read` is withheld from it in `rules.yaml`; the rego test pins that exclusion so the explicit grant is what it measures). `ROLE_ADMIN` and `ROLE_VIEWER` stay denied (ADR-0397 D5); the machine veto on `account.protected.*` is unchanged, so a service-account holding `ROLE_OPERATOR` is still refused. |
-| I | Front-line sees legal material it should not | The request DTO carries the debtor's own request, the client-supplied notice (court reference, payer and enforced account, data-box message id) and staff identities of the legal workflow. Reviewed: it holds no link to a criminal seizure, AML case or restricted legal case — those restrictions live in the separate account-restriction projection, whose source details are not exposed here. Nothing in the DTO was restricted further. |
-| R | Who filed for the client | The recorder identity (`courtNoticeRecordedBy`, withdrawal `requestedBy`) is the front-line staff member's own token subject, as for legal intake. |
+| I | Front-line reads requests of clients it does not serve | **Decision:** no relationship/branch scoping, the same model as `account.read`, which operators already hold fleet-wide via `operator-read-any`; no party/branch binding exists to bind to, and no reduced projection is introduced. The full request DTO was reviewed: it carries the debtor's request, the court notice fields and the legal workflow's staff identities, and no link to a criminal seizure, AML case or restricted legal case (those live in the account-restriction projection, not here). **Residual:** every successful read writes an access log line (`protected-account read: request=<id> actor=<subject>`, ids only); that is an operational log, not a tamper-evident audit record, and the authz interceptor records allow decisions only as a metric. |
+| R | Who filed for the client | The filer and withdrawal recorder are the front-line staff member's own token subject, as for legal intake. |
