@@ -18,7 +18,6 @@ import com.openbank.productcatalog.infrastructure.security.CatalogRoles
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
-import jakarta.ws.rs.GET
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -54,25 +53,6 @@ class RevisionSimulationResource(private val service: GenericCatalogService, pri
         val ir = service.parseBehaviour(revision.content)
             ?: throw CatalogConflictException("revision $revisionId carries no product IR to simulate")
         return Response.ok(verdictBody(service.simulate(revision, ir))).build()
-    }
-}
-
-/** The evidence publish-ir recorded for this revision. */
-@ApplicationScoped
-@Path("/api/v2/offerings/{offeringId}/revisions/{revisionId}/simulation-evidence")
-class RevisionSimulationEvidenceResource(private val service: GenericCatalogService) {
-    @GET
-    @Produces(MediaType.APPLICATION_JSON)
-    @RolesAllowed(Roles.OPERATOR, Roles.ADMIN, CatalogRoles.AUTHOR, CatalogRoles.READ)
-    @Authorize(action = "catalog.read", resource = "#offeringId")
-    suspend fun evidence(
-        @PathParam("offeringId") offeringId: UUID,
-        @PathParam("revisionId") revisionId: UUID,
-    ): Response {
-        owned(service, offeringId, revisionId)
-        val evidence = service.findSimulationEvidence(revisionId)
-            ?: throw CatalogNotFoundException("no simulation evidence for revision $revisionId")
-        return Response.ok(evidenceBody(evidence)).build()
     }
 }
 

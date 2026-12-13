@@ -7,6 +7,7 @@ package com.openbank.productcatalog.application
 import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
@@ -227,7 +228,7 @@ class GenericCatalogService(
         )
         beforePublishTransaction()
         val simulation = PublishSimulationEvidence(
-            id = UUID.randomUUID(),
+            id = Ids.newId(),
             revisionId = draft.id,
             verdict = verdict,
             acknowledgement = acknowledgement,
