@@ -43,6 +43,9 @@ class ReplyMetrics(private val registry: MeterRegistry?) {
         gauge(OUTBOX_OLDEST_AGE, oldestPendingSendSeconds)
     }
 
+    /** Open replies not yet overdue but due within the at-risk window (statutory deadline at risk). */
+    fun atRisk(count: Long) = gauge(AT_RISK, count.toDouble())
+
     internal fun value(name: String): Double? = gauges[name]?.get()
 
     private fun gauge(name: String, value: Double) {
@@ -64,6 +67,7 @@ class ReplyMetrics(private val registry: MeterRegistry?) {
         const val SENT = "openbank.legal.reply.sent"
         const val FAILURES = "openbank.legal.reply.send.failures"
         const val OVERDUE = "openbank.legal.reply.overdue"
+        const val AT_RISK = "openbank.legal.reply.deadline.at.risk"
         const val OLDEST_OVERDUE_AGE = "openbank.legal.reply.oldest.overdue.age.seconds"
 
         /** Age of the oldest SENT reply still without a verified signed copy; 0 when none. */
