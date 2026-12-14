@@ -224,3 +224,10 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+### Sandboxová fixture bez vítacího bonusu
+
+Nastavte `OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID` na UUID vyhrazené syntetické party a před
+jejím založením nebo aktivací ověřte nasazení Account. Operátorské Party API přijímá zadané UUID.
+Výjimka zachová aktivaci účtů CURRENT a SAVINGS a pro toto UUID vynechá kredit i jeho notifikaci.
+Pokud výjimku nepotřebujete, nechte proměnnou nenastavenou.
