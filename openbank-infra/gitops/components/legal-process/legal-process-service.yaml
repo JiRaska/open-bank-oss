@@ -97,6 +97,9 @@ spec:
             # revision stays effect-pending (fail closed). The ledger blocks nothing on LEGAL
             # restrictions until its legal-enforcement flag is switched on (S2b).
             - {name: LEDGER_SERVICE_URL, value: "https://ledger-service.ledger.svc:8443"}
+            # Quarkus also binds the realm URL to the default outbound client. Disable that
+            # client at runtime so existing images can boot with only the named ledger client.
+            - {name: QUARKUS_OIDC_CLIENT_CLIENT_ENABLED, value: "false"}
             - {name: QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL, value: http://keycloak.iam.svc:8080/realms/openbank}
             - name: OIDC_M2M_CLIENT_SECRET
               valueFrom:
