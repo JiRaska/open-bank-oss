@@ -75,7 +75,7 @@ class AccountCustomerScopeTest {
         assertThat(r.getBalance(accountId, null).status).isEqualTo(404)
         assertThat(r.listPockets(accountId, null).status).isEqualTo(404)
         assertThat(r.getAccount(accountId, null).status).isEqualTo(404)
-        coVerify(exactly = 0) { uc.getBalance(any()) }
+        coVerify(exactly = 0) { uc.getBalance(any(), any()) }
         coVerify(exactly = 0) { uc.listPockets(any()) }
     }
 
