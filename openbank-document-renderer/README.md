@@ -14,12 +14,13 @@ Chromium (~50–150 MB per process vs. ~150–400 MB), and — because it never 
 arbitrary network connection to satisfy a `<link>`/`<img>` URL the way Chromium will — a
 smaller SSRF surface by construction.
 
-This directory is **not** an `openbank-*-service`: it has no `version.txt`, is not
-registered in `release-please-config.json`/`.release-please-manifest.json`, and is not
-part of the Gradle/Kotlin monorepo build. It is a standalone, non-JVM helper image that the
-platform runs as a sidecar — the same relationship the OPA sidecar has to the services that
-call it. `openbank-document-service` (a separate, concurrently-developed Kotlin service) is
-the only expected caller; this image ships and versions independently of it.
+This directory is **not** an `openbank-*-service` and is not part of the Gradle/Kotlin
+monorepo build. It is a standalone, non-JVM helper image that the platform runs as a
+sidecar — the same relationship the OPA sidecar has to the services that call it. Its
+`version.txt` and entries in `release-please-config.json`/`.release-please-manifest.json`
+register it for independent release-please versioning. `openbank-document-service` (a
+separate, concurrently-developed Kotlin service) is the only expected caller; the two
+components version independently.
 
 ## Font decoder dependency
 
