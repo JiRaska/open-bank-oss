@@ -251,3 +251,20 @@ distribuci `DIRECT`. Návrh, jehož `hostCountry` se rovná domovské zemi, je o
 před zápisem; stejné pravidlo vynucuje CHECK z V23 v databázi. `CZ` je nově přípustný hostitel,
 takže nasazení pro jinou domovskou zemi do něj může pasportovat. Služba nemá čtecí route pro
 granty; granty se čtou přes event feed `passport-grant.changed` na `GET /api/v2/events`.
+
+### Zákonné podmínky produktu (ADR-0405)
+
+Schéma balíčku může v `pack.json` deklarovat `legalBinding`. Bankovní schéma
+`org.openbank.banking.statutory-protection` v1 (chráněný účet, o.s.ř. §304c) to dělá: každá země trhu
+musí mít jurisdikční balíček s požadavkem `protected-account-link` a dokud balíček obsahuje
+`protected-account-fees`, nenulová cenová složka `FEE` (nebo neklasifikovaná `AMOUNT`) mimo
+frekvenci `USAGE` je odmítnuta s `422` při založení, úpravě i publikaci revize. Dokud seznam
+balíčku `protected-account-credit-facilities` obsahuje `forbidden`, je stejně odmítnuto
+`features.overdraft` nastavené na true; debetní karta je povolena. Publikace je odmítnuta, dokud
+je balíček kterékoli země trhu ve stavu `design`. Jurisdikční
+balíčky se při sestavení přibalí z `openbank-libs/governance/legal-process`.
+
+`GET /api/v2/offerings/{id}/legal-terms` (`catalog.read`) vrací podmínky jen pro čtení pro
+produktové studio: `bound`, vazbu a pro každou zemi trhu revizi, stav a SHA-256 balíčku, vybrané
+požadavky a parametry balíčku. Nevázaná nabídka vrací `bound: false`. Referenční seeder zakládá
+`CZ_PROTECTED_ACCOUNT` (CZK, bez poplatků) pouze jako návrh.
