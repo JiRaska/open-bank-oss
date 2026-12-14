@@ -33,6 +33,15 @@ is_root_prose_path() {
   esac
 }
 
+# These exact files are covered by Platform Images and MCP journeys. They are
+# not Gradle inputs, but the normal expansion still adds any direct JVM readers.
+is_mcp_harness_build_path() {
+  case "$1" in
+    e2e/mcp-harness/Dockerfile|e2e/mcp-harness/package.json|e2e/mcp-harness/package-lock.json) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Preserve line boundaries without spawning grep once for every canonical module.
 # Unusual names keep the original ERE semantics rather than changing their interpretation.
 module_path_changed() {
@@ -109,7 +118,7 @@ select_modules() {
       # have the matching main-push build, even when application code is unchanged.
       if [[ "$f" == openbank-*/version.txt ]] && [[ " $ALL " == *" ${f%%/*} "* ]]; then
         RELEVANT="${RELEVANT}${RELEVANT:+$'\n'}${f}"
-      elif ! is_inert_service_path "$f"; then
+      elif ! is_inert_service_path "$f" && ! is_mcp_harness_build_path "$f"; then
         RELEVANT="${RELEVANT}${RELEVANT:+$'\n'}${f}"
       fi
     done <<< "$FILES"
@@ -380,7 +389,7 @@ select_modules() {
   if [ "$EVENT_NAME" = "pull_request" ]; then
     while IFS= read -r f; do
       [ -z "$f" ] && continue
-      is_inert_service_path "$f" && continue
+      { is_inert_service_path "$f" || is_mcp_harness_build_path "$f"; } && continue
       # pull_request only: the main push keeps its full-fleet run so every deployed SHA has
       # a green Services CI of its own.
       if gitops_image_pin_only_change "$f" "$DIFF_BASE"; then
@@ -542,6 +551,23 @@ self_test() {
   sg_do add integrations/assistant-plugins/build.gradle.kts && sg_do commit -q -m unknown-plugin-input || return 1
   expect pr-unknown-assistant-plugin-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
   expect push-unknown-assistant-plugin-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  pr_from_base pr-mcp-harness || return 1
+  mkdir -p "$repo/e2e/mcp-harness"
+  for f in Dockerfile package.json package-lock.json; do
+    echo x > "$repo/e2e/mcp-harness/$f"
+  done
+  sg_do add e2e/mcp-harness/{Dockerfile,package.json,package-lock.json} &&
+    sg_do commit -q -m mcp-harness || return 1
+  expect pr-mcp-harness-builds-no-gradle-module "" "$(run pull_request)"
+  expect push-mcp-harness-builds-no-gradle-module "" "$(run push)"
+  printf '%s\n' 'val harness = java.io.File("../e2e/mcp-harness/package-lock.json")' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  expect pr-mcp-harness-selects-direct-reader "openbank-c-service " "$(run pull_request)"
+  expect push-mcp-harness-selects-direct-reader "openbank-c-service " "$(run push)"
+  sg_do restore openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  echo x > "$repo/e2e/mcp-harness/example.unknown"
+  sg_do add e2e/mcp-harness/example.unknown && sg_do commit -q -m unknown-harness-input || return 1
+  expect pr-unknown-mcp-harness-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-mcp-harness-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
