@@ -48,14 +48,19 @@ class OperatorApprovalRetention(
 
     /** Delete out-of-retention approvals; returns the number of rows deleted in this run. */
     suspend fun purgeExpired(): Int {
-        val cutoff = cutoff()
         var total = 0
+        purgeExpiredBatches { total += it }
+        return total
+    }
+
+    /** Each deletion batch commits separately. Report its count before trying the next batch. */
+    internal suspend fun purgeExpiredBatches(onBatchCommitted: (Int) -> Unit) {
+        val cutoff = cutoff()
         repeat(maxBatchesPerRun) {
             val deleted = purge.purgeTerminalExpiredBefore(cutoff, batchSize)
-            total += deleted
-            if (deleted < batchSize) return total
+            if (deleted > 0) onBatchCommitted(deleted)
+            if (deleted < batchSize) return
         }
-        return total
     }
 
     companion object {
