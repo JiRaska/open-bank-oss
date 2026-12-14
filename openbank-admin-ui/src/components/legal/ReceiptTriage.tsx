@@ -12,7 +12,10 @@ import { useAuth } from '@/lib/auth/useAuth'
 import { postJson, refusalText, visibleToClearance } from '@/lib/legal/ui'
 import { LEGAL_BASES, DISCLOSURE_FIELDS, basisLabel, fieldLabel, type Reply } from '@/lib/legal/types'
 
-const MAX_ATTACHMENT_BYTES = 10_000_000
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const MAX_ATTACHMENTS = 20
+const ATTACHMENT_NAME = /^[\p{L}\p{N} ._()-]{1,120}\.(pdf|zfo)$/u
+const ISDS_MIME_TYPE = 'application/vnd.software602.filler.form-xml-zip'
 
 async function toBase64(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
@@ -53,11 +56,15 @@ export function ReceiptTriage({ receiptId }: { receiptId: string }) {
 
   useEffect(() => { void load() }, [load])
 
-  async function submit(path: string, body: unknown, ok: string) {
+  async function submit(
+    path: string,
+    makeBody: () => Record<string, unknown> | Promise<Record<string, unknown>>,
+    ok: string,
+  ) {
     setBusy(true)
     setMessage('')
     try {
-      const res = await postJson(base + path, body)
+      const res = await postJson(base + path, await makeBody())
       if (res.ok) {
         setMessage(ok)
         await load()
@@ -80,7 +87,7 @@ export function ReceiptTriage({ receiptId }: { receiptId: string }) {
     {canClassify && <form aria-label={t('Třídění zprávy', 'Receipt classification')} className="grid gap-2" onSubmit={e => {
       e.preventDefault()
       if (bases.length === 0 || !reason.trim()) return
-      void submit('/classification', { restricted, allowedBases: bases, reason: reason.trim() }, t('Třídění uloženo.', 'Classification saved.'))
+      void submit('/classification', () => ({ restricted, allowedBases: bases, reason: reason.trim() }), t('Třídění uloženo.', 'Classification saved.'))
     }}>
       <h3>{t('Třídění', 'Classification')}</h3>
       <label><input type="checkbox" checked={restricted} disabled={busy} onChange={e => setRestricted(e.target.checked)} /> {t('Vyhrazená věc', 'Restricted matter')}</label>
@@ -97,12 +104,30 @@ export function ReceiptTriage({ receiptId }: { receiptId: string }) {
         ? <p>{t('K této zprávě nejsou odpovědi.', 'There are no replies to this message.')}</p>
         : <ul>{shown.map(r => <li key={r.replyId}><a href={`/legal-process/replies?reply=${r.replyId}`}>{basisLabel(t, r.legalBasis)}</a> · {r.status} · v{r.version}</li>)}</ul>}
     </section>}
-    {canDraft && <form aria-label={t('Návrh odpovědi', 'Draft reply')} className="grid gap-2" onSubmit={async e => {
+    {canDraft && <form aria-label={t('Návrh odpovědi', 'Draft reply')} className="grid gap-2" onSubmit={e => {
       e.preventDefault()
       if (fields.length === 0 || !annotation.trim() || files.length === 0) return
-      if (files.some(f => f.size > MAX_ATTACHMENT_BYTES)) { setMessage(t('Příloha je příliš velká.', 'An attachment is too large.')); return }
-      const attachments = await Promise.all(files.map(async f => ({ fileName: f.name.slice(0, 124), mimeType: 'application/pdf', contentBase64: await toBase64(f) })))
-      void submit('/replies', { legalBasis: basis, disclosedFields: fields, restricted, annotation: annotation.trim(), attachments }, t('Návrh odpovědi uložen.', 'Reply drafted.'))
+      if (files.length > MAX_ATTACHMENTS || files.reduce((total, file) => total + file.size, 0) > MAX_ATTACHMENT_BYTES) {
+        setMessage(t('Přiložte nejvýše 20 souborů o celkové velikosti nejvýše 10 MiB.',
+          'Attach up to 20 files with a combined size of at most 10 MiB.'))
+        return
+      }
+      if (files.some(file => !ATTACHMENT_NAME.test(file.name) || file.size === 0)) {
+        setMessage(t('Použijte neprázdné soubory PDF/A (.pdf) nebo ZFO (.zfo) s platnými názvy.',
+          'Use nonempty PDF/A (.pdf) or ZFO (.zfo) files with valid names.'))
+        return
+      }
+      void submit('/replies', async () => ({
+        legalBasis: basis,
+        disclosedFields: fields,
+        restricted,
+        annotation: annotation.trim(),
+        attachments: await Promise.all(files.map(async file => ({
+          fileName: file.name,
+          mimeType: file.name.endsWith('.zfo') ? ISDS_MIME_TYPE : 'application/pdf',
+          contentBase64: await toBase64(file),
+        }))),
+      }), t('Návrh odpovědi uložen.', 'Reply drafted.'))
     }}>
       <h3>{t('Návrh odpovědi', 'Draft reply')}</h3>
       <label htmlFor="reply-basis">{t('Právní základ', 'Legal basis')}</label>
@@ -114,8 +139,10 @@ export function ReceiptTriage({ receiptId }: { receiptId: string }) {
       </fieldset>
       <label htmlFor="reply-annotation">{t('Věc', 'Subject')}</label>
       <input id="reply-annotation" maxLength={255} value={annotation} disabled={busy} required onChange={e => setAnnotation(e.target.value)} />
-      <label htmlFor="reply-files">{t('Přílohy (PDF)', 'Attachments (PDF)')}</label>
-      <input id="reply-files" type="file" accept="application/pdf" multiple disabled={busy} onChange={e => setFiles(Array.from(e.target.files ?? []).slice(0, 20))} />
+      <label htmlFor="reply-files">{t('Přílohy (PDF/A nebo ZFO)', 'Attachments (PDF/A or ZFO)')}</label>
+      <input id="reply-files" type="file" accept=".pdf,.zfo" multiple disabled={busy} aria-describedby="reply-files-limit"
+        onChange={e => setFiles(Array.from(e.target.files ?? []))} />
+      <p id="reply-files-limit">{t('Nejvýše 20 souborů, celkem nejvýše 10 MiB.', 'Up to 20 files, 10 MiB combined.')}</p>
       <button className="btn btn-primary" type="submit" disabled={busy || fields.length === 0 || files.length === 0}>{t('Uložit návrh', 'Save draft')}</button>
     </form>}
   </div>

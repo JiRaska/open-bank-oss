@@ -42,7 +42,7 @@ export const replySchema = z.object({
   replyId: z.uuid(),
   receiptId: z.uuid(),
   version: z.number().int().nonnegative(),
-  status: z.enum(['DRAFT', 'APPROVED', 'SENT', 'WITHDRAWN']),
+  status: z.enum(['DRAFT', 'APPROVED', 'SENT', 'WITHDRAWN', 'SEND_FAILED']),
   legalBasis: z.string(),
   disclosedFields: z.array(z.string()),
   restricted: z.boolean(),
@@ -94,6 +94,10 @@ export const protectedRequestSchema = z.object({
   dueBy: z.string(),
   operationalDueBy: z.string(),
   courtNoticeReference: z.string().nullish(),
+  courtNoticeReceivedOn: z.string().nullish(),
+  courtNoticePayerAccount: z.string().nullish(),
+  courtNoticeEnforcedAccount: z.string().nullish(),
+  courtNoticeSourceMessageId: z.string().nullish(),
   courtNoticeVerification: z.string().nullish(),
   courtNoticeRecordedBy: z.string().nullish(),
   courtNoticeLate: z.boolean(),
@@ -106,3 +110,29 @@ export const protectedRequestSchema = z.object({
   establishedLate: z.boolean(),
 }).loose()
 export type ProtectedRequest = z.infer<typeof protectedRequestSchema>
+
+export const LEGAL_INSTRUMENT_KINDS = ['ENFORCEMENT', 'INFO_REQUEST', 'INSOLVENCY'] as const
+const legalInstrumentTime = z.iso.datetime({ offset: true }).regex(/T\d{2}:\d{2}:\d{2}/)
+const nonblank = z.string().refine(value => value.trim().length > 0)
+
+export const legalInstrumentSnapshotSchema = z.strictObject({
+  kind: z.enum(LEGAL_INSTRUMENT_KINDS),
+  jurisdiction: z.string().regex(/^[A-Z]{2}$/),
+  subjectPartyId: z.uuid(),
+  issuedAt: legalInstrumentTime,
+  servedAt: legalInstrumentTime.nullish(),
+  publishedAt: legalInstrumentTime.nullish(),
+  triggerAt: legalInstrumentTime,
+  knownAt: legalInstrumentTime,
+  authorityReference: nonblank.max(200),
+  evidenceReference: nonblank.max(512),
+  evidenceDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  packRevision: nonblank.max(128),
+  reviewData: z.record(nonblank, nonblank).refine(value => Object.keys(value).length > 0),
+}).refine(value =>
+  value.kind === 'INSOLVENCY'
+    ? Boolean(value.publishedAt) && !value.servedAt
+    : Boolean(value.servedAt) && !value.publishedAt,
+)
+
+export type LegalInstrumentSnapshot = z.infer<typeof legalInstrumentSnapshotSchema>

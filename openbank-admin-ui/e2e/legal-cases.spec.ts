@@ -78,3 +78,128 @@ test('an officer never sees a restricted case', async ({ page, baseURL }) => {
   await expect(page.getByRole('button', { name: 'Open case' })).toBeVisible()
   await expect(page.getByText('Restricted case')).toHaveCount(0)
 })
+
+test('mailbox polling history recovers after an upstream failure', async ({ page, baseURL }) => {
+  await signInWithRoles(page.context(), baseURL!, ['ROLE_LEGAL_INTAKE'])
+  await page.route('**/api/legal-inbox/isds-runs', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await page.goto('/legal-process/connectors')
+  await expect(page.getByText(/Could not load polling history|Historii se nepodařilo načíst/i)).toBeVisible()
+
+  await page.route('**/api/legal-inbox/isds-runs', route => route.fulfill({
+    json: [{
+      mailbox: 'synthetic-mailbox',
+      runKind: 'POLL',
+      windowFrom: '2026-12-01T08:00:00Z',
+      windowThrough: '2026-12-01T08:05:00Z',
+      startedAt: '2026-12-01T08:05:01Z',
+      discoveredAt: '2026-12-01T08:05:02Z',
+      status: 'COMPLETE',
+      failureKind: null,
+      discoveredCount: 2,
+      importedCount: 2,
+      pendingCount: 0,
+    }],
+  }))
+  await page.getByRole('button', { name: /Refresh history|Obnovit historii/ }).click()
+  await expect(page.getByRole('cell', { name: /^synthetic-mailbox(?: |$)/ })).toBeVisible()
+  await expect(page.getByText(/Could not load polling history|Historii se nepodařilo načíst/i)).toHaveCount(0)
+})
+
+test('an officer assigns a case at its current revision and sees the saved assignee', async ({ page, baseURL }) => {
+  await signInWithRoles(page.context(), baseURL!, ['ROLE_LEGAL_OFFICER'])
+  let legalCase = {
+    caseId: ID, reference: 'Synthetic case', restricted: false, revision: 1,
+    assignee: null as string | null, createdAt: '2026-12-01T08:00:00Z', instruments: [],
+  }
+  await page.route('**/api/legal-process/cases?offset=0', route => route.fulfill({
+    json: { items: [legalCase], hasMore: false },
+  }))
+  await page.route(`**/api/legal-process/cases/${ID}/timeline`, route => route.fulfill({
+    json: { case: legalCase, caseRevisions: [], instrumentRevisions: [], audit: [] },
+  }))
+  await page.route(`**/api/legal-process/cases/${ID}/assignment`, route => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ expectedRevision: 1, assignee: 'synthetic-officer' })
+    legalCase = { ...legalCase, revision: 2, assignee: 'synthetic-officer' }
+    return route.fulfill({ json: legalCase })
+  })
+  await page.goto('/legal-process/cases')
+  await page.getByRole('button', { name: 'Synthetic case' }).click()
+  const assignment = page.getByRole('form', { name: /Přidělení případu|Case assignment/ })
+  await assignment.getByLabel(/Řešitel|Assignee/).fill('synthetic-officer')
+  await assignment.getByRole('button', { name: /Přidělit|Assign/ }).click()
+  await expect(page.getByText(/Přidělení uloženo|Assignment saved/)).toBeVisible()
+  await page.getByRole('button', { name: /Zavřít detail|Close details/ }).click()
+  await expect(page.getByRole('cell', { name: 'synthetic-officer', exact: true })).toBeVisible()
+})
+
+test('a supervisor requeues a failed reply with a reason and the current version', async ({ page, baseURL }) => {
+  await signInWithRoles(page.context(), baseURL!, ['ROLE_LEGAL_SUPERVISOR'])
+  let current = { ...reply, status: 'SEND_FAILED' }
+  await page.route('**/api/legal-process/replies?offset=0', route => route.fulfill({
+    json: { items: [current], hasMore: false },
+  }))
+  await page.route(`**/api/legal-process/replies/${REPLY}`, route => route.fulfill({ json: current }))
+  await page.route(`**/api/legal-process/replies/${REPLY}/requeue`, route => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ expectedVersion: 1, reason: 'Retry verified with the mailbox operator' })
+    current = { ...current, status: 'APPROVED', version: 2 }
+    return route.fulfill({ json: current })
+  })
+  await page.goto('/legal-process/replies')
+  await page.getByRole('button', { name: 'Synthetic reply' }).click()
+  const retry = page.getByRole('button', { name: /Queue another send attempt|Zařadit k opakovanému odeslání/ })
+  await expect(retry).toBeDisabled()
+  await page.getByLabel(/Reason for retrying the send|Důvod opakovaného odeslání/).fill('Retry verified with the mailbox operator')
+  await retry.click()
+  await expect(page.getByText(/Reply queued for another send attempt|Odpověď znovu zařazena k odeslání/)).toBeVisible()
+  await expect(retry).toHaveCount(0)
+})
+
+test('an officer creates a case with its first instrument', async ({ page, baseURL }) => {
+  await signInWithRoles(page.context(), baseURL!, ['ROLE_LEGAL_OFFICER'])
+  const reference = 'ENF-2026-001'
+  const issuedAt = '2026-12-01T08:00:00Z'
+  const servedAt = '2026-12-01T08:30:00Z'
+  const knownAt = '2026-12-01T09:00:00Z'
+  const instrument = {
+    kind: 'ENFORCEMENT', jurisdiction: 'CZ', subjectPartyId: ID, issuedAt, servedAt,
+    publishedAt: null, triggerAt: servedAt, knownAt, authorityReference: 'TEST-AUTHORITY-1',
+    evidenceReference: 'synthetic-evidence', evidenceDigest: 'a'.repeat(64), packRevision: 'test-pack-1',
+    reviewData: { 'Synthetic note': 'Reviewed in the test fixture' },
+  }
+  const created = {
+    caseId: ID, reference, restricted: false, revision: 1, assignee: null, createdAt: knownAt, instruments: [],
+  }
+  let items: typeof created[] = []
+  await page.route('**/api/legal-process/cases?offset=0', route => route.fulfill({ json: { items, hasMore: false } }))
+  await page.route('**/api/legal-process/cases', route => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ reference, restricted: false, instrument })
+    items = [created]
+    return route.fulfill({ status: 201, json: created })
+  })
+  await page.route(`**/api/legal-process/cases/${ID}/timeline`, route => route.fulfill({
+    json: { case: created, caseRevisions: [], instrumentRevisions: [], audit: [] },
+  }))
+  await page.goto('/legal-process/cases')
+  await page.getByRole('button', { name: /Nový případ|New case/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/Spisová značka|Case reference/).fill(reference)
+  await dialog.getByLabel(/Kód jurisdikce|Jurisdiction code/).fill('CZ')
+  await dialog.getByLabel(/UUID dotčené osoby|Subject party UUID/).fill(ID)
+  await dialog.getByLabel(/Vydáno|Issued at/).fill(issuedAt)
+  await dialog.getByLabel(/Doručeno|Served at/).fill(servedAt)
+  await dialog.getByLabel(/Rozhodný okamžik|Trigger time/).fill(servedAt)
+  await dialog.getByLabel(/Zjištěno bankou|Known to the bank at/).fill(knownAt)
+  await dialog.getByLabel(/Reference orgánu|Authority reference/).fill(instrument.authorityReference)
+  await dialog.getByLabel(/Reference důkazu|Evidence reference/).fill(instrument.evidenceReference)
+  await dialog.getByLabel(/SHA-256 důkazu|Evidence SHA-256/).fill(instrument.evidenceDigest)
+  await dialog.getByLabel(/Revize právního balíčku|Legal pack revision/).fill(instrument.packRevision)
+  await dialog.getByLabel(/Název údaje|Field name/).fill('Synthetic note')
+  await dialog.getByLabel(/Hodnota údaje|Field value/).fill('Reviewed in the test fixture')
+  await dialog.getByRole('button', { name: /Založit případ|Create case/ }).click()
+  await expect(page.getByText(/Případ založen|Case created/)).toBeVisible()
+  await page.getByRole('button', { name: /Zavřít detail|Close details/ }).click()
+  await expect(page.getByRole('button', { name: reference, exact: true })).toBeVisible()
+})

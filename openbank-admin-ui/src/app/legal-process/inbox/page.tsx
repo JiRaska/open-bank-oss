@@ -3,12 +3,15 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { z } from 'zod'
 import { Inbox } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
-import { EmptyState, LoadingState, PageHeader, StatusBadge } from '@/components/ui'
+import { EmptyState, HumanReference, LoadingState, PageHeader, StatusBadge } from '@/components/ui'
 import { AssignmentControl, QueueFilters, applyQueueFilters, type FilterValues } from '@/components/workqueue'
 import { useAuth } from '@/lib/auth/useAuth'
+import { DataUnavailable } from '@/components/feedback/DataUnavailable'
+import { LegalDetailDrawer } from '@/components/legal/LegalDetailDrawer'
 import { ReceiptTriage } from '@/components/legal/ReceiptTriage'
 
 const base = '/api/legal-inbox'
@@ -197,10 +200,21 @@ export default function LegalInboxPage() {
     : value === 'MANUAL_REVIEW' ? t('Ruční kontrola', 'Manual review') : t('Čeká na vytěžení', 'Awaiting extraction')
 
   return <>
-    <PageHeader title={t('Doručené právní zprávy', 'Legal inbox')} icon={<Inbox aria-hidden="true" size={23} />} />
-    <section className="card" aria-label={t('Fronta ISDS', 'ISDS queue')}>
-      {listError === 'blocked' && <p role="alert">{t('Nemáte přístup k datové schránce.', 'You do not have access to a data mailbox.')}</p>}
-      {listError === 'load' && <p role="alert">{t('Frontu nelze načíst.', 'The queue could not be loaded.')} <button className="btn btn-secondary" onClick={() => void readQueue()}>{t('Zkusit znovu', 'Retry')}</button></p>}
+    <PageHeader title={t('Doručené právní zprávy', 'Legal inbox')}
+      subtitle={t('Otevřete doručenou zprávu, ověřte její podklady a předejte ji k vyřízení.', 'Open incoming messages to review their evidence and route them for handling.')}
+      icon={<Inbox aria-hidden="true" size={23} />}
+      actions={<Link className="btn btn-secondary" href="/legal-process/connectors">{t('Historie datových schránek', 'Mailbox history')}</Link>}
+    />
+    <section className="card overflow-hidden" aria-labelledby="legal-inbox-queue">
+      <div className="p-4 sm:px-6">
+        <h2 id="legal-inbox-queue" className="text-base font-semibold">{t('Fronta ISDS', 'ISDS queue')}</h2>
+      </div>
+      {listError === 'blocked' && <DataUnavailable kind="unauthorized" lang={language} dense
+        title={t('Nemáte přístup k datové schránce.', 'You do not have access to a data mailbox.')} />}
+      {listError === 'load' && <DataUnavailable kind="error" lang={language} dense
+        title={t('Frontu nelze načíst.', 'The queue could not be loaded.')}>
+        <button className="btn btn-secondary" onClick={() => { setListError(null); void readQueue() }}>{t('Zkusit znovu', 'Retry')}</button>
+      </DataUnavailable>}
       {!listError && records === null && <LoadingState label={t('Načítání…', 'Loading…')} />}
       {records?.items.length === 0 && <EmptyState title={t('V této části fronty nejsou zprávy', 'There are no messages on this page')} />}
       {!!records?.items.length && <QueueFilters
@@ -218,9 +232,10 @@ export default function LegalInboxPage() {
           <thead><tr><th scope="col">{t('Zpráva ISDS', 'ISDS message')}</th><th scope="col">{t('Importováno', 'Imported')}</th><th scope="col">{t('Tým', 'Team')}</th><th scope="col">{t('Vytěžení', 'Extraction')}</th></tr></thead>
           <tbody>{visible.length === 0 && <tr><td colSpan={4}>{t('Filtru neodpovídá žádná zpráva na této stránce.', 'No message on this page matches the filter.')}</td></tr>}
             {visible.map(row => <tr key={row.receiptId}>
-            <td><button className="btn btn-secondary" disabled={busy} aria-pressed={id === row.receiptId} onClick={() => { if (id !== row.receiptId) select(row) }}>{row.deliveryId}</button></td>
+            <td><button className="btn btn-ghost font-semibold" disabled={busy} aria-haspopup="dialog" onClick={() => { if (id !== row.receiptId) select(row) }}>{row.deliveryId}</button></td>
             <td>{new Date(row.recordedAt).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB')}</td>
-            <td>{teamName(row.team)}</td><td>{status(row.extractionStatus)}</td>
+            <td>{teamName(row.team)}</td><td><StatusBadge status={row.extractionStatus} label={status(row.extractionStatus)}
+              tone={row.extractionStatus === 'DRAFT' ? 'info' : row.extractionStatus === 'MANUAL_REVIEW' ? 'warning' : 'neutral'} withDot /></td>
           </tr>)}</tbody>
         </table>
       </div>}
@@ -229,12 +244,12 @@ export default function LegalInboxPage() {
         <button className="btn btn-secondary" disabled={busy || !records?.hasMore} onClick={() => { select(null); setRecords(null); setOffset(offset + 50) }}>{t('Další', 'Next')}</button>
       </div>}
     </section>
-    {selected && <section className="card p-4 mt-4" aria-label={t('Detail zprávy', 'Message details')}>
-      <div className="flex flex-wrap justify-between gap-2 mb-3">
-        <h2>{t('Zpráva ISDS', 'ISDS message')} {selected.deliveryId}</h2>
-        <button className="btn btn-secondary" disabled={busy} onClick={() => select(null)}>{t('Zavřít detail', 'Close details')}</button>
-      </div>
-      {message && <p role={['assigned', 'extracted', 'attested'].includes(message) ? 'status' : 'alert'}>{labels[message]}</p>}
+    {selected && <LegalDetailDrawer title={t('Zpráva ISDS', 'ISDS message')}
+      description={t('Detail zprávy', 'Message details')} busy={busy} onClose={() => select(null)}>
+      <HumanReference label={t('ID zprávy', 'Message ID')} reference={selected.deliveryId}
+        copyLabel={t('Zkopírovat ID zprávy', 'Copy message ID')} />
+      {message && <p className="rounded-lg border border-[var(--border)] p-3 text-sm"
+        role={['assigned', 'extracted', 'attested'].includes(message) ? 'status' : 'alert'}>{labels[message]}</p>}
       {!opened && !message && <LoadingState label={t('Načítání…', 'Loading…')} />}
       {opened && <>
         <p className="mb-3"><StatusBadge status={opened.receipt.extractionStatus ?? 'PENDING'} label={status(opened.receipt.extractionStatus)} tone={opened.receipt.extractionStatus ? 'warning' : 'neutral'} /></p>
@@ -243,15 +258,15 @@ export default function LegalInboxPage() {
           <button className="btn btn-secondary" disabled={busy} onClick={() => void download('delivery')}>{t('Stáhnout doručenku ZFO', 'Download receipt ZFO')}</button>
           <button className="btn btn-secondary" disabled={busy || opened.receipt.extractionStatus !== null} onClick={() => void action('extract')}>{t('Vytěžit obálku', 'Extract envelope')}</button>
         </div>}
-        {opened.draft?.status === 'DRAFT' && <dl className="grid gap-2 mb-3">
-          <div><dt>{t('Věc · dmAnnotation', 'Subject · dmAnnotation')}</dt><dd className="break-words">{opened.draft.subject || '–'}</dd></div>
-          <div><dt>{t('Reference odesílatele · dmSenderRefNumber', 'Sender reference · dmSenderRefNumber')}</dt><dd className="break-words">{opened.draft.senderReference || '–'}</dd></div>
+        {opened.draft?.status === 'DRAFT' && <dl className="grid gap-3 text-sm">
+          <div><dt>{t('Věc', 'Subject')}</dt><dd className="break-words">{opened.draft.subject || '–'}</dd></div>
+          <div><dt>{t('Reference odesílatele', 'Sender reference')}</dt><dd className="break-words">{opened.draft.senderReference || '–'}</dd></div>
           <div><dt>{t('Počet příloh', 'Attachments')}</dt><dd>{opened.draft.attachmentCount}</dd></div>
         </dl>}
         {opened.draft?.status === 'MANUAL_REVIEW' && <p>{t('Obálku musí posoudit operátor.', 'An operator must review the envelope.')}</p>}
-        {opened.draft?.status === 'DRAFT' && canIntake && <form className="grid gap-2 mb-3" onSubmit={event => {
+        {opened.draft?.status === 'DRAFT' && canIntake && <form className="grid gap-3 text-sm" onSubmit={event => {
           event.preventDefault()
-          const parsed = z.uuid().safeParse(debtorPartyId)
+          const parsed = z.uuid().safeParse(debtorPartyId.trim())
           setDebtorError(!parsed.success)
           if (parsed.success) void action('court-notice-attestation', {
             debtorPartyId: parsed.data,
@@ -276,6 +291,6 @@ export default function LegalInboxPage() {
         />}
         <ReceiptTriage key={opened.receipt.receiptId} receiptId={opened.receipt.receiptId} />
       </>}
-    </section>}
+    </LegalDetailDrawer>}
   </>
 }
