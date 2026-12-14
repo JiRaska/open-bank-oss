@@ -6,6 +6,7 @@ package com.openbank.treasury.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.treasury.application.port.`in`.TreasuryDealUseCase
 import com.openbank.treasury.application.port.out.PostingIntentPort
 import com.openbank.treasury.infrastructure.persistence.intent.PostingIntentMetrics
@@ -15,6 +16,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -88,9 +90,20 @@ class PostingIntentReconcileScheduler(
                 if (r.escalated > 0) {
                     log.warnf("%d posting intent(s) escalated to an operator; they stay open", r.escalated)
                 }
-                liveness?.recordSuccess()
+                val unresolved = r.failures.isNotEmpty() || r.escalated > 0
+                val outcome = when {
+                    unresolved && r.completed > 0 -> WorkflowOutcome.Degraded
+                    unresolved -> WorkflowOutcome.Failed
+                    r.completed > 0 -> WorkflowOutcome.Succeeded(r.completed)
+                    else -> WorkflowOutcome.NothingToDo
+                }
+                liveness?.recordRun(outcome)
             }
-            .onFailure { log.error("posting intent reconciliation failed", it) }
+            .onFailure {
+                if (it is CancellationException) throw it
+                liveness?.recordRun(WorkflowOutcome.Failed)
+                log.error("posting intent reconciliation failed", it)
+            }
         observe()
     }
 

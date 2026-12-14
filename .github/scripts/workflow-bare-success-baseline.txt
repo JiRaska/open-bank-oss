@@ -137,5 +137,4 @@ openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/s
 openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/scheduler/FundingMonitorScheduler.kt|liveness|1
 openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/scheduler/InterestAccrualScheduler.kt|liveness|1
 openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/scheduler/NostroBreakScheduler.kt|liveness|1
-openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/scheduler/PostingIntentReconcileScheduler.kt|liveness|1
 openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/scheduler/SimulatedMarketScheduler.kt|liveness|1

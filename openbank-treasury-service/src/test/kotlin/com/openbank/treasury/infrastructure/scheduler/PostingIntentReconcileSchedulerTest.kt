@@ -5,13 +5,17 @@
 package com.openbank.treasury.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.treasury.application.port.`in`.IntentReconciliation
 import com.openbank.treasury.application.port.`in`.TreasuryDealUseCase
 import com.openbank.treasury.application.port.out.OpenIntentSummary
 import com.openbank.treasury.application.port.out.PostingIntentPort
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -27,10 +31,17 @@ class PostingIntentReconcileSchedulerTest {
     private val intents = mockk<PostingIntentPort>()
     private val registry = SimpleMeterRegistry()
 
+    private val metrics = DomainMetrics().apply {
+        registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+            every { instance.isResolvable } returns true
+            every { instance.get() } returns registry
+        }
+    }
+
     private fun scheduler(enabled: Boolean = true) = PostingIntentReconcileScheduler(
         deals,
         intents,
-        mockk<DomainMetrics>(relaxed = true),
+        metrics,
         registry,
         Clock.fixed(now, ZoneOffset.UTC),
         enabled,
@@ -48,6 +59,25 @@ class PostingIntentReconcileSchedulerTest {
         assertThat(gauge("openbank.treasury.posting_intents.oldest_age_seconds")).isEqualTo(2700.0)
         assertThat(registry.get("openbank.treasury.posting_intents").tag("outcome", "escalated").counter().count())
             .isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a completed intent and an escalation produce a degraded run without advancing liveness`(): Unit = runBlocking {
+        coEvery { deals.reconcilePostingIntents(any()) } returns IntentReconciliation(1, emptyList(), escalated = 1)
+        coEvery { intents.summary() } returns OpenIntentSummary(1, now)
+        scheduler().run()
+
+        val workflow = "treasury-posting-intent-reconcile"
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow)
+            .counters()
+            .single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo("degraded")
+        assertThat(outcome.count()).isEqualTo(1.0)
+        val successRecorded = registry.get(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow)
+            .gauge()
+        assertThat(successRecorded.value()).isZero()
     }
 
     @Test
