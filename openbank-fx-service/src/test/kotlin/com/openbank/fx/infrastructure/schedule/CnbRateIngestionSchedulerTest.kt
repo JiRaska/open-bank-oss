@@ -8,30 +8,37 @@ import com.openbank.fx.application.port.`in`.CnbIngestionResult
 import com.openbank.fx.application.port.`in`.CnbRateIngestionUseCase
 import com.openbank.fx.application.port.`in`.IngestCnbFixingCommand
 import com.openbank.libs.observability.DomainMetrics
-import io.micrometer.core.instrument.MeterRegistry
+import com.openbank.libs.observability.FeedFetchOutcome
+import com.openbank.libs.observability.FeedFetchRecorder
+import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import jakarta.enterprise.inject.Instance
+import io.mockk.verify
+import io.quarkus.runtime.StartupEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.time.Duration
 import java.time.LocalDate
 
 class CnbRateIngestionSchedulerTest {
 
-    private val useCase: CnbRateIngestionUseCase = mockk()
-    private val scheduler = CnbRateIngestionScheduler(useCase, noOpDomainMetrics())
+    private val useCase = mockk<CnbRateIngestionUseCase>()
+    private val metrics = mockk<DomainMetrics>()
+    private val liveness = mockk<WorkflowLivenessRecorder>(relaxed = true)
+    private val feed = mockk<FeedFetchRecorder>(relaxed = true)
+    private val scheduler = CnbRateIngestionScheduler(useCase, metrics)
 
-    /**
-     * A [DomainMetrics] with no resolvable registry — every metric method is a documented no-op, so
-     * the ADR-0160 liveness wiring added in #2239 needs no re-mocking per test here. The gauge
-     * itself is asserted at the scheduler level in the ledger's LedgerWorkflowLivenessTest.
-     */
-    private fun noOpDomainMetrics(): DomainMetrics {
-        val instance = mockk<Instance<MeterRegistry>>()
-        every { instance.isResolvable } returns false
-        return DomainMetrics().apply { registryInstance = instance }
+    @BeforeEach
+    fun registerMetrics() {
+        every { metrics.registerWorkflowLiveness("fx-cnb-ingestion", Duration.ofDays(1)) } returns liveness
+        every { metrics.registerFeedFetch("cnb-daily-fixing", Duration.ofDays(1)) } returns feed
+        scheduler.onStart(StartupEvent())
     }
 
     @Test
@@ -42,15 +49,52 @@ class CnbRateIngestionSchedulerTest {
         runBlocking { scheduler.ingestDailyFixing() }
 
         coVerify(exactly = 1) { useCase.ingest(IngestCnbFixingCommand(date = null)) }
+        verify(exactly = 1) { feed.record(FeedFetchOutcome.FETCHED) }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 3) }
     }
 
     @Test
-    fun `ingestDailyFixing swallows a use-case failure without propagating`() {
-        coEvery { useCase.ingest(any()) } throws RuntimeException("ČNB feed unreachable")
+    fun `an unchanged fixing is a healthy run with no writes`() {
+        coEvery { useCase.ingest(any()) } returns
+            CnbIngestionResult(LocalDate.of(2026, 5, 30), 104, 0, 3, emptyList())
 
-        // Must not throw — the scheduler must never crash the Quarkus scheduler thread.
+        runBlocking { scheduler.ingestDailyFixing() }
+
+        verify(exactly = 1) { feed.record(FeedFetchOutcome.FETCHED) }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 0) }
+    }
+
+    @Test
+    fun `a fixing without configured currencies records a failed workflow`() {
+        coEvery { useCase.ingest(any()) } returns
+            CnbIngestionResult(LocalDate.of(2026, 5, 30), 104, 0, 0, emptyList())
+
+        runBlocking { scheduler.ingestDailyFixing() }
+
+        verify(exactly = 1) { feed.record(FeedFetchOutcome.EMPTY) }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
+        verify(exactly = 0) { liveness.recordRun(succeeded = any(), failedByReason = any(), policy = any()) }
+    }
+
+    @Test
+    fun `ingestDailyFixing records and swallows a use-case failure`() {
+        coEvery { useCase.ingest(any()) } throws IllegalArgumentException("invalid fixing")
+
         runBlocking { scheduler.ingestDailyFixing() }
 
         coVerify(exactly = 1) { useCase.ingest(any()) }
+        verify(exactly = 1) { feed.record(FeedFetchOutcome.PARSE_ERROR) }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
+    }
+
+    @Test
+    fun `cancellation exits without recording an outcome`() {
+        val cancelled = CancellationException("run cancelled")
+        coEvery { useCase.ingest(any()) } throws cancelled
+
+        val thrown = runBlocking { runCatching { scheduler.ingestDailyFixing() }.exceptionOrNull() }
+
+        assertThat(thrown).isSameAs(cancelled)
+        verify { listOf(feed, liveness) wasNot Called }
     }
 }

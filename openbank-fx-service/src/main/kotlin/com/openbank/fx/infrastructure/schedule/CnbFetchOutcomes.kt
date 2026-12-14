@@ -34,8 +34,7 @@ internal object CnbFetchOutcomes {
      * [FeedFetchOutcome.FETCHED] — the rates arrived, we already had them. Empty means the run
      * touched **no** configured-currency rate at all, `ingested == 0 && skipped == 0`, which happens
      * when the feed is well-formed but carries none of `openbank.cnb.currencies` — an upstream that
-     * renamed or dropped a code. Today that path calls `recordSuccess()` and is indistinguishable
-     * from a healthy ingestion, in the metric and in the log.
+     * renamed or dropped a code. The scheduler records this as a failed workflow run.
      *
      * Note that a feed with *no rate lines whatsoever* never reaches here: `CnbFixingParser`
      * `require`s a non-empty rate list and throws, so it is classified by [ofFailure] as

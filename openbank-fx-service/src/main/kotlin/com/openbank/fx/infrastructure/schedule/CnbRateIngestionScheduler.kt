@@ -7,12 +7,15 @@ package com.openbank.fx.infrastructure.schedule
 import com.openbank.fx.application.port.`in`.CnbRateIngestionUseCase
 import com.openbank.fx.application.port.`in`.IngestCnbFixingCommand
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.FeedFetchOutcome
 import com.openbank.libs.observability.FeedFetchRecorder
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 
@@ -20,7 +23,7 @@ import java.time.Duration
  * Daily job that ingests the ČNB central-bank fixing shortly after its ~14:30 Europe/Prague
  * publication (ADR-0046: 14:40). Ingestion is idempotent per business day, so a missed or repeated
  * run is harmless, which is what makes the boot-time catch-up trigger safe. Failures are logged
- * and swallowed — the scheduler must never crash, and the manual `POST /api/v1/fx/cnb/ingest` endpoint covers backfill.
+ * and swallowed. Coroutine cancellation propagates. The manual ingest endpoint covers backfill.
  */
 @ApplicationScoped
 class CnbRateIngestionScheduler(
@@ -34,12 +37,8 @@ class CnbRateIngestionScheduler(
     // into an UninitializedPropertyAccessException thrown from the middle of the run.
     private var liveness: WorkflowLivenessRecorder? = null
 
-    // ADR-0237 point 2 / #4743: the FEED's own signal, registered beside — never instead of — the
-    // workflow heartbeat above. The heartbeat answers "did this job run"; a fetch can pass that test
-    // while producing nothing usable, which is the entire ČNB incident (#2204: 404 for 46 days while
-    // the downstream revaluation logged "no movement"). `feed-cnb-daily-fixing` advances only when
-    // rates actually arrived, so the two gauges disagreeing IS the diagnosis, and the outcome
-    // counter beside them says which of 404 / timeout / HTML-error-page / nothing-we-asked-for it is.
+    // The feed signal distinguishes fresh upstream data, including already-stored rates, from
+    // an empty response for our currencies or a transport or parse failure (ADR-0237 point 2).
     private var feed: FeedFetchRecorder? = null
 
     // ADR-0160 mechanism 3. Registered once at startup (CDI beans are singletons), not per-run —
@@ -72,6 +71,7 @@ class CnbRateIngestionScheduler(
     // most pods never lived that long (measured 2026-11-04: 3 of 12 fx pods in 3 days ever
     // recorded a success while the ingestion itself worked). Ingestion is idempotent per business
     // day, so the catch-up run costs one unchanged fetch.
+    @Suppress("TooGenericExceptionCaught")
     @Scheduled(
         cron = "{openbank.cnb.ingestion-cron:0 40 14 * * ?}",
         timeZone = "Europe/Prague",
@@ -83,33 +83,33 @@ class CnbRateIngestionScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun ingestDailyFixing() {
-        try {
-            val result = useCase.ingest(IngestCnbFixingCommand(date = null))
-            log.infof(
-                "ČNB fixing ingested for %s (#%s): %d new, %d unchanged %s",
-                result.date,
-                result.sequence,
-                result.ingested,
-                result.skipped,
-                result.currencies,
-            )
-            // Success path only — the catch below is a failed run. Unchanged by #4743: this is the
-            // JOB's heartbeat and the job did complete, including on the EMPTY outcome below. A run
-            // that legitimately stored nothing is a run, not a miss (ADR-0237 point 1); it is the
-            // feed's own gauge that must not advance for it.
-            liveness?.recordSuccess()
-            feed?.record(CnbFetchOutcomes.of(result))
-        } catch (ex: Exception) {
-            // observed-by: openbank_feed_fetch_* for FEED_NAME — `feed.record(ofFailure)` marks the
-            // run failed, so the feed's own gauge stops advancing and CnbFeedStale fires. This is a
-            // SCHEDULED job with no message to nack: there is nothing to hand back to a broker, and
-            // the next cron re-fetches the same fixing, so the failure is not lost work. The gauge
-            // is the signal, which is exactly the condition `observed-by:` exists to state (#5745).
-            //
-            // Record before logging: the metric is the signal that survives, and a log line is what
-            // this failure has already been reduced to once, for 46 days.
-            feed?.record(CnbFetchOutcomes.ofFailure(ex))
-            log.errorf(ex, "ČNB fixing ingestion failed: %s", ex.message)
+        val result = try {
+            useCase.ingest(IngestCnbFixingCommand(date = null))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // observed-by: feed-specific failure and the workflow failure counter. The next cron
+            // re-fetches the same fixing, so a failed run does not drop work.
+            feed?.record(CnbFetchOutcomes.ofFailure(failure))
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            log.errorf(failure, "ČNB fixing ingestion failed: %s", failure.message)
+            return
+        }
+        log.infof(
+            "ČNB fixing ingested for %s (#%s): %d new, %d unchanged %s",
+            result.date,
+            result.sequence,
+            result.ingested,
+            result.skipped,
+            result.currencies,
+        )
+        val feedOutcome = CnbFetchOutcomes.of(result)
+        feed?.record(feedOutcome)
+        if (feedOutcome == FeedFetchOutcome.EMPTY) {
+            // The fixing contained no configured currencies. An unchanged fixing still has them.
+            liveness?.recordRun(WorkflowOutcome.Failed)
+        } else {
+            liveness?.recordRun(succeeded = result.ingested)
         }
     }
 
