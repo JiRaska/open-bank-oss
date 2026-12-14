@@ -3,11 +3,15 @@
 package com.openbank.swift.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.swift.application.port.out.SwiftBookingAgeSnapshot
 import com.openbank.swift.application.port.out.SwiftBookingQuery
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -77,6 +81,21 @@ class SwiftBookingAgeGaugeTest {
         gauge.refresh()
         assertThat(age()).isZero()
         assertThat(registry.get(SwiftBookingAgeGauge.UNKNOWN_METRIC).gauge().value()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `records a published empty snapshot and a subsequent read failure separately`(): Unit = runBlocking {
+        val recorder = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val metrics = mockk<DomainMetrics>()
+        every { metrics.registerWorkflowLiveness("swift-booking-age", any()) } returns recorder
+        val gauge = SwiftBookingAgeGauge(query, registry, clock, metrics)
+        gauge.onStart(mockk())
+        coEvery { query.bookingAgeSnapshot() } returns SwiftBookingAgeSnapshot(null, 0)
+        gauge.refresh()
+        coEvery { query.bookingAgeSnapshot() } throws IllegalStateException("synthetic read failure")
+        assertThatThrownBy { runBlocking { gauge.refresh() } }.isInstanceOf(IllegalStateException::class.java)
+        verify(exactly = 1) { recorder.recordRun(WorkflowOutcome.Succeeded(1)) }
+        verify(exactly = 1) { recorder.recordRun(WorkflowOutcome.Failed) }
     }
 
     @Test

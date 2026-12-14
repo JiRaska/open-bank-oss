@@ -4,6 +4,7 @@ package com.openbank.swift.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.swift.application.port.out.SwiftBookingAgeSnapshot
 import com.openbank.swift.application.port.out.SwiftBookingQuery
 import io.micrometer.core.instrument.Gauge
@@ -16,6 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -56,9 +58,15 @@ class SwiftBookingAgeGauge(
 
     @Scheduled(every = "30s", delayed = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     suspend fun refresh() {
-        val current = query.bookingAgeSnapshot()
+        val current = runCatching { query.bookingAgeSnapshot() }.getOrElse { failure ->
+            if (failure is Exception && failure !is CancellationException) {
+                liveness?.recordRun(WorkflowOutcome.Failed)
+            }
+            throw failure
+        }
         snapshot.set(current)
-        liveness?.recordSuccess()
+        // The unit is a published snapshot, even when it reports no tracked pending bookings.
+        liveness?.recordRun(WorkflowOutcome.Succeeded(1))
     }
 
     private fun ageSeconds(): Double {
