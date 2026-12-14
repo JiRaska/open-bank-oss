@@ -7,11 +7,13 @@ package com.openbank.cardissuance.infrastructure.retention
 import com.openbank.cardissuance.application.port.out.CardRepository
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import io.quarkus.scheduler.Scheduled.ConcurrentExecution.SKIP
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -70,6 +72,8 @@ class CardPiiRetentionScheduler(
         }
     }
 
+    // The scheduler boundary records an escaping failure before rethrowing it.
+    @Suppress("TooGenericExceptionCaught")
     @Scheduled(
         cron = "{openbank.retention.card-pii.cron:0 0 3 * * ?}",
         concurrentExecution = SKIP,
@@ -88,10 +92,15 @@ class CardPiiRetentionScheduler(
             return
         }
 
-        val count = cardRepository.anonymizeExpiredCardPii(cutoff)
-        // Recorded for a zero-row run too: an empty sweep IS a successful sweep, and withholding
-        // the heartbeat on a quiet day would make a healthy schedule read as stale.
-        liveness?.recordSuccess()
+        val count = try {
+            cardRepository.anonymizeExpiredCardPii(cutoff)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        liveness?.recordRun(succeeded = count)
         if (count > 0) {
             log.infof(
                 "[retention] Anonymised PII for %d card(s) with expiry_date < %s (ADR-0118 §5)",

@@ -13,6 +13,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.runtime.StartupEvent
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -23,7 +24,7 @@ import java.time.ZoneOffset
 
 /**
  * ADR-0237: the card-PII retention sweep must publish a liveness heartbeat, and the heartbeat must
- * move ONLY when a sweep actually anonymised.
+ * move after a completed sweep, including one with no eligible cards.
  *
  * This sweep is the only thing enforcing an AML-mandated anonymisation deadline, and it is exactly
  * the shape that fails invisibly: nothing throws when the schedule stops firing, and "0 cards
@@ -54,6 +55,17 @@ class CardPiiRetentionWorkflowLivenessTest {
         .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, WORKFLOW)
         .gauge()
         ?.value()
+
+    private fun outcomes(registry: MeterRegistry) = registry
+        .find(WorkflowLivenessMetrics.OUTCOMES)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, WORKFLOW)
+        .counters()
+
+    private fun assertOutcome(registry: MeterRegistry, outcome: String) {
+        val counter = outcomes(registry).single()
+        assertThat(counter.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(outcome)
+        assertThat(counter.count()).isEqualTo(1.0)
+    }
 
     private fun scheduler(metrics: DomainMetrics, dryRun: Boolean = false, enabled: Boolean = true) =
         CardPiiRetentionScheduler(
@@ -90,6 +102,7 @@ class CardPiiRetentionWorkflowLivenessTest {
 
         assertThat(successRecordedOf(registry)).isEqualTo(SUCCEEDED)
         assertThat(ageOf(registry)).isLessThan(TOLERANCE_SECONDS)
+        assertOutcome(registry, "succeeded")
     }
 
     @Test
@@ -107,21 +120,38 @@ class CardPiiRetentionWorkflowLivenessTest {
         assertThat(successRecordedOf(registry))
             .describedAs("a zero-row sweep still records a success")
             .isEqualTo(SUCCEEDED)
+        assertOutcome(registry, "nothing_to_do")
     }
 
     @Test
     fun `a failing anonymisation records no success`(): Unit = runBlocking {
         val registry = SimpleMeterRegistry()
-        coEvery { cardRepository.anonymizeExpiredCardPii(any()) } throws IllegalStateException("db down")
+        val failure = IllegalStateException("db down")
+        coEvery { cardRepository.anonymizeExpiredCardPii(any()) } throws failure
 
         val scheduler = scheduler(metricsOver(registry))
         scheduler.registerLiveness(StartupEvent())
 
-        runCatching { scheduler.enforceRetention() }
+        assertThat(runCatching { scheduler.enforceRetention() }.exceptionOrNull()).isSameAs(failure)
 
         assertThat(successRecordedOf(registry))
             .describedAs("a failed sweep must not record a success")
             .isEqualTo(NOT_YET_SUCCEEDED)
+        assertOutcome(registry, "failed")
+    }
+
+    @Test
+    fun `cancellation exits without recording an outcome`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val cancelled = CancellationException("sweep cancelled")
+        coEvery { cardRepository.anonymizeExpiredCardPii(any()) } throws cancelled
+        val scheduler = scheduler(metricsOver(registry))
+        scheduler.registerLiveness(StartupEvent())
+
+        assertThat(runCatching { scheduler.enforceRetention() }.exceptionOrNull()).isSameAs(cancelled)
+
+        assertThat(successRecordedOf(registry)).isEqualTo(NOT_YET_SUCCEEDED)
+        assertThat(outcomes(registry)).isEmpty()
     }
 
     @Test
@@ -134,6 +164,7 @@ class CardPiiRetentionWorkflowLivenessTest {
         // environment is deliberately not enforcing.
         assertThat(ageOf(registry)).isNull()
         assertThat(successRecordedOf(registry)).isNull()
+        assertThat(outcomes(registry)).isEmpty()
     }
 
     @Test
@@ -147,6 +178,7 @@ class CardPiiRetentionWorkflowLivenessTest {
         // A preview anonymises nothing, so a heartbeat would claim exactly the work it did not do.
         assertThat(ageOf(registry)).isNull()
         assertThat(successRecordedOf(registry)).isNull()
+        assertThat(outcomes(registry)).isEmpty()
     }
 
     private companion object {

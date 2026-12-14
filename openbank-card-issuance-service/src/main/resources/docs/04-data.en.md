@@ -69,6 +69,10 @@ Flyway, forward-only, `migrate-at-start: true`:
 
 ## Retention
 
+The card PII retention sweep records the number of updated rows. An empty sweep
+refreshes workflow liveness. A failed sweep records a failure without refreshing
+liveness. Disabled runs and dry runs leave workflow liveness unchanged.
+
 `governance.yaml` declares a **7-year** retention policy and `evidenceExported: true` for this service.
 
 | Table | Retention | Reason |
