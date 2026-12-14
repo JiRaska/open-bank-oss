@@ -13,6 +13,7 @@ import com.openbank.consent.domain.model.GranteeType
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot

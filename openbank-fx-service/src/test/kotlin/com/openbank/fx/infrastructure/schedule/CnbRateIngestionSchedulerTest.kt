@@ -12,6 +12,7 @@ import com.openbank.libs.observability.FeedFetchOutcome
 import com.openbank.libs.observability.FeedFetchRecorder
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.observability.WorkflowOutcome
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every

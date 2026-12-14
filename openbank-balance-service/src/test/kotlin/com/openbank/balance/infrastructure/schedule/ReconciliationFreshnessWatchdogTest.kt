@@ -10,6 +10,7 @@ import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.testing.lock.NoOpClusterLock
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
