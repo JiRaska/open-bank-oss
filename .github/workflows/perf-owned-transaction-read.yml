@@ -26,6 +26,9 @@ jobs:
       OWNED_READ_TRANSFER_ID: ${{ vars.ADR0356_OWNED_READ_TRANSFER_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Run the fixed owned transaction read workload
         env:
@@ -34,6 +37,7 @@ jobs:
           set -euo pipefail
           python3 .github/scripts/run-k6-advisory-baseline.py \
             --target-env OWNED_READ_EDGE_URL \
+            --target-origin-pin perf/profiles/adr-0356-owned-transaction-edge-origin.sha256 \
             --required-fixtures 'OWNED_READ_CLIENT_ID OWNED_READ_PARTY_ID OWNED_READ_ACCOUNT_ID OWNED_READ_TRANSFER_ID' \
             --summary owned-transaction-read-summary.json --definition perf/k6/owned-transaction-read.js --fail-thresholds
 

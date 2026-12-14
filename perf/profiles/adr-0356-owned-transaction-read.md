@@ -24,6 +24,13 @@ repository-level secrets. Use the following environment configuration.
   verified in the sandbox issuer as the owner with no staff roles or delegated subject. Leave
   at least 60 seconds of token lifetime after runner startup and prepare it before approval.
 
+Before enabling the job, approve and commit the lowercase SHA-256 of the exact HTTPS
+origin string, with no trailing slash or newline in the hashed bytes, in
+`perf/profiles/adr-0356-owned-transaction-edge-origin.sha256`. Keep the hostname in the
+protected environment. The runner reads the pin from the checked-out commit and stops
+before starting k6 if the pin is missing, malformed or does not match. The pilot ships
+without a pin until the fixture destination is independently approved.
+
 Record the passive baseline, availability of the sanctioned actor, exact account ownership and
 Ledger taint proof, approval time and run-specific stop thresholds before dispatch. Record
 external queue, database and resource stop signals independently of k6. The Edge response does
