@@ -17,6 +17,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -70,14 +71,19 @@ class ConsentExpirationJob {
     )
     suspend fun sweepExpiredConsents() {
         val threshold = OffsetDateTime.now(clock)
-        try {
-            val count = buildSweepPipeline(threshold).awaitSuspending()
-            liveness?.recordSuccess()
-            if (count > 0) {
-                Log.infof("consent.expiration.sweep expired=%d threshold=%s", count, threshold)
-            }
-        } catch (err: Exception) {
-            Log.errorf(err, "consent.expiration.sweep FAILED threshold=%s", threshold)
+        var committed = 0
+        val count = try {
+            buildSweepPipeline(threshold) { committed++ }.awaitSuspending()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = committed, failedByReason = mapOf("sweep_failed" to 1))
+            Log.errorf(failure, "consent.expiration.sweep FAILED threshold=%s", threshold)
+            return
+        }
+        liveness?.recordRun(succeeded = count)
+        if (count > 0) {
+            Log.infof("consent.expiration.sweep expired=%d threshold=%s", count, threshold)
         }
     }
 
@@ -86,7 +92,10 @@ class ConsentExpirationJob {
         private val EXPECTED_INTERVAL: Duration = Duration.ofHours(1)
     }
 
-    internal fun buildSweepPipeline(threshold: OffsetDateTime): Uni<Int> = consentRepo.findExpiredActive(threshold)
+    internal fun buildSweepPipeline(
+        threshold: OffsetDateTime,
+        onCommittedTransition: () -> Unit = {},
+    ): Uni<Int> = consentRepo.findExpiredActive(threshold)
         .flatMap { expired ->
             if (expired.isEmpty()) return@flatMap Uni.createFrom().item(0)
             Multi.createFrom().iterable(expired)
@@ -101,7 +110,12 @@ class ConsentExpirationJob {
                             occurredAt = threshold.toInstant(),
                             sourceService = "consent-service",
                         ),
-                    ).map { transitioned -> if (transitioned) 1 else 0 }
+                    ).map { transitioned ->
+                        if (!transitioned) return@map 0
+                        // markExpired emits true after the status and outbox transaction commits.
+                        onCommittedTransition()
+                        1
+                    }
                 }
                 .collect().asList()
                 .map { results -> results.sum() }

@@ -76,3 +76,9 @@ The core runtime job is the **validation endpoint**: given a consent id, grantee
 - **Auditable lifecycle** — every grant/reject/revoke emits a domain event persisted by `audit-service` for the statutory retention period.
 - **Single, scope-aware authorisation point** — one `validate` call decides access, so downstream services need no consent logic of their own.
 - **Future-proof for AI agents** — the same consent model extends to delegated agent access with explicit, revocable scopes.
+
+## Scheduled expiry
+
+The expiry job counts committed transitions. If a later transaction fails,
+the job records the transitions already committed and leaves workflow
+liveness unchanged. A subsequent run can process the remaining consents.

@@ -19,6 +19,7 @@ import io.mockk.slot
 import io.mockk.verify
 import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -134,7 +135,7 @@ class ConsentExpirationJobTest {
     }
 
     @Test
-    fun `sweep registers heartbeat and records success only after completed pipeline`(): Unit = runBlocking {
+    fun `sweep records nothing to do for an empty batch`(): Unit = runBlocking {
         every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
         every { consentRepo.findExpiredActive(any()) } returns Uni.createFrom().item(emptyList())
 
@@ -142,11 +143,11 @@ class ConsentExpirationJobTest {
         job.sweepExpiredConsents()
 
         verify(exactly = 1) { metrics.registerWorkflowLiveness("consent-expiration-sweep", any()) }
-        verify(exactly = 1) { liveness.recordSuccess() }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 0) }
     }
 
     @Test
-    fun `sweep failure records no liveness success`(): Unit = runBlocking {
+    fun `failure before transitions records a failed sweep`(): Unit = runBlocking {
         every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
         every { consentRepo.findExpiredActive(any()) } returns
             Uni.createFrom().failure(IllegalStateException("db down"))
@@ -154,6 +155,51 @@ class ConsentExpirationJobTest {
         job.registerLiveness(StartupEvent())
         job.sweepExpiredConsents()
 
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 0, failedByReason = mapOf("sweep_failed" to 1)) }
+    }
+
+    @Test
+    fun `a later failure records partial work and leaves the remaining consents for retry`(): Unit = runBlocking {
+        val first = consent()
+        val second = consent()
+        val third = consent()
+        every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
+        every { consentRepo.findExpiredActive(any()) } returns Uni.createFrom().item(listOf(first, second, third))
+        every { consentRepo.markExpired(first.id, any(), any()) } returns Uni.createFrom().item(true)
+        every { consentRepo.markExpired(second.id, any(), any()) } returns
+            Uni.createFrom().failure(IllegalStateException("db down"))
+
+        job.registerLiveness(StartupEvent())
+        job.sweepExpiredConsents()
+
+        verify(exactly = 1) { liveness.recordRun(succeeded = 1, failedByReason = mapOf("sweep_failed" to 1)) }
+        verify(exactly = 0) { consentRepo.markExpired(third.id, any(), any()) }
+    }
+
+    @Test
+    fun `a committed transition is counted while a concurrent no-op is excluded`(): Unit = runBlocking {
+        val first = consent()
+        val second = consent()
+        every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
+        every { consentRepo.findExpiredActive(any()) } returns Uni.createFrom().item(listOf(first, second))
+        every { consentRepo.markExpired(first.id, any(), any()) } returns Uni.createFrom().item(true)
+        every { consentRepo.markExpired(second.id, any(), any()) } returns Uni.createFrom().item(false)
+
+        job.registerLiveness(StartupEvent())
+        job.sweepExpiredConsents()
+
+        verify(exactly = 1) { liveness.recordRun(succeeded = 1) }
+    }
+
+    @Test
+    fun `cancellation exits without recording an outcome`(): Unit = runBlocking {
+        val cancelled = CancellationException("run cancelled")
+        every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
+        every { consentRepo.findExpiredActive(any()) } returns Uni.createFrom().failure(cancelled)
+
+        job.registerLiveness(StartupEvent())
+
+        assertThat(runCatching { job.sweepExpiredConsents() }.exceptionOrNull()).isSameAs(cancelled)
+        verify { liveness wasNot Called }
     }
 }
