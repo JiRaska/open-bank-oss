@@ -62,8 +62,10 @@ class DelegatedSpendFinalizerScheduler(
         if (!enabled) return
         val finalized = try {
             useCase.finalizeBefore(Instant.now(clock).minus(gracePeriod), batchLimit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
-            if (failure !is CancellationException) liveness?.recordRun(WorkflowOutcome.Failed)
+            liveness?.recordRun(WorkflowOutcome.Failed)
             throw failure
         }
         liveness?.recordRun(succeeded = finalized)

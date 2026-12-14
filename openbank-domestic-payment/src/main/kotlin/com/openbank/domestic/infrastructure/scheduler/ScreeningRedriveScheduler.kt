@@ -130,8 +130,10 @@ class ScreeningRedriveScheduler {
         try {
             if (chainOn) redriveChainOn(runs, minAge, progress) else redriveAsMain(runs, minAge, progress)
             recoverHeld(runs, minAge, progress)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
-            if (failure !is CancellationException) recordOutcome(progress, aborted = true)
+            recordOutcome(progress, aborted = true)
             throw failure
         }
         recordOutcome(progress, aborted = false)
@@ -184,8 +186,9 @@ class ScreeningRedriveScheduler {
                 } else {
                     log.infof("[screening-redrive] payment %s still has an open run; not re-driven", paymentId)
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
-                if (ex is CancellationException) throw ex
                 progress.failedOffers++
                 log.warnf(ex, "[screening-redrive] could not re-drive payment %s", paymentId)
             }
@@ -226,8 +229,9 @@ class ScreeningRedriveScheduler {
             // loop, and with ConcurrentExecution.SKIP one stalled tick wedges every later one.
             // Measured: the sweep re-drove exactly one payment and then never ran again.
             withContext(Dispatchers.IO) { start() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
-            if (ex is CancellationException) throw ex
             // One payment must not abort the sweep for the rest — the #846 shape.
             log.warnf(ex, "[screening-redrive] could not offer payment %s a run", paymentId)
             null

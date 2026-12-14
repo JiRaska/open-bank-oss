@@ -61,8 +61,10 @@ class DomesticBookingAgeGauge(
     suspend fun refresh() {
         val current = try {
             query.bookingAgeSnapshot()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
-            if (failure !is CancellationException) liveness?.recordRun(WorkflowOutcome.Failed)
+            liveness?.recordRun(WorkflowOutcome.Failed)
             throw failure
         }
         snapshot.set(current)

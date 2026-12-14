@@ -160,10 +160,10 @@ class DomesticPaymentStrandedGauge(
             published++
             redriveExhausted.set(paymentRepository.countRedriveExhausted(redrive.maxAttempts))
             published++
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
-            if (failure !is CancellationException) {
-                liveness?.recordRun(succeeded = published, failedByReason = mapOf("read" to 1))
-            }
+            liveness?.recordRun(succeeded = published, failedByReason = mapOf("read" to 1))
             throw failure
         }
         liveness?.recordRun(succeeded = published)
