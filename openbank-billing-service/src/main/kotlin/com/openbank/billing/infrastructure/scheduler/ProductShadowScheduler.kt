@@ -75,37 +75,45 @@ class ProductShadowScheduler(
      */
     @Suppress("TooGenericExceptionCaught") // Count the interrupted run and propagate its original queue failure.
     suspend fun runOnce(): Int {
-        var claimed = 0
-        var compared = 0
-        var incomplete = 0
+        val counts = RunCounts()
         try {
             purgeExpiredFacts()
             if (!enabled) return 0
-            for (batchIndex in 0 until maxBatches) {
-                val batch = service.runBatch(batchSize)
-                claimed += batch.claimed
-                compared += batch.compared
-                incomplete += batch.incomplete
-                batch.queueFailure?.let { throw it }
-                if (batch.claimed < batchSize) break
-                if (batchIndex == maxBatches - 1) {
-                    log.infof(
-                        "product shadow: backlog larger than %d inputs per run; continuing next tick",
-                        batchSize * maxBatches,
-                    )
-                }
-            }
+            drainBatches(counts)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
-            if (failure !is CancellationException) {
-                liveness?.recordRun(
-                    succeeded = compared,
-                    failedByReason = mapOf("incomplete" to incomplete, "queue" to 1),
-                )
-            }
+            liveness?.recordRun(
+                succeeded = counts.compared,
+                failedByReason = mapOf("incomplete" to counts.incomplete, "queue" to 1),
+            )
             throw failure
         }
-        liveness?.recordRun(succeeded = compared, failedByReason = mapOf("incomplete" to incomplete))
-        return claimed
+        liveness?.recordRun(succeeded = counts.compared, failedByReason = mapOf("incomplete" to counts.incomplete))
+        return counts.claimed
+    }
+
+    private suspend fun drainBatches(counts: RunCounts) {
+        for (batchIndex in 0 until maxBatches) {
+            val batch = service.runBatch(batchSize)
+            counts.claimed += batch.claimed
+            counts.compared += batch.compared
+            counts.incomplete += batch.incomplete
+            batch.queueFailure?.let { throw it }
+            if (batch.claimed < batchSize) break
+            if (batchIndex == maxBatches - 1) {
+                log.infof(
+                    "product shadow: backlog larger than %d inputs per run; continuing next tick",
+                    batchSize * maxBatches,
+                )
+            }
+        }
+    }
+
+    private class RunCounts {
+        var claimed = 0
+        var compared = 0
+        var incomplete = 0
     }
 
     private suspend fun purgeExpiredFacts() {
