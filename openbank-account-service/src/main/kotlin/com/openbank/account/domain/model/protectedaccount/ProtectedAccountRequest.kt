@@ -285,6 +285,7 @@ data class ProtectedAccountRequest(
     fun rejectDesignation(by: String, reason: String, at: Instant): ProtectedAccountRequest {
         val cycle = openRedesignation(RedesignationStatus.DESIGNATED)
         require(reason.isNotBlank()) { "rejection reason is required" }
+        require(reason.codePointCount(0, reason.length) <= 500) { "rejection reason exceeds 500 characters" }
         redesignationConflict(by, cycle)?.let { throw SameMakerCheckerException(id, it) }
         return copy(
             redesignation = cycle.copy(

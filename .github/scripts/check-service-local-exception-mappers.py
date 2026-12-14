@@ -4,7 +4,8 @@
 
 """ADR-0326 phase b: shrink-only service-local JAX-RS ExceptionMapper baseline.
 
-Named and anonymous declarations both count. Stable keys are module/path/declaration, not line
+Named and anonymous ExceptionMapper declarations and RESTEasy Reactive @ServerExceptionMapper
+functions (keyed server-mapper:<function>) all count. Stable keys are module/path/declaration, not line
 numbers. Libs-owned mappers are outside the corpus. PSD2 is excluded only in a source file carrying
 Berlin Group tppMessages, the response family ADR-0326 explicitly leaves out of the shared model.
 """
@@ -29,6 +30,28 @@ NAMED = re.compile(
     re.DOTALL,
 )
 ANONYMOUS = re.compile(r"\bobject\s*:\s*(?:[A-Za-z_]\w*\.)*ExceptionMapper\s*<")
+# RESTEasy Reactive's function-level mapper. Plain, use-site-targeted (`@get:`) and fully-qualified
+# spellings all count, at line start or after other annotations on the same line. String literals
+# (including triple-quoted ones) are masked first, so annotation text inside a string is not counted.
+SERVER_ANNOTATION = re.compile(
+    r"^[ \t]*(?:@[\w.:]+(?:\([^()\n]*\))?[ \t]+)*"
+    r"@(?:[a-z]+:)?(?:org\.jboss\.resteasy\.reactive\.server\.)?ServerExceptionMapper\b",
+    re.MULTILINE,
+)
+SERVER_FUNCTION = re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[A-Za-z_][\w.]*\.)?(\w+)\s*\(")
+
+
+def mask_strings(source: str) -> str:
+    """Blank string-literal contents (keeping quotes and newlines) so positions are preserved."""
+    def blank(match: re.Match[str]) -> str:
+        body = match.group(0)
+        if body.startswith("'"):
+            return body  # a char literal such as '"' must not open a string
+        quote = 3 if body.startswith('"""') else 1
+        inner = re.sub(r"[^\n]", " ", body[quote:-quote])
+        return body[:quote] + inner + body[-quote:]
+
+    return re.sub(r''''(?:\\.|[^'\\\n])'|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"''', blank, source)
 
 
 def scan(root: pathlib.Path) -> tuple[list[str], int]:
@@ -41,14 +64,25 @@ def scan(root: pathlib.Path) -> tuple[list[str], int]:
             continue
         subjects += 1
         text = path.read_text(encoding="utf-8")
-        if "ExceptionMapper" not in text:
+        if "ExceptionMapper" not in text:  # also a substring of ServerExceptionMapper
             continue
         source = strip_comments(text)
         if module == "openbank-psd2-service" and "tppMessages" in source:
             continue
         declarations = [(match.start(), match.group(1)) for match in NAMED.finditer(source)]
         anonymous = [(match.start(), f"anonymous-{number}") for number, match in enumerate(ANONYMOUS.finditer(source), 1)]
-        for _, declaration in sorted(declarations + anonymous):
+        server = []
+        seen: dict[str, int] = {}
+        masked = mask_strings(source)
+        for number, match in enumerate(SERVER_ANNOTATION.finditer(masked), 1):
+            function = SERVER_FUNCTION.search(masked, match.end())
+            name = function.group(1) if function else f"anonymous-{number}"
+            # Same-named mappers in one file each get their own row (name, name#2, ...),
+            # so a second occurrence cannot hide behind the first one's baseline entry.
+            seen[name] = seen.get(name, 0) + 1
+            suffix = "" if seen[name] == 1 else f"#{seen[name]}"
+            server.append((match.start(), f"server-mapper:{name}{suffix}"))
+        for _, declaration in sorted(declarations + anonymous + server):
             current.append(f"{module}\t{relative}\t{declaration}")
     return current, subjects
 

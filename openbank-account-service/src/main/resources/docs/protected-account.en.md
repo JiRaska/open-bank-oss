@@ -54,6 +54,9 @@ stateDiagram-v2
   not the protected account itself and not the current source (400).
 - The confirmer is never the identity that recorded the designation nor the one that issued
   the call (403 `FOUR_EYES_SAME_IDENTITY`).
+- Confirm and reject include `expectedVersion` from the reviewed detail's
+  `redesignation.reviewVersion`. If the request changed, the decision returns 409
+  `CONCURRENT_MODIFICATION`. Reload the detail and review the current designation before deciding.
 - `redesignation.dueBy` is computed by the shared legal-deadline evaluator and never moves; a
   rejection keeps it. `deadlineBasis` records where it came from. The sweep escalates an open
   cycle past `dueBy` once (`ProtectedAccountRedesignationEscalated`).

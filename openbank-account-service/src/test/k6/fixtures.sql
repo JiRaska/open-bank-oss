@@ -9,9 +9,8 @@
 -- Identity contract with the lane:
 --   * the detail probe follows PERF_ACCOUNT_ID, which the gate exports as
 --     00000000-0000-0000-0000-0000000000c2 — seeded below as the first row;
---   * the list probe follows PERF_PARTY_ID, for which the script's default
---     00000000-0000-0000-0000-000000000001 is used (the gate does not inject one) — all
---     five rows belong to that party so the list page is non-trivial;
+--   * the list probe and customer scope follow PERF_PARTY_ID, which the gate exports as
+--     00000000-0000-0000-0000-000000000001 — all five rows belong to that party;
 --   * the search probe queries q=CZ against account_number, so every seeded IBAN starts
 --     with the CZ country prefix.
 INSERT INTO accounts (id, account_number, account_type, party_id, product_id, currency_code, status)

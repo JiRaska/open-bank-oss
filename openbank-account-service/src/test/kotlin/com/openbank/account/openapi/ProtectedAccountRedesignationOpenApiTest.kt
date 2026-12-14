@@ -58,6 +58,44 @@ class ProtectedAccountRedesignationOpenApiTest {
     }
 
     @Test
+    fun `review versions are required for decisions and remain private to detail`() {
+        val detail = schemas.path("ProtectedAccountRedesignation")
+        val reviewVersion = detail.path("properties").path("reviewVersion")
+        assertThat(detail.path("required").map { it.asText() }).contains("reviewVersion")
+        assertThat(reviewVersion.path("type").asText()).isEqualTo("integer")
+        assertThat(reviewVersion.path("format").asText()).isEqualTo("int64")
+
+        val paths = spec.path("paths")
+        val confirm = paths.path("/api/v1/protected-account-requests/{id}/redesignation/confirm").path("post")
+        val reject = paths.path("/api/v1/protected-account-requests/{id}/redesignation/reject").path("post")
+        val confirmSchema = schemas.path("ProtectedAccountRedesignationConfirmation")
+        val rejectSchema = schemas.path("ProtectedAccountRedesignationRejection")
+        assertThat(confirm.path("requestBody").path("required").asBoolean()).isTrue()
+        val confirmBody = confirm.path("requestBody").path("content").path("application/json").path("schema")
+        assertThat(confirmBody.path("\$ref").asText())
+            .isEqualTo("#/components/schemas/ProtectedAccountRedesignationConfirmation")
+        assertThat(confirmSchema.path("required").map { it.asText() }).containsExactly("expectedVersion")
+        assertThat(reject.path("requestBody").path("required").asBoolean()).isTrue()
+        val rejectBody = reject.path("requestBody").path("content").path("application/json").path("schema")
+        assertThat(rejectBody.path("\$ref").asText())
+            .isEqualTo("#/components/schemas/ProtectedAccountRedesignationRejection")
+        assertThat(rejectSchema.path("required").map { it.asText() })
+            .containsExactlyInAnyOrder("expectedVersion", "reason")
+        for (schema in listOf(confirmSchema, rejectSchema)) {
+            val expected = schema.path("properties").path("expectedVersion")
+            assertThat(expected.path("type").asText()).isEqualTo("integer")
+            assertThat(expected.path("format").asText()).isEqualTo("int64")
+            assertThat(expected.path("minimum").asLong()).isZero()
+        }
+        assertThat(confirm.path("responses").path("409").path("description").asText())
+            .contains("expectedVersion", "stale")
+        assertThat(reject.path("responses").path("409").path("description").asText())
+            .contains("expectedVersion", "stale")
+        assertThat(names(schemas.path("ProtectedAccountRequestSummary").path("properties")))
+            .doesNotContain("reviewVersion")
+    }
+
+    @Test
     fun `the summary never carries fields the detail does not`() {
         val detail = names(schemas.path("ProtectedAccountRequest").path("properties"))
         val summary = names(schemas.path("ProtectedAccountRequestSummary").path("properties"))

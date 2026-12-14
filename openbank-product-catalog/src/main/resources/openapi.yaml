@@ -24,7 +24,14 @@ info:
   # 2.22.0 -> 2.23.0 (ADR-0352 §11.4 phase 4): additive POST .../revisions/{revisionId}/backtest, the
   # repricing backtest: canonical behaviour-diff.v1 of a revision against the published one over a
   # caller-supplied recorded portfolio. Read-only (action catalog.author); stores nothing.
-  version: 2.23.0
+  # 2.23.0 -> 2.24.0 (ADR-0352 phase 5): additive POST .../revisions/{revisionId}/explain, the per-rule
+  # explain: openbank.product-explain.v1 trace of one account (instruction, ruleId, irPath). Read-only.
+  # 2.24.0 -> 2.25.0 (ADR-0352 §11.4 phase 5 simulation gate): publish-ir simulates the candidate over a
+  # server-side synthetic portfolio and refuses (422/409, stable codes) unless the verdict admits it;
+  # additive optional PublishRequest.simulationAcknowledgement, POST .../publish-simulation (preview)
+  # and GET .../simulation-evidence. An invalid simulation or a missing required acknowledgement now
+  # refuses a publish-ir that 2.24.0 accepted: a deliberate behaviour tightening, not a wire break.
+  version: 2.25.0
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -693,6 +700,14 @@ paths:
         by the publish path; the detached signature is stored with the revision and returned as
         `irSignature`. A revision without `behaviour` is refused with 409; the plain publish refuses
         a revision WITH `behaviour` with 409, so an IR-bearing revision is never published unsigned.
+        Simulation gate (ADR-0352 §11.4): before signing, the catalog replays a deterministic synthetic
+        portfolio it generates and sizes itself under the effective published revision and under this
+        one. An invalid simulation is 422 `PRODUCT_SIMULATION_INVALID`. When outcomes differ (or, for a
+        revision with an `onParameterChange` hook, when ANY holding changes) the request must carry
+        `simulationAcknowledgement`, else 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`. A first
+        publication needs only a valid simulation. The verdict and acknowledgement are recorded in the
+        publishing transaction; if the effective published revision changed meanwhile, 409
+        `PRODUCT_SIMULATION_STALE`.
       operationId: publishOfferingRevisionIrV2
       parameters:
         - { name: offeringId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -717,6 +732,10 @@ paths:
         '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/CatalogValidation' }
         '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '429':
+          description: Replay capacity of this replica exhausted (shared with backtest and explain, two concurrent per replica); retry after the Retry-After seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest:
@@ -760,6 +779,87 @@ paths:
           description: Backtest capacity of this replica exhausted (two concurrent per replica); retry after the Retry-After seconds.
           headers:
             Retry-After: { schema: { type: integer } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v2/offerings/{offeringId}/revisions/{revisionId}/explain:
+    post:
+      tags: [Revision Backtest]
+      summary: Explain which rule produced each instruction for one account (ADR-0352 phase 5)
+      description: >-
+        Replays one account of the caller's recorded portfolio under this revision through the pure
+        product interpreter (the same code production runs) and returns the canonical
+        `openbank.product-explain.v1` trace: for every day that emitted anything, each instruction
+        (POST, REJECT, SCHEDULE, ...) with the `ruleId` that emitted it and that rule's JSON pointer
+        (`irPath`) in the revision's canonical IR, plus the set of rules that fired. Maker-side and
+        read-only (action catalog.author, verified human staff): nothing is stored. Same portfolio
+        grammar and budget as the backtest; unknown request members are refused; shares the
+        backtest's two permits per replica (429 with Retry-After beyond that).
+      operationId: explainOfferingRevisionV2
+      parameters:
+        - { name: offeringId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: revisionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExplainRequest' }
+      responses:
+        '200':
+          description: Canonical explain trace (keys sorted, amounts as scale-12 decimal strings)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExplainTrace' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/CatalogNotFound' }
+        '409': { $ref: '#/components/responses/CatalogConflict' }
+        '429':
+          description: Replay capacity of this replica exhausted (two concurrent per replica); retry after the Retry-After seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v2/offerings/{offeringId}/revisions/{revisionId}/publish-simulation:
+    post:
+      tags: [Revision Backtest]
+      summary: Preview the publish-ir simulation gate verdict for this revision (ADR-0352 §11.4)
+      description: >-
+        Computes exactly the verdict publish-ir would compute now (same synthetic portfolio, same
+        baseline) and returns it without storing anything, so Studio can show it, and the
+        acknowledgement field when required, before the checker publishes. Maker-side and read-only
+        (action catalog.author, verified human staff). No request body.
+      operationId: previewPublishSimulationV2
+      parameters:
+        - { name: offeringId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: revisionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The gate verdict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublishSimulationVerdict' }
+        '404': { $ref: '#/components/responses/CatalogNotFound' }
+        '409': { $ref: '#/components/responses/CatalogConflict' }
+        '429':
+          description: Replay capacity of this replica exhausted (shared with backtest and explain, two concurrent per replica); retry after the Retry-After seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v2/offerings/{offeringId}/revisions/{revisionId}/simulation-evidence:
+    get:
+      tags: [Revision Backtest]
+      summary: The simulation evidence recorded when this revision was published through publish-ir
+      operationId: getPublishSimulationEvidenceV2
+      parameters:
+        - { name: offeringId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: revisionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The recorded evidence
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublishSimulationEvidence' }
+        '404': { $ref: '#/components/responses/CatalogNotFound' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v2/offerings/{offeringId}/revisions/{revisionId}/approvals:
@@ -1570,6 +1670,53 @@ components:
           pattern: '^[0-9]+(\.[0-9]+)?$'
           description: Outcome move at which an account is listed as crossing it; default 1.00.
       required: [portfolio, from, to]
+    ExplainRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        portfolio:
+          type: object
+          additionalProperties: true
+          description: Recorded history, same grammar and limits as BacktestRequest.portfolio.
+        accountId: { type: string, minLength: 1, pattern: '\S', description: The portfolio account to explain; not blank. }
+        from: { type: string, format: date, description: First replayed day (inclusive). }
+        to: { type: string, format: date, description: Last replayed day (inclusive). }
+      required: [portfolio, accountId, from, to]
+    ExplainTrace:
+      type: object
+      additionalProperties: false
+      description: The canonical `openbank.product-explain.v1` document.
+      properties:
+        schema: { type: string, const: openbank.product-explain.v1 }
+        productCode: { type: string }
+        revisionHash: { type: string }
+        accountId: { type: string }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        trace:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              'on': { type: string, format: date }
+              instructions:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                  description: The canonical instruction, plus `irPath` (JSON pointer of its rule in the IR).
+                  properties:
+                    ruleId: { type: string }
+                    type: { type: string }
+                    irPath: { type: [string, "null"] }
+                  required: [ruleId, type]
+            required: ['on', instructions]
+        rules:
+          type: object
+          description: Every ruleId that fired, mapped to its JSON pointer in the canonical IR.
+          additionalProperties: { type: [string, "null"] }
+      required: [schema, productCode, revisionHash, accountId, from, to, trace, rules]
     BehaviourDiff:
       type: object
       additionalProperties: true
@@ -1896,7 +2043,49 @@ components:
       additionalProperties: false
       properties:
         reason: { type: string, minLength: 1 }
+        simulationAcknowledgement: { $ref: '#/components/schemas/PublishSimulationAcknowledgement' }
       required: [reason]
+    PublishSimulationAcknowledgement:
+      type: object
+      additionalProperties: false
+      description: >-
+        publish-ir only. The checker's explicit acknowledgement of a simulation that changed outcomes;
+        the acknowledging actor is the authenticated checker. Recorded with the evidence.
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 2000, pattern: '\S' }
+      required: [reason]
+    PublishSimulationVerdict:
+      type: object
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [FIRST_PUBLISH, NEW_CONTRACTS, REPRICE] }
+        candidateHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        baselineRevisionId: { type: [string, "null"], format: uuid }
+        baselineHash: { type: [string, "null"], pattern: '^[0-9a-f]{64}$' }
+        valid: { type: boolean }
+        identical: { type: boolean }
+        changedAccounts: { type: integer, minimum: 0 }
+        thresholdCrossed: { type: integer, minimum: 0 }
+        materialityThreshold: { type: string }
+        portfolioSeed: { type: string, description: Decimal seed of the synthetic portfolio. }
+        portfolioSize: { type: integer, minimum: 1 }
+        rangeFrom: { type: string, format: date }
+        rangeTo: { type: string, format: date }
+        diffSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        acknowledgementRequired: { type: boolean }
+      required: [kind, candidateHash, valid, identical, changedAccounts, thresholdCrossed, materialityThreshold,
+        portfolioSeed, portfolioSize, rangeFrom, rangeTo, diffSha256, acknowledgementRequired]
+    PublishSimulationEvidence:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        revisionId: { type: string, format: uuid }
+        verdict: { $ref: '#/components/schemas/PublishSimulationVerdict' }
+        acknowledgedBy: { type: [string, "null"] }
+        acknowledgementReason: { type: [string, "null"] }
+        recordedAt: { type: string, format: date-time }
+      required: [id, revisionId, verdict, recordedAt]
     IrSignature:
       type: object
       additionalProperties: false

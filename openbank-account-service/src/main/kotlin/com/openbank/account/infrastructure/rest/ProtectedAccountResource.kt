@@ -167,12 +167,25 @@ class ProtectedAccountResource(
     @Path("/{id}/redesignation/confirm")
     @RolesAllowed(LEGAL_APPROVER)
     @Authorize(action = "account.protected.redesignationDecide", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Checker: confirm the designation; the enforced account switches")
     suspend fun confirmDesignation(
         @PathParam("id") id: UUID,
+        body: RedesignationDecisionDto?,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
-    ): Response = mutate(idempotencyKey, "$ROOT/$id/redesignation/confirm") { actor ->
-        redesignations.decideDesignation(id, actor, confirm = true, reason = null)
+    ): Response {
+        val req = requireNotNull(body) { "request body is required" }
+        val expectedVersion = requireNotNull(req.expectedVersion) { "expectedVersion is required" }
+        require(expectedVersion >= 0) { "expectedVersion must be nonnegative" }
+        return mutate(idempotencyKey, "$ROOT/$id/redesignation/confirm", body = req) { actor ->
+            redesignations.decideDesignation(
+                id,
+                actor,
+                confirm = true,
+                reason = null,
+                expectedVersion = expectedVersion,
+            )
+        }
     }
 
     @POST
@@ -183,12 +196,21 @@ class ProtectedAccountResource(
     @Operation(summary = "Checker: reject the designation with a reason; the call stays open")
     suspend fun rejectDesignation(
         @PathParam("id") id: UUID,
-        body: ReasonDto?,
+        body: RedesignationDecisionDto?,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): Response {
-        val reason = requireNotNull(body?.reason) { "reason is required" }
-        return mutate(idempotencyKey, "$ROOT/$id/redesignation/reject", body) { actor ->
-            redesignations.decideDesignation(id, actor, confirm = false, reason = reason)
+        val req = requireNotNull(body) { "request body is required" }
+        val expectedVersion = requireNotNull(req.expectedVersion) { "expectedVersion is required" }
+        require(expectedVersion >= 0) { "expectedVersion must be nonnegative" }
+        val reason = requireNotNull(req.reason) { "reason is required" }
+        return mutate(idempotencyKey, "$ROOT/$id/redesignation/reject", body = req) { actor ->
+            redesignations.decideDesignation(
+                id,
+                actor,
+                confirm = false,
+                reason = reason,
+                expectedVersion = expectedVersion,
+            )
         }
     }
 
@@ -406,7 +428,10 @@ data class RedesignationRequestDto(val letterReference: String? = null, val requ
 
 data class DesignationDto(val accountId: UUID? = null, val documentReference: String? = null)
 
+data class RedesignationDecisionDto(val expectedVersion: Long? = null, val reason: String? = null)
+
 data class RedesignationResponse(
+    val reviewVersion: Long,
     val status: String,
     val requestedBy: String,
     val requestedOn: LocalDate,
@@ -532,6 +557,7 @@ private fun ProtectedAccountRequest.toResponse() = ProtectedAccountRequestRespon
     redesignation = redesignation?.let { r ->
         val designation = r.designation ?: r.completion?.designation
         RedesignationResponse(
+            reviewVersion = version,
             status = r.status.name,
             requestedBy = r.requestedBy,
             requestedOn = r.requestedOn,

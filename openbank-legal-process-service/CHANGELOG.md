@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.5.0...legal-process-service-v0.6.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** emit case restrictions to ledger and snapshots ([#18776](https://github.com/JiRaska/open-bank-oss/issues/18776)) ([c0ca410](https://github.com/JiRaska/open-bank-oss/commit/c0ca410868fe3b2121c700f13b789cb783f02b2d))
+
+## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.4.0...legal-process-service-v0.5.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** send §304c(1) court notifications for protected accounts ([#18741](https://github.com/JiRaska/open-bank-oss/issues/18741)) ([822cace](https://github.com/JiRaska/open-bank-oss/commit/822cace69a49d9e21e07e9f85e6cbf5eed616f9e))
+
+## [0.4.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.3.0...legal-process-service-v0.4.0) (2026-12-13)
+
+
+### Features
+
+* **legal-process:** measure ADR-0397 D8 legal KPIs and alert on deadline risk ([#18737](https://github.com/JiRaska/open-bank-oss/issues/18737)) ([a971ce9](https://github.com/JiRaska/open-bank-oss/commit/a971ce964da782348a6663985b703935f3eba5ca))
+
 ## [0.3.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.2.2...legal-process-service-v0.3.0) (2026-12-12)
 
 

@@ -35,3 +35,11 @@ The Prometheus REST client methods return `CompletionStage`. The reactive client
 ## Shared build dependencies
 
 This service's `build.gradle.kts` does not list the dependencies every Quarkus service shares: the Quarkus BOM, quarkus-kotlin, RESTEasy Reactive with Jackson, SmallRye Health and OpenAPI, OIDC, the Micrometer Prometheus registry and config-yaml, plus the quarkus-junit5, AssertJ and REST Assured test libraries. The `openbank.quarkus-service` convention plugin in `build-logic` declares them. The resolved classpath is unchanged. `build.gradle.kts` lists only what this service adds.
+
+## Activities run on the safe Vert.x context
+
+Temporal invokes the Collect, Detect and Diagnose activities on plain worker threads. Each one bridges onto Vert.x through `runOnSafeVertxContext` (`openbank-libs-runtime`). That helper keeps every coroutine continuation on the safe duplicated context that Hibernate Reactive requires, including the continuation after an awaited HTTP call.
+
+The earlier bridge, `subscribeAndAwait` plus `Dispatchers.Unconfined`, only started on that context. After `Diagnose` awaited the LLM gateway it resumed on the HTTP client's thread, and saving the finding failed with "requires a safe (isolated) Vert.x sub-context". `DiagnoseSafeVertxContextIT` reproduces that against a real database.
+
+The Prometheus and GitHub adapters rethrow `CancellationException` ahead of their catch-alls. A cancelled activity stops instead of degrading to a failure value and carrying on to its next side effect.

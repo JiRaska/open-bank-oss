@@ -640,9 +640,15 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProtectedAccountRedesignationConfirmation'
       responses:
         '409':
-          description: The key is in use, or was previously used for another request.
+          description: Idempotency conflict, or expectedVersion is stale because the request changed after it was read.
         '200':
           description: Enforced account switched (COMPLETED)
           content:
@@ -674,10 +680,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProtectedAccountReason'
+              $ref: '#/components/schemas/ProtectedAccountRedesignationRejection'
       responses:
         '409':
-          description: The key is in use, or was previously used for another request.
+          description: Idempotency conflict, or expectedVersion is stale because the request changed after it was read.
         '200':
           description: Rejected; back to REQUESTED
           content:
@@ -2351,10 +2357,22 @@ components:
       properties:
         accountId: { type: string, format: uuid }
         documentReference: { type: string, maxLength: 128, description: Reference of the debtor's signed designation. }
+    ProtectedAccountRedesignationConfirmation:
+      type: object
+      required: [expectedVersion]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+    ProtectedAccountRedesignationRejection:
+      type: object
+      required: [expectedVersion, reason]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+        reason: { type: string, maxLength: 500 }
     ProtectedAccountRedesignation:
       type: object
-      required: [status, requestedBy, requestedOn, letterReference, dueBy, deadlineBasis, escalated]
+      required: [reviewVersion, status, requestedBy, requestedOn, letterReference, dueBy, deadlineBasis, escalated]
       properties:
+        reviewVersion: { type: integer, format: int64, description: Current request version required for confirm/reject. }
         status: { type: string, enum: [REQUESTED, DESIGNATED, COMPLETED] }
         requestedBy: { type: string }
         requestedOn: { type: string, format: date }

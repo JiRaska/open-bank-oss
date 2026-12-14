@@ -133,7 +133,7 @@ class ProtectedAccountRequestRepositoryImpl(
             params["status"] = status
         }
         if (overdue != null) {
-            clauses += if (overdue) OVERDUE else "not ($OVERDUE)"
+            clauses += if (overdue) "($OVERDUE)" else "not ($OVERDUE)"
             params["finished"] = FINISHED
             params["awaiting"] = ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE
             params["openCycle"] = OPEN_REDESIGNATION

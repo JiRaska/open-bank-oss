@@ -108,12 +108,20 @@ class ProtectedAccountRedesignationService(
     }
 
     /** Checker: confirm (enforced account switches) or reject (back to REQUESTED) the designation. */
-    suspend fun decideDesignation(id: UUID, by: String, confirm: Boolean, reason: String?): ProtectedAccountRequest {
+    suspend fun decideDesignation(
+        id: UUID,
+        by: String,
+        confirm: Boolean,
+        reason: String?,
+        expectedVersion: Long,
+    ): ProtectedAccountRequest {
         val before = get(id)
+        before.requireReviewVersion(expectedVersion)
         val now = clock.instant()
         if (!confirm) {
             val why = requireNotNull(reason) { "reason is required" }
             return requests.transition(id, serializeDebtor = false) { current, _ ->
+                current.requireReviewVersion(expectedVersion)
                 val rejected = current.rejectDesignation(by, why, now)
                 val rejectedAccount = checkNotNull(current.redesignation?.designation).accountId
                 ProtectedAccountChange(
@@ -136,9 +144,7 @@ class ProtectedAccountRedesignationService(
         before.redesignation?.designation?.let { requireDebtorsOpenAccount(before.partyId, it.accountId) }
         val today = accountingClock.today()
         return requests.transition(id, serializeDebtor = false) { current, _ ->
-            check(current.redesignation?.designation?.accountId == before.redesignation?.designation?.accountId) {
-                "the designation changed during validation"
-            }
+            current.requireReviewVersion(expectedVersion)
             val done = current.confirmRedesignation(by, today, now)
             val cycle = checkNotNull(done.redesignation)
             val completion = checkNotNull(cycle.completion)
@@ -207,6 +213,12 @@ class ProtectedAccountRedesignationService(
         val today = accountingClock.today()
         val rows = requests.list(status, overdue, today, page, size)
         return ProtectedAccountRequestPage(rows.take(size), page, size, rows.size > size, today)
+    }
+
+    private fun ProtectedAccountRequest.requireReviewVersion(expectedVersion: Long) {
+        if (version != expectedVersion) {
+            throw AccountUpdateConflictException("The protected-account designation changed since review")
+        }
     }
 
     private suspend fun get(id: UUID): ProtectedAccountRequest =

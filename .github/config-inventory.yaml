@@ -280,6 +280,7 @@ openbao:
     - keycloak/interest-service
     - keycloak/kyb-service
     - keycloak/ledger-pension-co
+    - keycloak/legal-process-service
     - keycloak/lending-service
     - keycloak/mcp-authority-tls
     - keycloak/mcp-read-client-truststore
@@ -330,6 +331,11 @@ openbao:
       reason: "client secret of openbank-keycloak-mcp (ADR-0385 D3) is written by the owner when the client is created in the live realm; Keycloak's secret ref is optional and the MCP authenticator refuses every connect until then"
       issue: 16667
       review_by: 2027-01-31
+    - kind: openbao
+      names: [legal-process-isds]
+      reason: "ISDS data-box credentials, mailbox and WORM bucket are seeded by legal operations before enablement; the ExternalSecret is parked outside the synced directory and every pod ref is optional, with poll and reply send off"
+      issue: 16324
+      review_by: 2027-03-31
     - kind: openbao
       names: [mcp-synthetic/runner, mcp-synthetic/proposal-runner]
       reason: "The suspended runner needs the independently enrolled synthetic account, passkey and SCA fixture before enablement."

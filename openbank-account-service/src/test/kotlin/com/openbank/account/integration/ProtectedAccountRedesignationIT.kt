@@ -83,19 +83,21 @@ class ProtectedAccountRedesignationIT {
         json().body(mapOf("letterReference" to "LTR-2", "requestedOn" to today.toString()))
             .post("$PATH/$id/redesignation").then().statusCode(422)
 
-        json().body(mapOf("accountId" to newSource, "documentReference" to "SIGNED-1"))
-            .post("$PATH/$id/redesignation/designation").then().statusCode(200)
-            .body("redesignation.status", org.hamcrest.Matchers.equalTo("DESIGNATED"))
+        val designation = json().body(mapOf("accountId" to newSource, "documentReference" to "SIGNED-1"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(200).extract().jsonPath()
+        assertThat(designation.getString("redesignation.status")).isEqualTo("DESIGNATED")
+        val version = designation.getLong("redesignation.reviewVersion")
 
         // maker == checker: the same identity recorded the designation (and issued the call).
-        request().post("$PATH/$id/redesignation/confirm").then().statusCode(403)
+        confirmation(version).post("$PATH/$id/redesignation/confirm").then().statusCode(403)
         db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'intake-z' WHERE id = ?", id)
-        request().post("$PATH/$id/redesignation/confirm").then().statusCode(403) // still the caller
+        confirmation(version).post("$PATH/$id/redesignation/confirm").then().statusCode(403) // still the caller
         assertThat(db.query("SELECT debtor_enforced_account_id FROM protected_account_requests WHERE id = ?", id))
             .isEqualTo(oldSource.toString())
 
         db.sql("UPDATE protected_account_requests SET redesignation_requested_by = 'officer-z' WHERE id = ?", id)
-        val done = request().post("$PATH/$id/redesignation/confirm").then().statusCode(200).extract().jsonPath()
+        val done = confirmation(version).post("$PATH/$id/redesignation/confirm")
+            .then().statusCode(200).extract().jsonPath()
         assertThat(done.getString("enforcedAccountId")).isEqualTo(newSource.toString())
         assertThat(done.getString("redesignation.status")).isEqualTo("COMPLETED")
         assertThat(done.getString("redesignation.previousEnforcedAccountId")).isEqualTo(oldSource.toString())
@@ -116,7 +118,7 @@ class ProtectedAccountRedesignationIT {
             Claim(key = "sub", value = "legal-rd-reject"),
         ],
     )
-    fun `a foreign or unknown account answers 404 and a rejection keeps the call open`() {
+    fun `foreign accounts are hidden and stale decisions cannot affect a replacement designation`() {
         val party = UUID.randomUUID()
         val (id, oldSource) = seedEstablished(party)
         val foreign = db.seedAccount(UUID.randomUUID())
@@ -137,19 +139,45 @@ class ProtectedAccountRedesignationIT {
             .isEqualTo("REQUESTED")
 
         val own = db.seedAccount(party)
-        json().body(mapOf("accountId" to own, "documentReference" to "S"))
+        val originalVersion = json().body(mapOf("accountId" to own, "documentReference" to "S"))
             .post("$PATH/$id/redesignation/designation").then().statusCode(200)
+            .extract().jsonPath().getLong("redesignation.reviewVersion")
         db.sql(
             "UPDATE protected_account_requests SET redesignation_designated_by = 'i', " +
                 "redesignation_requested_by = 'o' WHERE id = ?",
             id,
         )
-        json().body(mapOf("reason" to "signature mismatch")).post("$PATH/$id/redesignation/reject")
+        rejection(originalVersion, "signature mismatch").post("$PATH/$id/redesignation/reject")
             .then().statusCode(200).extract().jsonPath().also {
                 assertThat(it.getString("redesignation.status")).isEqualTo("REQUESTED")
                 assertThat(it.getString("redesignation.lastRejectionReason")).isEqualTo("signature mismatch")
                 assertThat(it.getString("enforcedAccountId")).isEqualTo(oldSource.toString())
             }
+
+        val replacement = json().body(mapOf("accountId" to own, "documentReference" to "S-REPLACEMENT"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(200).extract().jsonPath()
+        val replacementVersion = replacement.getLong("redesignation.reviewVersion")
+        assertThat(replacementVersion).isGreaterThan(originalVersion)
+        db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'i' WHERE id = ?", id)
+        val beforeEvents = db.outboxTypes(id)
+
+        confirmation(-1).post("$PATH/$id/redesignation/confirm").then().statusCode(400)
+        rejection(replacementVersion, "x".repeat(501)).post("$PATH/$id/redesignation/reject").then().statusCode(400)
+        confirmation(originalVersion).post("$PATH/$id/redesignation/confirm").then().statusCode(409)
+            .body("code", org.hamcrest.Matchers.equalTo("CONCURRENT_MODIFICATION"))
+        rejection(originalVersion, "stale review").post("$PATH/$id/redesignation/reject").then().statusCode(409)
+            .body("code", org.hamcrest.Matchers.equalTo("CONCURRENT_MODIFICATION"))
+        val unchanged = request().get("$PATH/$id").then().statusCode(200).extract().jsonPath()
+        assertThat(unchanged.getString("redesignation.status")).isEqualTo("DESIGNATED")
+        assertThat(unchanged.getString("redesignation.designationDocumentReference")).isEqualTo("S-REPLACEMENT")
+        assertThat(unchanged.getLong("redesignation.reviewVersion")).isEqualTo(replacementVersion)
+        assertThat(unchanged.getString("enforcedAccountId")).isEqualTo(oldSource.toString())
+        assertThat(db.outboxTypes(id)).containsExactlyInAnyOrderElementsOf(beforeEvents)
+
+        val confirmed = confirmation(replacementVersion).post("$PATH/$id/redesignation/confirm")
+            .then().statusCode(200).extract().jsonPath()
+        assertThat(confirmed.getString("redesignation.status")).isEqualTo("COMPLETED")
+        assertThat(confirmed.getString("enforcedAccountId")).isEqualTo(own.toString())
     }
 
     @Test
@@ -203,6 +231,13 @@ class ProtectedAccountRedesignationIT {
         assertThat(page.getList<Boolean>("items.overdue")).allMatch { it }
         assertThat(page.getString("items[0]")).doesNotContain("debtorLegalName").doesNotContain("courtNotice")
 
+        val otherStatus = request()
+            .queryParam("status", "WITHDRAWN")
+            .queryParam("overdue", "true")
+            .queryParam("size", 200)
+            .get(PATH).then().log().ifValidationFails().statusCode(200).extract().jsonPath().getList<String>("items.id")
+        assertThat(otherStatus).doesNotContain(id.toString(), poisoned.toString())
+
         val notOverdue = request().queryParam("overdue", "false").queryParam("size", 200)
             .get(PATH).then().log().ifValidationFails().statusCode(200).extract().jsonPath().getList<String>("items.id")
         assertThat(notOverdue).doesNotContain(id.toString())
@@ -253,7 +288,7 @@ class ProtectedAccountRedesignationIT {
         request().get(PATH).then().statusCode(403)
         json().body(mapOf("letterReference" to "L", "requestedOn" to today.toString()))
             .post("$PATH/${UUID.randomUUID()}/redesignation").then().statusCode(403)
-        request().post("$PATH/${UUID.randomUUID()}/redesignation/confirm").then().statusCode(403)
+        confirmation(0).post("$PATH/${UUID.randomUUID()}/redesignation/confirm").then().statusCode(403)
     }
 
     @Test
@@ -303,6 +338,11 @@ class ProtectedAccountRedesignationIT {
     }
 
     private fun request(): RequestSpecification = given().header("Idempotency-Key", UUID.randomUUID().toString())
+
+    private fun confirmation(version: Long): RequestSpecification = json().body(mapOf("expectedVersion" to version))
+
+    private fun rejection(version: Long, reason: String): RequestSpecification =
+        json().body(mapOf("expectedVersion" to version, "reason" to reason))
 
     private fun json(): RequestSpecification = request().contentType(ContentType.JSON)
 

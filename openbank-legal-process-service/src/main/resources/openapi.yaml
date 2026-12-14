@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.6.0
+  version: 1.9.0
 security:
   - operatorToken: []
 paths:
@@ -278,7 +278,7 @@ paths:
   /api/v1/legal-replies:
     get:
       operationId: listOpenLegalReplies
-      summary: Open replies (draft or approved) ordered by due date; the read is audited
+      summary: Open replies (draft, approved or SEND_FAILED) ordered by due date; the read is audited
       parameters:
         - name: offset
           in: query
@@ -402,6 +402,147 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
+  /api/v1/legal-replies/{replyId}/requeue:
+    parameters:
+      - $ref: '#/components/parameters/ReplyId'
+    post:
+      operationId: requeueLegalReply
+      summary: Re-release a SEND_FAILED reply for sending (legal supervisor, with a reason); the sender reconciles with ISDS before any resend
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, reason]
+              properties:
+                expectedVersion: {type: integer, minimum: 0}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        "200":
+          description: Requeued; the reply is APPROVED again with a fresh send budget
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reply'}
+        "400":
+          description: Missing or invalid requeue, a blank reason, or the receipt was reclassified
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "401": {description: Authentication required}
+        "403":
+          description: Not a legal supervisor, a machine identity, or the receipt is untriaged
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "404": {description: Reply unavailable to this operator}
+        "409":
+          description: Reply is no longer SEND_FAILED, its version changed, or a replacement court notice exists
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+  /api/v1/legal-court-notifications:
+    get:
+      operationId: listOpenCourtNotifications
+      summary: Open o.s.ř. §304c(1) per-court obligations ordered by due date (never UNMATCHED duties); the read is audited
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: A page of up to fifty undischarged obligations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/CourtNotification'}
+                  hasMore: {type: boolean}
+        "400": {description: Invalid offset}
+        "401": {description: Authentication required}
+        "403": {description: Reply permission or mailbox grant missing}
+  /api/v1/legal-court-notifications/unmatched:
+    get:
+      operationId: listUnmatchedCourtNotifications
+      summary: >-
+        Open duties with no known court (status UNMATCHED). Supervisor or counsel only; without
+        legal:restricted the list is empty. The read is audited.
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: A page of up to fifty unmatched duties
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/CourtNotification'}
+                  hasMore: {type: boolean}
+        "400": {description: Invalid offset}
+        "401": {description: Authentication required}
+        "403": {description: Supervisor or counsel role, or mailbox grant, missing}
+  /api/v1/legal-court-notifications/{notificationId}:
+    parameters:
+      - $ref: '#/components/parameters/NotificationId'
+    get:
+      operationId: readCourtNotification
+      summary: Read one court-notification obligation; the read is audited
+      responses:
+        "200":
+          description: The obligation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourtNotification'}
+        "401": {description: Authentication required}
+        "403": {description: Reply permission or mailbox grant missing}
+        "404": {description: Obligation unavailable to this operator}
+  /api/v1/legal-court-notifications/{notificationId}/notice:
+    parameters:
+      - $ref: '#/components/parameters/NotificationId'
+    post:
+      operationId: draftCourtNotificationNotice
+      summary: >-
+        Draft the notice discharging an obligation, to the verified sender of the court notice with
+        the obligation's statutory due date. Approval and sending use the legal-replies endpoints.
+        A failed notice can be replaced while it remains SEND_FAILED. Superseded notices cannot be requeued.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateReply'}
+      responses:
+        "201":
+          description: Draft created, linked to the obligation and audited
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reply'}
+        "400":
+          description: Invalid draft, a non-court basis, an obligation with no known court, or a recipient override or due date in the body
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "401": {description: Authentication required}
+        "403":
+          description: Drafting permission, restricted clearance or mailbox grant missing; notice not triaged; or the maker triaged it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "404": {description: Obligation unavailable to this operator}
+        "409":
+          description: The obligation already has a live notice
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
   /api/v1/legal-cases:
     get:
       operationId: listLegalCases
@@ -518,6 +659,68 @@ paths:
         "401": {description: Authentication required}
         "403": {description: Legal read permission missing}
         "404": {description: Case absent or unavailable without restricted clearance}
+  /api/v1/legal-cases/{caseId}/restrictions:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+    get:
+      operationId: listLegalRestrictions
+      summary: Restriction effects of a case with their revisions and projection status (audited read)
+      responses:
+        "200":
+          description: Restrictions of the case; effectPending is true until the confirmed revision reached the ledger and the topic
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/LegalRestriction'}
+        "401": {description: Authentication required}
+        "403": {description: Legal read permission missing}
+        "404": {description: Case absent or unavailable without restricted clearance}
+    post:
+      operationId: proposeLegalRestriction
+      summary: Maker step. Propose a HOLD (new restriction or amendment) or a RELEASE; nothing is projected until confirmed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProposeLegalRestrictionRequest'}
+      responses:
+        "201":
+          description: Revision proposed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalRestriction'}
+        "400": {description: Invalid terms, an information request, or a strict-request violation}
+        "401": {description: Authentication required}
+        "403": {description: Human legal officer or supervisor required}
+        "404": {description: Case or instrument absent or unavailable without restricted clearance}
+        "409": {description: Stale expected revision, unconfirmed previous revision, or released restriction}
+  /api/v1/legal-cases/{caseId}/restrictions/{restrictionId}/confirmation:
+    parameters:
+      - $ref: '#/components/parameters/CaseId'
+      - name: restrictionId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: confirmLegalRestriction
+      summary: Checker step. A different human confirms the digest of the proposed revision; the outbox is written in the same transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfirmLegalRestrictionRequest'}
+      responses:
+        "200":
+          description: Revision confirmed and queued for projection
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LegalRestriction'}
+        "400": {description: Invalid strict request}
+        "401": {description: Authentication required}
+        "403": {description: Approver or supervisor required, or the confirmer proposed this revision}
+        "404": {description: Case or restriction absent or unavailable without restricted clearance}
+        "409": {description: Digest differs, nothing to confirm, instrument revised since the proposal, or revision guard refused}
 components:
   securitySchemes:
     operatorToken:
@@ -545,6 +748,11 @@ components:
       in: path
       required: true
       schema: {type: string, format: uuid}
+    NotificationId:
+      name: notificationId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
   responses:
     Complete:
       description: Operation completed or already applied at this revision
@@ -556,6 +764,108 @@ components:
             properties:
               status: {const: ok}
   schemas:
+    LegalRestrictionScope:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: {type: string, enum: [PARTY, ACCOUNT, POCKET]}
+        id: {type: string, format: uuid}
+        currency: {type: string, pattern: '^[A-Z]{3}$', description: Required for POCKET only}
+    LegalRestrictionExtent:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: {type: string, enum: [FULL, LIMITED]}
+        value: {type: number, exclusiveMinimum: 0, description: LIMITED only, at most 4 decimals}
+        currency: {type: string, pattern: '^[A-Z]{3}$', description: LIMITED only, equal to the pocket currency}
+    ProposeLegalRestrictionRequest:
+      type: object
+      additionalProperties: false
+      required: [instrumentId, expectedRevision, disposition]
+      properties:
+        instrumentId: {type: string, format: uuid}
+        restrictionId: {type: string, format: uuid, description: Absent for a new restriction}
+        expectedRevision: {type: integer, format: int64, minimum: 0}
+        scope: {$ref: '#/components/schemas/LegalRestrictionScope'}
+        disposition: {type: string, enum: [HOLD, RELEASE]}
+        extent: {$ref: '#/components/schemas/LegalRestrictionExtent'}
+    ConfirmLegalRestrictionRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, contentSha256]
+      properties:
+        revision: {type: integer, format: int64, minimum: 1}
+        contentSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+    LegalRestriction:
+      type: object
+      required: [restrictionId, caseId, instrumentId, legalKind, scopeType, scopeId, tippingOff, currentRevision, effectPending, revisions, deliveries]
+      properties:
+        restrictionId: {type: string, format: uuid}
+        caseId: {type: string, format: uuid}
+        instrumentId: {type: string, format: uuid}
+        legalKind: {type: string, enum: [ENFORCEMENT, INSOLVENCY, ESTATE, CRIMINAL_SEIZURE]}
+        scopeType: {type: string, enum: [PARTY, ACCOUNT, POCKET]}
+        scopeId: {type: string, format: uuid}
+        scopeCurrency: {type: [string, "null"]}
+        tippingOff: {type: string, enum: [NONE, RESTRICTED]}
+        currentRevision: {type: integer, format: int64}
+        confirmedRevision: {type: [integer, "null"], format: int64}
+        effectPending: {type: boolean}
+        revisions:
+          type: array
+          items:
+            type: object
+            properties:
+              revision: {type: integer, format: int64}
+              disposition: {type: string, enum: [PENDING, HOLD, RELEASE]}
+              extentType: {type: [string, "null"]}
+              extentValue: {type: [number, "null"]}
+              extentCurrency: {type: [string, "null"]}
+              instrumentRevision: {type: integer}
+              contentSha256: {type: string}
+              proposedBy: {type: string}
+              proposedAt: {type: string, format: date-time}
+              confirmedBy: {type: [string, "null"]}
+              confirmedAt: {type: [string, "null"], format: date-time}
+        deliveries:
+          type: array
+          items:
+            type: object
+            properties:
+              revision: {type: integer, format: int64}
+              target: {type: string, enum: [TOPIC, LEDGER]}
+              attempts: {type: integer}
+              delivered: {type: boolean}
+              outcome: {type: [string, "null"]}
+              failed: {type: boolean}
+    CourtNotification:
+      description: >-
+        One o.s.ř. §304c(1) duty to notify one enforcing court. Discharged only when its notice is
+        SENT and its ISDS delivery is ACCEPTED or FICTION.
+      type: object
+      additionalProperties: false
+      required: [notificationId, kind, requestId, accountId, otherAccountId, receiptId, dueDate, status,
+        overdue, escalatedAt, replyId]
+      properties:
+        notificationId: {type: string, format: uuid}
+        kind: {type: string, enum: [ESTABLISHED, DUPLICATE]}
+        requestId: {type: string, format: uuid}
+        accountId: {type: string, format: uuid}
+        otherAccountId: {type: [string, "null"], format: uuid}
+        receiptId:
+          description: >-
+            The court notice whose verified envelope pins the recipient data box. null = no court
+            known yet (status UNMATCHED): resolve by hand, or it is re-matched once a court notice
+            for the debtor is attested.
+          type: [string, "null"]
+          format: uuid
+        dueDate: {type: string, format: date}
+        status: {type: string, enum: [UNMATCHED, REMATCHED, OPEN, DRAFTED, SENT, UNDELIVERED, DELIVERED]}
+        overdue: {type: boolean}
+        escalatedAt: {type: [string, "null"], format: date-time}
+        replyId: {type: [string, "null"], format: uuid}
     LegalInstrumentKind:
       type: string
       enum: [ENFORCEMENT, INFO_REQUEST, INSOLVENCY]
@@ -664,7 +974,7 @@ components:
         id: {type: integer, format: int64, minimum: 1}
         caseId: {type: [string, "null"], format: uuid}
         actorSubject: {type: string}
-        action: {type: string, enum: [CREATE, LIST, READ_DETAIL, ASSIGN, REVISE_INSTRUMENT, READ_TIMELINE]}
+        action: {type: string, enum: [CREATE, LIST, READ_DETAIL, ASSIGN, REVISE_INSTRUMENT, READ_TIMELINE, PROPOSE_RESTRICTION, CONFIRM_RESTRICTION, READ_RESTRICTIONS]}
         objectRevision: {type: [integer, "null"], minimum: 1}
         resultCount: {type: integer, minimum: 0}
         recordedAt: {type: string, format: date-time}
@@ -751,7 +1061,7 @@ components:
             OVERRIDE_REASON_MISSING, ATTACHMENT_INVALID, ATTACHMENTS_TOO_LARGE, FIELD_INVALID, MAKER_IS_CHECKER,
             MACHINE_PRINCIPAL, NOT_A_DRAFT, VERSION_CONFLICT, CONTENT_CHANGED, RESTRICTED_CLEARANCE, NOT_MAKER,
             UNCLASSIFIED, BASIS_NOT_ALLOWED, RECLASSIFIED, CLASSIFIER_IS_MAKER, DUE_DATE_INVALID,
-            CLASSIFICATION_INVALID, CLASSIFIER_IS_CHECKER]
+            CLASSIFICATION_INVALID, CLASSIFIER_IS_CHECKER, OBLIGATION_ALREADY_DRAFTED, NOT_SEND_FAILED, REQUEUE_REASON_MISSING]
     CreateReply:
       type: object
       additionalProperties: false
@@ -799,12 +1109,15 @@ components:
       required: [replyId, receiptId, version, status, legalBasis, disclosedFields, restricted, recipientBox,
         recipientSource, annotation, toHands, recipientRefNumber, senderRefNumber, contentSha256, dueDate,
         dueSource, makerSubject, approverSubject, createdAt, approvedAt, isdsMessageId, sentAt, deliveryBasis,
-        deliveryTime, acceptanceTime, attachments]
+        deliveryTime, acceptanceTime, sendFailedAt, attachments]
       properties:
         replyId: {type: string, format: uuid}
         receiptId: {type: string, format: uuid}
         version: {type: integer, minimum: 0}
-        status: {type: string, enum: [DRAFT, APPROVED, SENT, WITHDRAWN]}
+        status:
+          description: SEND_FAILED means the sender gave up and ISDS holds no copy; it is never a kind of SENT.
+          type: string
+          enum: [DRAFT, APPROVED, SENT, WITHDRAWN, SEND_FAILED]
         legalBasis: {$ref: '#/components/schemas/LegalBasis'}
         disclosedFields:
           type: array
@@ -821,7 +1134,7 @@ components:
           type: string
           pattern: '^[0-9a-f]{64}$'
         dueDate: {type: string, format: date}
-        dueSource: {type: string, enum: [REQUEST, JURISDICTION_PACK, CONFIGURED_DEFAULT]}
+        dueSource: {type: string, enum: [REQUEST, JURISDICTION_PACK, CONFIGURED_DEFAULT, STATUTORY]}
         makerSubject: {type: string}
         approverSubject: {type: [string, "null"]}
         createdAt: {type: string, format: date-time}
@@ -834,6 +1147,10 @@ components:
           enum: [PENDING, ACCEPTED, FICTION, UNDELIVERABLE, UNVERIFIED, null]
         deliveryTime: {type: [string, "null"], format: date-time}
         acceptanceTime: {type: [string, "null"], format: date-time}
+        sendFailedAt:
+          description: When the reply was last settled SEND_FAILED; kept after a requeue as history.
+          type: [string, "null"]
+          format: date-time
         attachments:
           type: array
           items:

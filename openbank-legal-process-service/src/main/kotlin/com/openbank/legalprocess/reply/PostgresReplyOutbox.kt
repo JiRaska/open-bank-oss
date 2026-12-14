@@ -195,6 +195,51 @@ internal class PostgresReplyOutbox(private val source: DataSource, private val s
         )
     }
 
+    /**
+     * Replies still APPROVED whose outbox row is parked FAILED: the sender has given up, but the
+     * reply has not yet been settled as SEND_FAILED (#18747). Returned as claims so a final
+     * reconciliation can record a recovered dmID against them.
+     */
+    fun parkedApproved(limit: Int): List<ReplyClaim> = source.connection.use { db ->
+        db.query(
+            "SELECT o.reply_id, o.attempts FROM legal_reply_outbox o JOIN legal_reply r USING (reply_id) " +
+                "JOIN legal_delivery_inbox i USING (receipt_id) " +
+                "WHERE o.state = 'FAILED' AND r.status = 'APPROVED' AND i.source_namespace = ? " +
+                "ORDER BY o.created_at LIMIT ?",
+            sourceNamespace,
+            limit,
+        ) {
+            buildList {
+                while (next()) add(ReplyClaim(getObject(1, UUID::class.java), Ids.randomId(), maxOf(1, getInt(2))))
+            }
+        }
+    }
+
+    /**
+     * Settles a parked reply as SEND_FAILED. Only while the reply is still APPROVED and its outbox
+     * row still FAILED (the database guard enforces the same); false when something else moved it.
+     */
+    fun markSendFailed(replyId: UUID): Boolean = transaction { db ->
+        val parked = db.query(
+            "SELECT 1 FROM legal_reply r JOIN legal_reply_outbox o USING (reply_id) " +
+                "WHERE r.reply_id = ? AND r.status = 'APPROVED' AND o.state = 'FAILED' FOR UPDATE OF r, o",
+            replyId,
+        ) { next() }
+        if (!parked) return@transaction false
+        db.update(
+            "UPDATE legal_reply SET status = 'SEND_FAILED', version = version + 1, " +
+                "send_failed_at = clock_timestamp() WHERE reply_id = ? AND status = 'APPROVED'",
+            replyId,
+        ).also { check(it == 1) }
+        db.update(
+            "INSERT INTO legal_reply_audit (reply_id, actor_subject, action, reply_version) " +
+                "SELECT reply_id, ?, 'SEND_FAILED', version FROM legal_reply WHERE reply_id = ?",
+            SYSTEM_ACTOR,
+            replyId,
+        )
+        true
+    }
+
     fun sentWithoutSignedCopy(limit: Int): List<SentReply> = source.connection.use { db ->
         db.query(
             "SELECT r.reply_id, r.isds_message_id, r.sent_at, r.receipt_id FROM legal_reply r " +

@@ -66,6 +66,6 @@
     "openbank-kyb-service/src/main/kotlin/com/openbank/kyb/domain/model/VatDigits.kt": 1
   },
   "rc-structure-only": {
-    "openbank-kyb-service/src/main/kotlin/com/openbank/kyb/domain/model/LegalEntityIdentifier.kt": 3
+    "openbank-kyb-service/src/main/kotlin/com/openbank/kyb/domain/model/LegalEntityIdentifier.kt": 1
   }
 }

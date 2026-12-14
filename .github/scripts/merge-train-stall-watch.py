@@ -20,8 +20,9 @@ decision line (`# 15381 skip      <reason>`, `strict`, `fix`, `fast`, `CANDIDATE
 the reason (PR numbers, SHAs, numbers stripped) and groups. A reason shared by >= SYSTEMIC_MIN
 armed PRs, or by every non-candidate armed PR (at least two), is SYSTEMIC and leads the issue.
 Train CANDIDATES carry no reason, so they are attributed to the train-level state read from the
-settle log's non-PR lines (strict carrier holding main > main red > fast carrier in flight > idle
-with no carrier); that leads when it covers >= SYSTEMIC_MIN PRs (#15449). A run that attributes
+settle log (strict carrier holding main > main red > fast carrier in flight > strict PR reservation
+> unattributed build hold > idle with no carrier). That leads when it covers >= SYSTEMIC_MIN PRs
+(#15449). A run that attributes
 nothing says "unattributed" — the systemic hash is never that of the empty string. The clock counts
 every merge except deploy-pin heads (`counts_as_merge`), whoever authored it.
 
@@ -61,6 +62,7 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 DEPLOY_PIN_PREFIXES = ("chore/gitops-auto-deploy-", "chore/admin-ui-deploy-")
 STRICT_HOLD_RE = re.compile(r"^strict carrier #(\d+): CI running — it holds the strict reservation")
 FAST_FLIGHT_RE = re.compile(r"^carrier #(\d+): (?:CI still running|inconclusive .* in flight)")
+STRICT_RESERVATION_RE = re.compile(r"^#\s*(\d+) strict +up to date, CI running: main reserved for it$")
 MAIN_RED_LINE_RE = re.compile(r"^train: none while main \S+ is red on (.+?) — ")
 SABOTAGE: set[str] = set()           # --sabotage=<rule>: switch one rule off; the self-test MUST then fail
 
@@ -125,10 +127,10 @@ def last_merge_of(prs: list[dict]) -> tuple[float, int]:
 
 
 def parse_train_state(text: str) -> dict:
-    """Train-level state from the settle log's NON-PR lines: the `settle: {...}` summary (structured,
-    last one wins) plus the carrier lines. Header-echoed script text never starts with these after a
-    timestamp, and a literal_eval failure leaves the line-derived facts standing."""
+    """Train-level state from the structured settle summary and legacy decision lines."""
     st: dict = {"strict_carrier": None, "main_red": [], "fast_in_flight": []}
+    reservation = None
+    summary: dict = {}
     for line in text.splitlines():
         line = ANSI_RE.sub("", line)
         m = re.match(r"^\d{4}-\d\d-\d\dT[\d:.]+Z (.*)$", line)
@@ -139,16 +141,26 @@ def parse_train_state(text: str) -> dict:
             st["fast_in_flight"].append(int(f.group(1)))
         elif (r := MAIN_RED_LINE_RE.match(body)):
             st["main_red"] = sorted(c.strip() for c in r.group(1).split(","))
+        elif (p := STRICT_RESERVATION_RE.match(body)) and reservation is None:
+            reservation = int(p.group(1))
         elif body.startswith("settle: {"):
             try:
                 d = ast.literal_eval(body[len("settle: "):])
             except (ValueError, SyntaxError):
                 continue
             if isinstance(d, dict):
-                if d.get("strict_carrier"):
-                    st["strict_carrier"] = int(d["strict_carrier"])
-                if d.get("main_red"):
-                    st["main_red"] = sorted(str(c) for c in d["main_red"])
+                summary = d
+    if summary.get("strict_carrier"):
+        st["strict_carrier"] = int(summary["strict_carrier"])
+    if summary.get("main_red"):
+        st["main_red"] = sorted(str(c) for c in summary["main_red"])
+    if summary.get("in_flight") is True:
+        st["build_held"] = True
+        holder = summary.get("strict_reservation")
+        st["strict_reservation"] = holder if type(holder) is int and holder > 0 else reservation
+        pending = summary.get("pending_carriers")
+        if isinstance(pending, list):
+            st["fast_in_flight"] = sorted(set(st["fast_in_flight"]) | {n for n in pending if type(n) is int and n > 0})
     return st
 
 
@@ -172,6 +184,13 @@ def attribute_candidates(state: dict, carriers: dict[int, tuple[str, float]], ma
     if fast:
         return ("train: fast carrier in flight",
                 "fast carrier in flight: " + ", ".join(f"#{n}{age(n)}" for n in fast))
+    reservation = state.get("strict_reservation")
+    if reservation:
+        return ("train: strict PR #N holds main",
+                f"strict-lane PR #{reservation} holds main; settle skipped building a carrier")
+    if state.get("build_held"):
+        return ("train: settle held build",
+                "settle skipped build and publish; the hold reason is unverified")
     return ("train: candidates idle with no carrier",
             "settle found candidates on green main and no active carrier; the build or publish outcome is unverified")
 
@@ -728,6 +747,35 @@ def self_test() -> int:
                             "CI still running after > 45 min — no longer holds the strict lane"), 2 * T, None, "w")
     check("candidates + fast carrier line -> 'fast carrier in flight'",
           vi["systemic"][:1] == ["train: fast carrier in flight"] and "#15460" in vi["detail"][vi["systemic"][0]])
+    # Run 49061751362: no strict carrier existed, but an up-to-date strict PR held main.
+    held = "\n".join([
+        "2026-12-13T03:31:11.6260357Z # 18648 CANDIDATE armed + all required green",
+        "2026-12-13T03:31:14.0509947Z # 18717 CANDIDATE armed + all required green",
+        "2026-12-13T03:31:18.7351995Z # 18730 CANDIDATE armed + all required green",
+        "2026-12-13T03:31:49.6241158Z # 18623 strict    up to date, CI running: main reserved for it",
+        "2026-12-13T03:31:52.7019490Z settle: {'in_flight': True, 'main_red': [], 'updated': []}",
+    ])
+    _, vi = evaluate(FakeApi(merged=(0.0, 15407), armed=[18623, 18648, 18717, 18730], log=held), 2 * T, None, "w")
+    check("strict PR reservation replay identifies the holder and skipped build",
+          vi["systemic"][:1] == ["train: strict PR #N holds main"] and "#18623" in render(vi)
+          and "skipped building a carrier" in render(vi))
+    build_state = attribute_candidates(parse_train_state(
+        idle + "\nsettle: {'in_flight': True, 'pending_carriers': [18742]}"), {}, "green", 2 * T)
+    check("pending carrier from settle is reported without a carrier log line",
+          build_state == ("train: fast carrier in flight", "fast carrier in flight: #18742"))
+    build_state = attribute_candidates(parse_train_state(
+        idle + "\nsettle: {'in_flight': True, 'strict_reservation': 18623}"), {}, "green", 2 * T)
+    check("structured strict reservation is reported without a reservation line",
+          build_state[0] == "train: strict PR #N holds main")
+    build_state = attribute_candidates(parse_train_state(
+        held + "\nsettle: {'in_flight': False, 'strict_reservation': 18623}"), {}, "green", 2 * T)
+    check("a later publish window overrides the reservation hold",
+          build_state[0] == "train: candidates idle with no carrier")
+    build_state = attribute_candidates(parse_train_state(
+        idle + "\nsettle: {'in_flight': True, 'pending_carriers': ['bad', False], 'strict_reservation': 'bad'}"),
+        {}, "green", 2 * T)
+    check("known skipped build is reported when settle gives no hold reason",
+          build_state[0] == "train: settle held build")
     check("a run that cannot attribute says so explicitly (non-empty hash)",
           v["systemic"][0].startswith("unattributed")
           and v["systemic_key"] != hashlib.sha256(b"").hexdigest()[:12])

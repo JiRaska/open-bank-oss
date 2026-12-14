@@ -1,4 +1,5 @@
-# PromQL unit tests for BillingProductIrFactUnsupported (prometheus-rules-billing.yaml, ADR-0352 §9).
+# PromQL unit tests for BillingProductIrFactUnsupported and its shadow sibling
+# BillingProductIrShadowFactUnsupported (prometheus-rules-billing.yaml, ADR-0352 §9).
 #
 # Run via openbank-infra/tests/promtool/run.sh, which unwraps `.spec` out of the SHIPPED PrometheusRule CR.
 #
@@ -85,4 +86,76 @@ tests:
     alert_rule_test:
       - eval_time: 45m
         alertname: BillingProductIrFactUnsupported
+        exp_alerts: []
+
+  # --- BillingProductIrShadowFactUnsupported: the shadow (pre-switch) series ---
+
+  # 6. A shadow ir_fact_unsupported refusal fires the sibling alert, and only the sibling: the ir-mode
+  #    alert stays silent, because nothing was withheld.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="billing",reason="ir_fact_unsupported",instance="billing-0"}'
+        values: "0x30 2x30"
+      - series: 'openbank_billing_assessment_ir_fact_unsupported_total{instance="billing-0"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: BillingProductIrShadowFactUnsupported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: billing
+            exp_annotations:
+              subject_period: 1d
+              summary: "billing-service shadow: a product IR reads a fact billing cannot supply, so decision-mode ir would withhold its fees"
+              description: "Under decision-mode shadow, an account's pinned revision reads a fact billing has no read port for (turnover, pocket aggregate, segment, event or balance history, posting comparison), so the shadow could not compare it. No fee was withheld: the legacy path decided and posted. Switching billing to decision-mode ir now would skip every account on that product as PRODUCT_IR_FACT_UNSUPPORTED. Do not switch until those accounts are re-pinned to a revision without those facts or billing gains the read port. ADR-0352 §9."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-billing-service/src/main/resources/docs/05-operations.en.md#shadow-pre-switch-signal-unsupported-facts"
+              for_zero_reason: "each increase is a revision the ir switch would refuse; the refusal does not clear on its own, so a for: would only delay the warning"
+              absence: "not-applicable:the series is registered at 0 at boot (@Startup ProductShadowScheduler -> ProductShadowService init registerEagerly), so in a running image it cannot vanish on its own; losing it means losing the billing scrape, which the fleet TargetDown covers"
+      - eval_time: 45m
+        alertname: BillingProductIrFactUnsupported
+        exp_alerts: []
+
+  # 7. Flat at the eager zero: silent.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="billing",reason="ir_fact_unsupported",instance="billing-0"}'
+        values: "0x120"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: BillingProductIrShadowFactUnsupported
+        exp_alerts: []
+
+  # 8. Series absent (shadow not running, or no scrape): silent. Absence is TargetDown's to report.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_inputs_total{consumer="billing",instance="billing-0"}'
+        values: "0x30 5x30"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: BillingProductIrShadowFactUnsupported
+        exp_alerts: []
+
+  # 9. Other reasons, and another consumer's ir_fact_unsupported, do not fire billing's alert.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="billing",reason="ir_fact_unsupported",instance="billing-0"}'
+        values: "0x60"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="billing",reason="no_ir",instance="billing-0"}'
+        values: "0x30 9x30"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="interest",reason="ir_fact_unsupported",instance="interest-0"}'
+        values: "0x30 4x30"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: BillingProductIrShadowFactUnsupported
+        exp_alerts: []
+
+  # 10. One historic shadow refusal stops firing once it leaves the 6h window.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="billing",reason="ir_fact_unsupported",instance="billing-0"}'
+        values: "0x10 1x500"
+    alert_rule_test:
+      - eval_time: 480m
+        alertname: BillingProductIrShadowFactUnsupported
         exp_alerts: []

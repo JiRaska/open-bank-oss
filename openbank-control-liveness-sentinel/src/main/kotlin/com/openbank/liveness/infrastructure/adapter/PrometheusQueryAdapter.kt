@@ -22,6 +22,7 @@ import org.eclipse.microprofile.rest.client.RestClientBuilder
 import org.jboss.logging.Logger
 import java.net.URI
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 
 // Return types MUST be `CompletionStage`, not `CompletableFuture`. The reactive REST client only
 // treats `CompletionStage`/`Uni` as asynchronous; any other type -- including the concrete
@@ -113,6 +114,9 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private
         val result = client.queryInstant(promql).await()
         result.data.result.firstOrNull()
             ?.value?.getOrNull(1)?.toString()?.toDoubleOrNull()
+    } catch (cancelled: CancellationException) {
+        // Never a query failure: a cancelled activity (e.g. a refused resume) must stop here.
+        throw cancelled
     } catch (ex: Exception) {
         recordFailure("instant", promql, ex)
         null
@@ -136,6 +140,9 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private
                 label to value
             }.toMap(),
         )
+    } catch (cancelled: CancellationException) {
+        // Never a query failure: a cancelled activity (e.g. a refused resume) must stop here.
+        throw cancelled
     } catch (ex: Exception) {
         recordFailure("vector", promql, ex)
         VectorQueryResult.Failed(promql, ex)
@@ -158,6 +165,9 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private
                 if (ts != null && value != null) ts to value else null
             }
         }
+    } catch (cancelled: CancellationException) {
+        // Never a query failure: a cancelled activity (e.g. a refused resume) must stop here.
+        throw cancelled
     } catch (ex: Exception) {
         recordFailure("range", promql, ex)
         emptyList()

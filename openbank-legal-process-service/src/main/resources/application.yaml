@@ -19,6 +19,26 @@ quarkus:
       principal-claim: preferred_username
     roles:
       role-claim-path: realm_access/roles
+  # ADR-0397 D5 (#16324): the ONLY machine identity the ledger admits to ledger.restriction.apply.
+  # ONLY LedgerRestrictionClient selects it (@OidcClientFilter("ledger-restriction")). The secret is
+  # empty when unset: the deployed ref is optional, and LedgerRestrictionIdentity then keeps every
+  # confirmed revision effect-pending (fail closed) while the rest of the service serves.
+  # Local dev against the docker realm: export OIDC_M2M_CLIENT_SECRET=CHANGE_ME_LOCAL_DEV_ONLY.
+  oidc-client:
+    # The Deployment sets a realm URL that also binds to the unused default client.
+    client-enabled: false
+    ledger-restriction:
+      auth-server-url: ${QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-legal-process
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:}
+      grant:
+        type: client
+  rest-client:
+    ledger-service:
+      url: ${LEDGER_SERVICE_URL:http://localhost:8101}
+      connect-timeout: 3000
+      read-timeout: 10000
   datasource:
     db-kind: postgresql
     username: ${POSTGRES_USER:openbank}
@@ -74,6 +94,77 @@ legal:
     backend: ${LEGAL_WORM_BACKEND:POSTGRES}
     # legal.worm.s3.bucket / legal.worm.s3.region (optional): required only for S3_OBJECT_LOCK.
 
+  # ADR-0397 D2: projection of four-eyes confirmed restriction effects (ledger fence + topic).
+  # Disabling stops every outbound projection; confirmed revisions stay in the outbox.
+  restriction:
+    relay:
+      enabled: ${LEGAL_RESTRICTION_RELAY_ENABLED:true}
+      every: ${LEGAL_RESTRICTION_RELAY_EVERY:5s}
+
+  # §304c(1) court notifications (#18099). Calendar days after a protected account is established
+  # within which the enforcing courts are notified. The statute fixes 7 days only for the
+  # duplicate-account notice (taken from the event's courtsNotifyBy); this default awaits counsel.
+  court-notification:
+    established-days: ${LEGAL_COURT_NOTIFICATION_ESTABLISHED_DAYS:7}
+    # A SENT notice still not ACCEPTED/FICTION after this many days may be replaced by a new draft.
+    redraft-after-days: ${LEGAL_COURT_NOTIFICATION_REDRAFT_AFTER_DAYS:30}
+    # Court notices older than this are not treated as a still-enforcing court (no "proceedings
+    # active" signal exists yet; counsel question).
+    notice-max-age-days: ${LEGAL_COURT_NOTIFICATION_NOTICE_MAX_AGE_DAYS:1095}
+
+# Read by the Kafka connector as the default broker config; the deployed value (Strimzi mTLS
+# bootstrap) comes from KAFKA_BOOTSTRAP_SERVERS in the gitops manifest.
+kafka:
+  bootstrap:
+    servers: localhost:9092
+
+mp:
+  messaging:
+    # mTLS to Strimzi (ADR-0137). PLAINTEXT locally; the Deployment sets KAFKA_* for mTLS.
+    connector:
+      smallrye-kafka:
+        security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+        ssl.keystore.location: ${KAFKA_SSL_KEYSTORE_LOCATION:}
+        ssl.keystore.type: ${KAFKA_SSL_KEYSTORE_TYPE:PKCS12}
+        ssl.keystore.password: ${KAFKA_SSL_KEYSTORE_PASSWORD:}
+        ssl.truststore.location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
+        ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
+        ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+    incoming:
+      # Protected-account events (ProtectedAccountEstablished / ...DuplicateDetected) on the account
+      # outbox topic; every other type is ignored (CourtNotificationConsumer). The consumer group is
+      # quarkus.application.name (openbank-legal-process-service): group.id is deliberately NOT a
+      # YAML key (SmallRye quotes dotted leaf keys, #686). auto.offset.reset stays the connector
+      # default (latest): obligations start from the deploy, never a replay of the whole topic.
+      # A failed or unreadable record is RETHROWN and parked on the explicit, NESTED dead-letter
+      # topic (#5752); its KafkaTopic CR and the KafkaUser Write ACL are in openbank-infra.
+      court-notification-events-in:
+        connector: smallrye-kafka
+        topic: openbank.accounts.account.created
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.legal-process.court-notification-events-in
+          key:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    outgoing:
+      # Stripped restriction snapshots (schema v1), keyed by restrictionId; account-service reads.
+      restriction-snapshots-out:
+        connector: smallrye-kafka
+        topic: openbank.restriction.snapshots
+        acks: all
+        enable:
+          idempotence: true
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+
 # OPA sidecar (ADR-0034). Advisory until the legal-inbox policy has run its shadow window.
 opa:
   url: ${OPA_URL:http://localhost:8181}
@@ -88,7 +179,18 @@ openbank:
       enabled: true
 
 "%test":
+  mp:
+    messaging:
+      incoming:
+        court-notification-events-in:
+          connector: smallrye-in-memory
+      outgoing:
+        restriction-snapshots-out:
+          connector: smallrye-in-memory
   quarkus:
+    kafka:
+      devservices:
+        enabled: false
     oidc:
       enabled: false
     management:
@@ -107,6 +209,24 @@ openbank:
 
 "%prod":
   quarkus:
+    # ADR-0397 D2: the ledger fence PUT goes to ledger-service's private-CA mTLS listener (8443,
+    # client auth REQUIRED). The client pair is this service's own internal-tls certificate
+    # (openbank-ca, usage client auth). Local and test fixtures speak plain HTTP, so it stays here.
+    tls:
+      ledger-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/internal-tls/tls.crt
+              key: /mnt/internal-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/internal-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      ledger-service:
+        tls-configuration-name: ledger-authority
     http:
       ssl:
         client-auth: required

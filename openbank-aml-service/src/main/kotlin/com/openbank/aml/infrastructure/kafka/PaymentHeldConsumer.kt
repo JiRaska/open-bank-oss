@@ -189,7 +189,7 @@ class PaymentHeldConsumer(
             val reasons = node.path("reasons").mapNotNull { it.asText().ifBlank { null } }
             val steps = node.path("steps").filter { it.path("outcome").asText() in setOf("DECIDED", "UNAVAILABLE") }
                 .joinToString("; ") { step ->
-                    val evidence = step.path("evidence").fields().asSequence()
+                    val evidence = step.path("evidence").properties().asSequence()
                         .joinToString(", ") { (key, value) -> "$key=${value.asText()}" }
                     listOf(
                         step.path("step").asText(),
@@ -203,7 +203,7 @@ class PaymentHeldConsumer(
         }
 
         private fun matchedEntity(node: JsonNode): String? = node.path("steps")
-            .flatMap { it.path("evidence").fields().asSequence().toList() }
+            .flatMap { it.path("evidence").properties().asSequence().toList() }
             .firstOrNull { (key, _) -> key.endsWith("_matched_entity") }
             ?.value?.asText()?.ifBlank { null }?.take(MAX_MATCHED_ENTITY)
     }
