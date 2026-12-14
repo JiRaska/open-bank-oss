@@ -213,3 +213,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts a posted item after the guarded local journal update
 commits. A superseded claim, an unknown posting result or a failed local
 write prevents this run from refreshing the last successful run timestamp.
+
+## Hold expiry sweep
+
+The scheduler counts releases after the guarded update and outbox write
+commit together. Deferred conflicts and later batch failures are reflected
+in the outcome while already committed releases stay counted.

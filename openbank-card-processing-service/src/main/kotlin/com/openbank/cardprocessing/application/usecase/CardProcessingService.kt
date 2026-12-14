@@ -7,6 +7,7 @@ package com.openbank.cardprocessing.application.usecase
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.cardprocessing.application.port.`in`.AuthorizationCommand
 import com.openbank.cardprocessing.application.port.`in`.CardProcessingUseCase
+import com.openbank.cardprocessing.application.port.`in`.HoldExpiryRun
 import com.openbank.cardprocessing.application.port.`in`.PresentmentCommand
 import com.openbank.cardprocessing.application.port.out.CardAuthorizationRepository
 import com.openbank.cardprocessing.application.port.out.CardIssuancePolicyPort
@@ -40,6 +41,7 @@ import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
 import com.openbank.libs.idempotency.RequestFingerprint
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -382,26 +384,46 @@ class CardProcessingService(
     override suspend fun findByCard(cardId: UUID, limit: Int): List<CardAuthorization> =
         repository.findByCardId(cardId, limit)
 
-    override suspend fun releaseExpiredHolds(limit: Int): Int {
-        val due = repository.findExpiredHolds(Instant.now(clock), limit)
+    @Suppress("TooGenericExceptionCaught") // Preserve committed releases before propagating a failed sweep.
+    override suspend fun releaseExpiredHoldsWithOutcome(limit: Int): HoldExpiryRun {
         var released = 0
-        for (authorization in due) {
-            if (expireOne(authorization) is PresentmentOutcome.Accepted) released++
+        var deferred = 0
+        try {
+            val due = repository.findExpiredHolds(Instant.now(clock), limit)
+            for (authorization in due) {
+                when (expireOne(authorization)) {
+                    HoldExpiryOutcome.RELEASED -> released++
+                    HoldExpiryOutcome.DEFERRED -> deferred++
+                    HoldExpiryOutcome.NO_WORK -> Unit
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            return HoldExpiryRun(released, deferred, failure)
         }
-        return released
+        return HoldExpiryRun(released, deferred)
     }
+
+    private enum class HoldExpiryOutcome { RELEASED, DEFERRED, NO_WORK }
 
     /**
      * One expiry, under the same optimistic lock as clearing: a hold a concurrent clearing touched
      * is re-read and re-evaluated once (it may now be fully cleared and have nothing to expire);
      * losing twice SKIPS it — the next sweep picks it up — rather than failing the whole sweep.
      */
-    private suspend fun expireOne(snapshot: CardAuthorization): PresentmentOutcome? {
+    private suspend fun expireOne(snapshot: CardAuthorization): HoldExpiryOutcome {
         var current: CardAuthorization? = snapshot
         repeat(WRITE_ATTEMPTS) {
-            val authorization = current ?: return null
+            val authorization = current ?: return HoldExpiryOutcome.NO_WORK
             try {
-                return releaseHold(authorization, RELEASE_KIND_EXPIRY) { AuthorizationLifecycle.expire(it, clock) }
+                val result = releaseHold(authorization, RELEASE_KIND_EXPIRY) {
+                    AuthorizationLifecycle.expire(it, clock)
+                }
+                return when (result) {
+                    is PresentmentOutcome.Accepted -> HoldExpiryOutcome.RELEASED
+                    is PresentmentOutcome.Refused -> HoldExpiryOutcome.NO_WORK
+                }
             } catch (_: StaleAuthorizationException) {
                 metrics.clearingConflict()
                 current = repository.findById(snapshot.id)
@@ -411,7 +433,7 @@ class CardProcessingService(
             "hold expiry for authorization %s lost two concurrent-write races; left for the next sweep",
             snapshot.id,
         )
-        return null
+        return HoldExpiryOutcome.DEFERRED
     }
 
     private suspend fun releaseHold(

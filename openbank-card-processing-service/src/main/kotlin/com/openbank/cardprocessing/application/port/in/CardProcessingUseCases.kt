@@ -31,6 +31,9 @@ data class PresentmentCommand(
     val idempotencyKey: String,
 )
 
+/** Holds durably released before the sweep completed, deferred, or failed. */
+data class HoldExpiryRun(val released: Int = 0, val deferred: Int = 0, val failure: Exception? = null)
+
 interface CardProcessingUseCase {
     /** Decide, record and hold. Returns the authorisation in its decided state, approved or declined. */
     suspend fun authorize(command: AuthorizationCommand): CardAuthorization
@@ -46,5 +49,12 @@ interface CardProcessingUseCase {
     suspend fun findByCard(cardId: UUID, limit: Int): List<CardAuthorization>
 
     /** Releases every hold past its expiry. Returns how many were released. Driven by the sweep. */
-    suspend fun releaseExpiredHolds(limit: Int): Int
+    suspend fun releaseExpiredHolds(limit: Int): Int {
+        val run = releaseExpiredHoldsWithOutcome(limit)
+        run.failure?.let { throw it }
+        return run.released
+    }
+
+    /** Preserves confirmed releases when a later row aborts the sweep. */
+    suspend fun releaseExpiredHoldsWithOutcome(limit: Int): HoldExpiryRun
 }

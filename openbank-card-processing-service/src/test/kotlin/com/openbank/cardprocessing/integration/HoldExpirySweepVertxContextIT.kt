@@ -6,6 +6,7 @@ package com.openbank.cardprocessing.integration
 
 import com.openbank.cardprocessing.application.port.`in`.AuthorizationCommand
 import com.openbank.cardprocessing.application.port.`in`.CardProcessingUseCase
+import com.openbank.cardprocessing.application.port.`in`.HoldExpiryRun
 import com.openbank.cardprocessing.application.port.`in`.PresentmentCommand
 import com.openbank.cardprocessing.domain.model.CardAuthorization
 import com.openbank.cardprocessing.domain.model.PresentmentOutcome
@@ -88,9 +89,9 @@ class HoldExpirySweepVertxContextIT {
 
         override suspend fun findByCard(cardId: UUID, limit: Int): List<CardAuthorization> = emptyList()
 
-        override suspend fun releaseExpiredHolds(limit: Int): Int {
+        override suspend fun releaseExpiredHoldsWithOutcome(limit: Int): HoldExpiryRun {
             invocations.incrementAndGet()
-            return 0
+            return HoldExpiryRun()
         }
 
         companion object {

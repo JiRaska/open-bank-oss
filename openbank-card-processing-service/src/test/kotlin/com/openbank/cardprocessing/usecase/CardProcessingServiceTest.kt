@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.cardprocessing.application.port.`in`.AuthorizationCommand
+import com.openbank.cardprocessing.application.port.`in`.HoldExpiryRun
 import com.openbank.cardprocessing.application.port.`in`.PresentmentCommand
 import com.openbank.cardprocessing.application.port.out.CardAuthorizationRepository
 import com.openbank.cardprocessing.application.port.out.CardIssuancePolicyPort
@@ -274,12 +275,26 @@ class CardProcessingServiceTest {
         coEvery { repository.findExpiredHolds(now, 100) } returns listOf(due, notDue)
         coEvery { repository.save(any(), any(), any()) } answers { firstArg() }
 
-        val released = service().releaseExpiredHolds(100)
+        val released = service().releaseExpiredHoldsWithOutcome(100)
 
         // The row that is not actually due is refused by the policy, so the count is 1 — the guard
         // against a scheduler releasing funds an acquirer may still present against.
-        assertThat(released).isEqualTo(1)
+        assertThat(released).isEqualTo(HoldExpiryRun(released = 1))
         Unit
+    }
+
+    @Test
+    fun `an expiry failure retains a release committed earlier in the sweep`(): Unit = runBlocking {
+        val first = authorization(AuthorizationStatus.APPROVED, expiresAt = now.minusSeconds(60))
+        val second = authorization(AuthorizationStatus.APPROVED, expiresAt = now.minusSeconds(30))
+        val failure = IllegalStateException("release failed")
+        coEvery { repository.findExpiredHolds(now, 100) } returns listOf(first, second)
+        coEvery { repository.save(match { it.id == first.id }, any(), any()) } answers { firstArg() }
+        coEvery { repository.save(match { it.id == second.id }, any(), any()) } throws failure
+
+        val run = service().releaseExpiredHoldsWithOutcome(100)
+
+        assertThat(run).isEqualTo(HoldExpiryRun(released = 1, failure = failure))
     }
 
     @Test
@@ -472,13 +487,13 @@ class CardProcessingServiceTest {
     }
 
     @Test
-    fun `an expiry that keeps losing is skipped for the next sweep, not failed`(): Unit = runBlocking {
+    fun `an expiry that keeps losing is deferred for the next sweep`(): Unit = runBlocking {
         val due = authorization(AuthorizationStatus.APPROVED, expiresAt = now.minusSeconds(1))
         coEvery { repository.findExpiredHolds(any(), any()) } returns listOf(due)
         coEvery { repository.findById(due.id) } returns due
         coEvery { repository.save(any(), any(), any()) } throws StaleAuthorizationException()
 
-        assertThat(service().releaseExpiredHolds(10)).isEqualTo(0)
+        assertThat(service().releaseExpiredHoldsWithOutcome(10)).isEqualTo(HoldExpiryRun(deferred = 1))
         coVerify(exactly = 2) { repository.save(any(), any(), any()) }
         Unit
     }

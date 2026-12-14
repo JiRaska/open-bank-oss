@@ -36,8 +36,8 @@ import java.time.Duration
  * [registerWorkflowLiveness] publishes the last-success age, which is what the ADR-0160 staleness
  * rule and `openbank-control-liveness-sentinel` read.
  *
- * `recordSuccess` is called only where the sweep actually returned. A heartbeat on the failure
- * branch would assert the very thing it exists to disprove.
+ * Count committed releases. A completed sweep with no work is healthy. An aborted sweep or
+ * a hold deferred after repeated write conflicts leaves liveness stale.
  *
  * Registration hangs off [StartupEvent], not `@PostConstruct`: `@ApplicationScoped` is LAZY, so the
  * gauge would first appear when the cron first fires — and ABSENT is a different signal from stale,
@@ -64,18 +64,16 @@ class HoldExpirySweep(
         identity = "card-processing-hold-expiry",
     )
     suspend fun sweep() {
-        // best-effort: this is a periodic sweep, not an event handler, and it holds no cursor. The
-        // query selects holds by STATE — approved or partially cleared, past their expiry instant —
-        // so a tick that fails re-selects exactly the same rows fifteen minutes later and loses
-        // nothing. Letting the exception escape would kill the schedule outright, which is the one
-        // outcome that does lose the work.
-        // observed-by: the liveness gauge registered above stops being refreshed on this path, so a
-        // sweep that keeps failing surfaces as WorkflowLivenessStale rather than as silence.
-        val released = runCatching { useCase.releaseExpiredHolds(batchSize) }
-            .onSuccess { liveness?.recordSuccess() }
-            .onFailure { log.error("card hold expiry sweep failed", it) }
-            .getOrDefault(0)
-        if (released > 0) log.infof("released %d expired card hold(s)", released)
+        // A later tick retries eligible rows by state. Previously committed releases are counted
+        // even when a later row aborts the current sweep.
+        val run = useCase.releaseExpiredHoldsWithOutcome(batchSize)
+        val failure = run.failure
+        liveness?.recordRun(
+            succeeded = run.released,
+            failedByReason = mapOf("deferred" to run.deferred, "sweep" to if (failure == null) 0 else 1),
+        )
+        if (run.released > 0) log.infof("released %d expired card hold(s)", run.released)
+        if (failure != null) log.error("card hold expiry sweep failed", failure)
     }
 
     private companion object {
