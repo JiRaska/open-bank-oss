@@ -20,7 +20,7 @@ concurrency:
 jobs:
   qualify:
     if: github.repository == 'JiRaska/open-bank-oss' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    runs-on: openbank-build
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       HANDOFF_RUN_ID: ${{ inputs.handoff_run }}
