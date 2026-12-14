@@ -17,6 +17,13 @@ The two account IDs must match the runner's values. Keep this identity-only entr
 separate from the journey credentials. Once both projections are Ready, the service
 pods need a reviewed rollout to pick up their environment values. Until then the
 optional references allow both services to start with their fixture unavailable.
+Check that the two account UUIDs are distinct before publishing the entry. A malformed
+present UUID can prevent a service from starting.
+
+To disable an active fixture, suspend the runner and disable the dedicated customer
+identity through the reviewed procedure. Deleting the OpenBao source alone does not
+remove retained target Secrets or values already in running pods. Reconcile both target
+Secrets as part of the rollback and roll out both workloads through the reviewed process.
 
 The `journey-synthetic-transfer-fixture` ExternalSecret projects the customer credential
 from the provisioner's `keycloak/synthetic-transfer` entry. The fixture owner must create
