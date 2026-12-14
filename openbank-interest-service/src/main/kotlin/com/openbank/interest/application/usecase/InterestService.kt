@@ -412,17 +412,10 @@ class InterestService(
         productId: String,
         toDate: LocalDate,
         synthetic: Boolean,
-    ): Uni<InterestCapitalization> = capitalizeWithExpectedClassification(accountId, productId, toDate, synthetic)
-
-    /** A recovery has no request context; the durable claim alone selects the Ledger route. */
-    private fun capitalizeForRecovery(
-        accountId: UUID,
-        productId: String,
-        toDate: LocalDate,
-    ): Uni<InterestCapitalization> = capitalizeWithExpectedClassification(accountId, productId, toDate, null)
+    ): Uni<InterestCapitalization> = capitalizeWithClaimContext(accountId, productId, toDate, synthetic)
 
     /** A null expected classification is reserved for recovery and can never create a fresh claim. */
-    private fun capitalizeWithExpectedClassification(
+    private fun capitalizeWithClaimContext(
         accountId: UUID,
         productId: String,
         toDate: LocalDate,
@@ -461,28 +454,6 @@ class InterestService(
                 capitalizeSet(accountId, productId, toDate, accruals, false, synthetic)
             }
         }
-
-    /**
-     * A `CAPITALIZING` set claimed for another period end. Capitalizing it to [toDate] would derive a
-     * different idempotency key from the one the interrupted attempt used, so the ledger would not
-     * recognise the replay and would post a SECOND journal — for accruals the first journal may
-     * already have credited. There is no safe guess, so refuse and name the retry that fixes it.
-     */
-    private fun inFlightClaimFailure(
-        accountId: UUID,
-        productId: String,
-        toDate: LocalDate,
-        claimed: List<InterestAccrual>,
-    ): IllegalStateException {
-        val periods = claimed.mapNotNull { it.claimedPeriodTo }.distinct().sorted()
-        return IllegalStateException(
-            "Refusing to capitalize account=$accountId product=$productId to periodTo=$toDate: " +
-                "${claimed.size} accrual(s) are already CAPITALIZING, claimed for $periods. Complete that " +
-                "capitalization first by retrying capitalize(account, product, ${periods.firstOrNull()}) — " +
-                "it is idempotent and will collapse onto the journal the interrupted attempt booked. " +
-                "Capitalizing the same accruals to a different period end would post a SECOND journal.",
-        )
-    }
 
     /**
      * A pending set spanning several currencies has no single correct capitalization: the accrued
@@ -796,7 +767,7 @@ class InterestService(
                 capitalizationMetrics?.outstandingClaims(claims.size)
                 Multi.createFrom().iterable(claims)
                     .onItem().transformToUniAndConcatenate { (accountId, productId, claimedPeriodTo) ->
-                        capitalizeForRecovery(accountId, productId, claimedPeriodTo)
+                        capitalizeWithClaimContext(accountId, productId, claimedPeriodTo, expectedSynthetic = null)
                             .map { RecoveryCount(1, 0, null) }
                             .onItem().invoke { _ ->
                                 log.warnf(
@@ -1046,6 +1017,28 @@ class InterestService(
 
 private fun Throwable.isLedgerRejection(): Boolean =
     generateSequence(this) { it.cause.takeIf { c -> c !== it } }.any { it is LedgerPostingRejectedException }
+
+/**
+ * A `CAPITALIZING` set claimed for another period end. Capitalizing it to [toDate] would derive a
+ * different idempotency key from the one the interrupted attempt used, so the ledger would not
+ * recognise the replay and would post a SECOND journal — for accruals the first journal may
+ * already have credited. There is no safe guess, so refuse and name the retry that fixes it.
+ */
+private fun inFlightClaimFailure(
+    accountId: UUID,
+    productId: String,
+    toDate: LocalDate,
+    claimed: List<InterestAccrual>,
+): IllegalStateException {
+    val periods = claimed.mapNotNull { it.claimedPeriodTo }.distinct().sorted()
+    return IllegalStateException(
+        "Refusing to capitalize account=$accountId product=$productId to periodTo=$toDate: " +
+            "${claimed.size} accrual(s) are already CAPITALIZING, claimed for $periods. Complete that " +
+            "capitalization first by retrying capitalize(account, product, ${periods.firstOrNull()}) — " +
+            "it is idempotent and will collapse onto the journal the interrupted attempt booked. " +
+            "Capitalizing the same accruals to a different period end would post a SECOND journal.",
+    )
+}
 
 internal class CapitalizationClaimProvenanceException :
     IllegalStateException("Capitalization claim has no consistent frozen classification; reconcile it before replay")
