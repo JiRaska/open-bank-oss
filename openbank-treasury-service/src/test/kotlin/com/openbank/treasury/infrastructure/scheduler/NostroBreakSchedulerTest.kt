@@ -64,7 +64,7 @@ class NostroBreakSchedulerTest {
     fun `completed work counts when an alert fails later in the sweep`(): Unit = runBlocking {
         coEvery { breaks.sweepWithProgress(any(), any()) } coAnswers {
             secondArg<() -> Unit>()()
-            throw IllegalStateException("alert unavailable")
+            error("alert unavailable")
         }
 
         assertDegradedSweep()

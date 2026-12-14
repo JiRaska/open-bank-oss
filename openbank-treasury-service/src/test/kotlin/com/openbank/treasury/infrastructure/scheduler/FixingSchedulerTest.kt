@@ -68,7 +68,7 @@ class FixingSchedulerTest {
     fun `fixed flows still count when recording day completion fails`(): Unit = runBlocking {
         coEvery { fixings.runWithProgress(date, any()) } coAnswers {
             secondArg<(Int) -> Unit>()(1)
-            throw IllegalStateException("completion record failed")
+            error("completion record failed")
         }
 
         scheduler.run()

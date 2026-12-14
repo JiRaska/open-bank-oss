@@ -41,7 +41,7 @@ class StateContributionDeadlineSchedulerTest {
         val returns = mockk<StateContributionReturnService>()
         coEvery { returns.fileReturnReport(any(), any()) } coAnswers {
             secondArg<() -> Unit>()()
-            throw IllegalStateException("later return filing failed")
+            error("later return filing failed")
         }
         val clock = Clock.fixed(Instant.parse("2026-12-14T10:00:00Z"), ZoneOffset.UTC)
         val scheduler = StateContributionDeadlineScheduler(incentives, returns, metrics, registry, clock)
