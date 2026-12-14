@@ -13,13 +13,20 @@ import com.openbank.fraud.domain.model.FraudVerdict
 import com.openbank.fraud.domain.model.ScoreRequest
 import com.openbank.fraud.infrastructure.persistence.FraudOutboxRepositoryImpl
 import com.openbank.fraud.infrastructure.persistence.entity.FraudOutboxEntity
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.persistence.outbox.OutboxStatus
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
+import io.quarkus.runtime.StartupEvent
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.vertx.VertxContextSupport
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.asUni
 import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
@@ -31,6 +38,7 @@ import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -131,6 +139,107 @@ class FraudHoldServiceIT {
     }
 
     @Test
+    fun `expiry sweep counts a committed hold when the next outbox write rolls back`() {
+        val partyIds = List(2) { UUID.randomUUID() }
+        val now = Instant.now()
+        partyIds.forEach { partyId ->
+            runSuspendUni {
+                holdRepository.raise(
+                    partyId,
+                    UUID.randomUUID(),
+                    "repeated_review",
+                    "fraud-hold-v1",
+                    now.minusSeconds(120),
+                    now.minusSeconds(60),
+                )
+            }
+        }
+        val expired = partyIds.map { checkNotNull(activeHold(it)) }
+        val orderedHolds = object : FraudHoldRepository by holdRepository {
+            override suspend fun findExpiredActive(now: Instant) = expired
+        }
+        val outbox = mockk<FraudOutboxRepositoryImpl>()
+        every { outbox.persistInTransaction(match { it.aggregateId == partyIds[0] }) } answers {
+            outboxWriter.persistInTransaction(firstArg())
+        }
+        every { outbox.persistInTransaction(match { it.aggregateId == partyIds[1] }) } returns
+            Uni.createFrom().failure(IllegalStateException("outbox insert failed"))
+        val recorder = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val sweep = expirySweep(orderedHolds, outbox, recorder)
+
+        runSuspend { sweep.sweepExpired() }
+
+        assertThat(activeHold(partyIds[0])).isNull()
+        assertThat(activeHold(partyIds[1])).isNotNull
+        verify(exactly = 1) { recorder.recordRun(succeeded = 1, failedByReason = mapOf("expiry_failed" to 1)) }
+        verify(exactly = 0) { recorder.recordRun(succeeded = 1, failedByReason = emptyMap()) }
+    }
+
+    @Test
+    fun `expiry sweep cannot clear a re-raised hold based on a stale selection`() {
+        val partyId = UUID.randomUUID()
+        val accountId = UUID.randomUUID()
+        val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+        runSuspendUni {
+            holdRepository.raise(
+                partyId,
+                accountId,
+                "repeated_review",
+                "fraud-hold-v1",
+                now.minusSeconds(120),
+                now.minusSeconds(60),
+            )
+        }
+        val selected = checkNotNull(activeHold(partyId))
+        val renewedExpiry = now.minusSeconds(30)
+        runSuspendUni {
+            holdRepository.raise(
+                partyId,
+                accountId,
+                "repeated_review",
+                "fraud-hold-v1",
+                now.minusSeconds(45),
+                renewedExpiry,
+            )
+        }
+        // The returned row was selected before the second raise. The changed expiry is
+        // still before the cutoff, so testing only active/expired would clear the wrong hold.
+        val staleSelection = object : FraudHoldRepository by holdRepository {
+            override suspend fun findExpiredActive(now: Instant) = listOf(selected)
+        }
+        val outbox = mockk<FraudOutboxRepositoryImpl>()
+        val recorder = mockk<WorkflowLivenessRecorder>(relaxed = true)
+
+        runSuspend { expirySweep(staleSelection, outbox, recorder).sweepExpired() }
+
+        assertThat(activeHold(partyId)?.expiresAt).isEqualTo(renewedExpiry)
+        verify(exactly = 0) { outbox.persistInTransaction(any()) }
+        verify(exactly = 1) { recorder.recordRun(succeeded = 0) }
+    }
+
+    private fun expirySweep(
+        holds: FraudHoldRepository,
+        outbox: FraudOutboxRepositoryImpl,
+        recorder: WorkflowLivenessRecorder,
+    ): FraudHoldService {
+        val metrics = mockk<DomainMetrics>()
+        every { metrics.registerWorkflowLiveness("fraud-hold-expiry-sweep", any()) } returns recorder
+        return FraudHoldService(
+            scoreRepo = scoreRepository,
+            holdRepo = holds,
+            accountClient = mockk(),
+            outbox = outbox,
+            clock = Clock.systemUTC(),
+            reviewThreshold = 3,
+            windowDays = 30,
+            ttlDays = 30,
+        ).apply {
+            domainMetrics = metrics
+            registerLiveness(StartupEvent())
+        }
+    }
+
+    @Test
     fun `raising a hold twice for the same party updates the existing row instead of duplicating it`() {
         val accountId = UUID.randomUUID()
         val partyId = UUID.randomUUID()
@@ -204,7 +313,7 @@ class FraudHoldServiceIT {
         assertThat(failedRow?.nextAttemptAt).isAfter(Instant.now())
     }
 
-    private fun runSuspendUni(block: () -> io.smallrye.mutiny.Uni<Void>) {
+    private fun runSuspendUni(block: () -> Uni<Void>) {
         VertxContextSupport.subscribeAndAwait { Panache.withTransaction { block() } }
     }
 }

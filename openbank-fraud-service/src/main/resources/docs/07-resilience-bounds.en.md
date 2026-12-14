@@ -56,3 +56,9 @@ is the signal to raise the bound in build-logic and count Quarkus boots per modu
 empty strings, is recorded under the single `unknown` label. The API's rail string remains free-form
 for compatibility, but it cannot create unbounded Prometheus series; the `unknown` bucket is also the
 signal that a new caller needs an explicit, reviewed label addition.
+
+## Expired fraud holds
+
+The expiry job counts hold releases only after the release and its outbox
+event commit together. A later transaction failure leaves liveness unchanged
+and preserves the count of earlier successful releases.

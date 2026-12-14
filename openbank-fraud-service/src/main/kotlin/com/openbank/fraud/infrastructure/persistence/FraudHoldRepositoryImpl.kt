@@ -65,6 +65,14 @@ class FraudHoldRepositoryImpl :
 
     override fun clear(partyId: UUID): Uni<Void> =
         update("active = false where partyId = ?1", partyId).replaceWithVoid()
+
+    override fun clearExpired(partyId: UUID, expectedExpiry: Instant, cutoff: Instant): Uni<Boolean> =
+        update(
+            "active = false where partyId = ?1 and active = true and expiresAt = ?2 and expiresAt < ?3",
+            partyId,
+            expectedExpiry,
+            cutoff,
+        ).map { it > 0 }
 }
 
 private fun FraudHoldEntity.toRecord() = FraudHoldRecord(

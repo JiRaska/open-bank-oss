@@ -21,6 +21,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -126,28 +127,33 @@ class FraudHoldService @Inject constructor(
     )
     @Suppress("TooGenericExceptionCaught")
     suspend fun sweepExpired() {
+        var committed = 0
         try {
             val now = Instant.now(clock)
-            val expired = holdRepo.findExpiredActive(now)
-            expired.forEach { record ->
-                Panache.withTransaction {
-                    holdRepo.clear(record.partyId)
-                        .chain { _: Void? ->
-                            emitHoldChanged(record.partyId, record.accountId, active = false, REASON_EXPIRED, now)
+            for (record in holdRepo.findExpiredActive(now)) {
+                val cleared = Panache.withTransaction {
+                    holdRepo.clearExpired(record.partyId, record.expiresAt, now)
+                        .chain { updated ->
+                            if (updated) {
+                                emitHoldChanged(record.partyId, record.accountId, active = false, REASON_EXPIRED, now)
+                                    .replaceWith(true)
+                            } else {
+                                Uni.createFrom().item(false)
+                            }
                         }
                 }.awaitSuspending()
+                if (cleared) committed++
             }
-            if (expired.isNotEmpty()) {
-                log.infof("fraud-hold expiry sweep cleared=%d", expired.size)
-            }
-            // Only on the path that actually completed. A heartbeat inside (or after) the
-            // catch would assert the very thing it exists to disprove — and this sweep
-            // swallows its exception, so a permanently broken run is otherwise
-            // indistinguishable from a healthy quiet one: no exception escapes, and
-            // "cleared=0" is the normal case.
-            liveness?.recordSuccess()
-        } catch (ex: Exception) {
-            log.warnf(ex, "fraud-hold expiry sweep failed")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = committed, failedByReason = mapOf("expiry_failed" to 1))
+            log.warnf(failure, "fraud-hold expiry sweep failed")
+            return
+        }
+        liveness?.recordRun(succeeded = committed)
+        if (committed > 0) {
+            log.infof("fraud-hold expiry sweep cleared=%d", committed)
         }
     }
 

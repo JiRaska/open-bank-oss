@@ -32,6 +32,9 @@ interface FraudHoldRepository {
 
     /** Same composable-into-a-transaction contract as [raise]. */
     fun clear(partyId: UUID): Uni<Void>
+
+    /** Clears the observed expiry only if the hold is still active and overdue at [cutoff]. */
+    fun clearExpired(partyId: UUID, expectedExpiry: Instant, cutoff: Instant): Uni<Boolean>
 }
 
 data class FraudHoldRecord(
