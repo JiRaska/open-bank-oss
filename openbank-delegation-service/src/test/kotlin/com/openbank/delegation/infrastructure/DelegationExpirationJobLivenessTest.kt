@@ -7,6 +7,7 @@ package com.openbank.delegation.infrastructure
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -30,7 +31,7 @@ class DelegationExpirationJobLivenessTest {
     }
 
     @Test
-    fun `registers heartbeat and records success after completed sweep`(): Unit = runBlocking {
+    fun `registers heartbeat and passes zero counts after an empty sweep`(): Unit = runBlocking {
         every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
         every { repository.findExpiredActive(any()) } returns Uni.createFrom().item(emptyList())
 
@@ -38,11 +39,11 @@ class DelegationExpirationJobLivenessTest {
         job.sweepExpiredGrants()
 
         verify(exactly = 1) { metrics.registerWorkflowLiveness("delegation-expiration-sweep", any()) }
-        verify(exactly = 1) { liveness.recordSuccess() }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 0, failedByReason = mapOf("grant_expiry_failed" to 0)) }
     }
 
     @Test
-    fun `caught repository failure records no liveness success`(): Unit = runBlocking {
+    fun `caught repository failure records a failed workflow outcome`(): Unit = runBlocking {
         every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
         every { repository.findExpiredActive(any()) } returns
             Uni.createFrom().failure(IllegalStateException("db down"))
@@ -50,6 +51,6 @@ class DelegationExpirationJobLivenessTest {
         job.registerLiveness(StartupEvent())
         job.sweepExpiredGrants()
 
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
     }
 }

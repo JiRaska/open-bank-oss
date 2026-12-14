@@ -105,3 +105,7 @@ GitOps starts in `report` while the MCP client keeps its original URL. The clien
 separate change after ingress verification, followed by observation before enforcement. The cutover
 runbook is `docs/runbooks/mcp-transport-mtls-cutover.md`. The default mode is `enforce`. An unknown
 mode, or `enforce` with no pinned identity, refuses to start. Annotate new MCP-only endpoints.
+
+## Delegation expiry liveness
+
+The expiration sweep counts grants it actually transitions. Empty and no-change batches report `nothing_to_do`. Item failures keep the sweep from advancing the last-success timestamp, and the remaining grants can still be processed in the same pass.

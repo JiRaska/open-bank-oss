@@ -14,6 +14,7 @@ import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
@@ -26,6 +27,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -101,12 +103,14 @@ class DelegationExpirationJob {
         val failures = AtomicInteger()
         val count = try {
             buildSweepPipeline(threshold, failures).awaitSuspending()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
             Log.errorf(e, "delegation.expiration.sweep FAILED threshold=%s", threshold)
             return
         }
-        // A sweep that left grants behind is not a successful run: the liveness gauge must age.
-        if (failures.get() == 0) liveness?.recordSuccess()
+        liveness?.recordRun(succeeded = count, failedByReason = mapOf("grant_expiry_failed" to failures.get()))
         if (count > 0 || failures.get() > 0) {
             Log.infof("delegation.expiration.sweep expired=%d failed=%d threshold=%s", count, failures.get(), threshold)
         }
@@ -118,6 +122,8 @@ class DelegationExpirationJob {
         overdueActive.set(
             try {
                 expiryWatch?.countOverdueActivePartyGrants(threshold.minus(EXPECTED_INTERVAL))?.awaitSuspending() ?: -1L
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.warnf("delegation.expiration.overdue count failed: %s", e.javaClass.simpleName)
                 -1L
@@ -157,7 +163,7 @@ class DelegationExpirationJob {
             // observed-by: nothing is acked or lost here. The grant stays ACTIVE and the next hourly
             // run retries it; meanwhile the failure is counted (item.failures), and the run records
             // no liveness success, so WorkflowLivenessStale fires while the row keeps failing.
-            .onFailure().recoverWithItem { e ->
+            .onFailure { it !is CancellationException }.recoverWithItem { e ->
                 failures.incrementAndGet()
                 itemFailures?.increment()
                 Log.errorf(e, "delegation.expiration.sweep grant=%s FAILED; continuing with the batch", grant.id)
