@@ -15,18 +15,22 @@ import com.openbank.legalprocess.isds.IsdsSoapDownloads
 import com.openbank.legalprocess.reply.DisclosureField
 import com.openbank.legalprocess.reply.DueDateSource
 import com.openbank.legalprocess.reply.LegalBasis
+import com.openbank.legalprocess.reply.PostgresReplyOutbox
 import com.openbank.legalprocess.reply.PostgresReplyStore
 import com.openbank.legalprocess.reply.RecipientSource
 import com.openbank.legalprocess.reply.ReplyActor
 import com.openbank.legalprocess.reply.ReplyAttachment
 import com.openbank.legalprocess.reply.ReplyDraftInput
+import com.openbank.legalprocess.reply.ReplyMetrics
 import com.openbank.legalprocess.reply.ReplyMissing
 import com.openbank.legalprocess.reply.ReplyRefusal
 import com.openbank.legalprocess.reply.ReplyRefused
 import com.openbank.legalprocess.reply.ReplyRules
 import com.openbank.legalprocess.reply.ReplyRulesTest
 import com.openbank.legalprocess.reply.ReplySettings
+import com.openbank.legalprocess.reply.ReplySla
 import com.openbank.legalprocess.reply.ReplyStatus
+import com.openbank.legalprocess.reply.ReplyView
 import com.openbank.legalprocess.review.InboxOperator
 import com.openbank.legalprocess.worm.EvidenceBackend
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -50,6 +54,9 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Optional
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -400,6 +407,83 @@ class CourtNotificationWorkflowTest {
         assertEquals(CourtNotificationStatus.SENT, store.detail(fresh, officer).status)
         refused(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED) { store.draft(fresh, officer, input()) }
         assertTrue(store.open(officer, 0).any { it.notificationId == bounced }, "still undischarged")
+    }
+
+    @Test
+    fun `a failed court notice can be replaced and the old reply cannot be requeued`() {
+        val (id, failed) = failedCourtNotice("sss1616")
+        assertEquals(CourtNotificationStatus.UNDELIVERED, store.detail(id, officer).status)
+        assertTrue(replies.openQueue(officer, 0).any { it.replyId == failed.replyId })
+
+        val metrics = ReplyMetrics(null)
+        val sla = ReplySla(db.dataSource)
+        sla.measure(metrics)
+        val before = metrics.value(ReplyMetrics.SEND_FAILED_CURRENT)!!
+        val replacement = store.draft(id, officer, input())
+        assertEquals(ReplyStatus.DRAFT, replacement.status)
+        val supervisor = actor("supervisor").copy(supervisor = true)
+        refused(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED) {
+            replies.requeue(failed.replyId, supervisor, failed.version, "ISDS outage resolved")
+        }
+        assertEquals(ReplyStatus.SEND_FAILED, replies.detail(failed.replyId, approver).status)
+        assertFalse(replies.openQueue(officer, 0).any { it.replyId == failed.replyId })
+        sla.measure(metrics)
+        assertEquals(before - 1.0, metrics.value(ReplyMetrics.SEND_FAILED_CURRENT))
+        assertEquals(2L, count("SELECT count(*) FROM legal_court_notification_reply WHERE notification_id = ?", id))
+    }
+
+    @Test
+    fun `a supervisor can requeue the latest failed court notice before a replacement is drafted`() {
+        val (id, failed) = failedCourtNotice("ttt1717")
+        val supervisor = actor("supervisor").copy(supervisor = true)
+        val requeued = replies.requeue(failed.replyId, supervisor, failed.version, "ISDS outage resolved")
+        assertEquals(failed.replyId, requeued.replyId)
+        assertEquals(ReplyStatus.APPROVED, requeued.status)
+        assertEquals(CourtNotificationStatus.DRAFTED, store.detail(id, officer).status)
+        refused(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED) { store.draft(id, officer, input()) }
+        assertEquals(1L, count("SELECT count(*) FROM legal_court_notification_reply WHERE notification_id = ?", id))
+    }
+
+    @Test
+    fun `replacement and supervisor requeue cannot both succeed on the same obligation`() {
+        val (id, failed) = failedCourtNotice("uuu1818")
+        val supervisor = actor("supervisor").copy(supervisor = true)
+        val start = CountDownLatch(1)
+        Executors.newFixedThreadPool(2).use { pool ->
+            val draft = pool.submit<Result<ReplyView>> {
+                start.await()
+                runCatching { store.draft(id, officer, input()) }
+            }
+            val requeue = pool.submit<Result<ReplyView>> {
+                start.await()
+                runCatching { replies.requeue(failed.replyId, supervisor, failed.version, "ISDS outage resolved") }
+            }
+            start.countDown()
+            val results = listOf(draft.get(10, TimeUnit.SECONDS), requeue.get(10, TimeUnit.SECONDS))
+            assertEquals(1, results.count { it.isSuccess })
+            val refusal = results.single { it.isFailure }.exceptionOrNull() as ReplyRefused
+            assertEquals(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED, refusal.refusal)
+        }
+    }
+
+    private fun failedCourtNotice(senderBox: String): Pair<UUID, ReplyView> {
+        val party = UUID.randomUUID()
+        courtNotice(party, senderBox = senderBox)
+        val event = UUID.randomUUID()
+        consumer.consume(established(event, UUID.randomUUID(), party, LocalDate.parse("2026-12-10")))
+        val id = obligationsFor(event).single().first
+        val draft = store.draft(id, officer, input())
+        replies.approve(draft.replyId, approver, draft.version, draft.contentSha256)
+        db.dataSource.connection.use { connection ->
+            connection.prepareStatement("UPDATE legal_reply_outbox SET state = 'FAILED' WHERE reply_id = ?").use {
+                it.setObject(1, draft.replyId)
+                assertEquals(1, it.executeUpdate())
+            }
+        }
+        assertTrue(PostgresReplyOutbox(db.dataSource, "isds:$MAILBOX").markSendFailed(draft.replyId))
+        val failed = replies.detail(draft.replyId, approver)
+        assertEquals(ReplyStatus.SEND_FAILED, failed.status)
+        return id to failed
     }
 
     private fun sent(notificationId: UUID, deliveryBasis: String): UUID {

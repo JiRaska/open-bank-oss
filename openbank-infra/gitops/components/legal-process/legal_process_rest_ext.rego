@@ -57,6 +57,8 @@ legal_staff_action_roles := {
 	"legal.reply.attachment.download": legal_reply_roles,
 	"legal.reply.approve": legal_reply_roles,
 	"legal.reply.withdraw": legal_reply_roles,
+	# Re-releasing a SEND_FAILED reply (#18747) is a supervisor decision only.
+	"legal.reply.requeue": {"ROLE_LEGAL_SUPERVISOR"},
 	# §304c(1) court-notification obligations (#18099): read like replies, drafted like replies.
 	"legal.court-notification.browse": legal_reply_roles,
 	"legal.court-notification.inspect": legal_reply_roles,
