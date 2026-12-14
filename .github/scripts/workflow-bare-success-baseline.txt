@@ -44,7 +44,6 @@ openbank-fetch-broker/src/main/kotlin/com/openbank/fetchbroker/infrastructure/me
 openbank-finops-agent/src/main/kotlin/com/openbank/finops/infrastructure/schedule/FinOpsAnalysisScheduler.kt|liveness|1
 openbank-flaky-test-hunter/src/main/kotlin/com/openbank/flakytest/infrastructure/audit/JdbcFlakyTestAuditOutbox.kt|liveness|1
 openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/infrastructure/schedule/GovernanceAuditScheduler.kt|liveness|1
-openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/scheduler/InterestCloseParticipationScheduler.kt|liveness|1
 openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/scheduler/KybMonitoringScheduler.kt|liveness|1
 openbank-kyc-service/src/main/kotlin/com/openbank/kyc/infrastructure/expiration/KycCaseExpirationJob.kt|liveness|1
 openbank-kyc-service/src/main/kotlin/com/openbank/kyc/infrastructure/observability/OrphanedPartyGauge.kt|liveness|1

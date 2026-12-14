@@ -271,3 +271,9 @@ A rejected or failed synchronization leaves workflow liveness unchanged.
 The scheduler counts fully completed comparisons. Inputs with no pinned
 revision need no comparison. Unavailable or incomplete comparisons leave
 workflow liveness unchanged.
+
+## Interest close participation
+
+The scheduler counts reports confirmed by Ledger, including unchanged
+reports already confirmed. An unconfirmed report leaves workflow liveness
+unchanged. Ledger can confirm receipt of a report that records a refusal.

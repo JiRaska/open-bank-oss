@@ -275,11 +275,43 @@ class InterestCloseParticipationSchedulerTest {
             )
             scheduler.reportRecentDays().await().indefinitely()
             assertThat(successRecorded(registry)).describedAs(failure).isEqualTo(0.0)
+            assertDeliveryOutcome(registry, "failed")
         }
 
         val registry = SimpleMeterRegistry()
         schedulerWith({ _, _ -> Uni.createFrom().item(Unit) }, registry).reportRecentDays().await().indefinitely()
         assertThat(successRecorded(registry)).describedAs("accepted").isEqualTo(1.0)
+        assertDeliveryOutcome(registry, "succeeded")
+    }
+
+    @Test
+    fun `one rejected report degrades a tick that also delivered reports`() {
+        val registry = SimpleMeterRegistry()
+        val rejectedDay = LocalDate.of(2026, 10, 2)
+        val scheduler = schedulerWith(
+            { _, report ->
+                if (report.businessDate == rejectedDay) {
+                    Uni.createFrom().failure(IllegalStateException("ledger did not accept the report"))
+                } else {
+                    delivered += report
+                    Uni.createFrom().item(Unit)
+                }
+            },
+            registry,
+        )
+
+        scheduler.reportRecentDays().await().indefinitely()
+
+        assertThat(delivered).isNotEmpty()
+        assertThat(successRecorded(registry)).isEqualTo(0.0)
+        assertDeliveryOutcome(registry, "degraded")
+    }
+
+    private fun assertDeliveryOutcome(registry: MeterRegistry, expected: String) {
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "interest-close-participation").counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected)
+        assertThat(outcome.count()).isEqualTo(1.0)
     }
 
     // 2026-10-02T22:30Z is 00:30 on 2026-10-03 in Europe/Prague (CEST, +02:00): the UTC date is
