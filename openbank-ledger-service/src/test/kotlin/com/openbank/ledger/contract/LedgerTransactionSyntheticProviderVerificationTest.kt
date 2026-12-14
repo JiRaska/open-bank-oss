@@ -19,9 +19,11 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
+import io.restassured.RestAssured.given
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -72,6 +74,8 @@ class LedgerTransactionSyntheticProviderVerificationTest {
 
     @Inject lateinit var dataSource: DataSource
 
+    @Inject lateinit var testIdentityAssociation: TestIdentityAssociation
+
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var testPort: String
 
@@ -87,8 +91,21 @@ class LedgerTransactionSyntheticProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPact(context: PactVerificationContext) {
-        val path = (context.interaction as SynchronousRequestResponse).request.path
-        val synthetic = path == SYNTHETIC_PATH
+        val request = (context.interaction as SynchronousRequestResponse).request
+        val synthetic = request.path == SYNTHETIC_PATH
+        if (synthetic) {
+            val transactionIdentity = requireNotNull(testIdentityAssociation.testIdentity)
+            testIdentityAssociation.setTestIdentity(null)
+            try {
+                given().port(testPort.toInt()).contentType("application/json")
+                    .header("x-openbank-synthetic", "true")
+                    .body(request.body.valueAsString())
+                    .post(SYNTHETIC_PATH)
+                    .then().statusCode(401)
+            } finally {
+                testIdentityAssociation.setTestIdentity(transactionIdentity)
+            }
+        }
         context.verifyInteraction()
         dataSource.connection.use { connection ->
             connection.prepareStatement("SELECT synthetic FROM journal_entries WHERE transaction_id = ?").use { query ->
