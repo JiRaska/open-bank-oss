@@ -56,7 +56,18 @@ class ClearingLedgerPoster(
      * attempt) or the re-driver's claim. The outcome is recorded only while the row still carries it,
      * so a slow attempt that was superseded can neither overwrite a newer result nor count.
      */
-    suspend fun post(authorization: CardAuthorization, clearing: RecordedClearing, claimToken: UUID): PostingResult {
+    suspend fun post(authorization: CardAuthorization, clearing: RecordedClearing, claimToken: UUID): PostingResult =
+        postAndRecord(authorization, clearing, claimToken).result
+
+    internal enum class RecordOutcome { APPLIED, STALE, FAILED, SKIPPED }
+
+    internal data class RecordedPosting(val result: PostingResult, val record: RecordOutcome)
+
+    internal suspend fun postAndRecord(
+        authorization: CardAuthorization,
+        clearing: RecordedClearing,
+        claimToken: UUID,
+    ): RecordedPosting {
         val result = ledger.postClearedSpend(authorization, clearing.amountMinorUnits, clearing.idempotencyKey)
         metrics.ledgerPosting(result.outcome)
         if (result.outcome == PostingOutcome.FAILED || result.outcome == PostingOutcome.UNKNOWN) {
@@ -66,14 +77,15 @@ class ClearingLedgerPoster(
                 clearing.id,
             )
         }
-        if (result.outcome == PostingOutcome.SKIPPED_DISABLED) {
+        val record = if (result.outcome == PostingOutcome.SKIPPED_DISABLED) {
             // A switched-off adapter did not attempt anything: no attempt is counted, but the row is pushed
             // out by the backoff ceiling so it is not re-selected every lease period.
             defer(clearing, claimToken)
+            RecordOutcome.SKIPPED
         } else {
             record(clearing, claimToken, result)
         }
-        return result
+        return RecordedPosting(result, record)
     }
 
     /** A re-driver attempt that failed before the ledger was reached: it still counts, so it reaches the cap. */
@@ -102,7 +114,7 @@ class ClearingLedgerPoster(
         claimToken: UUID,
         result: PostingResult,
         diagnostic: PostingDiagnostic? = null,
-    ) {
+    ): RecordOutcome {
         val now = Instant.now(clock)
         val status = when (result.outcome) {
             PostingOutcome.POSTED -> PostingStatus.POSTED
@@ -115,7 +127,7 @@ class ClearingLedgerPoster(
             else -> (diagnostic ?: PostingDiagnostic.POSTING_FAILED).name
         }
         val next = if (status == PostingStatus.POSTED) null else now.plus(backoff(clearing.postingAttempts + 1))
-        try {
+        return try {
             val applied =
                 postings.recordAttempt(clearing.id, claimToken, status, result.transactionId, error, now, next)
             if (!applied) {
@@ -125,6 +137,9 @@ class ClearingLedgerPoster(
                     status,
                     clearing.id,
                 )
+                RecordOutcome.STALE
+            } else {
+                RecordOutcome.APPLIED
             }
         } catch (e: CancellationException) {
             throw e
@@ -136,6 +151,7 @@ class ClearingLedgerPoster(
                 clearing.id,
                 e.javaClass.simpleName,
             )
+            RecordOutcome.FAILED
         }
     }
 

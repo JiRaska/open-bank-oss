@@ -21,7 +21,6 @@ openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/o
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/schedule/BulkAdmissionJob.kt|liveness|1
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/schedule/JourneyStartRecoveryJob.kt|liveness|1
 openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheduler/HoldExpirySweep.kt|liveness|1
-openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheduler/LedgerPostingRedriveSweep.kt|liveness|1
 openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/infrastructure/observability/CaseMetricsScheduler.kt|liveness|1
 openbank-context-service/src/main/kotlin/com/openbank/context/infrastructure/ContextAuditCommitmentRelay.kt|liveness|1
 openbank-context-service/src/main/kotlin/com/openbank/context/infrastructure/ContextDisclosureCommitmentRelay.kt|liveness|1

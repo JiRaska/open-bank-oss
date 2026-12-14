@@ -44,7 +44,9 @@ class LedgerPostingRedriverTest {
     private val now = Instant.parse("2026-10-17T12:00:00Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
     private val ledger = mockk<LedgerPostingPort>()
-    private val postings = mockk<ClearingPostingRepository>(relaxed = true)
+    private val postings = mockk<ClearingPostingRepository>(relaxed = true) {
+        coEvery { recordAttempt(any(), any(), any(), any(), any(), any(), any()) } returns true
+    }
     private val authorizations = mockk<CardAuthorizationRepository>()
     private val metrics = mockk<CardProcessingMetricsPort>(relaxed = true)
     private val poster =
@@ -186,11 +188,26 @@ class LedgerPostingRedriverTest {
 
         val result = redriver.redriveDue()
 
-        assertThat(result).isEqualTo(RedriveResult(attempted = 1, skippedDisabled = 0))
+        assertThat(result).isEqualTo(RedriveResult(posted = 1))
         coVerify(exactly = 1) { ledger.postClearedSpend(authorization, 10_000, "clr-1") }
         coVerify(exactly = 1) {
             postings.recordAttempt(mine.id, token, PostingStatus.POSTED, any(), any(), any(), null)
         }
+    }
+
+    @Test
+    fun `a ledger confirmation counts only when the guarded write applies`(): Unit = runBlocking {
+        val candidate = clearing()
+        coEvery { postings.findDue(any(), any(), any()) } returns listOf(candidate)
+        coEvery { postings.claim(any(), any(), any(), any()) } returns token
+        coEvery { authorizations.findById(any()) } returns authorization
+        coEvery { ledger.postClearedSpend(any(), any(), any()) } returns
+            PostingResult(PostingOutcome.POSTED, UUID.randomUUID(), "COMPLETED")
+        coEvery { postings.recordAttempt(any(), any(), any(), any(), any(), any(), any()) } returns false andThenThrows
+            IllegalStateException("guarded write failed")
+
+        assertThat(redriver.redriveDue()).isEqualTo(RedriveResult(stale = 1))
+        assertThat(redriver.redriveDue()).isEqualTo(RedriveResult(recordFailed = 1))
     }
 
     @Test
@@ -232,6 +249,7 @@ class LedgerPostingRedriverTest {
 
         val result = redriver.redriveDue()
 
+        assertThat(result).isEqualTo(RedriveResult(posted = 1, failed = 1))
         assertThat(result.attempted).isEqualTo(2)
         coVerify(exactly = 1) {
             postings.recordAttempt(
@@ -260,7 +278,7 @@ class LedgerPostingRedriverTest {
 
         val result = redriver.redriveDue()
 
-        assertThat(result).isEqualTo(RedriveResult(attempted = 0, skippedDisabled = 1))
+        assertThat(result).isEqualTo(RedriveResult(skippedDisabled = 1))
     }
 
     @Test

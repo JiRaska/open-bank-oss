@@ -17,7 +17,16 @@ import java.time.Clock
 import java.time.Instant
 
 /** What one re-drive tick did. [skippedDisabled] rows were not attempted: the adapter is switched off. */
-data class RedriveResult(val attempted: Int, val skippedDisabled: Int)
+data class RedriveResult(
+    val posted: Int = 0,
+    val failed: Int = 0,
+    val unknown: Int = 0,
+    val skippedDisabled: Int = 0,
+    val stale: Int = 0,
+    val recordFailed: Int = 0,
+) {
+    val attempted: Int get() = posted + failed + unknown + stale + recordFailed
+}
 
 /**
  * Posts the clearings whose ledger posting is still owed (V5, #13228): PENDING (the inline attempt
@@ -51,38 +60,76 @@ class LedgerPostingRedriver(
 
     /** Re-drives one batch. */
     suspend fun redriveDue(): RedriveResult {
-        val now = Instant.now(clock)
-        var attempted = 0
-        var skipped = 0
-        for (clearing in postings.findDue(now, maxAttempts, batchSize)) {
-            when (redrive(clearing, now)) {
-                PostingOutcome.SKIPPED_DISABLED -> skipped++
-                null -> Unit
-                else -> attempted++
-            }
-        }
-        return RedriveResult(attempted, skipped)
+        val batch = redriveBatch()
+        batch.failure?.let { throw it }
+        return batch.result
     }
+
+    internal data class RedriveBatch(val result: RedriveResult, val failure: Exception? = null)
+
+    @Suppress("TooGenericExceptionCaught") // Preserve completed outcomes before propagating a batch failure.
+    internal suspend fun redriveBatch(): RedriveBatch {
+        var posted = 0
+        var failed = 0
+        var unknown = 0
+        var skipped = 0
+        var stale = 0
+        var recordFailed = 0
+        var batchFailure: Exception? = null
+        try {
+            val now = Instant.now(clock)
+            for (clearing in postings.findDue(now, maxAttempts, batchSize)) {
+                when (redrive(clearing, now)) {
+                    AttemptOutcome.POSTED -> posted++
+                    AttemptOutcome.FAILED -> failed++
+                    AttemptOutcome.UNKNOWN -> unknown++
+                    AttemptOutcome.SKIPPED_DISABLED -> skipped++
+                    AttemptOutcome.STALE -> stale++
+                    AttemptOutcome.RECORD_FAILED -> recordFailed++
+                    null -> Unit
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            batchFailure = failure
+        }
+        return RedriveBatch(RedriveResult(posted, failed, unknown, skipped, stale, recordFailed), batchFailure)
+    }
+
+    private enum class AttemptOutcome { POSTED, FAILED, UNKNOWN, SKIPPED_DISABLED, STALE, RECORD_FAILED }
 
     /** The outcome of the attempt, or `null` when the row was not ours to attempt. */
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun redrive(clearing: RecordedClearing, now: Instant): PostingOutcome? {
+    private suspend fun redrive(clearing: RecordedClearing, now: Instant): AttemptOutcome? {
         val token = postings.claim(clearing.id, now, now.plusSeconds(leaseSeconds), maxAttempts) ?: return null
         return try {
             val authorization = repository.findById(clearing.authorizationId)
             if (authorization == null) {
                 log.errorf("clearing %s has no authorisation %s", clearing.id, clearing.authorizationId)
                 poster.recordFailure(clearing, token, PostingDiagnostic.AUTHORISATION_NOT_FOUND)
-                PostingOutcome.FAILED
+                AttemptOutcome.FAILED
             } else {
-                poster.post(authorization, clearing, token).outcome
+                attemptOutcome(poster.postAndRecord(authorization, clearing, token))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log.errorf("re-driving clearing %s failed (failureType=%s)", clearing.id, e.javaClass.simpleName)
             poster.recordFailure(clearing, token, PostingDiagnostic.REDRIVE_FAILED)
-            PostingOutcome.FAILED
+            AttemptOutcome.FAILED
+        }
+    }
+
+    private fun attemptOutcome(posting: ClearingLedgerPoster.RecordedPosting): AttemptOutcome = when (posting.record) {
+        ClearingLedgerPoster.RecordOutcome.SKIPPED -> AttemptOutcome.SKIPPED_DISABLED
+        ClearingLedgerPoster.RecordOutcome.STALE -> AttemptOutcome.STALE
+        ClearingLedgerPoster.RecordOutcome.FAILED -> AttemptOutcome.RECORD_FAILED
+        ClearingLedgerPoster.RecordOutcome.APPLIED -> when (posting.result.outcome) {
+            PostingOutcome.POSTED -> AttemptOutcome.POSTED
+            PostingOutcome.FAILED -> AttemptOutcome.FAILED
+            PostingOutcome.UNKNOWN -> AttemptOutcome.UNKNOWN
+            PostingOutcome.SKIPPED_DISABLED -> AttemptOutcome.SKIPPED_DISABLED
         }
     }
 

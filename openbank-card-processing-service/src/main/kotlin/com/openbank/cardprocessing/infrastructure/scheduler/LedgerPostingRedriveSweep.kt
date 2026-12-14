@@ -5,6 +5,7 @@
 package com.openbank.cardprocessing.infrastructure.scheduler
 
 import com.openbank.cardprocessing.application.usecase.LedgerPostingRedriver
+import com.openbank.cardprocessing.application.usecase.RedriveResult
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.micrometer.core.instrument.MeterRegistry
@@ -72,18 +73,20 @@ class LedgerPostingRedriveSweep(
         // not prevent the second phase from running.
         // The two halves are independent: a failing re-drive must not freeze the gauges (the exhausted
         // gauge is the alert), and a failing gauge refresh must not hide a working re-drive.
-        // observed-by: the heartbeat below is recorded only when BOTH halves returned, so either kind of
-        // failure surfaces as WorkflowLivenessStale.
+        // Only confirmed postings count as work; either phase failing keeps liveness stale.
+        var redrive = RedriveResult()
         val redriven = guarded("ledger posting re-drive") {
-            val result = redriver.redriveDue()
-            if (result.attempted > 0) log.infof("re-drove %d ledger posting(s)", result.attempted)
-            if (result.skippedDisabled > 0) {
+            val batch = redriver.redriveBatch()
+            redrive = batch.result
+            if (redrive.attempted > 0) log.infof("re-drove %d ledger posting(s)", redrive.attempted)
+            if (redrive.skippedDisabled > 0) {
                 log.warnf(
                     "%d clearing(s) not re-driven: ledger posting is switched off " +
                         "(openbank.card-processing.ledger-posting-enabled=false)",
-                    result.skippedDisabled,
+                    redrive.skippedDisabled,
                 )
             }
+            batch.failure?.let { throw it }
         }
         val refreshed = guarded("ledger posting backlog refresh") {
             val backlog = redriver.backlog()
@@ -96,7 +99,17 @@ class LedgerPostingRedriveSweep(
                 )
             }
         }
-        if (redriven && refreshed) liveness?.recordSuccess()
+        liveness?.recordRun(
+            succeeded = redrive.posted,
+            failedByReason = mapOf(
+                "posting" to redrive.failed,
+                "unconfirmed" to redrive.unknown,
+                "stale" to redrive.stale,
+                "record" to redrive.recordFailed,
+                "redrive" to if (redriven) 0 else 1,
+                "backlog" to if (refreshed) 0 else 1,
+            ),
+        )
     }
 
     /** Runs [block]; cancellation propagates (a `runCatching` would swallow it), anything else is logged. */

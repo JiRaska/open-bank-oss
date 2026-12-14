@@ -6,6 +6,7 @@ package com.openbank.cardprocessing.scheduler
 
 import com.openbank.cardprocessing.application.port.out.PostingBacklog
 import com.openbank.cardprocessing.application.usecase.LedgerPostingRedriver
+import com.openbank.cardprocessing.application.usecase.LedgerPostingRedriver.RedriveBatch
 import com.openbank.cardprocessing.application.usecase.RedriveResult
 import com.openbank.cardprocessing.infrastructure.scheduler.LedgerPostingRedriveSweep
 import com.openbank.cardprocessing.support.capturePostingLogs
@@ -13,6 +14,7 @@ import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -45,25 +47,25 @@ class LedgerPostingRedriveSweepTest {
 
     @Test
     fun `cancellation propagates out of the tick`(): Unit = runBlocking {
-        coEvery { redriver.redriveDue() } throws CancellationException("shutdown")
+        coEvery { redriver.redriveBatch() } throws CancellationException("shutdown")
         coEvery { redriver.backlog() } returns PostingBacklog(0, 0)
 
         assertThatThrownBy { runBlocking { sweep.sweep() } }.isInstanceOf(CancellationException::class.java)
 
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verify { liveness wasNot Called }
     }
 
     @Test
     fun `a failing re-drive still refreshes the backlog without logging exception data or recording a heartbeat`() {
         val message = "synthetic-private-redrive-message"
         val cause = "synthetic-private-redrive-cause"
-        coEvery { redriver.redriveDue() } throws IllegalStateException(message, IllegalArgumentException(cause))
+        coEvery { redriver.redriveBatch() } throws IllegalStateException(message, IllegalArgumentException(cause))
         coEvery { redriver.backlog() } returns PostingBacklog(unposted = 3, exhausted = 1)
 
         val logs = capturePostingLogs { runBlocking { sweep.sweep() } }
 
         coVerify(exactly = 1) { redriver.backlog() }
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verifyOutcome(0, "redrive" to 1)
         assertThat(meterRegistry.find("openbank.card.processing.ledger.posting.unposted").gauge()!!.value())
             .isEqualTo(3.0)
         assertThat(meterRegistry.find("openbank.card.processing.ledger.posting.exhausted").gauge()!!.value())
@@ -82,17 +84,18 @@ class LedgerPostingRedriveSweepTest {
     fun `a failing backlog read preserves gauges without logging exception data or recording a heartbeat`() {
         val message = "synthetic-private-backlog-message"
         val cause = "synthetic-private-backlog-cause"
-        coEvery { redriver.redriveDue() } returns RedriveResult(2, 0)
+        coEvery { redriver.redriveBatch() } returns RedriveBatch(RedriveResult(posted = 2))
         coEvery { redriver.backlog() } returns PostingBacklog(unposted = 4, exhausted = 2)
         runBlocking { sweep.sweep() }
-        verify(exactly = 1) { liveness.recordSuccess() }
+        verifyOutcome(succeeded = 2)
         coEvery { redriver.backlog() } throws IllegalStateException(message, IllegalArgumentException(cause))
 
         val logs = capturePostingLogs { runBlocking { sweep.sweep() } }
 
-        coVerify(exactly = 2) { redriver.redriveDue() }
+        coVerify(exactly = 2) { redriver.redriveBatch() }
         // The initial successful tick recorded one heartbeat; the failing refresh must not advance it.
-        verify(exactly = 1) { liveness.recordSuccess() }
+        verifyOutcome(succeeded = 2)
+        verifyOutcome(2, "backlog" to 1)
         assertThat(
             meterRegistry.find("openbank.card.processing.ledger.posting.unposted").gauge()!!.value(),
         ).isEqualTo(4.0)
@@ -112,23 +115,60 @@ class LedgerPostingRedriveSweepTest {
 
     @Test
     fun `a backlog cancellation propagates after re-drive without recording success`(): Unit = runBlocking {
-        coEvery { redriver.redriveDue() } returns RedriveResult(2, 0)
+        coEvery { redriver.redriveBatch() } returns RedriveBatch(RedriveResult(posted = 2))
         coEvery { redriver.backlog() } throws CancellationException("shutdown")
 
         assertThatThrownBy { runBlocking { sweep.sweep() } }.isInstanceOf(CancellationException::class.java)
 
-        coVerify(exactly = 1) { redriver.redriveDue() }
-        verify(exactly = 0) { liveness.recordSuccess() }
+        coVerify(exactly = 1) { redriver.redriveBatch() }
+        verify { liveness wasNot Called }
     }
 
     @Test
     fun `a clean tick records the heartbeat`(): Unit = runBlocking {
-        coEvery { redriver.redriveDue() } returns RedriveResult(2, 0)
+        coEvery { redriver.redriveBatch() } returns RedriveBatch(RedriveResult(posted = 2))
         coEvery { redriver.backlog() } returns PostingBacklog(0, 0)
 
         sweep.sweep()
 
-        verify(exactly = 1) { liveness.recordSuccess() }
-        assertThat(true).isTrue()
+        verifyOutcome(succeeded = 2)
+    }
+
+    @Test
+    fun `an unconfirmed posting does not count as a confirmed posting`(): Unit = runBlocking {
+        coEvery { redriver.redriveBatch() } returns RedriveBatch(RedriveResult(posted = 1, unknown = 1, failed = 1))
+        coEvery { redriver.backlog() } returns PostingBacklog(2, 0)
+
+        sweep.sweep()
+
+        verifyOutcome(1, "posting" to 1, "unconfirmed" to 1)
+    }
+
+    @Test
+    fun `a later batch failure retains confirmed postings and refreshes the backlog`(): Unit = runBlocking {
+        coEvery { redriver.redriveBatch() } returns
+            RedriveBatch(RedriveResult(posted = 1), IllegalStateException("synthetic failure"))
+        coEvery { redriver.backlog() } returns PostingBacklog(2, 0)
+
+        sweep.sweep()
+
+        coVerify(exactly = 1) { redriver.backlog() }
+        verifyOutcome(1, "redrive" to 1)
+    }
+
+    @Test
+    fun `unapplied ledger confirmations do not contribute to liveness`(): Unit = runBlocking {
+        coEvery { redriver.redriveBatch() } returns RedriveBatch(RedriveResult(stale = 1, recordFailed = 1))
+        coEvery { redriver.backlog() } returns PostingBacklog(2, 0)
+
+        sweep.sweep()
+
+        verifyOutcome(0, "stale" to 1, "record" to 1)
+    }
+
+    private fun verifyOutcome(succeeded: Int, vararg failures: Pair<String, Int>) {
+        val expected = listOf("posting", "unconfirmed", "stale", "record", "redrive", "backlog")
+            .associateWith { 0 } + failures
+        verify(exactly = 1) { liveness.recordRun(succeeded = succeeded, failedByReason = expected) }
     }
 }
