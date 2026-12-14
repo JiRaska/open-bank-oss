@@ -133,3 +133,9 @@ liveness. Disabled runs and runs that did not acquire the cluster lock emit no o
 The watchdog records a completed freshness check after the lock transaction
 finishes. Stale or missing reports still raise their operational alerts. Read
 or lock failures record a failed outcome and leave workflow liveness unchanged.
+
+## Value-date roll
+
+The scheduler counts maturity announcements after the outbox transaction
+commits. A missing balance counts as incomplete and the rest of the batch
+continues. An incomplete run leaves workflow liveness unchanged.

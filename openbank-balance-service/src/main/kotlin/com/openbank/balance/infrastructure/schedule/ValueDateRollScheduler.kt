@@ -4,6 +4,7 @@
 
 package com.openbank.balance.infrastructure.schedule
 
+import com.openbank.balance.application.port.out.AccountCurrency
 import com.openbank.balance.application.port.out.BalanceEventPublisher
 import com.openbank.balance.application.port.out.BalanceRepository
 import com.openbank.balance.domain.model.BalanceEvent
@@ -14,14 +15,17 @@ import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.lock.ClusterLock
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
@@ -99,83 +103,87 @@ class ValueDateRollScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun rollDaily() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
-                announceMaturities()
-                // Only on the path that completed. A heartbeat inside (or after) the catch would
-                // assert the very thing it exists to disprove — and this tick swallows its own
-                // exception, so a permanently broken roll is otherwise indistinguishable from a
-                // healthy quiet one: no exception escapes, and "0 matured" is the normal case on
-                // most days.
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                // observed-by: the workflow-liveness gauge for JOB_NAME. `recordSuccess()` above runs
-                // only on the completed path, so a permanently failing roll leaves the gauge climbing
-                // until WorkflowLivenessStale fires (ADR-0237) — the failure IS visible, just not
-                // through a DLQ. Never crash the runtime: the money figures are derived and already
-                // correct without this job, so a failure here costs a notification, not a balance.
-                log.errorf(ex, "Value-date roll failed: %s", ex.message)
-            }
+        @Suppress("TooGenericExceptionCaught")
+        val result = try {
+            clusterLock.tryRunExclusively(JOB_NAME, ::announceMaturities)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
-        if (ran == null) {
+        if (result == null) {
             log.infof("Value-date roll: another pod already holds this tick's lock — skipping")
-        }
-    }
-
-    private suspend fun announceMaturities() {
-        val today = accountingClock.today()
-        val matured = balanceRepo.findCreditsMaturingOn(today)
-        if (matured.isEmpty()) {
-            log.debugf("Value-date roll %s: no credits matured", today)
             return
         }
-
-        var published = 0
-        matured.forEach { key ->
-            val balance = balanceRepo.findByAccountIdAndCurrency(key.accountId, key.currency)
-            if (balance == null) {
-                // The projection audit holds a row for an account whose balance row is gone. Report
-                // it and carry on: skipping one announcement must not strand the rest of the batch.
-                log.warnf(
-                    "Value-date roll %s: no balance row for account=%s currency=%s",
-                    today,
-                    key.accountId,
-                    key.currency,
-                )
-                return@forEach
-            }
-            // Re-read the tail as of today so the published figures are the post-maturity ones —
-            // the credits that matured today are no longer in it, by construction of `> :asOf`.
-            val effective = balance.copy(
-                notYetEffectiveCredit = balanceRepo.sumNotYetEffectiveCredit(
-                    key.accountId,
-                    key.currency,
-                    today,
-                ),
-            )
-            eventPublisher.publish(
-                BalanceEvent(
-                    // UUIDv7 (ADR-0106): a durable, index-ordered event id.
-                    eventId = Ids.newId(),
-                    eventType = BalanceEventType.BALANCE_UPDATED,
-                    accountId = key.accountId,
-                    currency = key.currency,
-                    // No movement: the money was already booked on its posting day. What changed
-                    // today is only that it became effective, so there is no delta to report.
-                    amount = BigDecimal.ZERO,
-                    bookedAmount = effective.effectiveBooked(),
-                    availableAmount = effective.effectiveAvailable(),
-                    reservedAmount = effective.reservedAmount,
-                    occurredAt = OffsetDateTime.ofInstant(accountingClock.instant(), java.time.ZoneOffset.UTC),
-                    actorId = BalanceEventActors.VALUE_DATE_ROLL,
-                    actorType = EventActor.TYPE_SYSTEM,
-                    sourceService = "balance-service",
-                ),
-            )
-            published++
-        }
-        log.infof("Value-date roll %s: announced %d matured credit(s)", today, published)
+        // Outbox inserts participate in the lock transaction; count them after it commits.
+        liveness?.recordRun(
+            succeeded = result.published,
+            failedByReason = mapOf("missing_balance" to result.missingBalances, "roll_failed" to result.errors),
+        )
     }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun announceMaturities(): RollResult {
+        var published = 0
+        var missingBalances = 0
+        try {
+            val today = accountingClock.today()
+            val matured = balanceRepo.findCreditsMaturingOn(today)
+            if (matured.isEmpty()) {
+                log.debugf("Value-date roll %s: no credits matured", today)
+            } else {
+                for (key in matured) {
+                    if (announceMaturity(key, today)) published++ else missingBalances++
+                }
+                log.infof("Value-date roll %s: announced %d matured credit(s)", today, published)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // A failed roll delays a notification. Effective balances remain derived on read.
+            log.errorf(failure, "Value-date roll failed: %s", failure.message)
+            return RollResult(published, missingBalances, errors = 1)
+        }
+        return RollResult(published, missingBalances, errors = 0)
+    }
+
+    private suspend fun announceMaturity(key: AccountCurrency, today: LocalDate): Boolean {
+        val balance = balanceRepo.findByAccountIdAndCurrency(key.accountId, key.currency)
+        if (balance == null) {
+            log.warnf(
+                "Value-date roll %s: no balance row for account=%s currency=%s",
+                today,
+                key.accountId,
+                key.currency,
+            )
+            return false
+        }
+        // The credits that matured today are excluded by the outstanding tail's `> :asOf`.
+        val effective = balance.copy(
+            notYetEffectiveCredit = balanceRepo.sumNotYetEffectiveCredit(key.accountId, key.currency, today),
+        )
+        eventPublisher.publish(
+            BalanceEvent(
+                eventId = Ids.newId(),
+                eventType = BalanceEventType.BALANCE_UPDATED,
+                accountId = key.accountId,
+                currency = key.currency,
+                // The amount was already booked. Its effective date changes the reported balance.
+                amount = BigDecimal.ZERO,
+                bookedAmount = effective.effectiveBooked(),
+                availableAmount = effective.effectiveAvailable(),
+                reservedAmount = effective.reservedAmount,
+                occurredAt = OffsetDateTime.ofInstant(accountingClock.instant(), java.time.ZoneOffset.UTC),
+                actorId = BalanceEventActors.VALUE_DATE_ROLL,
+                actorType = EventActor.TYPE_SYSTEM,
+                sourceService = "balance-service",
+            ),
+        )
+        return true
+    }
+
+    private data class RollResult(val published: Int, val missingBalances: Int, val errors: Int)
 
     private companion object {
         const val JOB_NAME = "balance.value-date-roll"
