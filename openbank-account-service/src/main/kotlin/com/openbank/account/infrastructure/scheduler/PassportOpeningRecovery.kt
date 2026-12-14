@@ -7,7 +7,9 @@ package com.openbank.account.infrastructure.scheduler
 import com.openbank.account.application.port.out.PassportCommitment
 import com.openbank.account.application.port.out.PassportOpeningJob
 import com.openbank.account.application.usecase.AccountService
+import com.openbank.account.application.usecase.PassportOpeningRecoveryResult
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
@@ -27,25 +29,48 @@ class PassportOpeningRecovery(
 ) {
     private val liveness = metrics.registerWorkflowLiveness("account-passport-opening-recovery", interval)
 
+    @Suppress("TooGenericExceptionCaught") // Record a failed claim before propagating it.
     @Scheduled(
         every = "{openbank.account.passport-recovery.interval:10s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
         identity = "passport-opening-recovery",
     )
     suspend fun recoverDueOpenings() {
-        var allSucceeded = true
-        for (job in passport.claimOpenings(BATCH_SIZE)) {
-            if (!recover(job)) allSucceeded = false
+        val jobs = try {
+            passport.claimOpenings(BATCH_SIZE)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
-        if (allSucceeded) liveness.recordSuccess()
+        var committed = 0
+        var held = 0
+        var failed = 0
+        for (job in jobs) {
+            when (recover(job)) {
+                PassportOpeningRecoveryResult.COMMITTED -> committed++
+                PassportOpeningRecoveryResult.ALREADY_COMMITTED -> Unit
+                PassportOpeningRecoveryResult.HELD -> held++
+                null -> failed++
+            }
+        }
+        liveness.recordRun(
+            succeeded = committed,
+            failedByReason = mapOf("recovery_held" to held, "recovery" to failed),
+        )
     }
 
-    private suspend fun recover(job: PassportOpeningJob): Boolean =
-        runCatching { accounts.recoverPassportOpening(job) }.onFailure { failure ->
-            if (failure !is Exception || failure is CancellationException) throw failure
-            // The lease expires so this job can be retried. Avoid logging request/response content.
-            LOG.warnf("Passport opening recovery will retry (%s)", failure.javaClass.simpleName)
-        }.isSuccess
+    @Suppress("TooGenericExceptionCaught") // The lease expires so a failed job can be retried.
+    private suspend fun recover(job: PassportOpeningJob): PassportOpeningRecoveryResult? = try {
+        accounts.recoverPassportOpening(job)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        // Avoid logging request/response content.
+        LOG.warnf("Passport opening recovery will retry (%s)", failure.javaClass.simpleName)
+        null
+    }
 
     private companion object {
         const val BATCH_SIZE = 8

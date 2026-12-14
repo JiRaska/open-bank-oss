@@ -163,7 +163,10 @@ class PassportAccountRecoveryTest {
         coEvery { parties.find(party) } returns DirectoryParty(party, "INDIVIDUAL", "ACTIVE", "Synthetic Applicant")
         coEvery { screening.screen(any(), any(), any()) } returns SanctionsScreenResult("HIT", 1.0, null)
 
-        runBlocking { service().recoverPassportOpening(job) }
+        assertEquals(
+            PassportOpeningRecoveryResult.HELD,
+            runBlocking { service().recoverPassportOpening(job) },
+        )
 
         coVerify(exactly = 1) {
             screening.screen(
@@ -186,7 +189,10 @@ class PassportAccountRecoveryTest {
         } returns SanctionsScreenResult("WHITELISTED", 0.0, null)
         coEvery { repo.saveNewAccount(any(), any(), any(), any(), any()) } answers { firstArg() }
 
-        runBlocking { service().recoverPassportOpening(job) }
+        assertEquals(
+            PassportOpeningRecoveryResult.COMMITTED,
+            runBlocking { service().recoverPassportOpening(job) },
+        )
 
         coVerifyOrder {
             screening.screen(

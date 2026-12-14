@@ -71,6 +71,8 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
+internal enum class PassportOpeningRecoveryResult { COMMITTED, ALREADY_COMMITTED, HELD }
+
 @ApplicationScoped
 @Suppress("LongParameterList")
 class AccountService(
@@ -185,16 +187,20 @@ class AccountService(
             passport.stageOpening(passportOperation, account.toPassportDraft())
             passport.admit(passportOperation)
         }
-        return commitOpening(account, command.idempotencyKey, command.requestHash, passportOperation)
+        return commitOpening(account, command.idempotencyKey, command.requestHash, passportOperation).account
     }
 
-    internal suspend fun recoverPassportOpening(job: PassportOpeningJob) {
+    internal suspend fun recoverPassportOpening(job: PassportOpeningJob): PassportOpeningRecoveryResult {
         val (intent, draft) = job
-        SyntheticTaintKafkaRail.withTaint(draft.synthetic) {
+        return SyntheticTaintKafkaRail.withTaint(draft.synthetic) {
             val account = job.toAccount()
             val pending = if (passport.hasReceipt(intent)) account else admitRecoveredOpening(intent, account)
-            if (pending != null) {
-                commitOpening(pending, intent.key.removePrefix("OPEN:"), intent.binding, intent)
+            if (pending == null) return@withTaint PassportOpeningRecoveryResult.HELD
+            val result = commitOpening(pending, intent.key.removePrefix("OPEN:"), intent.binding, intent)
+            if (result.created) {
+                PassportOpeningRecoveryResult.COMMITTED
+            } else {
+                PassportOpeningRecoveryResult.ALREADY_COMMITTED
             }
         }
     }
@@ -219,12 +225,14 @@ class AccountService(
         return account.copy(sanctionsScreenedAt = screenedAt, sanctionsStatus = screening.status)
     }
 
+    private data class OpeningCommit(val account: Account, val created: Boolean)
+
     private suspend fun commitOpening(
         account: Account,
         key: String,
         binding: String?,
         intent: PassportIntent?,
-    ): Account {
+    ): OpeningCommit {
         // A queued account opens only after admission. Keep the original revision, but stamp
         // its recorded pin and opening together at the time of the account write.
         val opening = if (intent == null) {
@@ -238,9 +246,9 @@ class AccountService(
         val saved = try {
             accountRepository.saveNewAccount(opening, primaryPocketFor(opening), key, binding, ::accountCreatedEvent)
         } catch (e: PersistenceException) {
-            return resolveOpeningRace(e, key, binding, intent)
+            return OpeningCommit(resolveOpeningRace(e, key, binding, intent), created = false)
         } catch (e: PgException) {
-            return resolveOpeningRace(e, key, binding, intent)
+            return OpeningCommit(resolveOpeningRace(e, key, binding, intent), created = false)
         }
 
         metrics.accountCreated(saved.accountType.name, saved.currency.code)
@@ -249,7 +257,7 @@ class AccountService(
                 notificationRequestPort.notifyAccountOpened(saved.partyId, saved.accountNumber.value)
             }
         }
-        return saved
+        return OpeningCommit(saved, created = true)
     }
 
     private suspend fun resolveOpeningRace(
