@@ -103,7 +103,7 @@ class AccountServiceLifecycleTest {
                     coEvery { passport.openingFor(any()) } returns null
                 },
                 mockk(),
-            )
+            ).also { it.irOpening = ProductIrOpeningDecision.LegacyDecides }
     }
 
     @Test

@@ -71,7 +71,7 @@ object ApprovalReceipts {
      */
     fun derToJose(der: ByteArray): String {
         require(der.size > 2 && der[0].toInt() == SEQUENCE) { "not a DER ECDSA signature" }
-        var i = if (der[1].toInt() and LONG_FORM != 0) 2 + (der[1].toInt() and LENGTH_BITS) else 2
+        var i = if ((der[1].toInt() and LONG_FORM) != 0) 2 + (der[1].toInt() and LENGTH_BITS) else 2
         fun integer(): ByteArray {
             require(der[i].toInt() == INTEGER) { "not a DER ECDSA signature" }
             val len = der[i + 1].toInt() and BYTE_MASK
