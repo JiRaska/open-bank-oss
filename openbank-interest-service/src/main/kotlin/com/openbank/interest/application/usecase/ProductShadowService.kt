@@ -66,9 +66,9 @@ class ProductShadowService(
         for (item in batch) {
             try {
                 when (persistOutcome(item, processGuarded(item))) {
-                    Comparison.COMPLETE -> compared++
-                    Comparison.INCOMPLETE -> incomplete++
-                    Comparison.NO_WORK -> Unit
+                    Comparison.Compared -> compared++
+                    Comparison.Incomplete -> incomplete++
+                    Comparison.NoComparableInput -> Unit
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -90,16 +90,20 @@ class ProductShadowService(
             } else {
                 sources.queue.retryLater(item.id, outcome.label)
             }
-            Comparison.INCOMPLETE
+            Comparison.Incomplete
         }
     }
 
-    private enum class Comparison { COMPLETE, INCOMPLETE, NO_WORK }
+    private sealed interface Comparison {
+        data object Compared : Comparison
+        data object Incomplete : Comparison
+        data object NoComparableInput : Comparison
+    }
 
     private sealed interface Outcome {
         data class Done(
             val completion: ShadowCompletion,
-            val comparison: Comparison = Comparison.INCOMPLETE,
+            val comparison: Comparison = Comparison.Incomplete,
         ) : Outcome
         data class Retry(val label: String) : Outcome
     }
@@ -121,7 +125,7 @@ class ProductShadowService(
             ?: return Outcome.Done(ShadowCompletion("SOURCE_MISSING"))
         // No pin: an operator-managed rate no revision governs, so there is no IR to compare with.
         val revisionId = legacy.productRevisionId
-            ?: return notComparable(ShadowNotComparable.NO_IR, label = "NO_PIN", comparison = Comparison.NO_WORK)
+            ?: return notComparable(ShadowNotComparable.NO_IR, label = "NO_PIN", comparison = Comparison.NoComparableInput)
         val revision = when (val resolved = resolver.resolve(revisionId, legacy.pinnedContentHash)) {
             is VerifiedRevisionResolver.Resolution.Refused ->
                 return notComparable(resolved.reason, resolved.retry, resolved.label)
@@ -134,9 +138,9 @@ class ProductShadowService(
             return notComparable(ShadowNotComparable.IR_EVALUATION_FAILED)
         }
         val comparison = if (results.isNotEmpty() && results.all { it is InterestShadowResult.Compared }) {
-            Comparison.COMPLETE
+            Comparison.Compared
         } else {
-            Comparison.INCOMPLETE
+            Comparison.Incomplete
         }
         return Outcome.Done(record(revision.productCode, results), comparison)
     }
@@ -162,7 +166,7 @@ class ProductShadowService(
         reason: ShadowNotComparable,
         retry: Boolean = false,
         label: String = reason.name,
-        comparison: Comparison = Comparison.INCOMPLETE,
+        comparison: Comparison = Comparison.Incomplete,
     ): Outcome {
         recorder.notComparable(reason)
         return if (retry) Outcome.Retry(label) else Outcome.Done(ShadowCompletion(label), comparison)

@@ -146,8 +146,8 @@ class TieOutScheduler(
         }
         // Reports from the advisory-lock transaction count only after it commits.
         liveness?.recordRun(
-            succeeded = results.count { it == DayOutcome.COMPLETE },
-            failedByReason = mapOf("incomplete" to results.count { it == DayOutcome.INCOMPLETE }),
+            succeeded = results.count { it == DayOutcome.EvidenceRecorded },
+            failedByReason = mapOf("incomplete" to results.count { it == DayOutcome.Incomplete }),
         )
     }
 
@@ -216,13 +216,17 @@ class TieOutScheduler(
         val after = journalWatermark?.populationThrough(asOf)
         val persisted = recordRun(asOf, checked, breaks, errors, startedAt, before?.takeIf { it == after })
         return when {
-            !persisted || errors > 0 -> DayOutcome.INCOMPLETE
-            checked > 0 -> DayOutcome.COMPLETE
-            else -> DayOutcome.NO_WORK
+            !persisted || errors > 0 -> DayOutcome.Incomplete
+            checked > 0 -> DayOutcome.EvidenceRecorded
+            else -> DayOutcome.NoAccountsChecked
         }
     }
 
-    private enum class DayOutcome { COMPLETE, NO_WORK, INCOMPLETE }
+    private sealed interface DayOutcome {
+        data object EvidenceRecorded : DayOutcome
+        data object Incomplete : DayOutcome
+        data object NoAccountsChecked : DayOutcome
+    }
 
     /**
      * Checks one deposit-control account. A missing (not yet seeded) account is neither checked
