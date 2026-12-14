@@ -121,9 +121,15 @@ data class PositionReport(
 /**
  * One simulated-market pass. [declined] counts BOOKED deals a simulated counterparty did NOT
  * confirm because they were struck off its quote (ADR-0315 D9) — a counterparty decision, not a
- * failure: the deal waits for a person to confirm or reverse it.
+ * failure: the deal waits for a person to confirm or reverse it. [discoveryFailure] stops the pass
+ * before the next stage while keeping results from completed transitions.
  */
-data class SimulatedMarketRun(val moved: Int, val failures: List<Throwable>, val declined: Int = 0)
+data class SimulatedMarketRun(
+    val moved: Int,
+    val failures: List<Throwable>,
+    val declined: Int = 0,
+    val discoveryFailure: Throwable? = null,
+)
 
 /** The simulated counterparties' quotes for one product, currency and tenor, off one curve set. */
 data class QuoteBoard(

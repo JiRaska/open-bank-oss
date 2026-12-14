@@ -346,8 +346,13 @@ internal class InMemoryDeals(private val intents: InMemoryIntents? = null) : Dea
     override suspend fun list(state: DealState?) = rows.values.filter { state == null || it.state == state }
     override suspend fun dueForSettlement(today: LocalDate, states: Set<DealState>) =
         rows.values.filter { it.state in states && !it.valueDate.isAfter(today) }
-    override suspend fun dueForMaturity(today: LocalDate) = rows.values.filter {
-        it.state == DealState.SETTLED && !it.maturityDate.isAfter(today) && it.product != ProductType.FX_SPOT
+    var maturityDiscoveryFailure: RuntimeException? = null
+
+    override suspend fun dueForMaturity(today: LocalDate): List<Deal> {
+        maturityDiscoveryFailure?.let { throw it }
+        return rows.values.filter {
+            it.state == DealState.SETTLED && !it.maturityDate.isAfter(today) && it.product != ProductType.FX_SPOT
+        }
     }
     override suspend fun exposure(counterpartyId: String, currency: String, excludeDealId: UUID?) = rows.values.filter {
         it.counterpartyId == counterpartyId &&

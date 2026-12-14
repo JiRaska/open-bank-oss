@@ -6,11 +6,13 @@ package com.openbank.treasury.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.treasury.application.port.`in`.TreasuryDealUseCase
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -42,6 +44,7 @@ class SimulatedMarketScheduler(
         if (enabled) liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Log run-level failures while keeping the next cron eligible.
     @Scheduled(
         every = "\${openbank.treasury.simulated-market.interval:60s}",
         delayed = "\${openbank.treasury.simulated-market.initial-delay:30s}",
@@ -50,16 +53,29 @@ class SimulatedMarketScheduler(
     )
     suspend fun run() {
         if (!enabled) return
-        runCatching { deals.runSimulatedMarket() }
-            .onSuccess { r ->
-                r.failures.forEach { log.error("simulated market could not move a deal", it) }
-                if (r.failures.isEmpty()) liveness?.recordSuccess()
-                if (r.moved > 0) log.infof("simulated market moved %d deal(s)", r.moved)
-                if (r.declined > 0) {
-                    log.infof("simulated counterparties declined %d deal(s) struck off their quote", r.declined)
-                }
-            }
-            .onFailure { log.error("simulated market pass failed", it) }
+        val result = try {
+            deals.runSimulatedMarket()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            log.error("simulated market pass failed", failure)
+            return
+        }
+        // A declined quote leaves the deal BOOKED and is only reported in the scheduler log.
+        result.failures.forEach { log.error("simulated market could not move a deal", it) }
+        result.discoveryFailure?.let { log.error("simulated market pass failed", it) }
+        liveness?.recordRun(
+            succeeded = result.moved,
+            failedByReason = mapOf(
+                "deal_transition" to result.failures.size,
+                "discovery" to if (result.discoveryFailure == null) 0 else 1,
+            ),
+        )
+        if (result.moved > 0) log.infof("simulated market moved %d deal(s)", result.moved)
+        if (result.declined > 0) {
+            log.infof("simulated counterparties declined %d deal(s) struck off their quote", result.declined)
+        }
     }
 
     private companion object {

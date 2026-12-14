@@ -635,24 +635,40 @@ class TreasuryDealService(
      * swallowed either: it is counted and its cause returned for the scheduler to log.
      */
     override suspend fun runSimulatedMarket(): SimulatedMarketRun {
-        val today = bankToday()
-        val market = Actor.SIMULATED_MARKET
-        // ADR-0315 D9: the simulated counterparty confirms BOOKED deals first (a SYNTHETIC
-        // confirmation, `simulated = true` on the event and SIMULATED_MARKET on the timeline), so
-        // the settlement pass below finds them CONFIRMED whatever `confirmationRequired` says. A
-        // quoted deal struck off the counterparty's quote is DECLINED: it stays BOOKED for a person.
-        val confirmations = deals.list(DealState.BOOKED).filter {
-            it.kind == DealKind.ACTUAL && it.product.legacy
-        }.map { d -> runCatching { simulatedConfirm(d, market) } }
-        val settleable = Deal.settleableStates(confirmationRequired)
-        // ADR-0344: a PLANNED or HYPOTHETICAL deal is never confirmed, settled or matured by the market.
-        val moves = deals.dueForSettlement(today, settleable).map { d -> runCatching { settle(d.id, market) } } +
-            deals.dueForMaturity(today).map { d -> runCatching { mature(d.id, market) } }
-        return SimulatedMarketRun(
-            moved = confirmations.count { it.getOrNull() == true } + moves.count { it.isSuccess },
-            failures = confirmations.mapNotNull { it.exceptionOrNull() } + moves.mapNotNull { it.exceptionOrNull() },
-            declined = confirmations.count { it.getOrNull() == false },
-        )
+        var moved = 0
+        var declined = 0
+        val failures = mutableListOf<Throwable>()
+        val discovery = attemptSimulatedTransition {
+            val today = bankToday()
+            val market = Actor.SIMULATED_MARKET
+            // ADR-0315 D9: confirm BOOKED deals before querying settlement eligibility.
+            deals.list(DealState.BOOKED).filter { it.kind == DealKind.ACTUAL && it.product.legacy }.forEach { deal ->
+                attemptSimulatedTransition { simulatedConfirm(deal, market) }
+                    .onSuccess { if (it) moved++ else declined++ }
+                    .onFailure { failures += it }
+            }
+            // ADR-0344: a PLANNED or HYPOTHETICAL deal is never confirmed, settled or matured by the market.
+            deals.dueForSettlement(today, Deal.settleableStates(confirmationRequired)).forEach { deal ->
+                attemptSimulatedTransition { settle(deal.id, market) }
+                    .onSuccess { moved++ }
+                    .onFailure { failures += it }
+            }
+            deals.dueForMaturity(today).forEach { deal ->
+                attemptSimulatedTransition { mature(deal.id, market) }
+                    .onSuccess { moved++ }
+                    .onFailure { failures += it }
+            }
+        }
+        return SimulatedMarketRun(moved, failures, declined, discovery.exceptionOrNull())
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Isolate ordinary deal failures and keep the remaining pass eligible.
+    private inline fun <T> attemptSimulatedTransition(transition: () -> T): Result<T> = try {
+        Result.success(transition())
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
     }
 
     /** True = confirmed; false = the simulated counterparty declined (struck off its quote). */

@@ -34,6 +34,7 @@ import com.openbank.treasury.domain.model.ProductType
 import com.openbank.treasury.domain.model.QuoteUnavailableException
 import com.openbank.treasury.domain.model.Side
 import com.openbank.treasury.infrastructure.LegWireJackson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -66,7 +67,9 @@ class TreasuryDealServiceTest {
     private var confirmationRequired = true
     private var curveSet: CurveSetView? = null
     private var curvesDown = false
+    private var curvesCancelled = false
     private val curvePort = CurveSetPort {
+        if (curvesCancelled) throw CancellationException("curve read cancelled")
         if (curvesDown) throw QuoteUnavailableException("risk engine unreachable") else curveSet
     }
     private var quotes: SimulatedQuoteService? = null
@@ -251,6 +254,20 @@ class TreasuryDealServiceTest {
             )
             assertThat(deals.findById(b.id)!!.history.last().actor.id).isEqualTo("system:simulated-market")
         }
+
+    @Test
+    fun `completed moves survive a failed maturity query`(): Unit = runBlocking {
+        val booked = book()
+        val failure = IllegalStateException("maturity discovery")
+        deals.maturityDiscoveryFailure = failure
+
+        val result = service.runSimulatedMarket()
+
+        assertThat(result.moved).isEqualTo(2)
+        assertThat(result.failures).isEmpty()
+        assertThat(result.discoveryFailure).isSameAs(failure)
+        assertThat(deals.findById(booked.id)!!.state).isEqualTo(DealState.SETTLED)
+    }
 
     @Test
     fun `a failing deal does not stop the simulated market pass, and is reported`(): Unit = runBlocking {
@@ -818,6 +835,18 @@ class TreasuryDealServiceTest {
         val run = service.runSimulatedMarket()
         assertThat(run.failures.single()).isInstanceOf(QuoteUnavailableException::class.java)
         assertThat(deals.findById(b.id)!!.state).isEqualTo(DealState.BOOKED)
+    }
+
+    @Test
+    fun `simulated market propagates a cancelled quote lookup`() {
+        assertThatThrownBy {
+            runBlocking {
+                quotesOn()
+                book(mm("3.40"))
+                curvesCancelled = true
+                service.runSimulatedMarket()
+            }
+        }.isInstanceOf(CancellationException::class.java)
     }
 
     @Test
