@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Transaction worker compatibility Broker qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      handoff_run:
+        description: Successful two-lane Pact evidence run ID from the same protected-main SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: transaction-worker-compatibility-broker
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: github.repository == 'JiRaska/open-bank-oss' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: openbank-build
+    timeout-minutes: 30
+    env:
+      HANDOFF_RUN_ID: ${{ inputs.handoff_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the prior protected-main run and exact signed handoffs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/transaction-compat-broker-qualification.py preflight "$HANDOFF_RUN_ID" \
+            > "$RUNNER_TEMP/transaction-compat-broker-evidence.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.0
+        with:
+          name: transaction-compat-broker-preflight-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transaction-compat-broker-evidence.json
+          if-no-files-found: error
