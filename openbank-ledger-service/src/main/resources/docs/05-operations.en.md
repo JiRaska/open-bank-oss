@@ -207,3 +207,9 @@ or lock failure records a failed outcome and leaves liveness unchanged.
 The scheduler counts days with a completed, committed control report. A
 reported discrepancy is a completed control result. Incomplete checks or
 failed persistence leave workflow liveness unchanged.
+
+## Journal partition maintenance
+
+The scheduler counts committed maintenance actions, audit records and
+removed snapshots. A read or transaction failure records a failed outcome
+and leaves workflow liveness unchanged.
