@@ -180,7 +180,8 @@ interface RunProvisioningCycleUseCase {
         asOf: LocalDate,
         limit: Int,
         onAssessed: (Int) -> Unit,
-    ): Uni<ProvisioningRunOutcome> = runProvisioningCycle(period, asOf, limit).invoke { onAssessed(it.loansAssessed) }
+    ): Uni<ProvisioningRunOutcome> = runProvisioningCycle(period, asOf, limit)
+        .invoke { outcome: ProvisioningRunOutcome -> onAssessed(outcome.loansAssessed) }
 }
 
 /** READ-ONLY: the loan book as the risk engine's instrument model reads it (ADR-0314 D4). */

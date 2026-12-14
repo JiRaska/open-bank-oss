@@ -2163,7 +2163,7 @@ class LendingService @Inject constructor(
         Multi.createFrom().iterable(active)
             .onItem().transformToUniAndConcatenate { loan ->
                 // The loan lock transaction has returned before the assessment is reported.
-                provisionOne(loan, period, asOf).invoke { scan.onAssessed(1) }
+                provisionOne(loan, period, asOf).invoke { _: Boolean -> scan.onAssessed(1) }
             }
             .collect().asList()
             .flatMap { results ->
