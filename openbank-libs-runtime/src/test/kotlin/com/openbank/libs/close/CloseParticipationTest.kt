@@ -256,8 +256,8 @@ class CloseParticipationTest {
             }, registry)
             var observed: Throwable? = null
 
-            reporter.report(report).onFailure().recoverWithItem {
-                observed = it
+            reporter.report(report).onFailure().recoverWithItem { thrown: Throwable ->
+                observed = thrown
                 false
             }.await().atMost(Duration.ofSeconds(1))
 
