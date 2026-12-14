@@ -251,3 +251,10 @@ The expiry sweep reports `succeeded` when it expires proposals, `nothing_to_do` 
 ## Protected account deadline sweep liveness
 
 The deadline sweep counts requests it actually escalates. If some escalations fail, a run with completed escalations reports `degraded` and a run with none reports `failed`. Both leave the last-success timestamp unchanged. A completed sweep with no requests to escalate reports `nothing_to_do`.
+
+## Sandbox fixture without a welcome bonus
+
+Set `OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID` to the dedicated fixture party UUID and verify
+the Account rollout before creating or activating that party. The operator Party API supports a
+caller-supplied UUID. The exclusion leaves CURRENT and SAVINGS activation intact and suppresses
+both the credit and its notification for that UUID. Leave it unset where no exclusion is needed.

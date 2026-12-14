@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.0...legal-process-service-v0.6.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **legal-process:** restore startup with a named OIDC client ([#18878](https://github.com/JiRaska/open-bank-oss/issues/18878)) ([f26f7f6](https://github.com/JiRaska/open-bank-oss/commit/f26f7f67d94d8f9279c23c3d6fef1bea45728d10))
+
 ## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.5.0...legal-process-service-v0.6.0) (2026-12-13)
 
 

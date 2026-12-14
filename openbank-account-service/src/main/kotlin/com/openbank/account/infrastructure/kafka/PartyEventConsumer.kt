@@ -23,6 +23,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
 import java.math.BigDecimal
+import java.util.Optional
 import java.util.UUID
 
 /** The subset of the party-event envelope this consumer projects. */
@@ -106,6 +107,8 @@ class PartyEventConsumer(
     // Default OFF — must never run in production (it conjures money from the bank's clearing account).
     @ConfigProperty(name = "openbank.welcome-bonus.enabled", defaultValue = "false")
     private val welcomeBonusEnabled: Boolean,
+    @ConfigProperty(name = "openbank.welcome-bonus.excluded-party-id")
+    private val welcomeBonusExcludedPartyId: Optional<UUID>,
     @ConfigProperty(name = "openbank.welcome-bonus.amount", defaultValue = "100000.00")
     private val welcomeBonusAmount: BigDecimal,
     @ConfigProperty(name = "openbank.welcome-bonus.currency", defaultValue = "CZK")
@@ -356,7 +359,7 @@ class PartyEventConsumer(
     // Fire the one-time welcome bonus as the account goes live. Idempotent downstream (keyed on the
     // account id), so a retry or a redelivery cannot double-credit.
     private suspend fun grantWelcomeBonus(accountId: UUID, partyId: UUID) {
-        if (!welcomeBonusEnabled) return
+        if (!welcomeBonusEnabled || welcomeBonusExcludedPartyId.orElse(null) == partyId) return
         // The old code caught this and logged "will retry on next ACTIVE event". There IS no next
         // ACTIVE event — a party activates once — so the customer simply never got the money, and
         // the only trace was an ERROR line (#5698). It now propagates.
