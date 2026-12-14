@@ -6,11 +6,14 @@ package com.openbank.pension.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessMetrics
+import io.micrometer.core.instrument.Meter
 import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.config.MeterFilter
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -66,6 +69,11 @@ class PensionStateGaugesTest {
             registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED).tag("workflow", PensionStateGaugeRefresher.WORKFLOW)
                 .gauge()?.value(),
         ).isEqualTo(1.0)
+        assertOutcome("succeeded")
+        val published = registry.find(WorkflowLivenessMetrics.UNITS)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, PensionStateGaugeRefresher.WORKFLOW)
+            .tag(WorkflowLivenessMetrics.OUTCOME_TAG, "succeeded").counter()?.count()
+        assertThat(published).isEqualTo(4.0)
     }
 
     @Test
@@ -79,15 +87,13 @@ class PensionStateGaugesTest {
     }
 
     @Test
-    fun `a failing snapshot keeps the last values and records no liveness success`(): Unit = runBlocking {
-        var fail = false
+    fun `a failing first snapshot publishes no values or liveness success`(): Unit = runBlocking {
         val refresher = PensionStateGaugeRefresher(
-            { if (fail) error("database unavailable") else snapshot(4, 30.0) },
+            { error("database unavailable") },
             domainMetrics(),
             registry,
         )
         refresher.register(mockk(relaxed = true))
-        fail = true
         refresher.refresh()
 
         assertThat(
@@ -95,5 +101,43 @@ class PensionStateGaugesTest {
                 .gauge()?.value(),
         ).isEqualTo(0.0)
         assertThat(registry.find("openbank.pension.queue.size").gauges()).isEmpty()
+        assertOutcome("failed")
     }
+
+    @Test
+    fun `a publication failure after the first group records a degraded refresh`(): Unit = runBlocking {
+        registry.config().meterFilter(object : MeterFilter {
+            override fun map(id: Meter.Id): Meter.Id {
+                check(id.name != "openbank.pension.aggregates") { "cannot publish the aggregates" }
+                return id
+            }
+        })
+        val refresher = PensionStateGaugeRefresher({ snapshot(2, 60.0) }, domainMetrics(), registry)
+        refresher.register(mockk(relaxed = true))
+
+        refresher.refresh()
+
+        assertThat(registry.find("openbank.pension.contracts").gauges()).hasSize(1)
+        assertThat(registry.find("openbank.pension.queue.size").gauges()).isEmpty()
+        assertOutcome("degraded")
+    }
+
+    @Test
+    fun `cancellation propagates without recording an outcome`(): Unit = runBlocking {
+        val cancelled = CancellationException("refresh cancelled")
+        val refresher = PensionStateGaugeRefresher({ throw cancelled }, domainMetrics(), registry)
+        refresher.register(mockk(relaxed = true))
+
+        assertThat(runCatching { refresher.refresh() }.exceptionOrNull()).isSameAs(cancelled)
+        assertThat(outcomes()).isEmpty()
+    }
+
+    private fun assertOutcome(expected: String) {
+        val outcome = outcomes().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected)
+        assertThat(outcome.count()).isEqualTo(1.0)
+    }
+
+    private fun outcomes() = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, PensionStateGaugeRefresher.WORKFLOW).counters()
 }

@@ -70,7 +70,6 @@ openbank-onboarding-service/src/main/kotlin/com/openbank/onboarding/infrastructu
 openbank-pension-fund-service/src/main/kotlin/com/openbank/pensionfund/infrastructure/accounting/PensionAccountingCloseReporter.kt|liveness|1
 openbank-pension-fund-service/src/main/kotlin/com/openbank/pensionfund/infrastructure/observability/PensionFundStateGauges.kt|liveness|1
 openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/exit/PayoutScheduleSweep.kt|liveness|1
-openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/observability/PensionStateGauges.kt|liveness|1
 openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/scheduler/IncentiveClaimScheduler.kt|claimLiveness|1
 openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/scheduler/IncentiveClaimScheduler.kt|sweepLiveness|1
 openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/statecontribution/StateContributionDeadlineScheduler.kt|liveness|1

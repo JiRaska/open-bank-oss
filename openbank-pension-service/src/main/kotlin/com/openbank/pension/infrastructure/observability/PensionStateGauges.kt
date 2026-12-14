@@ -16,6 +16,7 @@ import io.vertx.mutiny.sqlclient.Pool
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 
@@ -139,17 +140,24 @@ class PensionStateGaugePublisher(private val registry: MeterRegistry) {
         .description("Age of the oldest item in a pension operational queue; 0 when the queue is empty")
         .register(registry)
 
-    fun publish(snapshot: PensionStateSnapshot) {
+    fun publish(snapshot: PensionStateSnapshot) = publish(snapshot) { }
+
+    /** Each completed group contributes a gauge-set refresh, including replacement with an empty set. */
+    internal fun publish(snapshot: PensionStateSnapshot, onRefreshed: () -> Unit) {
         contracts.register(snapshot.contracts.map { it.toRow() }, true)
+        onRefreshed()
         aggregates.register(snapshot.aggregates.map { it.toRow() }, true)
+        onRefreshed()
         queueSize.register(
             snapshot.queueSize.map { (queue, n) -> MultiGauge.Row.of(Tags.of("queue", queue), n) },
             true,
         )
+        onRefreshed()
         queueAge.register(
             snapshot.queueOldestAgeSeconds.map { (queue, age) -> MultiGauge.Row.of(Tags.of("queue", queue), age) },
             true,
         )
+        onRefreshed()
     }
 
     private fun StateRow.toRow(): MultiGauge.Row<Number> =
@@ -175,6 +183,7 @@ class PensionStateGaugeRefresher(
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW, INTERVAL)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record incomplete refreshes and retry on the next tick.
     @Scheduled(
         identity = "pension-state-gauges",
         every = "\${openbank.pension.state-gauges.every:60s}",
@@ -182,11 +191,17 @@ class PensionStateGaugeRefresher(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun refresh() {
-        // observed-by: openbank_workflow_last_success_age_seconds{workflow="pension-state-gauges"}
-        // stops resetting on failure; WorkflowLivenessStale alerts while the scheduler retries next minute.
-        runCatching { publisher.publish(source.snapshot()) }
-            .onSuccess { liveness?.recordSuccess() }
-            .onFailure { log.warnf(it, "pension state gauges not refreshed; the previous values stay published") }
+        var refreshed = 0
+        try {
+            publisher.publish(source.snapshot()) { refreshed++ }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = refreshed, failedByReason = mapOf("refresh" to 1))
+            log.warnf(failure, "pension state gauge refresh incomplete")
+            return
+        }
+        liveness?.recordRun(succeeded = refreshed)
     }
 
     companion object {
