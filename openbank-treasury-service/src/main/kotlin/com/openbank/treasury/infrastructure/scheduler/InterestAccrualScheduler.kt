@@ -7,6 +7,7 @@ package com.openbank.treasury.infrastructure.scheduler
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.treasury.application.port.`in`.AccrualRun
 import com.openbank.treasury.application.port.`in`.TreasuryDealUseCase
 import com.openbank.treasury.application.port.out.AccountingDayClosedException
@@ -21,6 +22,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -72,17 +74,11 @@ class InterestAccrualScheduler @Inject constructor(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
         identity = "treasury-interest-accrual",
     )
-    @Suppress("TooGenericExceptionCaught") // any marker failure must stop the pass, whatever its type
     suspend fun run() {
         if (!enabled) return
         // The Prague accounting day (ADR-0207), once: the accrual and its evidence agree on the day.
         val asOf = AccountingClock.bank(clock).today()
-        try {
-            closeJobRuns.markStarted(asOf, TreasuryCloseJobs.ACCRUAL, clock.instant()).awaitSuspending()
-        } catch (e: Exception) {
-            log.errorf("interest accrual pass not started: in-flight marker not recorded (%s)", e.javaClass.simpleName)
-            return
-        }
+        if (!markPassStarted(asOf)) return
         runCatching { deals.accrueInterest(asOf, clock.instant().plus(passBudget)) }
             .onSuccess { r ->
                 runCatching {
@@ -97,9 +93,16 @@ class InterestAccrualScheduler @Inject constructor(
                         ),
                     )
                 }
-                    .onFailure { log.error("could not record the ACCRUALS day-completion step", it) }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        log.error("could not record the ACCRUALS day-completion step", it)
+                    }
                 r.failures.forEach { log.error("interest accrual could not accrue a deal", it) }
-                if (r.failures.isEmpty() && r.unassessed == 0) liveness?.recordSuccess()
+                // Deferred deals were assessed by this pass and remain refusals in the separate day evidence.
+                liveness?.recordRun(
+                    succeeded = r.deals,
+                    failedByReason = mapOf("deal_failed" to r.failures.size, "budget_exhausted" to r.unassessed),
+                )
                 if (r.journals > 0) log.infof("interest accrual posted %d journal(s)", r.journals)
                 if (r.unassessed > 0) log.warnf("interest accrual pass budget spent: %d deal(s) left", r.unassessed)
                 if (r.deferred > 0) {
@@ -109,6 +112,8 @@ class InterestAccrualScheduler @Inject constructor(
                 if (r.failures.isEmpty() && r.unassessed == 0) healEarlierDays(asOf)
             }
             .onFailure {
+                if (it is CancellationException) throw it
+                liveness?.recordRun(WorkflowOutcome.Failed)
                 log.error("interest accrual pass failed", it)
                 TreasuryCloseJobs.record(
                     closeJobRuns,
@@ -120,6 +125,18 @@ class InterestAccrualScheduler @Inject constructor(
                     reason = TreasuryCloseJobs.REASON_PASS_FAILED,
                 ).awaitSuspending()
             }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // any marker failure must stop the pass, whatever its type
+    private suspend fun markPassStarted(asOf: LocalDate): Boolean = try {
+        closeJobRuns.markStarted(asOf, TreasuryCloseJobs.ACCRUAL, clock.instant()).awaitSuspending()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        liveness?.recordRun(WorkflowOutcome.Failed)
+        log.errorf("interest accrual pass not started: in-flight marker not recorded (%s)", e.javaClass.simpleName)
+        false
     }
 
     /**
