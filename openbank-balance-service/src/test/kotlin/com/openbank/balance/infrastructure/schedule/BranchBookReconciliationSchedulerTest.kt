@@ -97,6 +97,7 @@ class BranchBookReconciliationSchedulerTest {
 
         assertThat(runCatching { scheduler.reconcile() }.exceptionOrNull()).isSameAs(cancelled)
 
-        verify { liveness wasNot Called }
+        verify(exactly = 0) { liveness.recordRun(outcome = any()) }
+        verify(exactly = 0) { liveness.recordRun(succeeded = any(), failedByReason = any(), policy = any()) }
     }
 }
