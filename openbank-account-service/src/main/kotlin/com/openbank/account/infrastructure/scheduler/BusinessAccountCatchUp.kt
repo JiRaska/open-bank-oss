@@ -166,7 +166,11 @@ class BusinessAccountCatchUp(
             val openedHere = opener.openIfMissing(partyId, legalName)
             if (openedHere) {
                 opened.increment()
-                log.infof("[business-catch-up] opened business CURRENT account for ACTIVE %s party %s", partyType, partyId)
+                log.infof(
+                    "[business-catch-up] opened business CURRENT account for ACTIVE %s party %s",
+                    partyType,
+                    partyId,
+                )
             }
             val product = UUID.fromString(businessProductId)
             accountRepository.findByPartyId(partyId, BusinessOnboardingAccount.PAGE, null)
