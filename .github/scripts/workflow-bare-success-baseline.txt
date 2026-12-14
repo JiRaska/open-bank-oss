@@ -41,7 +41,6 @@ openbank-devops-agent/src/main/kotlin/com/openbank/devops/infrastructure/schedul
 openbank-devops-agent/src/main/kotlin/com/openbank/devops/infrastructure/schedule/DevOpsAnalysisScheduler.kt|liveness|1
 openbank-dispute-service/src/main/kotlin/com/openbank/dispute/infrastructure/observability/ComplaintDeadlineGauge.kt|liveness|1
 openbank-docs-truth-agent/src/main/kotlin/com/openbank/docstruth/infrastructure/schedule/DocsTruthCheckScheduler.kt|liveness|1
-openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/observability/DomesticBookingAgeGauge.kt|liveness|1
 openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/observability/DomesticPaymentStrandedGauge.kt|liveness|1
 openbank-fetch-broker/src/main/kotlin/com/openbank/fetchbroker/infrastructure/metrics/MicrometerFetchMetrics.kt|liveness|1
 openbank-finops-agent/src/main/kotlin/com/openbank/finops/infrastructure/schedule/FinOpsAnalysisScheduler.kt|liveness|1
@@ -114,7 +113,6 @@ openbank-swift-service/src/main/kotlin/com/openbank/swift/infrastructure/observa
 openbank-swift-service/src/main/kotlin/com/openbank/swift/infrastructure/scheduler/SwiftSettlementRedriveScheduler.kt|liveness|1
 openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/returns/StatutoryReturnInfrastructure.kt|liveness|1
 openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/returns/ceu/CeuDailyOverviewScheduler.kt|liveness|4
-openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/observability/StuckSagaGauge.kt|liveness|1
 openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/partition/TransactionPartitionMaintainer.kt|liveness|1
 openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/schedule/BranchPaymentRecoveryScheduler.kt|liveness|1
 openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/close/TreasuryCloseParticipationScheduler.kt|liveness|1

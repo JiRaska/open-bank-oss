@@ -5,12 +5,14 @@ package com.openbank.transaction.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.transaction.application.port.out.TransactionRepository
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 import java.time.Duration
@@ -69,14 +71,25 @@ class StuckSagaGauge {
         liveness = metrics.registerWorkflowLiveness("stuck-saga-gauge-refresh", Duration.ofSeconds(REFRESH_SECONDS))
     }
 
+    // Record a failed refresh before propagating it as a scheduler failure.
+    @Suppress("TooGenericExceptionCaught")
     @Scheduled(
         every = "30s",
         delayed = "30s",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun refresh() {
-        cached.set(repository.countStuckSagas(clock.instant().minus(stuckAfter)))
-        liveness?.recordSuccess()
+        val stuck = try {
+            repository.countStuckSagas(clock.instant().minus(stuckAfter))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        cached.set(stuck)
+        // The workflow produced one fresh observation, whether or not any sagas were stuck.
+        liveness?.recordRun(succeeded = 1)
     }
 
     private companion object {
