@@ -5,6 +5,7 @@ package com.openbank.delegation.infrastructure.audit
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -15,6 +16,7 @@ import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * `openbank_delegation_audit_chain_dead_links`: hash-linked audit envelopes the lifecycle outbox
@@ -47,6 +49,26 @@ class DelegationAuditChainHealth(private val registry: MeterRegistry, private va
         identity = "delegation-audit-chain-dead-links",
     )
     suspend fun refresh() {
+        refreshWith(::readChain)
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Record a failed observation before propagating it.
+    internal suspend fun refreshWith(read: suspend () -> Pair<Long, Long>) {
+        val (count, head) = try {
+            read()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        deadLinks.set(count)
+        headSeq.set(head)
+        // The workflow observes the chain; dead links are reported by their own gauge.
+        liveness?.recordRun(succeeded = 1)
+    }
+
+    private suspend fun readChain(): Pair<Long, Long> {
         val (count, head) = Panache.withSession {
             Panache.getSession().flatMap { s ->
                 s.createNativeQuery<Any>(DEAD_SQL)
@@ -60,9 +82,7 @@ class DelegationAuditChainHealth(private val registry: MeterRegistry, private va
                     }
             }
         }.awaitSuspending()
-        deadLinks.set((count as Number).toLong())
-        headSeq.set((head as? Number)?.toLong() ?: 0L)
-        liveness?.recordSuccess()
+        return (count as Number).toLong() to ((head as? Number)?.toLong() ?: 0L)
     }
 
     companion object {

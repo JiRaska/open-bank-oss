@@ -13,6 +13,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -39,15 +40,21 @@ class DelegationRecertificationJob(
     @Scheduled(cron = "{openbank.delegation.recertification.cron}", identity = "delegation-recertification-sweep")
     suspend fun materializeDueReviews() {
         val now = OffsetDateTime.now(clock)
+        var created = 0
         try {
-            val created = grants.findActiveWithRecertificationAudience().count { grant ->
-                cycles.createDueIfNeeded(grant.id, now) != null
+            for (grant in grants.findActiveWithRecertificationAudience()) {
+                // A non-null cycle returns after its transaction and outbox write have committed.
+                if (cycles.createDueIfNeeded(grant.id, now) != null) created++
             }
-            liveness?.recordSuccess()
-            if (created > 0) Log.infof("delegation.recertification.sweep due=%d", created)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            liveness?.recordRun(succeeded = created, failedByReason = mapOf("sweep" to 1))
             Log.errorf(e, "delegation.recertification.sweep FAILED threshold=%s", now)
+            return
         }
+        liveness?.recordRun(succeeded = created)
+        if (created > 0) Log.infof("delegation.recertification.sweep due=%d", created)
     }
 
     companion object {

@@ -6,17 +6,24 @@ package com.openbank.delegation.infrastructure
 
 import com.openbank.delegation.application.port.out.DelegationRecertificationRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import io.mockk.Called
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.quarkus.runtime.StartupEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.UUID
 
 class DelegationRecertificationJobLivenessTest {
 
@@ -31,26 +38,57 @@ class DelegationRecertificationJobLivenessTest {
         metrics,
     )
 
-    @Test
-    fun `records a heartbeat after a completed no-op sweep`(): Unit = runBlocking {
-        io.mockk.every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
-        coEvery { grants.findActiveWithRecertificationAudience() } returns emptyList()
-
+    @BeforeEach
+    fun register() {
+        every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
         job.registerLiveness(StartupEvent())
-        job.materializeDueReviews()
-
-        verify(exactly = 1) { metrics.registerWorkflowLiveness("delegation-recertification-sweep", any()) }
-        verify(exactly = 1) { liveness.recordSuccess() }
     }
 
     @Test
-    fun `does not report a heartbeat after a failed sweep`(): Unit = runBlocking {
-        io.mockk.every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness
-        coEvery { grants.findActiveWithRecertificationAudience() } throws IllegalStateException("db down")
+    fun `a grant without a new cycle counts as no work`(): Unit = runBlocking {
+        val grant = grant()
+        coEvery { grants.findActiveWithRecertificationAudience() } returns listOf(grant)
+        coEvery { cycles.createDueIfNeeded(grant.id, any()) } returns null
 
-        job.registerLiveness(StartupEvent())
         job.materializeDueReviews()
 
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verify(exactly = 1) { metrics.registerWorkflowLiveness("delegation-recertification-sweep", any()) }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 0) }
+    }
+
+    @Test
+    fun `a failed sweep records no completed cycles`(): Unit = runBlocking {
+        coEvery { grants.findActiveWithRecertificationAudience() } throws IllegalStateException("db down")
+
+        job.materializeDueReviews()
+
+        verify(exactly = 1) { liveness.recordRun(succeeded = 0, failedByReason = mapOf("sweep" to 1)) }
+    }
+
+    @Test
+    fun `a created cycle still counts when a later grant fails`(): Unit = runBlocking {
+        val first = grant()
+        val second = grant()
+        coEvery { grants.findActiveWithRecertificationAudience() } returns listOf(first, second)
+        coEvery { cycles.createDueIfNeeded(first.id, any()) } returns mockk()
+        coEvery { cycles.createDueIfNeeded(second.id, any()) } throws IllegalStateException("db down")
+
+        job.materializeDueReviews()
+
+        verify(exactly = 1) { liveness.recordRun(succeeded = 1, failedByReason = mapOf("sweep" to 1)) }
+    }
+
+    @Test
+    fun `cancellation propagates without recording an outcome`(): Unit = runBlocking {
+        val cancelled = CancellationException("sweep cancelled")
+        coEvery { grants.findActiveWithRecertificationAudience() } throws cancelled
+
+        assertThat(runCatching { job.materializeDueReviews() }.exceptionOrNull()).isSameAs(cancelled)
+
+        verify { liveness wasNot Called }
+    }
+
+    private fun grant(): DelegationGrant = mockk<DelegationGrant>().also {
+        every { it.id } returns UUID.randomUUID()
     }
 }
