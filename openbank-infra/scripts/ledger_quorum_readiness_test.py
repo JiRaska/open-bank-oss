@@ -42,6 +42,7 @@ class LedgerQuorumReadinessTest(unittest.TestCase):
         output = MODULE["collect"]("fixture-context", read=read)
         self.assertFalse(output["topology_ready"])
         self.assertTrue(output["clusters"]["ledger"]["topology_ready"])
+        self.assertIn("placement of the three instances across distinct zones", output["remaining_readiness_evidence"])
         self.assertIn("acknowledged Ledger write volume and latency baseline", output["remaining_readiness_evidence"])
 
     def replication_snapshot(self, *, sync="async", state="streaming"):

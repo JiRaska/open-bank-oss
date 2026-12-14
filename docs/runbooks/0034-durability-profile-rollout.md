@@ -89,11 +89,12 @@ python3 openbank-infra/scripts/ledger-quorum-readiness.py --context "$APPROVED_R
 ```
 
 The collector checks three Ready pods on distinct nodes, including the reported primary, for
-both Ledger clusters. An exit code of 2 means the topology is incomplete. An exit code of 1
-means the evidence is unavailable. A successful result is only the topology check. Verify the
-primary's streaming replication and replay lag, record a measured baseline for acknowledged
-journal writes and their latency, and obtain the change approval before enabling synchronous
-commits. A ready-pod count alone cannot show whether either standby can acknowledge a write.
+both Ledger clusters. An exit code of 2 means the topology or requested replication check is
+incomplete. An exit code of 1 means the evidence is unavailable. A successful result is only the
+topology check. Verify placement across distinct zones, the primary's streaming replication and
+replay lag, record a measured baseline for acknowledged journal writes and their latency, and
+obtain the change approval before enabling synchronous commits. A ready-pod count alone cannot
+show whether either standby can acknowledge a write.
 
 Add `--include-replication` when the read-only operator context can run
 `kubectl cnpg status` for both clusters. This adds counts of streaming standbys and

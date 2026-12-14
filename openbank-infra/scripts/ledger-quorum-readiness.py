@@ -127,6 +127,7 @@ def collect(context, *, read=query, read_replication=None):
         "clusters": observations,
         "topology_ready": all(item["topology_ready"] for item in observations.values()),
         "remaining_readiness_evidence": [
+            "placement of the three instances across distinct zones",
             "sustained PostgreSQL streaming and acceptable lag under representative load",
             "acknowledged Ledger write volume and latency baseline",
             "reviewed operator change approval",
