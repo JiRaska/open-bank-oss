@@ -36,7 +36,7 @@ import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import com.openbank.productcatalog.domain.catalog.catalogPrincipalKey
 import com.openbank.productcatalog.domain.catalog.publishViolations
-import com.openbank.productcatalog.domain.catalog.unboundStatutoryViolations
+import com.openbank.productcatalog.domain.catalog.unboundCapabilityViolations
 import com.openbank.productcatalog.domain.catalog.violations
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import com.openbank.productcatalog.infrastructure.catalog.toPlainTree
@@ -451,7 +451,7 @@ class GenericCatalogService(
     }
 
     private fun requireUnboundCapabilityAbsent(schemaRef: SchemaRef, content: RevisionContent) {
-        val violations = unboundStatutoryViolations(schemaRef, content.attributes)
+        val violations = unboundCapabilityViolations(schemaRef, content.attributes)
         if (violations.isNotEmpty()) throw CatalogValidationException(violations)
     }
 
