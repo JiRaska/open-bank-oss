@@ -75,6 +75,26 @@ github:
       variables:
         []
   unprovisioned:
+    - kind: variable
+      names: [ADR0356_OWNED_TXN_READ_ENABLED]
+      reason: "repository-level pilot switch stays unset until an independently approved sandbox fixture is available"
+      issue: 7284
+      review_by: 2027-01-15
+    - kind: variable
+      names:
+        - ADR0356_OWNED_READ_EDGE_URL
+        - ADR0356_OWNED_READ_CLIENT_ID
+        - ADR0356_OWNED_READ_PARTY_ID
+        - ADR0356_OWNED_READ_ACCOUNT_ID
+        - ADR0356_OWNED_READ_TRANSFER_ID
+      reason: "the protected adr-0356-owned-transaction-read environment awaits its approved sandbox origin and fixture binding"
+      issue: 7284
+      review_by: 2027-01-15
+    - kind: secret
+      names: [ADR0356_OWNED_READ_TOKEN]
+      reason: "short-lived sandbox service token must be supplied to the approved protected environment for an authorized run"
+      issue: 7284
+      review_by: 2027-01-15
     - kind: secret
       names: [BREAK_GLASS_APP_ID, BREAK_GLASS_APP_PRIVATE_KEY]
       reason: "environment-scoped merge-train break-glass credential awaits owner setup; the workflow fails closed until then"
