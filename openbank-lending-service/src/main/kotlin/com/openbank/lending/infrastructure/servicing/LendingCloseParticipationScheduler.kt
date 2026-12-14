@@ -14,6 +14,7 @@ import com.openbank.libs.close.CloseParticipationSink
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
@@ -21,6 +22,7 @@ import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -93,25 +95,28 @@ class LendingCloseParticipationScheduler(
         timeZone = "Europe/Prague",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
-    fun reportRecentDays(): Uni<Void> = reportDays(accountingClock.today())
-        // Liveness means "reports reach the ledger", not "the tick ran" (same rule as interest).
+    fun reportRecentDays(): Uni<Void> = Uni.createFrom().deferred { reportDays(accountingClock.today()) }
         .onItem().invoke { result ->
-            if (result.allDelivered) {
-                liveness?.recordSuccess()
-            } else {
+            // Confirmations include unchanged reports already accepted by the ledger.
+            val failed = result.attempted - result.delivered
+            liveness?.recordRun(succeeded = result.delivered, failedByReason = mapOf("delivery" to failed))
+            if (failed > 0) {
                 log.warnf(
                     "lending day-close participation: %d of %d report(s) NOT accepted by the ledger - " +
                         "liveness not refreshed",
-                    result.attempted - result.delivered,
+                    failed,
                     result.attempted,
                 )
             }
         }
-        .onFailure().invoke { e -> log.errorf(e, "lending day-close participation tick failed") }
-        .onFailure().recoverWithNull()
+        .onFailure { it is Exception && it !is CancellationException }.recoverWithItem { failure ->
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            log.errorf(failure, "lending day-close participation tick failed")
+            null
+        }
         .replaceWithVoid()
 
-    /** How many reports a tick tried to send and how many the ledger accepted. */
+    /** How many reports a tick offered and how many the ledger had accepted by the end of it. */
     data class TickResult(val attempted: Int, val delivered: Int) {
         val allDelivered: Boolean get() = delivered == attempted
     }

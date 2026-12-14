@@ -231,3 +231,9 @@ completed or failed batch does not. Failures still use the existing retry behavi
 The scheduler counts activated packs. An unreadable activation record counts
 as a failed item and does not prevent other valid records from being applied.
 An unchanged valid refresh needs no new work.
+
+## Lending close participation
+
+The scheduler counts reports confirmed by Ledger, including unchanged
+reports previously confirmed. Partial confirmation records a degraded run
+and preserves the timestamp of the last successful run.

@@ -13,17 +13,22 @@ import com.openbank.libs.close.CloseJobRun
 import com.openbank.libs.close.CloseOutcome
 import com.openbank.libs.close.CloseParticipationReport
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import io.quarkus.hibernate.reactive.panache.Panache
+import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
+import kotlinx.coroutines.CancellationException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -50,26 +55,32 @@ class LendingCloseParticipationSchedulerTest {
     private var allowance = AllowancePostings(pending = 0, posted = 0, dead = 0)
     private val postingsAsked = mutableListOf<LocalDate>()
 
-    private fun scheduler(accrualEvery: String = "24h", provisioningEvery: String = "24h") =
-        LendingCloseParticipationScheduler(
-            evidence = object : LendingCloseEvidencePort, CloseJobRunPort by runs {
-                override fun postingsFor(accountingDate: LocalDate): Uni<AllowancePostings> {
-                    postingsAsked += accountingDate
-                    return Uni.createFrom().item(allowance)
-                }
-            },
-            sink = { participant, report ->
-                assertThat(participant).isEqualTo(LendingCloseJobs.PARTICIPANT)
-                delivered += report
-                Uni.createFrom().item(Unit)
-            },
-            meterRegistry = SimpleMeterRegistry(),
-            clock = clock,
-            domainMetrics = noOpDomainMetrics(),
-            accrualEvery = accrualEvery,
-            provisioningEvery = provisioningEvery,
-            lookbackDays = 3,
-        ).apply { drainBudget = java.time.Duration.ofMinutes(10) }
+    private fun scheduler(
+        accrualEvery: String = "24h",
+        provisioningEvery: String = "24h",
+        metrics: DomainMetrics = noOpDomainMetrics(),
+        deliver: (CloseParticipationReport) -> Uni<Unit> = { report ->
+            delivered += report
+            Uni.createFrom().item(Unit)
+        },
+    ) = LendingCloseParticipationScheduler(
+        evidence = object : LendingCloseEvidencePort, CloseJobRunPort by runs {
+            override fun postingsFor(accountingDate: LocalDate): Uni<AllowancePostings> {
+                postingsAsked += accountingDate
+                return Uni.createFrom().item(allowance)
+            }
+        },
+        sink = { participant, report ->
+            assertThat(participant).isEqualTo(LendingCloseJobs.PARTICIPANT)
+            deliver(report)
+        },
+        meterRegistry = SimpleMeterRegistry(),
+        clock = clock,
+        domainMetrics = metrics,
+        accrualEvery = accrualEvery,
+        provisioningEvery = provisioningEvery,
+        lookbackDays = 3,
+    ).apply { drainBudget = java.time.Duration.ofMinutes(10) }
 
     @BeforeEach
     fun stubPanacheSession() {
@@ -94,6 +105,46 @@ class LendingCloseParticipationSchedulerTest {
     }
 
     private fun reportFor(day: LocalDate) = delivered.single { it.businessDate == day }
+
+    @Test
+    fun `a ledger refusal degrades the tick without dropping other accepted reports`() {
+        val recorder = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val metrics = mockk<DomainMetrics>()
+        every { metrics.registerWorkflowLiveness("lending-close-participation", any()) } returns recorder
+        val rejected = today.minusDays(2)
+        val attempted = mutableListOf<LocalDate>()
+        val scheduler = scheduler(metrics = metrics) { report ->
+            attempted += report.businessDate
+            if (report.businessDate == rejected) {
+                Uni.createFrom().failure(IllegalStateException("ledger is temporarily unavailable"))
+            } else {
+                Uni.createFrom().item(Unit)
+            }
+        }
+        scheduler.onStart(StartupEvent())
+
+        scheduler.reportRecentDays().await().indefinitely()
+
+        assertThat(attempted).contains(rejected, today.minusDays(1))
+        verify(exactly = 1) {
+            recorder.recordRun(succeeded = attempted.size - 1, failedByReason = mapOf("delivery" to 1))
+        }
+    }
+
+    @Test
+    fun `cancellation exits without recording an outcome`() {
+        val recorder = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val metrics = mockk<DomainMetrics>()
+        every { metrics.registerWorkflowLiveness("lending-close-participation", any()) } returns recorder
+        val cancelled = CancellationException("run cancelled")
+        val scheduler = scheduler(metrics = metrics) { Uni.createFrom().failure(cancelled) }
+        scheduler.onStart(StartupEvent())
+
+        assertThat(runCatching { scheduler.reportRecentDays().await().indefinitely() }.exceptionOrNull())
+            .isSameAs(cancelled)
+
+        verify { recorder wasNot Called }
+    }
 
     @Test
     fun `an observed missing job stays required in a new reporter with scheduling off`() {
