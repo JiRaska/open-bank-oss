@@ -6,14 +6,20 @@ files) and survives a per-unit failure must not call it unconditionally. A run w
 failed or was skipped then reads as healthy. Interest accrual did exactly that in sandbox: 0 of
 106 accounts accrued, every balance read refused, liveness still recorded.
 
-`recordRun(succeeded, failedByReason, policy)` decides liveness from what the run did:
+Use `recordRun(succeeded, failedByReason)` for a batch with known unit counts. It records
+`openbank_workflow_outcome_total{workflow,outcome}` once per run:
 
-| policy | records success when |
-|---|---|
-| `ALL_UNITS` (default) | no unit failed. Use it for money-path jobs, where a skipped unit is money not posted. |
-| `ANY_UNIT` | no unit failed, or at least one unit succeeded. Use it for jobs that retry a failed unit on the next run. |
+| outcome | observed result | refreshes liveness |
+|---|---|---|
+| `succeeded` | At least one successful unit and no failures | Yes |
+| `nothing_to_do` | Zero successful units and zero failures | Yes |
+| `degraded` | Some units succeeded and some failed | No |
+| `failed` | No units succeeded and at least one failed | No |
 
-A run with nothing due (0 succeeded, 0 failed) is a success under both policies.
+Use `recordRun(WorkflowOutcome.Failed)` for a run-level failure when unit counts are unavailable.
+The legacy policy parameter is retained for compatibility. Both policies classify partial runs
+as degraded. The production gate enforces a shrinking baseline for deprecated direct
+`recordSuccess()` calls.
 
 Every unit is also counted in `openbank_workflow_units_total{workflow, outcome, reason}`, with
 `outcome` set to `succeeded` or `failed`. `reason` is `none` for successes. For failures it is the

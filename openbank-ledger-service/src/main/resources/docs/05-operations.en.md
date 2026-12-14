@@ -187,3 +187,11 @@ postings and refuses ambiguous or incomplete journal evidence.
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## History capture receipt purge
+
+The `ledger-history-capture-receipt-purge` workflow records the run outcome using the number of
+expired receipts deleted. A positive count is `succeeded`, and an empty purge is `nothing_to_do`.
+Both refresh the workflow liveness gauge. A database failure is counted as `failed` and propagates
+without refreshing liveness. Check `openbank_workflow_outcome_total` with the workflow label when
+investigating a stale purge. The counter contains outcome labels and never contains receipt IDs.

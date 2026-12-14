@@ -3462,6 +3462,7 @@ public final class com/openbank/libs/observability/WorkflowLivenessMetrics {
 	public static final field EXPECTED_INTERVAL_SECONDS Ljava/lang/String;
 	public static final field INSTANCE Lcom/openbank/libs/observability/WorkflowLivenessMetrics;
 	public static final field LAST_SUCCESS_AGE_SECONDS Ljava/lang/String;
+	public static final field OUTCOMES Ljava/lang/String;
 	public static final field OUTCOME_TAG Ljava/lang/String;
 	public static final field REASON_TAG Ljava/lang/String;
 	public static final field SUCCESS_RECORDED Ljava/lang/String;
@@ -3472,6 +3473,43 @@ public final class com/openbank/libs/observability/WorkflowLivenessMetrics {
 	public final fun getSUCCESS_RECORDED_SERIES ()Ljava/lang/String;
 	public final fun isRenderableName (Ljava/lang/String;)Z
 	public final fun promSeriesName (Ljava/lang/String;)Ljava/lang/String;
+}
+
+public abstract class com/openbank/libs/observability/WorkflowOutcome {
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMetricValue ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/observability/WorkflowOutcome$Degraded : com/openbank/libs/observability/WorkflowOutcome {
+	public static final field INSTANCE Lcom/openbank/libs/observability/WorkflowOutcome$Degraded;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/observability/WorkflowOutcome$Failed : com/openbank/libs/observability/WorkflowOutcome {
+	public static final field INSTANCE Lcom/openbank/libs/observability/WorkflowOutcome$Failed;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/observability/WorkflowOutcome$NothingToDo : com/openbank/libs/observability/WorkflowOutcome {
+	public static final field INSTANCE Lcom/openbank/libs/observability/WorkflowOutcome$NothingToDo;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/observability/WorkflowOutcome$Succeeded : com/openbank/libs/observability/WorkflowOutcome {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lcom/openbank/libs/observability/WorkflowOutcome$Succeeded;
+	public static synthetic fun copy$default (Lcom/openbank/libs/observability/WorkflowOutcome$Succeeded;IILjava/lang/Object;)Lcom/openbank/libs/observability/WorkflowOutcome$Succeeded;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProcessed ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/openbank/libs/observability/WorkflowRunMetrics {
