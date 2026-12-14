@@ -92,8 +92,8 @@ class PaymentHoldAmlJourneyIT {
     lateinit var dbPassword: String
 
     @Test
-    fun `one AML case is cleared after funds rise to the exact payment amount and submits once`() {
-        val account = seedAccount("08000000001234567899", BigDecimal.ZERO)
+    fun `a cleared payment submits once when a secondary CZK pocket reaches the exact amount`() {
+        val account = seedAccount("08000000001234567899", BigDecimal.ZERO, primaryCurrency = "EUR")
         val payment = submitAdmissionPayment(debtorAccountId = account, creditorName = "REVIEW Holdings")
         val caseId = awaitCase(payment)
         assertThat(world.submissions(payment)).isZero()
@@ -153,20 +153,34 @@ class PaymentHoldAmlJourneyIT {
         assertThat(cases(payment).single()["status"]).isEqualTo("UNDER_REVIEW")
     }
 
-    private fun seedAccount(bban: String, available: BigDecimal): UUID {
+    private fun seedAccount(bban: String, available: BigDecimal, primaryCurrency: String = "CZK"): UUID {
         val account = UUID.randomUUID()
         connection("account").use { connection ->
             connection.prepareStatement(
                 """
                 INSERT INTO accounts (id, account_number, account_type, party_id, product_id, currency_code)
-                VALUES (?, ?, 'CURRENT', ?, ?, 'CZK')
+                VALUES (?, ?, 'CURRENT', ?, ?, ?)
                 """.trimIndent(),
             ).use { statement ->
                 statement.setObject(1, account)
                 statement.setString(2, IbanCheckDigits.build("CZ", bban).value)
                 statement.setObject(3, UUID.randomUUID())
                 statement.setObject(4, UUID.randomUUID())
+                statement.setString(5, primaryCurrency)
                 assertThat(statement.executeUpdate()).isEqualTo(1)
+            }
+            if (primaryCurrency != "CZK") {
+                connection.prepareStatement(
+                    """
+                    INSERT INTO account_pockets (account_id, currency_code, is_primary)
+                    VALUES (?, ?, true), (?, 'CZK', false)
+                    """.trimIndent(),
+                ).use { statement ->
+                    statement.setObject(1, account)
+                    statement.setString(2, primaryCurrency)
+                    statement.setObject(3, account)
+                    assertThat(statement.executeUpdate()).isEqualTo(2)
+                }
             }
         }
         connection("balance").use { connection ->
@@ -178,6 +192,18 @@ class PaymentHoldAmlJourneyIT {
                 statement.setBigDecimal(3, available)
                 assertThat(statement.executeUpdate()).isEqualTo(1)
             }
+            if (primaryCurrency != "CZK") {
+                connection.prepareStatement(
+                    """
+                    INSERT INTO balances (account_id, currency, booked_amount, available_amount)
+                    VALUES (?, ?, 2000, 2000)
+                    """.trimIndent(),
+                ).use { statement ->
+                    statement.setObject(1, account)
+                    statement.setString(2, primaryCurrency)
+                    assertThat(statement.executeUpdate()).isEqualTo(1)
+                }
+            }
         }
         return account
     }
@@ -185,7 +211,10 @@ class PaymentHoldAmlJourneyIT {
     private fun setFunds(account: UUID, booked: BigDecimal, available: BigDecimal) {
         connection("balance").use { connection ->
             connection.prepareStatement(
-                "UPDATE balances SET booked_amount = ?, available_amount = ?, updated_at = now() WHERE account_id = ?",
+                """
+                UPDATE balances SET booked_amount = ?, available_amount = ?, updated_at = now()
+                WHERE account_id = ? AND currency = 'CZK'
+                """.trimIndent(),
             ).use { statement ->
                 statement.setBigDecimal(1, booked)
                 statement.setBigDecimal(2, available)
