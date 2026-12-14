@@ -32,7 +32,7 @@ class BranchBookReconciliationScheduler(
 ) {
     private var liveness: WorkflowLivenessRecorder? = null
 
-    fun onStart(@Observes event: StartupEvent) {
+    fun onStart(@Observes @Suppress("UnusedParameter") event: StartupEvent) {
         if (enabled) {
             liveness = metrics.registerWorkflowLiveness("branch-book-reconciliation", interval)
         }
@@ -42,6 +42,8 @@ class BranchBookReconciliationScheduler(
         every = "{openbank.balance.branch-reconciliation.interval:PT1M}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
+    // The scheduler boundary records an escaping failure before rethrowing it.
+    @Suppress("TooGenericExceptionCaught")
     suspend fun reconcile() {
         if (!enabled) return
         lock.tryRunExclusively("balance.branch-book-reconciliation") {

@@ -34,6 +34,8 @@ class SignatureRecoveryScheduler(
         every = "{lending.origination.signature-recovery-interval:10s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
+    // The scheduler boundary records an escaping failure before rethrowing it.
+    @Suppress("TooGenericExceptionCaught")
     suspend fun recover() {
         var succeeded = 0
         var signatureFailed = 0

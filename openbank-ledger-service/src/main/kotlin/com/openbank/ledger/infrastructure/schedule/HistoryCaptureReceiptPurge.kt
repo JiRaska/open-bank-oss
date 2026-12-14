@@ -34,6 +34,8 @@ class HistoryCaptureReceiptPurge(
         delayed = "{openbank.ledger.history-receipt-purge-delay:1m}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
+    // The scheduler boundary records an escaping failure before rethrowing it.
+    @Suppress("TooGenericExceptionCaught")
     suspend fun purge() {
         val purged = try {
             receipts.purgeExpired()
