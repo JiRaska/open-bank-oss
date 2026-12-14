@@ -10,9 +10,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useAuth } from '@/lib/auth/useAuth'
 import { postJson, refusalText, visibleToClearance } from '@/lib/legal/ui'
+import { replyDraftFitsUpload } from '@/lib/legal/reply-upload'
 import { LEGAL_BASES, DISCLOSURE_FIELDS, basisLabel, fieldLabel, type Reply } from '@/lib/legal/types'
 
-const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 const MAX_ATTACHMENTS = 20
 const ATTACHMENT_NAME = /^[\p{L}\p{N} ._()-]{1,120}\.(pdf|zfo)$/u
 const ISDS_MIME_TYPE = 'application/vnd.software602.filler.form-xml-zip'
@@ -107,9 +107,8 @@ export function ReceiptTriage({ receiptId }: { receiptId: string }) {
     {canDraft && <form aria-label={t('Návrh odpovědi', 'Draft reply')} className="grid gap-2" onSubmit={e => {
       e.preventDefault()
       if (fields.length === 0 || !annotation.trim() || files.length === 0) return
-      if (files.length > MAX_ATTACHMENTS || files.reduce((total, file) => total + file.size, 0) > MAX_ATTACHMENT_BYTES) {
-        setMessage(t('Přiložte nejvýše 20 souborů o celkové velikosti nejvýše 10 MiB.',
-          'Attach up to 20 files with a combined size of at most 10 MiB.'))
+      if (files.length > MAX_ATTACHMENTS) {
+        setMessage(t('Přiložte nejvýše 20 souborů.', 'Attach up to 20 files.'))
         return
       }
       if (files.some(file => !ATTACHMENT_NAME.test(file.name) || file.size === 0)) {
@@ -117,15 +116,27 @@ export function ReceiptTriage({ receiptId }: { receiptId: string }) {
           'Use nonempty PDF/A (.pdf) or ZFO (.zfo) files with valid names.'))
         return
       }
-      void submit('/replies', async () => ({
+      const draft = {
         legalBasis: basis,
         disclosedFields: fields,
         restricted,
         annotation: annotation.trim(),
-        attachments: await Promise.all(files.map(async file => ({
+        attachments: files.map(file => ({
           fileName: file.name,
           mimeType: file.name.endsWith('.zfo') ? ISDS_MIME_TYPE : 'application/pdf',
-          contentBase64: await toBase64(file),
+          contentBase64: '',
+        })),
+      }
+      if (!replyDraftFitsUpload(draft, files.map(file => file.size))) {
+        setMessage(t('Přílohy se do limitu pro odeslání nevejdou. Vyberte menší soubory.',
+          'The attachments exceed the upload limit. Choose smaller files.'))
+        return
+      }
+      void submit('/replies', async () => ({
+        ...draft,
+        attachments: await Promise.all(draft.attachments.map(async (attachment, index) => ({
+          ...attachment,
+          contentBase64: await toBase64(files[index]),
         }))),
       }), t('Návrh odpovědi uložen.', 'Reply drafted.'))
     }}>
@@ -142,7 +153,8 @@ export function ReceiptTriage({ receiptId }: { receiptId: string }) {
       <label htmlFor="reply-files">{t('Přílohy (PDF/A nebo ZFO)', 'Attachments (PDF/A or ZFO)')}</label>
       <input id="reply-files" type="file" accept=".pdf,.zfo" multiple disabled={busy} aria-describedby="reply-files-limit"
         onChange={e => setFiles(Array.from(e.target.files ?? []))} />
-      <p id="reply-files-limit">{t('Nejvýše 20 souborů, celkem nejvýše 10 MiB.', 'Up to 20 files, 10 MiB combined.')}</p>
+      <p id="reply-files-limit">{t('Nejvýše 20 souborů, dohromady přibližně 768 KiB. Přesný limit závisí na dalších údajích odpovědi.',
+        'Up to 20 files, approximately 768 KiB combined. The exact limit depends on the reply details.')}</p>
       <button className="btn btn-primary" type="submit" disabled={busy || fields.length === 0 || files.length === 0}>{t('Uložit návrh', 'Save draft')}</button>
     </form>}
   </div>
