@@ -14,6 +14,16 @@ BIAN-aligned account lifecycle: open / query / freeze / unfreeze / close, IBAN a
 multi-currency pockets. Source of truth for account *identity and state* (not balances —
 that is balance-service).
 
+### Sandbox transfer fixture onboarding (ADR-0355)
+
+The sandbox Account Rollout imports an optional fixture party UUID from an operator-managed Secret
+in the Accounts namespace. A trusted sandbox fixture operator assigns the UUID before Party
+creation and verifies that the ready Account replica uses the same value. The comparison only
+suppresses the onboarding bonus and its notification for that party. Account creation, activation
+and authorization follow the existing paths. An absent value preserves the existing bonus behavior,
+so a missing or stale binding must stop fixture provisioning. To remove the fixture, consume its
+onboarding events before removing the binding.
+
 ## 2. Data flow (DFD)
 
 ```
