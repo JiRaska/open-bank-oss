@@ -25,6 +25,8 @@ quarkus:
   # confirmed revision effect-pending (fail closed) while the rest of the service serves.
   # Local dev against the docker realm: export OIDC_M2M_CLIENT_SECRET=CHANGE_ME_LOCAL_DEV_ONLY.
   oidc-client:
+    # The Deployment sets a realm URL that also binds to the unused default client.
+    client-enabled: false
     ledger-restriction:
       auth-server-url: ${QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
       client-id: openbank-legal-process
