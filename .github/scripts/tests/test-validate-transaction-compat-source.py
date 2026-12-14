@@ -22,6 +22,9 @@ SOURCE = 'openbank-transaction-service/src/main/kotlin/PaymentActivity.kt'
 PAUSED = 'openbank-transaction-service/src/main/resources/db/migration/V29__paused.sql'
 PACT_TEST = 'openbank-transaction-service/src/test/kotlin/com/openbank/transaction/contract/BalanceCoverPactConsumerTest.kt'
 PACT_JSON = 'pacts/openbank-transaction-service-openbank-balance-service.json'
+LEDGER_TEST = 'openbank-transaction-service/src/test/kotlin/com/openbank/transaction/contract/LedgerPostJournalPactConsumerTest.kt'
+LEDGER_JSON = 'pacts/openbank-transaction-service-openbank-ledger-service.json'
+PACT_PATHS = (PACT_TEST, PACT_JSON, LEDGER_TEST, LEDGER_JSON)
 
 
 class SourceValidationTest(unittest.TestCase):
@@ -48,6 +51,8 @@ class SourceValidationTest(unittest.TestCase):
         self.write(SOURCE, 'legacy base\n')
         self.write(PACT_TEST, 'base consumer test\n')
         self.write(PACT_JSON, '{}\n')
+        self.write(LEDGER_TEST, 'base ledger consumer test\n')
+        self.write(LEDGER_JSON, '{}\n')
         self.legacy_base = self.commit()
         self.write(BUILD, 'dependencies {\n    implementation(libs.temporal.sdk)\n}\n')
         self.write(VERSIONS, '[versions]\ntemporal = "1.40.0"\n[libraries]\n'
@@ -94,7 +99,7 @@ class SourceValidationTest(unittest.TestCase):
         self.assertEqual(result.stdout, '')
         self.assertIn(reason, result.stderr)
 
-    def pact(self, *, lane='legacy', parent=None, sign=True, paths=(PACT_TEST, PACT_JSON)):
+    def pact(self, *, lane='legacy', parent=None, sign=True, paths=PACT_PATHS):
         parent = self.policy[lane]['commits'][-1] if parent is None else parent
         self.git('checkout', '--detach', parent)
         for path in paths:
@@ -174,11 +179,11 @@ class SourceValidationTest(unittest.TestCase):
         self.reject('commit signer does not match policy')
 
     def test_pact_rejects_extra_runtime_change(self):
-        self.pact(paths=(PACT_TEST, PACT_JSON, SOURCE))
+        self.pact(paths=(*PACT_PATHS, SOURCE))
         self.reject('must change exactly the approved test and Pact files')
 
     def test_pact_rejects_missing_path(self):
-        self.pact(paths=(PACT_TEST,))
+        self.pact(paths=(PACT_TEST, PACT_JSON, LEDGER_TEST))
         self.reject('must change exactly the approved test and Pact files')
 
     def test_exact_signed_lanes(self):

@@ -27,7 +27,7 @@ SOURCE = runpy.run_path(str(SCRIPT_DIR / 'validate-transaction-compat-source.py'
 validate_source, git, strict_keys = (SOURCE[name] for name in ('validate', 'git', 'strict_keys'))
 require, exact_sha = (SOURCE[name] for name in ('require', 'exact_sha'))
 CONSUMER = 'openbank-transaction-service'
-PROVIDERS = {'openbank-balance-service', 'openbank-ledger-service'}
+PROVIDERS = {'openbank-balance-service': 5, 'openbank-ledger-service': 2}
 POLICY = '.github/transaction-worker-compatibility-providers.json'
 ORIGIN_POLICY = '.github/transaction-worker-compatibility-broker-origin.sha256'
 WORKFLOW = 'JiRaska/open-bank-oss/.github/workflows/transaction-worker-compatibility.yml@refs/heads/main'
@@ -60,7 +60,7 @@ def request_identity(env, lane, provider):
     require(provider in PROVIDERS, 'unsupported compatibility provider')
     source = validate_source(control, lane, require_pact=True)
     policy = json.loads(git('show', f'{control}:{POLICY}'), object_pairs_hook=strict_keys)
-    require(isinstance(policy, dict) and set(policy) == PROVIDERS, 'missing fixed Balance and Ledger provider policies')
+    require(isinstance(policy, dict) and set(policy) == PROVIDERS.keys(), 'missing fixed Balance and Ledger provider policies')
     version = policy[provider]
     require(exact_sha(version), 'selected provider has no reviewed exact version pin')
     git('merge-base', '--is-ancestor', version, control)
@@ -114,8 +114,9 @@ def preflight(env, lane, provider, checkout, *, fetch=read_broker_pact):
     require(not git('-C', str(checkout), 'status', '--porcelain', '--untracked-files=normal'),
             'provider checkout is not clean')
     expected_file = f'pacts/{CONSUMER}-{provider}.json'
-    expected_commit = source['pact']['commit'] if provider == 'openbank-balance-service' else source['source']
+    expected_commit = source['pact']['commit']
     expected, count = canonical_contract(git('show', f'{expected_commit}:{expected_file}'), provider)
+    require(count == PROVIDERS[provider], 'signed Pact does not contain the expected interaction count')
     url = exact_url(reviewed_broker(source['control'], env), provider, source['source'])
     actual, _ = canonical_contract(fetch(url, env), provider)
     require(actual == expected, 'broker Pact content differs from the signed source')

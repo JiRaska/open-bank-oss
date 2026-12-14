@@ -52,7 +52,7 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(args[0], 'show')
         commit, path = args[1].split(':', 1)
         provider = path.removeprefix(f'pacts/{WORKER_SERVICE}-').removesuffix('.json')
-        self.assertEqual(commit, CANDIDATE if provider == 'openbank-balance-service' else LEGACY)
+        self.assertEqual(commit, CANDIDATE)
         return provider.encode()
 
     def test_fixed_ref_binds_both_lanes_to_exact_companion(self):
@@ -95,7 +95,7 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(evidence['source'], LEGACY)
         self.assertEqual(evidence['pact']['commit'], CANDIDATE)
         self.assertEqual(evidence['contracts']['openbank-balance-service']['interactions'], 5)
-        self.assertEqual(evidence['contracts']['openbank-ledger-service']['interactions'], 1)
+        self.assertEqual(evidence['contracts']['openbank-ledger-service']['interactions'], 2)
         self.assertIs(evidence['publication_ready'], False)
         self.assertIs(evidence['deployment_performed'], False)
 
@@ -109,7 +109,7 @@ class HandoffTest(unittest.TestCase):
 
     def test_skipped_test_emits_no_handoff(self):
         report = next((self.source / WORKER_SERVICE / 'build/test-results/test').glob('*Ledger*'))
-        report.write_text('<testsuite><testcase name="test"><skipped/></testcase></testsuite>')
+        report.write_text('<testsuite><testcase name="ordinary"/><testcase name="synthetic"><skipped/></testcase></testsuite>')
         with patch.dict(GLOBALS, {'git': self.git}):
             with self.assertRaisesRegex(ValueError, 'Pact tests did not all succeed'):
                 MODULE['compare_generated'](self.receipt, self.source, self.out)

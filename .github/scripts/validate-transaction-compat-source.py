@@ -24,7 +24,9 @@ SDK = {'legacy': '1.25.1', 'candidate': '1.40.0'}
 PACT_JSON = 'pacts/openbank-transaction-service-openbank-balance-service.json'
 PACT_PATHS = {
     'openbank-transaction-service/src/test/kotlin/com/openbank/transaction/contract/BalanceCoverPactConsumerTest.kt',
+    'openbank-transaction-service/src/test/kotlin/com/openbank/transaction/contract/LedgerPostJournalPactConsumerTest.kt',
     PACT_JSON,
+    'pacts/openbank-transaction-service-openbank-ledger-service.json',
 }
 SHA = re.compile(r'[a-f0-9]{40}')
 FINGERPRINT = re.compile(r'(?:[A-F0-9]{40}|[A-F0-9]{64})')

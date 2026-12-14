@@ -28,7 +28,7 @@ class CompatibilityPactTest(unittest.TestCase):
         self.head = BALANCE
         self.pins = {BALANCE_SERVICE: BALANCE, LEDGER_SERVICE: LEDGER}
         self.pact = dict(consumer={'name': CONSUMER}, provider={'name': self.provider},
-                         interactions=[{'description': 'synthetic hold'}])
+                         interactions=[{'description': f'Balance case {index}'} for index in range(5)])
         self.broker_pact = self.pact | {'_links': {'self': {'href': 'https://broker.example.test'}}}
         self.calls = []
         self.git_calls = []
@@ -47,8 +47,7 @@ class CompatibilityPactTest(unittest.TestCase):
             return self.dirty
         if args[0] == '-C' and args[2] == 'rev-parse':
             return self.head.encode()
-        expected = COMPANION if self.provider == BALANCE_SERVICE else RUNTIME
-        self.assertEqual(args, ('show', f'{expected}:pacts/{CONSUMER}-{self.provider}.json'))
+        self.assertEqual(args, ('show', f'{COMPANION}:pacts/{CONSUMER}-{self.provider}.json'))
         return json.dumps(self.pact).encode()
 
     def fetch(self, url, env):
@@ -67,18 +66,28 @@ class CompatibilityPactTest(unittest.TestCase):
         self.assertEqual(receipt['provider_version'], BALANCE)
         self.assertEqual(receipt['consumer_version'], RUNTIME)
         self.assertEqual(receipt['pact_companion'], COMPANION)
-        self.assertEqual(receipt['interaction_count'], 1)
+        self.assertEqual(receipt['interaction_count'], 5)
         with tempfile.TemporaryDirectory() as directory:
             path = MODULE['save_snapshot'](data, directory)
             self.assertEqual(path.read_bytes(), data)
             self.assertEqual(path.stat().st_mode & 0o777, 0o400)
             self.assertNotIn('_links', json.loads(data))
 
-    def test_ledger_uses_runtime_pact_and_exact_ledger_version(self):
+    def test_ledger_uses_companion_pact_and_exact_ledger_version(self):
         self.provider, self.head = LEDGER_SERVICE, LEDGER
         self.pact['provider']['name'] = self.provider
+        self.pact['interactions'][:] = [{'description': 'ordinary journal'}, {'description': 'synthetic journal'}]
         _, receipt = self.run_preflight()
         self.assertEqual(receipt['provider_version'], LEDGER)
+        self.assertEqual(receipt['interaction_count'], 2)
+
+    def test_rejects_signed_ledger_pact_missing_interaction_before_fetch(self):
+        self.provider, self.head = LEDGER_SERVICE, LEDGER
+        self.pact['provider']['name'] = self.provider
+        self.pact['interactions'][:] = [{'description': 'ordinary journal'}]
+        with self.assertRaisesRegex(ValueError, 'expected interaction count'):
+            self.run_preflight()
+        self.assertEqual(self.calls, [])
 
     def test_fails_when_balance_provider_pin_is_pending_review(self):
         self.pins[BALANCE_SERVICE] = None

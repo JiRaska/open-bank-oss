@@ -24,7 +24,7 @@ KEYRING = '.github/transaction-worker-compatibility-signing.asc'
 MODULE = 'openbank-transaction-service'
 PACT_FILES = {
     'openbank-balance-service': ('BalanceCoverPactConsumerTest', 5),
-    'openbank-ledger-service': ('LedgerPostJournalPactConsumerTest', 1),
+    'openbank-ledger-service': ('LedgerPostJournalPactConsumerTest', 2),
 }
 CHECKOUT = 'transaction-compat-source'
 
@@ -87,7 +87,7 @@ def compare_generated(receipt, checkout, out):
     for provider, (test, expected_count) in PACT_FILES.items():
         name = f'{MODULE}-{provider}.json'
         relative = f'pacts/{name}'
-        commit = receipt['pact']['commit'] if provider == 'openbank-balance-service' else receipt['source']
+        commit = receipt['pact']['commit']
         expected = git('show', f'{commit}:{relative}')
         generated = (checkout / relative).read_bytes()
         require(generated == expected, f'generated {provider} Pact differs from signed evidence')
