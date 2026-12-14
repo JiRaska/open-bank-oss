@@ -87,8 +87,10 @@ select_modules() {
   # can select a build matrix. Unknown paths still take the conservative fallback.
   # shellcheck source=.github/scripts/service-ci-pact-modules.sh
   source .github/scripts/service-ci-pact-modules.sh
-  pact_build_modules_self_test
-  python3 .github/scripts/coverage-floor-only-diff.py --self-test
+  if [ "${1:-}" != fixture-preflight-passed ]; then
+    pact_build_modules_self_test
+    python3 .github/scripts/coverage-floor-only-diff.py --self-test
+  fi
 
   if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$requested_module" ]; then
     CHANGED="$requested_module"
@@ -466,10 +468,13 @@ self_test() {
     sg_do init -q -b main . &&
     sg_do config user.email t@example.invalid && sg_do config user.name t
   ) || return 1
-  mkdir -p "$repo/.github" "$repo/openbank-a-service/src" "$repo/openbank-b-service/src" "$repo/docs" \
+  mkdir -p "$repo/.github/scripts" "$repo/openbank-a-service/src" "$repo/openbank-b-service/src" "$repo/docs" \
            "$repo/openbank-c-service/src/test/kotlin"
-  cp -R "$root/.github/scripts" "$repo/.github/scripts"
-  find "$repo/.github/scripts" -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
+  # Keep the fixture repository small while running the real selector helpers.
+  (cd "$root/.github/scripts" && cp coverage-floor-only-diff.py derive-fleet-scanning-test-modules.py \
+    filter-lib-test-only-paths.py gitops-image-pin-only.py library_dependency_graph.py \
+    runtime_resource_inputs.py service-ci-library-dependents.py service-ci-pact-modules.sh \
+    "$repo/.github/scripts/") || return 1
   : > "$repo/openbank-a-service/build.gradle.kts"; : > "$repo/openbank-b-service/build.gradle.kts"
   : > "$repo/openbank-a-service/src/A.kt"; : > "$repo/openbank-b-service/src/B.kt"; : > "$repo/docs/x.md"
   : > "$repo/openbank-c-service/build.gradle.kts"
@@ -480,21 +485,34 @@ self_test() {
   sg_do add -A && sg_do commit -q -m base &&
   sg_do remote add origin "$repo" && sg_do fetch -q origin main &&
   sg_do checkout -q -b pr || return 1
+  # Every case uses the same helpers. Prove them once in the hermetic fixture;
+  # ordinary entry points still run their full preflight before emitting a matrix.
+  ( cd "$repo" && "${gitenv[@]}" bash -e -c '
+      source .github/scripts/service-ci-pact-modules.sh
+      pact_build_modules_self_test
+      python3 .github/scripts/coverage-floor-only-diff.py --self-test
+    ' ) || return 1
   local base_sha; base_sha=$(sg rev-parse HEAD)
   echo a >> "$repo/openbank-a-service/src/A.kt"
   sg_do commit -q -am a || return 1
   expect() { # name want got
     if [ "$2" != "$3" ]; then echo "SELF-TEST FAIL: $1: want '$2' got '$3'"; rc=1; else echo "ok: $1 -> '$3'"; fi
   }
+  fixture_select() { # event [requested-service]
+    (
+      cd "$repo" && rm -f "$out/changed.txt" &&
+        "${gitenv[@]}" EVENT_NAME="$1" REQUESTED_SERVICE="${2:-}" BASE_REF=main \
+          SELECT_OUT="$out" GITHUB_OUTPUT="$out/gho" \
+          bash -c 'source "$1"; select_modules fixture-preflight-passed' \
+          _ "$root/.github/scripts/service-ci-select-modules.sh" >"$out/log" 2>&1
+    )
+  }
   run() { # event [requested-service]; prints sorted module list
-    ( cd "$repo" && rm -f "$out/changed.txt" && "${gitenv[@]}" EVENT_NAME="$1" REQUESTED_SERVICE="${2:-}" BASE_REF=main SELECT_OUT="$out" GITHUB_OUTPUT="$out/gho" \
-        bash "$root/.github/scripts/service-ci-select-modules.sh" >"$out/log" 2>&1 ) || { echo "SELF-TEST FAIL: run $1 exited non-zero"; cat "$out/log"; rc=1; }
+    fixture_select "$@" || { echo "SELF-TEST FAIL: run $1 exited non-zero"; cat "$out/log"; rc=1; }
     tr ' ' '\n' < "$out/changed.txt" | grep -v '^$' | sort -u | tr '\n' ' ' || true
   }
   reject_dispatch() {
-    if ( cd "$repo" && rm -f "$out/changed.txt" && "${gitenv[@]}" EVENT_NAME=workflow_dispatch \
-        REQUESTED_SERVICE="$2" BASE_REF=main SELECT_OUT="$out" GITHUB_OUTPUT="$out/gho" \
-        bash "$root/.github/scripts/service-ci-select-modules.sh" >"$out/log" 2>&1 ); then
+    if fixture_select workflow_dispatch "$2"; then
       echo "SELF-TEST FAIL: $1 accepted an invalid bounded selection"
       rc=1
     elif [ -e "$out/changed.txt" ]; then
@@ -592,6 +610,11 @@ self_test() {
   return $rc
 }
 
+# The synthetic case subprocesses source this file to exercise the selector
+# directly after their shared preflight. CLI callers cannot select fixture mode.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  return 0
+fi
 if [ "${1:-}" = "--self-test" ]; then
   self_test
   exit $?
