@@ -18,9 +18,7 @@ openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/observa
 openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/retention/SessionLogRetentionScheduler.kt|liveness|1
 openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/infrastructure/schedule/AuthzPolicyCheckScheduler.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/LegalDisbursementExpiryScheduler.kt|liveness|1
-openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/ReconciliationFreshnessWatchdog.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/ValueDateRollScheduler.kt|liveness|1
-openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/AnnualFeeSummaryScheduler.kt|liveness|1
 openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/BillingCloseParticipationScheduler.kt|liveness|1
 openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/ProductShadowScheduler.kt|liveness|2
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/observability/JourneyStartIntentGauge.kt|liveness|1

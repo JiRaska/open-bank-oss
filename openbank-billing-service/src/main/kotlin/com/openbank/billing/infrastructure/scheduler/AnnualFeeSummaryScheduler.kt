@@ -85,15 +85,22 @@ class AnnualFeeSummaryScheduler(
         log.infof("[annual-fee-summary-scheduler] Starting annual fee-summary publish for year %d", year)
         val result = annualFeeSummaryService.publishForAllAccounts(year, currency, discoveryPageSize)
         log.infof(
-            "[annual-fee-summary-scheduler] year %d done: %d published, %d skipped",
+            "[annual-fee-summary-scheduler] year %d done: %d staged, %d already staged, %d missing party, %d failed",
             year,
             result.published,
-            result.skipped,
+            result.alreadyPublished,
+            result.missingParty,
+            result.failed,
         )
-        // Only here: after publishForAllAccounts actually returned. Never on the disabled branch
-        // above, and never in a catch — a heartbeat on a path that did no work asserts the very
-        // thing it exists to disprove.
-        liveness?.recordSuccess()
+        liveness?.recordRun(
+            succeeded = result.published,
+            failedByReason = mapOf(
+                "missing_party" to result.missingParty,
+                "publication" to result.failed,
+                "discovery" to if (result.discoveryFailure == null) 0 else 1,
+            ),
+        )
+        result.discoveryFailure?.let { throw it }
     }
 
     private companion object {

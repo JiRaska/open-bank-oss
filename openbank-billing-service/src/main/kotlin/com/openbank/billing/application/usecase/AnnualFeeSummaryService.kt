@@ -10,6 +10,7 @@ import com.openbank.billing.application.port.out.BillingAssessmentRepository
 import com.openbank.billing.domain.AnnualFeeSummary
 import com.openbank.libs.domain.calendar.AccountingClock
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Instant
@@ -46,7 +47,10 @@ class AnnualFeeSummaryService(
      * party cannot be resolved, this returns `null` and appends nothing — never publishes a
      * summary with a fabricated `partyRef`.
      */
-    suspend fun publishForAccount(accountId: String, year: Int, currency: String): AnnualFeeSummary? {
+    suspend fun publishForAccount(accountId: String, year: Int, currency: String): AnnualFeeSummary? =
+        appendForAccount(accountId, year, currency)?.summary
+
+    private suspend fun appendForAccount(accountId: String, year: Int, currency: String): AppendResult? {
         val partyRef = partyLookup.partyIdFor(accountId) ?: run {
             log.warnf(
                 "[annual-fee-summary] account %s year %d — party lookup failed, skipping",
@@ -65,8 +69,8 @@ class AnnualFeeSummaryService(
             candidateFees = postedFees,
             interestRate = null,
         )
-        assessments.appendAnnualFeeSummaryEvent(summary, Instant.now(clock))
-        return summary
+        val inserted = assessments.appendAnnualFeeSummaryEvent(summary, Instant.now(clock))
+        return AppendResult(summary, inserted)
     }
 
     /**
@@ -77,13 +81,27 @@ class AnnualFeeSummaryService(
      */
     suspend fun publishForAllAccounts(year: Int, currency: String, pageSize: Int): AnnualFeeSummaryRunResult {
         var published = 0
-        var skipped = 0
+        var alreadyPublished = 0
+        var missingParty = 0
+        var failed = 0
         var cursor: String? = null
         do {
-            val page = discovery.activeAccounts(pageSize, cursor)
+            val page = runCatching { discovery.activeAccounts(pageSize, cursor) }.getOrElse { failure ->
+                if (failure !is Exception || failure is CancellationException) throw failure
+                return AnnualFeeSummaryRunResult(published, alreadyPublished, missingParty, failed, failure)
+            }
             for (accountId in page.accountIds) {
-                val result = runCatching { publishForAccount(accountId, year, currency) }
+                runCatching { appendForAccount(accountId, year, currency) }
+                    .onSuccess { result ->
+                        when {
+                            result == null -> missingParty++
+                            result.inserted -> published++
+                            else -> alreadyPublished++
+                        }
+                    }
                     .onFailure { ex ->
+                        if (ex is CancellationException || ex is Error) throw ex
+                        failed++
                         log.errorf(
                             ex,
                             "[annual-fee-summary] account %s year %d failed — continuing with the rest of the batch",
@@ -91,13 +109,13 @@ class AnnualFeeSummaryService(
                             year,
                         )
                     }
-                    .getOrNull()
-                if (result != null) published++ else skipped++
             }
             cursor = page.nextCursor
         } while (cursor != null)
-        return AnnualFeeSummaryRunResult(published, skipped)
+        return AnnualFeeSummaryRunResult(published, alreadyPublished, missingParty, failed)
     }
+
+    private data class AppendResult(val summary: AnnualFeeSummary, val inserted: Boolean)
 
     private fun yearBounds(year: Int): Pair<Instant, Instant> {
         val from = LocalDate.of(year, 1, 1).atStartOfDay(AccountingClock.BANK_ZONE).toInstant()
@@ -107,4 +125,10 @@ class AnnualFeeSummaryService(
 }
 
 /** Outcome of one [AnnualFeeSummaryService.publishForAllAccounts] run. */
-data class AnnualFeeSummaryRunResult(val published: Int, val skipped: Int)
+data class AnnualFeeSummaryRunResult(
+    val published: Int,
+    val alreadyPublished: Int,
+    val missingParty: Int,
+    val failed: Int,
+    val discoveryFailure: Exception? = null,
+)

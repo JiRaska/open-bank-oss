@@ -280,9 +280,9 @@ class RestProductRevisionPort(
 class RestAccountPartyLookupPort(@RestClient private val accounts: AccountRestClient) : AccountPartyLookupPort {
 
     override suspend fun partyIdFor(accountId: String): String? {
-        val account = runCatching { accounts.getAccount(accountId).awaitSuspending() }.getOrNull()
-            ?: return null
-        return account.partyId
+        return runCatching { accounts.getAccount(accountId).awaitSuspending() }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException || it is Error) throw it }
+            .getOrNull()?.partyId
     }
 }
 

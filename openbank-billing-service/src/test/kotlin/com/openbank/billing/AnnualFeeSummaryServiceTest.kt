@@ -95,25 +95,35 @@ class AnnualFeeSummaryServiceTest {
         }
 
     @Test
-    fun `publishForAllAccounts pages through discovery and continues past one account's failure`(): Unit = runBlocking {
+    fun `publishForAllAccounts isolates failures and retains counts after discovery fails`(): Unit = runBlocking {
         val assessments = mockk<BillingAssessmentRepository>()
         val partyLookup = mockk<AccountPartyLookupPort>()
         val discovery = mockk<BillableAccountDiscoveryPort>()
 
+        val discoveryFailure = IllegalStateException("discovery unavailable")
+
         coEvery { discovery.activeAccounts(2, null) } returns
             BillableAccountsPage(listOf("acc-good", "acc-bad"), "cursor-2")
-        coEvery { discovery.activeAccounts(2, "cursor-2") } returns BillableAccountsPage(emptyList(), null)
+        coEvery { discovery.activeAccounts(2, "cursor-2") } returns
+            BillableAccountsPage(listOf("acc-replay", "acc-missing"), "cursor-3")
+        coEvery { discovery.activeAccounts(2, "cursor-3") } throws discoveryFailure
 
         coEvery { partyLookup.partyIdFor("acc-good") } returns "party-good"
         coEvery { partyLookup.partyIdFor("acc-bad") } throws RuntimeException("boom")
+        coEvery { partyLookup.partyIdFor("acc-replay") } returns "party-replay"
+        coEvery { partyLookup.partyIdFor("acc-missing") } returns null
 
-        coEvery { assessments.postedFeesForAccount("acc-good", any(), any()) } returns emptyList()
-        coEvery { assessments.appendAnnualFeeSummaryEvent(any(), any()) } returns true
+        coEvery { assessments.postedFeesForAccount(any(), any(), any()) } returns emptyList()
+        coEvery { assessments.appendAnnualFeeSummaryEvent(match { it.accountId == "acc-good" }, any()) } returns true
+        coEvery { assessments.appendAnnualFeeSummaryEvent(match { it.accountId == "acc-replay" }, any()) } returns false
 
         val service = AnnualFeeSummaryService(assessments, partyLookup, discovery, clock)
         val result = service.publishForAllAccounts(2025, "CZK", pageSize = 2)
 
         assertThat(result.published).isEqualTo(1)
-        assertThat(result.skipped).isEqualTo(1)
+        assertThat(result.alreadyPublished).isEqualTo(1)
+        assertThat(result.missingParty).isEqualTo(1)
+        assertThat(result.failed).isEqualTo(1)
+        assertThat(result.discoveryFailure).isSameAs(discoveryFailure)
     }
 }
