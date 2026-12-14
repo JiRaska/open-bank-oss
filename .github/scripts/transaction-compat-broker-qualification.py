@@ -26,6 +26,9 @@ SELECTOR = runpy.run_path(str(TOOLS / 'transaction-compat-provider-pact.py'))
 REPO, SERVICE = HANDOFF['REPO'], HANDOFF['MODULE']
 LANES = ('legacy', 'candidate')
 WORKFLOW_PATH = '.github/workflows/transaction-worker-compatibility-broker.yml'
+VERIFY_WORKFLOW_PATH = '.github/workflows/transaction-worker-compatibility-broker-verify.yml'
+READ_ENVIRONMENT = 'transaction-compat-broker-read'
+READ_POLICY = '.github/transaction-worker-compatibility-broker-read.json'
 PRODUCER_PATH = '.github/workflows/transaction-worker-compatibility.yml'
 POLICY = '.github/transaction-worker-compatibility-providers.json'
 WRITER_POLICY = '.github/transaction-worker-compatibility-broker-writer.json'
@@ -47,16 +50,58 @@ def api(path):
     return subprocess.check_output(['gh', 'api', '--hostname', 'github.com', f'repos/{REPO}/{path}'], timeout=60)
 
 
-def validate_control(env):
+def validate_control(env, stage='preflight'):
+    workflow = VERIFY_WORKFLOW_PATH if stage == 'verify' else WORKFLOW_PATH
     control = env.get('GITHUB_SHA')
     require(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_REF') == 'refs/heads/main'
             and env.get('GITHUB_REPOSITORY') == REPO and env.get('GITHUB_SERVER_URL') == 'https://github.com'
-            and env.get('GITHUB_WORKFLOW_REF') == f'{REPO}/{WORKFLOW_PATH}@refs/heads/main',
+            and env.get('GITHUB_WORKFLOW_REF') == f'{REPO}/{workflow}@refs/heads/main',
             'requires the fixed protected-main Broker workflow')
     require(exact_sha(control) and env.get('GITHUB_WORKFLOW_SHA') == control
             and git('rev-parse', '--verify', 'HEAD^{commit}').decode().strip() == control,
             'Broker control does not match the trusted main checkout')
     return control
+
+
+def reviewed_read_environment(control, fetch=api):
+    pin = json_object(git('show', f'{control}:{READ_POLICY}'))
+    require(set(pin) == {'environment_id', 'reviewers', 'username_sha256'}
+            and positive_number(pin['environment_id'])
+            and isinstance(pin['reviewers'], list) and 1 <= len(pin['reviewers']) <= 6
+            and re.fullmatch(r'[a-f0-9]{64}', pin['username_sha256']),
+            'invalid reviewed Broker read environment policy')
+    expected_reviewers = set()
+    for reviewer in pin['reviewers']:
+        require(set(reviewer) == {'type', 'id'} and reviewer['type'] in ('User', 'Team')
+                and positive_number(reviewer['id']), 'invalid reviewed Broker environment reviewer')
+        expected_reviewers.add((reviewer['type'], reviewer['id']))
+    require(len(expected_reviewers) == len(pin['reviewers']), 'duplicate reviewed Broker environment reviewer')
+    path = f'environments/{READ_ENVIRONMENT}'
+    live = json_object(fetch(path))
+    require(live.get('name') == READ_ENVIRONMENT and live.get('id') == pin['environment_id']
+            and live.get('deployment_branch_policy') == {'protected_branches': False, 'custom_branch_policies': True},
+            'Broker verify environment identity or branch policy changed')
+    rules = [rule for rule in live['protection_rules'] if rule.get('type') == 'required_reviewers']
+    require(len(rules) == 1 and rules[0].get('prevent_self_review') is True,
+            'Broker verify environment requires independent approval')
+    reviewers = [(value['type'], value['reviewer']['id']) for value in rules[0]['reviewers']]
+    require(len(reviewers) == len(expected_reviewers) and set(reviewers) == expected_reviewers,
+            'Broker verify environment reviewers differ from the approved list')
+    branches = json_object(fetch(f'{path}/deployment-branch-policies?per_page=100'))
+    require(branches.get('total_count') == 1 and len(branches['branch_policies']) == 1
+            and branches['branch_policies'][0].get('type') == 'branch'
+            and branches['branch_policies'][0].get('name') == 'main',
+            'Broker verify environment must allow branch main only')
+    return pin['username_sha256']
+
+
+def reviewed_read_credentials(username_sha, env):
+    username = env.get('TRANSACTION_COMPAT_BROKER_READ_USERNAME')
+    password = env.get('TRANSACTION_COMPAT_BROKER_READ_PASSWORD')
+    require(username and password and hashlib.sha256(username.encode()).hexdigest() == username_sha,
+            'reviewed read-only Broker principal unavailable')
+    return {'PACT_BROKER_USERNAME': username, 'PACT_BROKER_PASSWORD': password,
+            'PACT_BROKER_URL': env.get('TRANSACTION_COMPAT_BROKER_READ_URL')}
 
 
 def locate_artifacts(run_id, control, fetch=api):
@@ -286,8 +331,14 @@ def main():
     args = parser.parse_args()
     broker_env = {name: os.environ.pop(name) for name in ('PACT_BROKER_URL', 'PACT_BROKER_USERNAME',
                                                          'PACT_BROKER_PASSWORD') if name in os.environ}
+    read_env = {name: os.environ.pop(name) for name in ('TRANSACTION_COMPAT_BROKER_READ_URL',
+                                                        'TRANSACTION_COMPAT_BROKER_READ_USERNAME',
+                                                        'TRANSACTION_COMPAT_BROKER_READ_PASSWORD') if name in os.environ}
     try:
-        control = validate_control(os.environ)
+        control = validate_control(os.environ, args.stage)
+        if args.stage == 'verify':
+            principal = reviewed_read_environment(control)
+            broker_env = reviewed_read_credentials(principal, read_env)
         pins = provider_pins(control)
         artifacts = locate_artifacts(args.run_id, control)
         with tempfile.TemporaryDirectory(prefix='transaction-compat-broker-') as name:

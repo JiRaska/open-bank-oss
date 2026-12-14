@@ -53,6 +53,114 @@ class BrokerQualificationTest(unittest.TestCase):
         }
         return json.dumps(paths[path]).encode()
 
+    def test_protected_read_environment_requires_exact_reviewers_and_main_only(self):
+        target = MODULE['READ_ENVIRONMENT']
+        policy = {'environment_id': 88, 'reviewers': [{'type': 'User', 'id': 42}],
+                  'username_sha256': hashlib.sha256(b'fixture-reader').hexdigest()}
+        environment = {'name': target, 'id': 88,
+                       'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
+                       'protection_rules': [{'type': 'required_reviewers', 'prevent_self_review': True,
+                                             'reviewers': [{'type': 'User', 'reviewer': {'id': 42}}]}]}
+        branches = {'total_count': 1, 'branch_policies': [{'type': 'branch', 'name': 'main'}]}
+
+        def read(path):
+            values = {f'environments/{target}': environment,
+                      f'environments/{target}/deployment-branch-policies?per_page=100': branches}
+            return json.dumps(values[path]).encode()
+
+        with patch.dict(MODULE['reviewed_read_environment'].__globals__,
+                        {'git': lambda *_: json.dumps(policy).encode()}):
+            self.assertEqual(MODULE['reviewed_read_environment'](CONTROL, read), policy['username_sha256'])
+            environment['protection_rules'][0]['prevent_self_review'] = False
+            with self.assertRaisesRegex(ValueError, 'requires independent approval'):
+                MODULE['reviewed_read_environment'](CONTROL, read)
+            environment['protection_rules'][0]['prevent_self_review'] = True
+            branches['branch_policies'][0]['name'] = '*'
+            with self.assertRaisesRegex(ValueError, 'branch main only'):
+                MODULE['reviewed_read_environment'](CONTROL, read)
+            branches['branch_policies'][0]['name'] = 'main'
+            environment['protection_rules'][0]['reviewers'][0]['reviewer']['id'] = 43
+            with self.assertRaisesRegex(ValueError, 'reviewers differ'):
+                MODULE['reviewed_read_environment'](CONTROL, read)
+
+    def test_read_credentials_accept_only_environment_names_and_approved_principal(self):
+        principal = hashlib.sha256(b'fixture-reader').hexdigest()
+        scoped = {'TRANSACTION_COMPAT_BROKER_READ_USERNAME': 'fixture-reader',
+                  'TRANSACTION_COMPAT_BROKER_READ_PASSWORD': 'fixture-password',
+                  'TRANSACTION_COMPAT_BROKER_READ_URL': BROKER}
+        result = MODULE['reviewed_read_credentials'](principal, scoped)
+        self.assertEqual(result['PACT_BROKER_USERNAME'], 'fixture-reader')
+        self.assertEqual(result['PACT_BROKER_URL'], BROKER)
+        for env in ({'PACT_BROKER_USERNAME': 'fixture-reader', 'PACT_BROKER_PASSWORD': 'fixture-password'},
+                    scoped | {'TRANSACTION_COMPAT_BROKER_READ_USERNAME': 'another-account'}):
+            with self.subTest(env=env):
+                with self.assertRaisesRegex(ValueError, 'reviewed read-only Broker principal unavailable'):
+                    MODULE['reviewed_read_credentials'](principal, env)
+
+    def test_verify_control_requires_dedicated_workflow_and_fixed_main(self):
+        env = {'GITHUB_SHA': CONTROL, 'GITHUB_WORKFLOW_SHA': CONTROL, 'GITHUB_REPOSITORY': REPO,
+               'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
+               'GITHUB_SERVER_URL': 'https://github.com',
+               'GITHUB_WORKFLOW_REF': f'{REPO}/{MODULE["VERIFY_WORKFLOW_PATH"]}@refs/heads/main'}
+        with patch.dict(MODULE['validate_control'].__globals__, {'git': lambda *_: CONTROL.encode()}):
+            self.assertEqual(MODULE['validate_control'](env, 'verify'), CONTROL)
+            with self.assertRaisesRegex(ValueError, 'fixed protected-main'):
+                MODULE['validate_control'](env, 'publish')
+            env['GITHUB_WORKFLOW_REF'] = f'{REPO}/{MODULE["WORKFLOW_PATH"]}@refs/heads/main'
+            self.assertEqual(MODULE['validate_control'](env), CONTROL)
+            with self.assertRaisesRegex(ValueError, 'fixed protected-main'):
+                MODULE['validate_control'](env, 'verify')
+
+    def test_verify_workflow_exposes_only_scoped_read_secret_and_canonical_artifact(self):
+        workflow_path = ROOT / MODULE['VERIFY_WORKFLOW_PATH']
+        content = workflow_path.read_text()
+        workflow = yaml.safe_load(content)
+        self.assertEqual(workflow['permissions'], {'contents': 'read', 'actions': 'read'})
+        self.assertEqual(workflow['jobs']['qualify']['environment'],
+                         {'name': MODULE['READ_ENVIRONMENT'], 'deployment': False})
+        self.assertEqual(content.count('secrets.'), 1)
+        self.assertIn('secrets.TRANSACTION_COMPAT_BROKER_READ_PASSWORD', content)
+        self.assertIn('transaction-compat-broker-qualification.py verify', content)
+        self.assertIn('transaction-compat-broker-verify-', content)
+        self.assertNotIn('secrets.PACT_BROKER_PASSWORD', content)
+        self.assertNotIn('transaction-compat-broker-qualification.py publish', content)
+
+    def test_read_stage_checks_exact_matrix_and_content_with_no_writes(self):
+        files = {f'{SERVICE}-{provider}.json': json.dumps({
+            'consumer': {'name': SERVICE}, 'provider': {'name': provider},
+            'interactions': [{'description': f'case {i}'} for i in range(MODULE['SELECTOR']['PROVIDERS'][provider])],
+        }).encode() for provider in PINS}
+        receipts = [({'lane': lane, 'source': RUNTIME if lane == 'legacy' else PACT}, files)
+                    for lane in MODULE['LANES']]
+        urls = {}
+
+        for receipt, _ in receipts:
+            for provider, version in PINS.items():
+                matrix = copy.deepcopy(self.matrix)
+                matrix['matrix'] = [row for row in matrix['matrix'] if row['provider']['name'] == provider]
+                matrix['matrix'][0]['consumer']['version']['number'] = receipt['source']
+                matrix_url = MODULE['matrix_url'](BROKER, receipt['source'], {provider: version})
+                urls[matrix_url] = json.dumps(matrix).encode()
+                urls[f'{BROKER}/pacts/provider/{provider}/consumer/{SERVICE}/pact-version/{CONTENT}'] = (
+                    files[f'{SERVICE}-{provider}.json'])
+
+        calls = []
+
+        def get_only(url, env):
+            calls.append(url)
+            return urls[url]
+
+        with patch.dict(MODULE['broker_action'].__globals__, {'broker_request': get_only}):
+            rows = MODULE['broker_action']('verify', receipts, PINS, 42, {}, CONTROL, BROKER)
+            self.assertEqual(len(calls), 8)
+            self.assertEqual(set(rows), set(MODULE['LANES']))
+            for providers in rows.values():
+                self.assertEqual(set(providers), set(PINS))
+                self.assertTrue(all(row['pact_version'] == CONTENT for row in providers.values()))
+            urls[calls[-1]] = files[f'{SERVICE}-openbank-balance-service.json']
+            with self.assertRaisesRegex(ValueError, 'participants do not match'):
+                MODULE['broker_action']('verify', receipts, PINS, 42, {}, CONTROL, BROKER)
+
     def test_exact_run_requires_both_lanes_at_current_workflow_sha(self):
         selected = MODULE['locate_artifacts'](19, CONTROL, self.api)
         self.assertEqual(list(selected), ['legacy', 'candidate'])

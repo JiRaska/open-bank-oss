@@ -78,7 +78,7 @@ class PublicationPreflightTest(unittest.TestCase):
     def test_run_identity_and_same_attempt_are_required(self):
         artifact = {'id': 711, 'size_in_bytes': 66, 'name': 'transaction-compat-broker-verify-3',
                     'expired': False, 'digest': 'sha256:' + '7' * 64}
-        run = {'id': 5, 'head_sha': CONTROL, 'path': BROKER['WORKFLOW_PATH'], 'event': 'workflow_dispatch',
+        run = {'id': 5, 'head_sha': CONTROL, 'path': BROKER['VERIFY_WORKFLOW_PATH'], 'event': 'workflow_dispatch',
                'head_branch': 'main', 'run_attempt': 3, 'status': 'completed', 'conclusion': 'success',
                'head_repository': {'full_name': REPO}, 'repository': {'full_name': REPO}}
         jobs = {'total_count': 1, 'jobs': [{'name': 'qualify', 'head_sha': CONTROL, 'run_attempt': 3,
@@ -87,7 +87,7 @@ class PublicationPreflightTest(unittest.TestCase):
                'actions/runs/5/artifacts?per_page=100': {'total_count': 1, 'artifacts': [artifact]}}
 
         def locate():
-            return MODULE['prior_artifacts'](5, CONTROL, BROKER['WORKFLOW_PATH'], {'qualify'},
+            return MODULE['prior_artifacts'](5, CONTROL, BROKER['VERIFY_WORKFLOW_PATH'], {'qualify'},
                                              {'evidence': 'transaction-compat-broker-verify'},
                                              fetch=lambda path: json.dumps(api[path]))
 

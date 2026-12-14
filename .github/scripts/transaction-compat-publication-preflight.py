@@ -146,7 +146,7 @@ def preflight(control, oci_run, broker_run, temporary):
         {lane: f'transaction-compat-oci-{lane}' for lane in LANES},
     )
     broker_attempt, qualification = prior_artifacts(
-        broker_run, control, BROKER['WORKFLOW_PATH'], {'qualify'}, {'broker': 'transaction-compat-broker-verify'},
+        broker_run, control, BROKER['VERIFY_WORKFLOW_PATH'], {'qualify'}, {'broker': 'transaction-compat-broker-verify'},
     )
     broker_dir = temporary / 'broker'
     broker_dir.mkdir()
