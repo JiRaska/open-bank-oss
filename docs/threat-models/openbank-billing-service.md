@@ -62,6 +62,11 @@ money (debits the customer, credits fee income), so it is a money-path service.
    annual statement of fees. `interestRate` is always `null` (no source for it anywhere in
    billing-service's domain, a documented gap, not fabricated data).
 
+The annual fee summary uses the existing Account lookup endpoint, machine identity, and
+`partyId` response. Cancellation and fatal runtime errors abort the summary attempt before it
+can treat the party as missing. Ordinary lookup failures retain the existing unavailable handling.
+The lookup uses the same transport and permissions.
+
 Trust boundaries: every inbound/outbound hop is service↔service over mTLS with OIDC bearer tokens,
 EXCEPT the new outbound Kafka publish in step 7, which is a message-broker boundary (mTLS to the
 Kafka cluster per `mp.messaging.connector.smallrye-kafka` config, not OIDC) — billing-service's
