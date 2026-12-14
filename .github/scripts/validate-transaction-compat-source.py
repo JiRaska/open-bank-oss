@@ -8,20 +8,23 @@ checks out or executes the selected source and grants no publishing authority.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 
 POLICY = '.github/transaction-worker-compatibility.json'
 VERSIONS = 'openbank-libs/gradle/libs.versions.toml'
 BUILD = 'openbank-transaction-service/build.gradle.kts'
 MIGRATIONS = 'openbank-transaction-service/src/main/resources/db/migration'
 SDK = {'legacy': '1.25.1', 'candidate': '1.40.0'}
+PACT_JSON = 'pacts/openbank-transaction-service-openbank-balance-service.json'
 PACT_PATHS = {
     'openbank-transaction-service/src/test/kotlin/com/openbank/transaction/contract/BalanceCoverPactConsumerTest.kt',
-    'pacts/openbank-transaction-service-openbank-balance-service.json',
+    PACT_JSON,
 }
 SHA = re.compile(r'[a-f0-9]{40}')
 FINGERPRINT = re.compile(r'(?:[A-F0-9]{40}|[A-F0-9]{64})')
@@ -165,22 +168,44 @@ def validate(control, lane, *, require_pact=False):
     return receipt
 
 
+def publication_preflight(receipt, generated):
+    pact = receipt['pact']
+    committed = git('show', f"{pact['commit']}:{PACT_JSON}")
+    require(generated == committed, 'generated Pact bytes differ from the approved companion')
+    contract = json.loads(committed, object_pairs_hook=strict_keys)
+    require(isinstance(contract, dict)
+            and contract.get('consumer') == {'name': 'openbank-transaction-service'}
+            and contract.get('provider') == {'name': 'openbank-balance-service'}, 'unexpected Balance Pact participants')
+    receipt['pact'] = pact | {'sha256': hashlib.sha256(committed).hexdigest()}
+    receipt['publication'] = {
+        'ready': False,
+        'reason': 'exact-runtime Pact qualification is unavailable for pre-V29 compatibility sources',
+        'required_providers': ['openbank-balance-service', 'openbank-ledger-service'],
+    }
+    return receipt
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--control', required=True, help='trusted full main workflow commit SHA')
     parser.add_argument('--lane', required=True, choices=SDK)
     parser.add_argument('--require-pact-companion', action='store_true', help='reject a lane without pinned Pact evidence')
+    parser.add_argument('--publication-preflight', type=Path, metavar='GENERATED_PACT',
+                        help='compare generated Pact bytes and emit a blocked publication record')
     args = parser.parse_args()
     try:
-        result = validate(args.control, args.lane, require_pact=args.require_pact_companion)
+        result = validate(args.control, args.lane,
+                          require_pact=args.require_pact_companion or args.publication_preflight is not None)
+        if args.publication_preflight is not None:
+            result = publication_preflight(result, args.publication_preflight.read_bytes())
     except subprocess.CalledProcessError as error:
         print(f'compatibility source rejected: git {error.cmd[2]} failed', file=sys.stderr)
         return 1
-    except (ValueError, KeyError) as error:
+    except (ValueError, KeyError, OSError) as error:
         print(f'compatibility source rejected: {error}', file=sys.stderr)
         return 1
     print(json.dumps(result, sort_keys=True))
-    return 0
+    return 3 if args.publication_preflight is not None else 0
 
 
 if __name__ == '__main__':

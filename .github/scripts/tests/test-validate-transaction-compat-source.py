@@ -3,6 +3,7 @@
 """Run the source validator against isolated Git repos with actual test signatures."""
 
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -99,6 +100,41 @@ class SourceValidationTest(unittest.TestCase):
         commit = self.commit(sign)
         self.policy[lane]['pact'] = dict(commit=commit, tree=self.git('rev-parse', f'{commit}^{{tree}}'), signer=self.signer)
         return commit
+
+    def publication_pact(self, *, provider='openbank-balance-service'):
+        self.pact()
+        self.write(PACT_JSON, json.dumps({
+            'consumer': {'name': 'openbank-transaction-service'}, 'provider': {'name': provider},
+        }))
+        self.git('commit', '-q', '--amend', '-S', '--no-edit')
+        commit = self.git('rev-parse', 'HEAD')
+        self.legacy['pact'].update(commit=commit, tree=self.git('rev-parse', f'{commit}^{{tree}}'))
+        generated = self.repo / 'generated.json'
+        generated.write_bytes((self.repo / PACT_JSON).read_bytes())
+        return generated
+
+    def test_preflight_validates_material_but_cannot_authorize_publication(self):
+        generated = self.publication_pact()
+        result = self.invoke('legacy', self.control(), '--publication-preflight', str(generated))
+        self.assertEqual(result.returncode, 3, result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertEqual(receipt['pact']['sha256'], hashlib.sha256(generated.read_bytes()).hexdigest())
+        self.assertIs(receipt['publication']['ready'], False)
+        self.assertEqual(receipt['source'], self.legacy['commits'][-1])
+
+    def test_preflight_rejects_different_generated_bytes(self):
+        generated = self.publication_pact()
+        generated.write_bytes(generated.read_bytes() + b'\n')
+        result = self.invoke('legacy', self.control(), '--publication-preflight', str(generated))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('generated Pact bytes differ', result.stderr)
+        self.assertEqual(result.stdout, '')
+
+    def test_preflight_rejects_pact_for_other_provider(self):
+        generated = self.publication_pact(provider='provider-unknown')
+        result = self.invoke('legacy', self.control(), '--publication-preflight', str(generated))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('unexpected Balance Pact participants', result.stderr)
 
     def test_exact_pact_receipt_preserves_runtime_identity(self):
         pact = self.pact()
