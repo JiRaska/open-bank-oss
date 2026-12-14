@@ -27,7 +27,9 @@ class SourceValidationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.keyring = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.keyring.cleanup)
-        cls.env = os.environ | {'GNUPGHOME': cls.keyring.name}
+        cls.env = os.environ | {
+            'GNUPGHOME': cls.keyring.name, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
+        }
         subprocess.run(['gpg', '--batch', '--pinentry-mode', 'loopback', '--passphrase', '',
                         '--quick-generate-key', 'Compatibility Test <test@example.test>',
                         'ed25519', 'sign', '1d'], env=cls.env, capture_output=True, check=True)

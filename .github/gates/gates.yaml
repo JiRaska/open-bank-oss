@@ -2593,6 +2593,19 @@ gates:
     run: |
       python3 .github/scripts/check-git-fixture-hermetic.py --root .
 
+  - id: transaction-compatibility-handoff-unit-tests
+    selftest_exempt: "is-a-test-suite — signed source and no-write Pact handoff fixtures"
+    name: "Transaction compatibility handoff fixtures"
+    group: supplychain
+    mode: enforced
+    budget_seconds: 120
+    run: |
+      command -v gpg >/dev/null
+      python3 -c 'import yaml'
+      python3 .github/scripts/tests/test-validate-transaction-compat-source.py
+      python3 .github/scripts/tests/test-transaction-compat-hosted-handoff.py
+      python3 .github/scripts/tests/test-transaction-compat-provider-pact.py
+
   - id: governance-script-unit-tests
     selftest_exempt: "is-a-test-suite — pytest over the governance scripts"
     name: "governance-script unit tests"
