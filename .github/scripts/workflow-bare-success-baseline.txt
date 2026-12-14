@@ -26,7 +26,6 @@ openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructu
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/DelegationRecertificationJob.kt|liveness|1
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/McpConnectionActivityRetentionJob.kt|liveness|1
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/McpGrantProjectionJob.kt|liveness|1
-openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/McpOAuthHandoffCleanupJob.kt|liveness|1
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/audit/DelegationAuditChainHealth.kt|liveness|1
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt|liveness|2
 openbank-devops-agent/src/main/kotlin/com/openbank/devops/infrastructure/schedule/DeliveryShadowScheduler.kt|liveness|1

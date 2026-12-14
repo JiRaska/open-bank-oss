@@ -6,9 +6,11 @@ package com.openbank.delegation.infrastructure
 
 import com.openbank.delegation.infrastructure.persistence.repository.McpOAuthHandoffStore
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import java.time.Duration
 
 @Startup
@@ -23,8 +25,13 @@ class McpOAuthHandoffCleanupJob(private val handoffs: McpOAuthHandoffStore, doma
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun purge() {
-        handoffs.purgeExpired(limit = 1_000)
-        liveness.recordSuccess()
+        val deleted = runCatching { handoffs.purgeExpired(limit = 1_000) }.getOrElse { failure ->
+            if (failure is Exception && failure !is CancellationException) {
+                liveness.recordRun(WorkflowOutcome.Failed)
+            }
+            throw failure
+        }
+        liveness.recordRun(succeeded = deleted)
     }
 
     private companion object {
