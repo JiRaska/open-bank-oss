@@ -98,6 +98,15 @@ spec:
         operations: [Write, Describe]
         host: "*"
       # GDPR Art. 17 (#16650): PARTY_ERASED deletes MCP connection activity (channel `party-events-in`).
+      # ADR-0402: verified payment-contact lifecycle stream. Infrastructure-only provision: exact
+      # topic Write/Describe now; the runtime producer remains disabled until its reader/schema
+      # rollout. Do not widen to a prefix ACL because the Kafka UI `openbank.` read grant already
+      # covers unrelated topics.
+      - resource:
+          type: topic
+          name: openbank.payment-contact.events
+          patternType: literal
+        operations: [Write, Describe]
       - resource:
           type: topic
           name: openbank.party.events
