@@ -25,6 +25,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.math.BigDecimal
+import java.util.Optional
 import java.util.UUID
 
 private class TransientDownstreamFailure : RuntimeException("transaction-service down")
@@ -42,25 +43,27 @@ class PartyEventConsumerTest {
     private val objectMapper = ObjectMapper()
     private val partyStanding: PartyStandingService = mockk(relaxed = true)
 
-    private fun consumer(bonusEnabled: Boolean, openBusiness: Boolean = false) = PartyEventConsumer(
-        accountUseCase = accountUseCase,
-        accountRepository = accountRepository,
-        objectMapper = objectMapper,
-        defaultProductId = "00000000-0000-0000-0000-0000000000c2",
-        savingsProductId = "00000000-0000-0000-0000-0000000000c3",
-        defaultCurrency = "CZK",
-        systemActorId = "00000000-0000-0000-0000-0000000005ec",
-        welcomeBonusPort = welcomeBonusPort,
-        welcomeBonusEnabled = bonusEnabled,
-        welcomeBonusAmount = BigDecimal("100000.00"),
-        welcomeBonusCurrency = "CZK",
-        notificationRequestPort = notificationRequestPort,
-        partyMandateRepository = partyMandateRepository,
-        openBusinessAccounts = openBusiness,
-        businessProductId = BUSINESS_PRODUCT.toString(),
-        businessCurrency = "EUR",
-        partyStanding = partyStanding,
-    )
+    private fun consumer(bonusEnabled: Boolean, openBusiness: Boolean = false, bonusExcludedPartyId: UUID? = null) =
+        PartyEventConsumer(
+            accountUseCase = accountUseCase,
+            accountRepository = accountRepository,
+            objectMapper = objectMapper,
+            defaultProductId = "00000000-0000-0000-0000-0000000000c2",
+            savingsProductId = "00000000-0000-0000-0000-0000000000c3",
+            defaultCurrency = "CZK",
+            systemActorId = "00000000-0000-0000-0000-0000000005ec",
+            welcomeBonusPort = welcomeBonusPort,
+            welcomeBonusEnabled = bonusEnabled,
+            welcomeBonusExcludedPartyId = Optional.ofNullable(bonusExcludedPartyId),
+            welcomeBonusAmount = BigDecimal("100000.00"),
+            welcomeBonusCurrency = "CZK",
+            notificationRequestPort = notificationRequestPort,
+            partyMandateRepository = partyMandateRepository,
+            openBusinessAccounts = openBusiness,
+            businessProductId = BUSINESS_PRODUCT.toString(),
+            businessCurrency = "EUR",
+            partyStanding = partyStanding,
+        )
 
     private fun pendingAccount(
         id: UUID,
@@ -379,6 +382,36 @@ class PartyEventConsumerTest {
         // A successful grant also notifies the party (in-app feed + push).
         coVerify(exactly = 1) { notificationRequestPort.notifyIncomingCredit(partyId, BigDecimal("100000.00"), "CZK") }
     }
+
+    @Test
+    fun `welcome bonus exclusion affects only the configured party and leaves both its accounts active`(): Unit =
+        runBlocking {
+            val excludedPartyId = UUID.randomUUID()
+            val excludedCurrentId = UUID.randomUUID()
+            val excludedSavingsId = UUID.randomUUID()
+            val otherPartyId = UUID.randomUUID()
+            val otherCurrentId = UUID.randomUUID()
+            coEvery { accountRepository.findByPartyId(excludedPartyId, any(), any()) } returns listOf(
+                pendingAccount(excludedCurrentId),
+                pendingAccount(excludedSavingsId, AccountType.SAVINGS),
+            )
+            coEvery { accountRepository.findByPartyId(otherPartyId, any(), any()) } returns
+                listOf(pendingAccount(otherCurrentId))
+
+            val consumer = consumer(bonusEnabled = true, bonusExcludedPartyId = excludedPartyId)
+            consumer.consume(activeEvent(excludedPartyId))
+            consumer.consume(activeEvent(otherPartyId))
+
+            coVerify(exactly = 1) { accountUseCase.activateAccount(excludedCurrentId) }
+            coVerify(exactly = 1) { accountUseCase.activateAccount(excludedSavingsId) }
+            coVerify(exactly = 1) { accountUseCase.activateAccount(otherCurrentId) }
+            coVerify(exactly = 1) { welcomeBonusPort.grantWelcomeBonus(any(), any(), any()) }
+            coVerify(exactly = 1) { welcomeBonusPort.grantWelcomeBonus(otherCurrentId, BigDecimal("100000.00"), "CZK") }
+            coVerify(exactly = 1) { notificationRequestPort.notifyIncomingCredit(any(), any(), any()) }
+            coVerify(exactly = 1) {
+                notificationRequestPort.notifyIncomingCredit(otherPartyId, BigDecimal("100000.00"), "CZK")
+            }
+        }
 
     @Test
     fun `party ACTIVE activates the account but skips the bonus when disabled`(): Unit = runBlocking {
