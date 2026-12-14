@@ -446,7 +446,8 @@
           "enum": [
             "working-days-after",
             "calendar-days-after",
-            "months-after"
+            "months-after",
+            "end-of-working-day"
           ]
         },
         "amount": {
@@ -475,7 +476,7 @@
           "$ref": "#/$defs/verification"
         }
       },
-      "description": "Fixed statutory period from an anchor event."
+      "description": "Fixed statutory period from an anchor event. end-of-working-day: the end of the amount-th working day, counting the anchor day as day 1."
     },
     "deadlineCourtSet": {
       "description": "Period fixed by the court within statutory bounds (e.g. InsO s.28(1)); the actual date comes from the decision.",
