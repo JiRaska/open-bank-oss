@@ -75,11 +75,19 @@ označení do odchozího HTTP požadavku.
 Před zapnutím nasaďte podporu dispatchingu na všechny repliky služby a ověřte, že
 transaction-service přebírá z journalu označení syntetických dat. Ověřte, že používaná
 identita služby Interest smí předávat označení syntetických dat Ledgeru a že plánovaná
-obnova dokáže dokončit syntetický případ s původním označením. Plánovač při opakovaném
-požadavku v současnosti nemá uložený zdroj tohoto označení. Ledger odmítne opakování,
-jehož označení se liší od původního journalu. Příznak při tomto nasazení ponechte vypnutý,
-dokud neověříte obnovu syntetického případu. Příznak ponechte vypnutý,
-dokud všechny repliky účtující kapitalizaci nezapisují ověřený původ služby interest. Všechny
+obnova dokáže dokončit syntetický případ s původním označením. U nově zahájených
+kapitalizací se ověřené označení uloží před voláním Ledgeru. Syntetické případy se
+opakují přes rozhraní Ledgeru vyhrazené pro syntetická data. Ledger přijme požadavek,
+pokud důvěřuje ověřené identitě volajícího. Před nasazením pozastavte vznik nových případů
+a dokončete rozpracované kapitalizace. Chybějící nebo rozporné uložené označení zastaví
+obnovu před voláním Ledgeru a zvýší metriku `openbank_interest_capitalization_claims_provenance_blocked_total`.
+Takové případy odsouhlaste na základě nezávisle ověřeného původního označení a dokladů Ledgeru.
+Ledger odmítne opakování, jehož označení se liší od původního journalu. Příznak při tomto nasazení ponechte vypnutý,
+dokud neověříte obnovu syntetického případu. Před povolením syntetických kapitalizací
+aktualizujte všechny repliky Interest. Starší verze neumějí uložené označení přečíst.
+
+Příznak ponechte vypnutý, dokud všechny repliky účtující kapitalizaci nezapisují ověřený
+původ služby interest. Všechny
 neuzavřené případy kapitalizace z doby před tímto přechodem porovnejte s Ledgerem podle
 původního klíče idempotence a dokončete jejich obnovu před zapnutím vytváření příkazů.
 Ověřte, že žádný takový případ nezůstal otevřený, a uschovejte seznam obnovených a již
@@ -94,6 +102,12 @@ dispatchingu se opakují s rostoucí prodlevou. Při konečném konfliktu přejd
 
 Hodnota `false` zastaví vytváření nových příkazů. Existující příkazy zůstávají připravené
 k odeslání. Před návratem verze dispatcheru zkontrolujte čekající a neúspěšné příkazy.
+
+Před návratem kterékoli repliky Interest na verzi před migrací V24 zastavte ruční
+i plánovanou kapitalizaci a obnovu rozpracovaných případů. Odsouhlaste syntetické případy,
+dokud současná verze umí přečíst jejich uložené označení. Zahrňte i případy, pro které
+Ledger dosud journal nezaúčtoval. Starší verze označení ignoruje a mohla by zaúčtovat
+běžný journal. Během návratu verze ponechte sloupec i doklady o odsouhlasení.
 
 ## FinOps workload tier (ADR-0057)
 

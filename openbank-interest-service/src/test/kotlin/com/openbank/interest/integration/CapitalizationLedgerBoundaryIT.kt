@@ -3,10 +3,12 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.interest.integration
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.interest.application.port.`in`.AccrueInterestUseCase
 import com.openbank.interest.application.port.`in`.CapitalizeInterestUseCase
 import com.openbank.interest.application.port.out.InterestAccrualRepository
 import com.openbank.interest.application.port.out.InterestRateConfigRepository
+import com.openbank.interest.application.usecase.CapitalizationClaimProvenanceException
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.interest.domain.model.AccrualStatus
 import com.openbank.interest.domain.model.InterestCapitalization
@@ -81,6 +83,9 @@ class CapitalizationLedgerBoundaryIT {
     @Inject
     lateinit var sf: Mutiny.SessionFactory
 
+    @Inject
+    lateinit var objectMapper: ObjectMapper
+
     private val periodTo: LocalDate = LocalDate.of(2026, 1, 20)
 
     @BeforeEach
@@ -93,25 +98,116 @@ class CapitalizationLedgerBoundaryIT {
         for (synthetic in listOf(true, false)) {
             val accountId = UUID.randomUUID()
             persistAccrual(accountId, "100.000000", periodTo)
-            ledger.syntheticForNextBooking = synthetic
-
-            val cap = capitalize(accountId)
+            val cap = if (synthetic) {
+                VertxContextSupport.subscribeAndAwait {
+                    service.capitalize(accountId, PRODUCT, periodTo, synthetic = true)
+                }!!
+            } else {
+                capitalize(accountId)
+            }
 
             assertThat(cap.ledgerEntryId).isEqualTo(ledger.booked().last().receipt.journalId)
-            val events = VertxContextSupport.subscribeAndAwait {
-                sf.withSession { session ->
-                    session.createQuery(
-                        "FROM InterestOutboxEntity WHERE aggregateId = :capId",
-                        InterestOutboxEntity::class.java,
-                    ).setParameter("capId", cap.id).resultList
-                }
-            }!!
+            val events = outboxFor(cap.id)
             assertThat(events.map { it.eventType to it.synthetic }).containsExactlyInAnyOrder(
                 InterestRecordOnlyOutbox.EVENT_TYPE to synthetic,
                 "interest.withholding.recorded.v1" to synthetic,
             )
         }
     }
+
+    @Test
+    fun `scheduled recovery reuses synthetic classification after the original request is gone`() {
+        val accountId = UUID.randomUUID()
+        persistAccrual(accountId, "100.000000", periodTo)
+        ledger.crashAfterNextBooking("synthetic replay proof")
+
+        assertThatThrownBy {
+            VertxContextSupport.subscribeAndAwait {
+                service.capitalize(accountId, PRODUCT, periodTo, synthetic = true).replaceWith(Unit)
+            }
+        }.hasMessageContaining("synthetic replay proof")
+        val claim = VertxContextSupport.subscribeAndAwait {
+            accrualRepo.findClaimedForCapitalization(accountId, PRODUCT)
+        }!!.single()
+        assertThat(claim.claimedSynthetic).isTrue()
+        assertThat(capRowsOf(accountId)).isEmpty()
+        val journal = ledger.booked().single()
+
+        assertThat(VertxContextSupport.subscribeAndAwait { service.recoverOutstandingClaims() }).isEqualTo(1)
+        assertThat(ledger.booked()).containsExactly(journal)
+        assertThat(ledger.postingAttempts).isEqualTo(2)
+        assertThat(journal.receipt.synthetic).isTrue()
+        val capitalization = capRowsOf(accountId).single()
+        assertThat(capitalization.ledgerEntryId).isEqualTo(journal.receipt.journalId)
+        val events = outboxFor(capitalization.id)
+        assertThat(events.map { it.eventType to it.synthetic }).containsExactlyInAnyOrder(
+            InterestRecordOnlyOutbox.EVENT_TYPE to true,
+            "interest.withholding.recorded.v1" to true,
+        )
+        val commandEvent = events.single { it.eventType == InterestRecordOnlyOutbox.EVENT_TYPE }
+        val command = objectMapper.readTree(commandEvent.payload)
+        assertThat(command.get("journalId").asText()).isEqualTo(journal.receipt.journalId.toString())
+        assertThat(command.get("transactionId").asText()).isEqualTo(journal.transactionId.toString())
+        val laterRecoveryCount = VertxContextSupport.subscribeAndAwait { service.recoverOutstandingClaims() }
+        assertThat(laterRecoveryCount).isZero()
+        assertThat(ledger.postingAttempts).isEqualTo(2)
+    }
+
+    @Test
+    fun `legacy claims without frozen provenance refuse both classifications before any Ledger posting`() {
+        val accountId = UUID.randomUUID()
+        persistAccrual(accountId, "100.000000", periodTo)
+        VertxContextSupport.subscribeAndAwait {
+            sf.withTransaction { session ->
+                session.createMutationQuery(
+                    "UPDATE InterestAccrualEntity SET status = 'CAPITALIZING', claimedPeriodTo = :date " +
+                        "WHERE accountId = :accountId",
+                ).setParameter("date", periodTo).setParameter("accountId", accountId).executeUpdate()
+            }
+        }
+
+        try {
+            for (synthetic in listOf(false, true)) {
+                assertThatThrownBy {
+                    VertxContextSupport.subscribeAndAwait {
+                        service.capitalize(accountId, PRODUCT, periodTo, synthetic).replaceWith(Unit)
+                    }
+                }.isInstanceOf(CapitalizationClaimProvenanceException::class.java)
+            }
+            assertThat(ledger.postingAttempts).isZero()
+            assertThat(statusesOf(accountId)).containsOnly(AccrualStatus.CAPITALIZING)
+        } finally {
+            VertxContextSupport.subscribeAndAwait {
+                sf.withTransaction { session ->
+                    session.createMutationQuery("DELETE FROM InterestAccrualEntity WHERE accountId = :accountId")
+                        .setParameter("accountId", accountId).executeUpdate()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `zero gross synthetic capitalization retains withholding classification without a Ledger posting`() {
+        val accountId = UUID.randomUUID()
+        persistAccrual(accountId, "0.000000", periodTo)
+        val cap = VertxContextSupport.subscribeAndAwait {
+            service.capitalize(accountId, PRODUCT, periodTo, synthetic = true)
+        }!!
+
+        assertThat(cap.ledgerEntryId).isNull()
+        assertThat(ledger.postingAttempts).isZero()
+        assertThat(outboxFor(cap.id).map { it.eventType to it.synthetic })
+            .containsExactly("interest.withholding.recorded.v1" to true)
+    }
+
+    private fun outboxFor(capitalizationId: UUID): List<InterestOutboxEntity> = VertxContextSupport.subscribeAndAwait {
+        sf.withSession { session ->
+            session.createQuery(
+                "FROM InterestOutboxEntity WHERE aggregateId = :capId",
+                InterestOutboxEntity::class.java,
+            ).setParameter("capId", capitalizationId).resultList
+        }
+    }!!
 
     // --- Finding 1: every posting 400'd, in every currency, under every treatment ---------------
 
@@ -332,7 +428,7 @@ class CapitalizationLedgerBoundaryIT {
         )
 
         VertxContextSupport.subscribeAndAwait {
-            accrualRepo.claimForCapitalization(ids, periodTo, frozen, BigDecimal("12.35"))
+            accrualRepo.claimForCapitalization(ids, periodTo, frozen, BigDecimal("12.35"), synthetic = false)
         }
 
         val claimed = VertxContextSupport.subscribeAndAwait {

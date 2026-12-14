@@ -107,6 +107,7 @@ class InterestWorkflowLivenessTest {
                 accountId: UUID,
                 productId: String,
                 toDate: LocalDate,
+                synthetic: Boolean,
             ): Uni<InterestCapitalization> = error("unused")
             override fun capitalizeAll(toDate: LocalDate): Uni<Int> = Uni.createFrom().item(3)
             override fun recoverOutstandingClaims(): Uni<Int> = Uni.createFrom().item(0)
@@ -141,6 +142,7 @@ class InterestWorkflowLivenessTest {
                 accountId: UUID,
                 productId: String,
                 toDate: LocalDate,
+                synthetic: Boolean,
             ): Uni<InterestCapitalization> = error("unused")
             override fun capitalizeAll(toDate: LocalDate): Uni<Int> =
                 Uni.createFrom().failure(IllegalStateException("ledger down"))
@@ -198,6 +200,7 @@ class InterestWorkflowLivenessTest {
                 accountId: UUID,
                 productId: String,
                 toDate: LocalDate,
+                synthetic: Boolean,
             ): Uni<InterestCapitalization> = error("unused")
             override fun capitalizeAll(toDate: LocalDate): Uni<Int> = error("unused")
             override fun capitalizeAllWithOutcome(toDate: LocalDate): Uni<CapitalizationRunOutcome> =
@@ -248,6 +251,7 @@ class InterestWorkflowLivenessTest {
                 accountId: UUID,
                 productId: String,
                 toDate: LocalDate,
+                synthetic: Boolean,
             ): Uni<InterestCapitalization> = error("unused")
             override fun capitalizeAll(toDate: LocalDate): Uni<Int> = error("unused")
             override fun capitalizeAllWithOutcome(toDate: LocalDate): Uni<CapitalizationRunOutcome> =
