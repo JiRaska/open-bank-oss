@@ -17,7 +17,7 @@ import uuid
 
 SOURCE = "00000000-0000-4000-8000-000000000012"
 TARGET = "00000000-0000-4000-8000-000000000013"
-JOURNEY = Path(__file__).with_name("journey.js").resolve()
+JOURNEY = (Path(__file__).resolve().parents[2] / "gitops/components/sandbox-synthetic-transfer/journey.js")
 # 2026-07-15T22:02Z falls on July 16 in the Prague booking calendar.
 BANK_DAY = "2026-07-16"
 

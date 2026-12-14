@@ -10,7 +10,7 @@ spec:
   source:
     repoURL: git@github.com:JiRaska/open-bank-oss.git
     targetRevision: main
-    path: openbank-infra/sandbox/synthetic-transfer
+    path: openbank-infra/gitops/components/sandbox-synthetic-transfer
   destination:
     server: https://kubernetes.default.svc
     namespace: observability
