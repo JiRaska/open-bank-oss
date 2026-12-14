@@ -919,6 +919,13 @@ class WorkflowLivenessRecorder internal constructor(
 
     /** Record a classified run. Partial success does not advance liveness. */
     fun recordRun(outcome: WorkflowOutcome): Boolean {
+        if (outcome is WorkflowOutcome.Succeeded) {
+            registry?.let { unitCounter(it, "succeeded", "none").increment(outcome.processed.toDouble()) }
+        }
+        return recordOutcome(outcome)
+    }
+
+    private fun recordOutcome(outcome: WorkflowOutcome): Boolean {
         registry?.let { meterRegistry ->
             Counter.builder(WorkflowLivenessMetrics.OUTCOMES)
                 .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow)
@@ -953,7 +960,7 @@ class WorkflowLivenessRecorder internal constructor(
                 if (count > 0) unitCounter(r, "failed", reason).increment(count.toDouble())
             }
         }
-        return recordRun(
+        return recordOutcome(
             when {
                 failed && succeeded > 0 -> WorkflowOutcome.Degraded
                 failed -> WorkflowOutcome.Failed

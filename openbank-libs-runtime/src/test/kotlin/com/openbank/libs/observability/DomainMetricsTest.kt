@@ -119,6 +119,24 @@ class DomainMetricsTest {
     }
 
     @Test
+    fun `both success overloads count each processed unit exactly once`() {
+        val reg = SimpleMeterRegistry()
+        val rec = withRegistry(reg).registerWorkflowLiveness("w", Duration.ofDays(1))
+        val succeeded = reg.find(WorkflowLivenessMetrics.UNITS).tags("outcome", "succeeded", "reason", "none")
+
+        assertThat(rec.recordRun(WorkflowOutcome.Succeeded(2))).isTrue()
+        assertThat(succeeded.counter()?.count()).isEqualTo(2.0)
+
+        assertThat(rec.recordRun(succeeded = 3)).isTrue()
+        assertThat(succeeded.counter()?.count()).isEqualTo(5.0)
+
+        assertThat(rec.recordRun(succeeded = 4, failedByReason = mapOf("unavailable" to 1))).isFalse()
+        assertThat(succeeded.counter()?.count()).isEqualTo(9.0)
+        assertThat(reg.get(WorkflowLivenessMetrics.OUTCOMES).tag("outcome", "succeeded").counter().count())
+            .isEqualTo(2.0)
+    }
+
+    @Test
     fun `recordReconciliationDrift publishes a live gauge per control and currency`() {
         val reg = SimpleMeterRegistry()
         val dm = withRegistry(reg)
