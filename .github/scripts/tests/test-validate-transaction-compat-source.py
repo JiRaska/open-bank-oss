@@ -5,7 +5,7 @@
 import copy
 import hashlib
 import json
-import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +13,8 @@ import tempfile
 import unittest
 
 VALIDATOR = Path(__file__).resolve().parents[1] / 'validate-transaction-compat-source.py'
+_GATELIB = runpy.run_path(str(VALIDATOR.parent / 'gatelib.py'))
+hermetic_git_env = _GATELIB['hermetic_git_env']
 POLICY = '.github/transaction-worker-compatibility.json'
 VERSIONS = 'openbank-libs/gradle/libs.versions.toml'
 BUILD = 'openbank-transaction-service/build.gradle.kts'
@@ -27,9 +29,7 @@ class SourceValidationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.keyring = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.keyring.cleanup)
-        cls.env = os.environ | {
-            'GNUPGHOME': cls.keyring.name, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
-        }
+        cls.env = hermetic_git_env() | {'GNUPGHOME': cls.keyring.name}
         subprocess.run(['gpg', '--batch', '--pinentry-mode', 'loopback', '--passphrase', '',
                         '--quick-generate-key', 'Compatibility Test <test@example.test>',
                         'ed25519', 'sign', '1d'], env=cls.env, capture_output=True, check=True)
