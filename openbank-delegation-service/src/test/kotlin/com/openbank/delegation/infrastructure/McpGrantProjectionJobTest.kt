@@ -36,24 +36,42 @@ class McpGrantProjectionJobTest {
         val reviews = mockk<Query<RowSet<Row>>>()
         every { pool.preparedQuery(any<String>()) } returns active
         every { pool.query(any<String>()) } returns reviews
-        every { active.execute(any()) } returns Uni.createFrom().item(rows())
+        every { active.execute(any()) } returnsMany listOf(
+            Uni.createFrom().item(rows(grantCount(2))),
+            Uni.createFrom().item(rows(grantCount(9))),
+        )
         val overdue = mockk<Row>()
-        every { overdue.getLong(0) } returns 0L
+        every { overdue.getLong(0) } returns 3L
         val failure = IllegalStateException("overdue review count unavailable")
         every { reviews.execute() } returnsMany listOf(
             Uni.createFrom().item(rows(overdue)),
             Uni.createFrom().failure(failure),
         )
         val scheduler = McpGrantProjectionJob(pool, registry, metrics, Optional.empty())
-        val gauge = registry.get("openbank.delegation.breakglass.review.overdue").gauge()
-        assertThat(gauge.value()).isNaN()
+        val overdueGauge = registry.get("openbank.delegation.breakglass.review.overdue").gauge()
+        val grantsGauge = registry.get("openbank.delegation.mcp.active.grants").tag("client", "unlisted").gauge()
+        assertThat(overdueGauge.value()).isNaN()
+        assertThat(grantsGauge.value()).isNaN()
 
         scheduler.refresh()
-        assertThat(runCatching { scheduler.refresh() }.exceptionOrNull()).isSameAs(failure)
+        assertThat(overdueGauge.value()).isEqualTo(3.0)
+        assertThat(grantsGauge.value()).isEqualTo(2.0)
 
-        assertThat(gauge.value()).isZero()
+        // Mutiny's coroutine bridge may recover the stack trace by copying the exception.
+        assertThat(runCatching { scheduler.refresh() }.exceptionOrNull())
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("overdue review count unavailable")
+
+        assertThat(overdueGauge.value()).isEqualTo(3.0)
+        assertThat(grantsGauge.value()).isEqualTo(2.0)
         verify(exactly = 1) { recorder.recordRun(succeeded = 1) }
         verify(exactly = 1) { recorder.recordRun(WorkflowOutcome.Failed) }
+    }
+
+    private fun grantCount(grants: Long): Row = mockk {
+        every { getString("client_label") } returns "unlisted"
+        every { getLong("grants") } returns grants
+        every { getLong("clients") } returns 1L
     }
 
     private fun rows(vararg values: Row): RowSet<Row> = mockk {
