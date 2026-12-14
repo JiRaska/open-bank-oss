@@ -115,6 +115,12 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
 
+## Daily balance reconciliation liveness
+
+The daily reconciliation counts a completed report after persistence. Detected
+drift is reported separately. A failure to produce the report records a failed
+workflow outcome and leaves liveness unchanged.
+
 ## Branch-book reconciliation liveness
 
 The `branch-book-reconciliation` workflow counts completed reconciliation reports. A run with

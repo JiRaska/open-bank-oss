@@ -7,11 +7,13 @@ package com.openbank.balance.infrastructure.schedule
 import com.openbank.balance.application.port.`in`.ReconcileBalancesUseCase
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.lock.ClusterLock
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
@@ -20,8 +22,7 @@ import java.time.LocalDate
 /**
  * ADR-0039 Phase A — daily control-account ⇄ sub-ledger reconciliation. Runs the read-only tie-out
  * after the business day, persisting the result and logging drift. The use-case mutates no balance;
- * the scheduler only triggers it and must never crash the runtime, so all failures are swallowed
- * after logging.
+ * the scheduler logs operational failures and keeps its cadence. Coroutine cancellation propagates.
  *
  * **Cross-pod exclusion (#1201).** `concurrentExecution = SKIP` only stops in-JVM overlap; an
  * Argo Rollouts canary window runs the old and new pod simultaneously for the whole rollout, and
@@ -53,16 +54,22 @@ class BalanceReconciliationScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun runDaily() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
-                val report = reconcile.reconcile(LocalDate.now(clock))
-                if (report.hasDrift) {
-                    log.warnf("Daily balance reconciliation found drift: %s", report.driftedCurrencies)
-                }
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                log.errorf(ex, "Daily balance reconciliation failed: %s", ex.message)
+        val ran = clusterLock.tryRunExclusively<Unit>(JOB_NAME) {
+            @Suppress("TooGenericExceptionCaught")
+            val report = try {
+                reconcile.reconcile(LocalDate.now(clock))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                liveness?.recordRun(WorkflowOutcome.Failed)
+                log.errorf(failure, "Daily balance reconciliation failed: %s", failure.message)
+                return@tryRunExclusively
             }
+            if (report.hasDrift) {
+                log.warnf("Daily balance reconciliation found drift: %s", report.driftedCurrencies)
+            }
+            // One report was persisted, even when it contains drift or no currencies.
+            liveness?.recordRun(succeeded = 1)
         }
         if (ran == null) {
             log.infof("Daily balance reconciliation: another pod already holds this tick's lock — skipping")
