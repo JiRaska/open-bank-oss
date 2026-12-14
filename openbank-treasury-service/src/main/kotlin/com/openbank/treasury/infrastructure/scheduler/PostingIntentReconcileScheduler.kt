@@ -34,8 +34,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Signals: `openbank.treasury.posting_intents{outcome=completed|failed|escalated}` per pass, and the
  * gauges `openbank.treasury.posting_intents.open` / `.oldest_age_seconds` (-1 = could not be read),
- * which `prometheus-rules-treasury-posting-intents.yaml` alerts on. Liveness means "the tick ran";
- * a stuck intent is the gauges' job, not the heartbeat's.
+ * which `prometheus-rules-treasury-posting-intents.yaml` alerts on. A completed or empty pass advances
+ * liveness. A pass with failed or escalated intents records the outcome without advancing liveness.
  *
  * A `suspend fun`: a plain `@Scheduled` method has no Vert.x context, and `runBlocking` around
  * reactive Panache throws HR000068 (check-no-runblocking-in-scheduled).
@@ -117,6 +117,7 @@ class PostingIntentReconcileScheduler(
                 )
             }
             .onFailure {
+                if (it is CancellationException) throw it
                 log.error("posting intent evidence unavailable", it)
                 open.set(-1)
                 oldestAgeSeconds.set(-1)
