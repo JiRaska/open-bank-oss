@@ -100,7 +100,9 @@ class DelegationExpirationBatchIsolationTest {
         assertThat(failures.get()).isEqualTo(1)
 
         job.sweepExpiredGrants()
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verify(exactly = 1) {
+            liveness.recordRun(succeeded = 1, failedByReason = mapOf("grant_expiry_failed" to 1))
+        }
         verify(exactly = 2) { repository.markExpired(healthy.id, any(), any(), any()) }
     }
 }
