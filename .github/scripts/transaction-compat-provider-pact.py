@@ -12,10 +12,12 @@ import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +29,7 @@ require, exact_sha = (SOURCE[name] for name in ('require', 'exact_sha'))
 CONSUMER = 'openbank-transaction-service'
 PROVIDERS = {'openbank-balance-service', 'openbank-ledger-service'}
 POLICY = '.github/transaction-worker-compatibility-providers.json'
+ORIGIN_POLICY = '.github/transaction-worker-compatibility-broker-origin.sha256'
 WORKFLOW = 'JiRaska/open-bank-oss/.github/workflows/transaction-worker-compatibility.yml@refs/heads/main'
 LIMIT = 4 * 1024 * 1024
 
@@ -64,14 +67,28 @@ def request_identity(env, lane, provider):
     return source, version
 
 
-def exact_url(broker, provider, version):
-    require(isinstance(broker, str) and '\n' not in broker and '\r' not in broker,
-            'invalid Pact Broker base URL')
+def https_origin(broker):
+    require(isinstance(broker, str) and broker.startswith('https://')
+            and not any(ch.isspace() or ord(ch) < 32 for ch in broker), 'invalid HTTPS Pact Broker origin')
     url = urllib.parse.urlsplit(broker)
-    require(url.scheme in {'http', 'https'} and url.hostname is not None and not url.username
-            and url.password is None and not url.query and not url.fragment, 'invalid Pact Broker base URL')
+    require(url.scheme == 'https' and url.hostname is not None and url.username is None and url.password is None
+            and url.path in ('', '/') and not url.query and not url.fragment, 'invalid HTTPS Pact Broker origin')
+    return broker.rstrip('/')
+
+
+def reviewed_broker(control, env):
+    broker = https_origin(env.get('PACT_BROKER_URL'))
+    expected = git('show', f'{control}:{ORIGIN_POLICY}').decode().strip()
+    require(re.fullmatch(r'[a-f0-9]{64}', expected) is not None
+            and hashlib.sha256(broker.encode()).hexdigest() == expected,
+            'Pact Broker HTTPS origin does not match the reviewed pin')
+    return broker
+
+
+def exact_url(broker, provider, version):
+    origin = https_origin(broker)
     require(provider in PROVIDERS and exact_sha(version), 'invalid exact Pact selector')
-    return f'{broker.rstrip("/")}/pacts/provider/{provider}/consumer/{CONSUMER}/version/{version}'
+    return f'{origin}/pacts/provider/{provider}/consumer/{CONSUMER}/version/{version}'
 
 
 def read_broker_pact(url, env):
@@ -99,14 +116,23 @@ def preflight(env, lane, provider, checkout, *, fetch=read_broker_pact):
     expected_file = f'pacts/{CONSUMER}-{provider}.json'
     expected_commit = source['pact']['commit'] if provider == 'openbank-balance-service' else source['source']
     expected, count = canonical_contract(git('show', f'{expected_commit}:{expected_file}'), provider)
-    url = exact_url(env.get('PACT_BROKER_URL'), provider, source['source'])
+    url = exact_url(reviewed_broker(source['control'], env), provider, source['source'])
     actual, _ = canonical_contract(fetch(url, env), provider)
     require(actual == expected, 'broker Pact content differs from the signed source')
-    return url, {
+    return actual, {
         'consumer': CONSUMER, 'consumer_version': source['source'], 'provider': provider,
         'provider_version': expected_provider, 'pact_companion': source['pact']['commit'],
         'canonical_pact_sha256': hashlib.sha256(actual).hexdigest(), 'interaction_count': count,
     }
+
+
+def save_snapshot(data, runner_temp):
+    with tempfile.NamedTemporaryFile(prefix='transaction-compat-pact-', suffix='.json',
+                                    dir=runner_temp, delete=False) as snapshot:
+        snapshot.write(data)
+    path = Path(snapshot.name)
+    path.chmod(0o400)
+    return path
 
 
 def main():
@@ -116,9 +142,11 @@ def main():
     parser.add_argument('--provider-checkout', type=Path, required=True)
     args = parser.parse_args()
     try:
-        url, receipt = preflight(os.environ, args.lane, args.provider, args.provider_checkout)
+        data, receipt = preflight(os.environ, args.lane, args.provider, args.provider_checkout)
+        snapshot = save_snapshot(data, os.environ['RUNNER_TEMP'])
         with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
-            output.write(f'TRANSACTION_COMPAT_PACT_URL={url}\n')
+            output.write(f'TRANSACTION_COMPAT_PACT_FILE={snapshot}\n')
+            output.write(f'TRANSACTION_COMPAT_PACT_SHA256={receipt["canonical_pact_sha256"]}\n')
         print(json.dumps(receipt, sort_keys=True))
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         # Git failures can carry local command arguments. Keep remote/credential material private.

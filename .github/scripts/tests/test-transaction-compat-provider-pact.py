@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 
+import hashlib
 import json
+import tempfile
 from pathlib import Path
 import runpy
 import unittest
@@ -34,6 +36,8 @@ class CompatibilityPactTest(unittest.TestCase):
 
     def git(self, *args):
         self.git_calls.append(args)
+        if args == ('show', f'{CONTROL}:{MODULE["ORIGIN_POLICY"]}'):
+            return hashlib.sha256(b'https://broker.example.test').hexdigest().encode()
         if args == ('show', f'{CONTROL}:{POLICY}'):
             return json.dumps(self.pins).encode()
         if args[0] == 'merge-base':
@@ -53,17 +57,22 @@ class CompatibilityPactTest(unittest.TestCase):
 
     def run_preflight(self):
         with patch.dict(GLOBALS, {'git': self.git, 'validate_source': lambda *a, **k: {
-            'source': RUNTIME, 'pact': {'commit': COMPANION},
+            'source': RUNTIME, 'control': CONTROL, 'pact': {'commit': COMPANION},
         }}):
             return MODULE['preflight'](self.env, 'candidate', self.provider, Path('/fixture'), fetch=self.fetch)
 
     def test_exact_balance_version_uses_runtime_sha_and_companion_content(self):
-        url, receipt = self.run_preflight()
-        self.assertTrue(url.endswith(f'/provider/{BALANCE_SERVICE}/consumer/{CONSUMER}/version/{RUNTIME}'))
+        data, receipt = self.run_preflight()
+        self.assertTrue(self.calls[0].endswith(f'/provider/{BALANCE_SERVICE}/consumer/{CONSUMER}/version/{RUNTIME}'))
         self.assertEqual(receipt['provider_version'], BALANCE)
         self.assertEqual(receipt['consumer_version'], RUNTIME)
         self.assertEqual(receipt['pact_companion'], COMPANION)
         self.assertEqual(receipt['interaction_count'], 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = MODULE['save_snapshot'](data, directory)
+            self.assertEqual(path.read_bytes(), data)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o400)
+            self.assertNotIn('_links', json.loads(data))
 
     def test_ledger_uses_runtime_pact_and_exact_ledger_version(self):
         self.provider, self.head = LEDGER_SERVICE, LEDGER
@@ -101,9 +110,15 @@ class CompatibilityPactTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'differs from the signed source'):
             self.run_preflight()
 
+    def test_rejects_wrong_https_origin_before_fetch(self):
+        self.env['PACT_BROKER_URL'] = 'https://other.example.test'
+        with self.assertRaisesRegex(ValueError, 'does not match the reviewed pin'):
+            self.run_preflight()
+        self.assertEqual(self.calls, [])
+
     def test_rejects_url_credentials_or_redirect(self):
-        for value in ('https://name:secret@broker.example.test', 'https://broker.example.test?latest=true'):
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'invalid Pact Broker base URL'):
+        for value in ('https://name:secret@broker.example.test', 'https://broker.example.test?latest=true', 'http://broker.example.test'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'invalid HTTPS Pact Broker origin'):
                 MODULE['exact_url'](value, self.provider, RUNTIME)
         with self.assertRaisesRegex(ValueError, 'redirected'):
             MODULE['NoRedirect']().redirect_request(None, None, 302, 'redirect', None, 'https://other.example.test')
