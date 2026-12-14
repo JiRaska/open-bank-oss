@@ -20,10 +20,15 @@ import com.openbank.delegation.infrastructure.client.FraudProposalAssessmentAdap
 import com.openbank.delegation.infrastructure.client.RestResourceOwnershipClient
 import com.openbank.delegation.it.PostgresTestResource
 import com.openbank.libs.fincrime.FraudVerdict
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.micrometer.core.instrument.MeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.quarkus.runtime.StartupEvent
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
@@ -788,12 +793,15 @@ class PaymentProposalApiIT {
         decide(good, "approve", hashOf(good), party).statusCode(200)
         val stale = seedProposal()
         decide(stale, "approve", hashOf(stale), party).statusCode(200)
+        val obsolete = seedProposal()
+        decide(obsolete, "approve", hashOf(obsolete), party).statusCode(200)
         val replacement = UUID.randomUUID()
         val signing =
             io.mockk.mockk<com.openbank.delegation.infrastructure.receipt.ReceiptSigningService>(relaxed = true)
         io.mockk.coEvery { signing.sign(bad, any()) } throws
             com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException("signer_unavailable: test")
         io.mockk.coEvery { signing.sign(good, any()) } returns true
+        io.mockk.coEvery { signing.sign(obsolete, any()) } returns false
         io.mockk.coEvery { signing.sign(stale, any()) } coAnswers {
             // The JDBC change runs on a worker; failure handling resumes on the original Vert.x context.
             Vertx.currentContext().executeBlocking(
@@ -816,8 +824,17 @@ class PaymentProposalApiIT {
         }
         val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(signing, true)
 
+        val liveness = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        job.domainMetrics = mockk<DomainMetrics> {
+            every { registerWorkflowLiveness(any(), any()) } returns liveness
+        }
+        job.registerLiveness(StartupEvent())
+
         onEventLoop { job.signDue() }
+
+        verify(exactly = 1) { liveness.recordRun(succeeded = 1, failedByReason = mapOf("signing" to 2)) }
         io.mockk.coVerify(exactly = 1) { signing.sign(good, any()) }
+        io.mockk.coVerify(exactly = 1) { signing.sign(obsolete, any()) }
         assertThat(receiptColumn(bad, "attempt_count")).isEqualTo("1")
         assertThat(receiptColumn(bad, "last_error")).isEqualTo("signer_unavailable")
         assertThat(receiptColumn(bad, "lease_owner")).isNull()

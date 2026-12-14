@@ -11,6 +11,7 @@ import com.openbank.delegation.domain.model.ApprovalReceiptStatement
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
@@ -25,6 +26,7 @@ import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
@@ -222,6 +224,7 @@ class ReceiptSigningJob(
         if (enabled) liveness = domainMetrics.registerWorkflowLiveness(SIGNER_WORKFLOW, SIGNER_INTERVAL)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record committed signatures if leasing or a backoff write aborts.
     @Scheduled(
         every = "\${openbank.delegation.receipt.poll-interval:2s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -230,42 +233,59 @@ class ReceiptSigningJob(
     suspend fun signDue() {
         if (!enabled) return
         val owner = Ids.randomId()
-        val leased = Panache.withTransaction {
-            Panache.getSession().flatMap { s ->
-                s.createNativeQuery<UUID>(LEASE_SQL)
-                    .setParameter("owner", owner)
-                    .setParameter("lease", LEASE.seconds)
-                    .setParameter("batch", BATCH)
-                    .resultList
+        var signed = 0
+        var failed = 0
+        try {
+            lease(owner).forEach { proposalId ->
+                when (signOneRecordingFailure(proposalId, owner)) {
+                    SignResult.SIGNED -> signed++
+                    SignResult.FAILED -> failed++
+                    SignResult.LOST_LEASE -> Unit
+                }
             }
-        }.awaitSuspending()
-        leased.forEach { proposalId -> signOneRecordingFailure(proposalId, owner) }
-        // A pass that leased and handled its rows is a successful run, even if some rows backed off:
-        // their failures are counted on the stuck gauge, the heartbeat says the signer itself runs.
-        liveness?.recordSuccess()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = signed, failedByReason = mapOf("signing" to failed, "batch_aborted" to 1))
+            throw failure
+        }
+        liveness?.recordRun(succeeded = signed, failedByReason = mapOf("signing" to failed))
     }
 
-    // One row's failure must never stop the batch: it is recorded on that row instead.
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun signOneRecordingFailure(proposalId: UUID, owner: UUID) {
-        try {
-            signing.sign(proposalId, owner)
-        } catch (failure: Exception) {
-            // The reason is the exception CLASS plus the signer's own closed prefix, never a message
-            // that could name a key or carry data.
-            val reason = failure.message?.substringBefore(':')?.takeIf { it in STUCK_REASONS }
-                ?: failure.javaClass.simpleName
-            log.warnf("approval receipt not signed yet (%s)", reason)
-            Panache.withTransaction {
-                Panache.getSession().flatMap { s ->
-                    s.createNativeQuery<Any>(RECORD_FAILURE_SQL)
-                        .setParameter("reason", reason)
-                        .setParameter("proposal", proposalId)
-                        .setParameter("owner", owner)
-                        .executeUpdate()
-                }
-            }.awaitSuspending()
+    private suspend fun lease(owner: UUID): List<UUID> = Panache.withTransaction {
+        Panache.getSession().flatMap { s ->
+            s.createNativeQuery<UUID>(LEASE_SQL)
+                .setParameter("owner", owner)
+                .setParameter("lease", LEASE.seconds)
+                .setParameter("batch", BATCH)
+                .resultList
         }
+    }.awaitSuspending()
+
+    private enum class SignResult { SIGNED, LOST_LEASE, FAILED }
+
+    // One row's signing failure is recorded on that row instead of stopping the batch.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun signOneRecordingFailure(proposalId: UUID, owner: UUID): SignResult = try {
+        if (signing.sign(proposalId, owner)) SignResult.SIGNED else SignResult.LOST_LEASE
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        // The reason is the exception CLASS plus the signer's own closed prefix, never a message
+        // that could name a key or carry data.
+        val reason = failure.message?.substringBefore(':')?.takeIf { it in STUCK_REASONS }
+            ?: failure.javaClass.simpleName
+        log.warnf("approval receipt not signed yet (%s)", reason)
+        Panache.withTransaction {
+            Panache.getSession().flatMap { s ->
+                s.createNativeQuery<Any>(RECORD_FAILURE_SQL)
+                    .setParameter("reason", reason)
+                    .setParameter("proposal", proposalId)
+                    .setParameter("owner", owner)
+                    .executeUpdate()
+            }
+        }.awaitSuspending()
+        SignResult.FAILED
     }
 
     internal companion object {
@@ -324,12 +344,25 @@ class ReceiptLagGauges(private val registry: MeterRegistry, private val domainMe
         liveness = domainMetrics.registerWorkflowLiveness(LAG_WORKFLOW, LAG_INTERVAL)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record failed lag observations before rethrowing.
     @Scheduled(
         every = "30s",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
         identity = "delegation-receipt-lag",
     )
     suspend fun refresh() {
+        try {
+            publishLag()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        liveness?.recordRun(succeeded = 1)
+    }
+
+    private suspend fun publishLag() {
         val (oldest, rows) = Panache.withSession {
             Panache.getSession().flatMap { s ->
                 s.createNativeQuery<Any>(OLDEST_SQL).singleResult.flatMap { age ->
@@ -340,7 +373,6 @@ class ReceiptLagGauges(private val registry: MeterRegistry, private val domainMe
         oldestPendingSeconds.set((oldest as? Number)?.toLong() ?: 0L)
         val counts = rows.associate { (it[0] as String) to (it[1] as Number).toLong() }
         REASONS.forEach { stuck.getValue(it).set(counts[it] ?: 0L) }
-        liveness?.recordSuccess()
     }
 
     companion object {
