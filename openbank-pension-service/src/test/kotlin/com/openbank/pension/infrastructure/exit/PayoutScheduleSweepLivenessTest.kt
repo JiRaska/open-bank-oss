@@ -128,7 +128,7 @@ class PayoutScheduleSweepLivenessTest {
         verify(exactly = 1) {
             client.newWorkflowStub(
                 RegularPayoutWorkflow::class.java,
-                match { it.workflowId == "pension-payout-${payout.id}" },
+                match<WorkflowOptions> { it.workflowId == "pension-payout-${payout.id}" },
             )
         }
         assertOutcome("nothing_to_do")
