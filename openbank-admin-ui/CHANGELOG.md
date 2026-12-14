@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.45.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.45.0...admin-ui-v4.45.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **admin-ui:** align Playwright 1.66 with the visual test image ([#18864](https://github.com/JiRaska/open-bank-oss/issues/18864)) ([e3c4481](https://github.com/JiRaska/open-bank-oss/commit/e3c448170f5aaa9db012b5c4b3230389a02f0625))
+
 ## [4.45.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.44.0...admin-ui-v4.45.0) (2026-12-13)
 
 
