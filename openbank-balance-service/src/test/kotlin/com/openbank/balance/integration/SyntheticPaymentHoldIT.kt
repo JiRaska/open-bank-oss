@@ -52,7 +52,10 @@ class SyntheticPaymentHoldIT {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "openbank.balance.synthetic-holds.enabled" to "true",
             "openbank.balance.synthetic-holds.source-account-id" to SOURCE_ACCOUNT,
+            "openbank.balance.synthetic-holds.return-account-id" to RETURN_ACCOUNT,
             "openbank.balance.projection.enabled" to "true",
+            "mp.messaging.incoming.ledger-events-in.group.id" to "balance-synthetic-hold-it",
+            "mp.messaging.incoming.ledger-events-in.auto.offset.reset" to "earliest",
             "openbank.outbox.dispatch-enabled" to "false",
         )
     }
@@ -153,6 +156,30 @@ class SyntheticPaymentHoldIT {
         )
     }
 
+    @Test
+    @Order(4)
+    fun `return source can reserve and release but a third funded account stays outside the fixture`() {
+        val third = UUID.randomUUID().toString()
+        listOf(RETURN_ACCOUNT, third).forEach { account ->
+            given().contentType("application/json").body("""{"currency":"CZK","initialAmount":1}""")
+                .post("/api/v1/balances/$account/initialize").then().statusCode(201)
+        }
+
+        val reference = UUID.randomUUID()
+        val accepted = place(RETURN_ACCOUNT, reference).then().statusCode(201).extract()
+        val id = accepted.path<String>("id")
+        assertThat(accepted.path<Boolean>("synthetic")).isTrue()
+        val replay = place(RETURN_ACCOUNT, reference).then().statusCode(201).extract()
+        assertThat(replay.path<String>("id")).isEqualTo(id)
+        place(third, UUID.randomUUID()).then().statusCode(403)
+
+        repeat(2) { given().delete("/api/v1/balances/holds/$id").then().statusCode(200) }
+        assertThat(outbox(RETURN_ACCOUNT)).containsExactly("HOLD_PLACED:true", "HOLD_RELEASED:true")
+        assertThat(outbox(third)).isEmpty()
+        assertThat(query("SELECT reserved_amount FROM balances WHERE account_id = '$third'").single().toBigDecimal())
+            .isEqualByComparingTo("0.00")
+    }
+
     private fun assertRejectedReplay(payload: String) {
         KafkaConsumer<String, String>(
             mapOf(
@@ -191,8 +218,8 @@ class SyntheticPaymentHoldIT {
         return BigDecimal(query(sql).single())
     }
 
-    private fun outbox(): List<String> = query(
-        "SELECT event_type || ':' || synthetic FROM balance_outbox WHERE aggregate_id = '$SOURCE_ACCOUNT' " +
+    private fun outbox(account: String = SOURCE_ACCOUNT): List<String> = query(
+        "SELECT event_type || ':' || synthetic FROM balance_outbox WHERE aggregate_id = '$account' " +
             "AND event_type IN ('HOLD_PLACED', 'HOLD_RELEASED', 'BALANCE_UPDATED') ORDER BY id",
     )
 
@@ -205,6 +232,7 @@ class SyntheticPaymentHoldIT {
     companion object {
         private const val LEDGER_TOPIC = "openbank.ledger.journal.posted"
         private const val SOURCE_ACCOUNT = "94444444-5555-4666-8777-888888888888"
+        private const val RETURN_ACCOUNT = "94444444-5555-4666-8777-888888888889"
         private lateinit var holdId: String
     }
 }

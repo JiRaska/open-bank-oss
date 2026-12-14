@@ -118,8 +118,10 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 ### Synthetic payment reservations
 
 In the sandbox pilot, Balance accepts synthetic CZK reservations only from the verified Transaction
-service for the designated source account. Configure `OPENBANK_BALANCE_SYNTHETIC_HOLDS_SOURCE_ACCOUNT_ID`
-and enable `OPENBANK_BALANCE_SYNTHETIC_HOLDS_ENABLED` only with the approved fixture. Before setting the binding, finish existing payments and drain
-active holds on the account. To roll back, first
+service for the designated source of each leg. Configure `OPENBANK_BALANCE_SYNTHETIC_HOLDS_SOURCE_ACCOUNT_ID`
+for outbound. For a round trip, set `OPENBANK_BALANCE_SYNTHETIC_HOLDS_RETURN_ACCOUNT_ID` to that fixture's
+distinct return source. Leave it unset for outbound only. Match both accounts to the Edge and Ledger
+fixture. Before binding them, finish existing payments and drain active holds on both. Enable
+`OPENBANK_BALANCE_SYNTHETIC_HOLDS_ENABLED` only with the approved fixture. To roll back, first
 disable new placements, keep the same account binding until existing reservations drain, then remove
 the binding or roll back the image. Keep the additive hold origin column for replay and audit.

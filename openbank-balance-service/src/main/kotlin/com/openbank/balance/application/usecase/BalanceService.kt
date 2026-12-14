@@ -216,7 +216,7 @@ class BalanceService(
     override suspend fun releaseHold(cmd: ReleaseHoldCommand): BalanceHold {
         val hold = holdRepo.findById(cmd.holdId)
             ?: throw HoldNotFoundException("Hold ${cmd.holdId} not found")
-        if (hold.synthetic && hold.accountId != cmd.syntheticAccountId) {
+        if (hold.synthetic && hold.accountId !in cmd.syntheticAccountIds) {
             throw HoldNotFoundException("Hold ${cmd.holdId} not found")
         }
         if (hold.releasedAt != null) return hold

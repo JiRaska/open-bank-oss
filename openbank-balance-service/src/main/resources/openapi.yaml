@@ -525,8 +525,8 @@ paths:
       summary: Place an isolated synthetic payment hold
       operationId: placeSyntheticHold
       description: >-
-        Requires the verified Transaction service identity and the configured CZK pilot source
-        account. Disabled by default. An exact transaction-reference retry replays its original
+        Requires the verified Transaction service identity and one of the configured CZK source
+        accounts of the same pilot fixture. Disabled by default. An exact transaction-reference retry replays its original
         synthetic hold. A reference already bound to another origin or amount is a conflict.
       parameters:
         - $ref: '#/components/parameters/accountId'
@@ -557,7 +557,7 @@ paths:
       operationId: releaseHold
       description: >-
         For a synthetic reservation, release and replay require the verified Transaction service
-        identity and the reservation's configured source account. Cleanup remains available when
+        identity and the reservation's account in the configured fixture. Cleanup remains available when
         new synthetic placements are disabled.
       parameters:
         - name: holdId
@@ -567,6 +567,12 @@ paths:
             type: string
             format: uuid
       responses:
+        '200':
+          description: Released hold or its original release on replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveHoldResponse'
         '204':
           description: Hold released
         '403':

@@ -17,6 +17,7 @@ import com.openbank.balance.domain.model.Balance
 import com.openbank.balance.domain.model.BalanceHold
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.core.runtime.context.VertxContextSafetyToggle
@@ -53,6 +54,7 @@ import java.util.concurrent.TimeUnit
  * - Batch A (account-service): d4d4 (getBalances), d5d5 (getBalance single), e5e5 (initialize)
  */
 @QuarkusTest
+@TestProfile(SyntheticHoldPactFixture.Profile::class)
 @QuarkusTestResource(com.openbank.balance.it.PostgresRedpandaTestResource::class)
 @TestSecurity(user = "pact-verifier", roles = ["ROLE_API", "ROLE_OPERATOR"])
 @Provider("openbank-balance-service")
@@ -147,7 +149,26 @@ class BalancePactProviderVerificationTest {
         if (context != null && context.interaction.description.contains("CRS FATCA")) {
             testIdentityAssociation.setTestIdentity(taxReportingIdentity())
         }
+        if (context?.interaction?.providerStates.orEmpty().any { it.name in SyntheticHoldPactFixture.states }) {
+            testIdentityAssociation.setTestIdentity(SyntheticHoldPactFixture.transactionIdentity())
+        }
         context?.verifyInteraction()
+    }
+
+    @State(SyntheticHoldPactFixture.OUTBOUND_STATE)
+    fun syntheticOutboundCoverIsAvailable() = runOnVertxContext {
+        seedBalance(SyntheticHoldPactFixture.coverBalance(SyntheticHoldPactFixture.outbound))
+    }
+
+    @State(SyntheticHoldPactFixture.RETURN_STATE)
+    fun syntheticReturnCoverIsAvailable() = runOnVertxContext {
+        seedBalance(SyntheticHoldPactFixture.coverBalance(SyntheticHoldPactFixture.returnSource))
+    }
+
+    @State(SyntheticHoldPactFixture.RELEASE_STATE)
+    fun syntheticPaymentCoverExists() = runOnVertxContext {
+        seedBalance(SyntheticHoldPactFixture.coverBalance(SyntheticHoldPactFixture.returnSource, reserved = true))
+        seedHold(SyntheticHoldPactFixture.releaseHold())
     }
 
     /** Mirror of the git-pact twin's helper (ADR-0340 B1) — see there for the claim shape. */

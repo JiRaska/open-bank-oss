@@ -40,7 +40,7 @@ data class PlaceHoldCommand(
 data class ReleaseHoldCommand(
     val holdId: UUID,
     val legalWorkflow: Boolean = false,
-    val syntheticAccountId: UUID? = null,
+    val syntheticAccountIds: Set<UUID> = emptySet(),
 )
 data class CreditAccountCommand(val accountId: UUID, val amount: Money, val referenceId: String) {
     init {

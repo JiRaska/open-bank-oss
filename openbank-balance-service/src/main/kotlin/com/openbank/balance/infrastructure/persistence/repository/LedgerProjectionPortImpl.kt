@@ -10,6 +10,7 @@ import com.openbank.balance.application.port.out.LedgerProjectionPort
 import com.openbank.balance.domain.model.Balance
 import com.openbank.balance.domain.model.BalanceEvent
 import com.openbank.balance.domain.model.BalanceEventType
+import com.openbank.balance.infrastructure.SyntheticHoldScope
 import com.openbank.balance.infrastructure.persistence.entity.BalanceEntity
 import com.openbank.balance.infrastructure.persistence.entity.LedgerProjectionEventEntity
 import com.openbank.balance.infrastructure.persistence.entity.LedgerProjectionEventId
@@ -23,12 +24,10 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.LockModeType
-import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.util.Optional
 import java.util.UUID
 
 @ApplicationScoped
@@ -41,7 +40,7 @@ class LedgerProjectionPortImpl(
     private val outboxRepo: BalanceOutboxRepository,
     private val mapper: ObjectMapper,
     private val clock: Clock,
-    private val syntheticHoldSourceAccount: Optional<UUID>,
+    private val syntheticHoldScope: SyntheticHoldScope,
     private val holds: HoldPanacheRepo,
 ) : LedgerProjectionPort {
 
@@ -52,9 +51,8 @@ class LedgerProjectionPortImpl(
         outboxRepo: BalanceOutboxRepository,
         mapper: ObjectMapper,
         holds: HoldPanacheRepo,
-        @ConfigProperty(name = "openbank.balance.synthetic-holds.source-account-id")
-        syntheticHoldSourceAccount: Optional<UUID>,
-    ) : this(dedupRepo, balanceRepo, outboxRepo, mapper, Clock.systemUTC(), syntheticHoldSourceAccount, holds)
+        syntheticHoldScope: SyntheticHoldScope,
+    ) : this(dedupRepo, balanceRepo, outboxRepo, mapper, Clock.systemUTC(), syntheticHoldScope, holds)
 
     // The pocket lock serializes booked movement and cover consumption. The marker, both
     // mutations and every outbox event commit together; a payee event cannot release payer cover.
@@ -75,7 +73,7 @@ class LedgerProjectionPortImpl(
             actorId,
             branchBookId,
             synthetic = SyntheticTaintKafkaRail.currentlyTainted(),
-            scopedSource = syntheticHoldSourceAccount.orElse(null) == accountId,
+            scopedSource = accountId in syntheticHoldScope.accountIds,
         )
         return Panache.withTransaction {
             AccountBookContexts.verify(accountId, branchBookId).flatMap { lockedPocket(change) }.flatMap { pocket ->

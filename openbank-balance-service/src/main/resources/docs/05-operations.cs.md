@@ -110,8 +110,10 @@ Pojmenovaný OIDC tenant `mcp-customer` (JWT zákazníků pro `/api/v1/mcp-balan
 ### Syntetické platební rezervace
 
 V sandboxovém pilotu přijímá Balance syntetické rezervace CZK pouze od ověřené služby Transaction
-pro určený zdrojový účet. Nastavte `OPENBANK_BALANCE_SYNTHETIC_HOLDS_SOURCE_ACCOUNT_ID` a povolte
-`OPENBANK_BALANCE_SYNTHETIC_HOLDS_ENABLED` až po schválení fixture. Před nastavením vazby vypořádejte všechny jeho stávající platby
-a aktivní rezervace. Při návratu nejprve zakažte nové
+pro určený zdrojový účet každé větve. Nastavte `OPENBANK_BALANCE_SYNTHETIC_HOLDS_SOURCE_ACCOUNT_ID` a povolte
+`OPENBANK_BALANCE_SYNTHETIC_HOLDS_ENABLED` až po schválení fixture. Pro zpáteční větev nastavte
+`OPENBANK_BALANCE_SYNTHETIC_HOLDS_RETURN_ACCOUNT_ID` na odlišný účet stejné fixture. Pro samotnou
+odchozí větev ho nechte nenastavený. Účty musí odpovídat fixture Edge a Ledger. Před nastavením
+vazby vypořádejte na obou účtech stávající platby a aktivní rezervace. Při návratu nejprve zakažte nové
 rezervace a ponechte vazbu účtu do vypořádání stávajících rezervací. Poté vazbu odstraňte nebo
 vraťte obraz služby. Sloupec s původem rezervace ponechte pro opakování a audit.
