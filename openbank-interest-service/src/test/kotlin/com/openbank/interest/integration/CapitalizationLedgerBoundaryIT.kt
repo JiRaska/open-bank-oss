@@ -8,6 +8,7 @@ import com.openbank.interest.application.port.`in`.AccrueInterestUseCase
 import com.openbank.interest.application.port.`in`.CapitalizeInterestUseCase
 import com.openbank.interest.application.port.out.InterestAccrualRepository
 import com.openbank.interest.application.port.out.InterestRateConfigRepository
+import com.openbank.interest.application.usecase.CapitalizationClaimClassificationConflictException
 import com.openbank.interest.application.usecase.CapitalizationClaimProvenanceException
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.interest.domain.model.AccrualStatus
@@ -26,7 +27,9 @@ import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.security.TestSecurity
 import io.quarkus.vertx.VertxContextSupport
+import io.restassured.RestAssured
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -154,6 +157,75 @@ class CapitalizationLedgerBoundaryIT {
     }
 
     @Test
+    fun `explicit retries cannot change the frozen classification in either direction`() {
+        for (originalSynthetic in listOf(false, true)) {
+            val accountId = UUID.randomUUID()
+            try {
+                persistAccrual(accountId, "100.000000", periodTo)
+                ledger.crashAfterNextBooking("simulated post-then-timeout")
+
+                assertThatThrownBy {
+                    VertxContextSupport.subscribeAndAwait {
+                        service.capitalize(accountId, PRODUCT, periodTo, originalSynthetic).replaceWith(Unit)
+                    }
+                }.hasMessageContaining("simulated post-then-timeout")
+
+                val originalJournal = ledger.journalFor("interest-capitalization-$accountId-$PRODUCT-$periodTo")!!
+                assertThat(originalJournal.receipt.synthetic).isEqualTo(originalSynthetic)
+                val attemptsBeforeMismatch = ledger.postingAttempts
+                val claimed = VertxContextSupport.subscribeAndAwait {
+                    accrualRepo.findClaimedForCapitalization(accountId, PRODUCT)
+                }!!.single()
+                assertThat(claimed.claimedSynthetic).isEqualTo(originalSynthetic)
+
+                assertThatThrownBy {
+                    VertxContextSupport.subscribeAndAwait {
+                        service.capitalize(accountId, PRODUCT, periodTo, !originalSynthetic).replaceWith(Unit)
+                    }
+                }.isInstanceOf(CapitalizationClaimClassificationConflictException::class.java)
+
+                assertThat(ledger.postingAttempts).isEqualTo(attemptsBeforeMismatch)
+                assertThat(ledger.journalFor(originalJournal.idempotencyKey)).isEqualTo(originalJournal)
+                assertThat(capRowsOf(accountId)).isEmpty()
+                assertThat(statusesOf(accountId)).containsOnly(AccrualStatus.CAPITALIZING)
+            } finally {
+                deleteAccrualsFor(accountId)
+            }
+        }
+    }
+
+    @TestSecurity(user = "tester", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
+    @Test
+    fun `ordinary HTTP retry refuses a stored synthetic claim before another Ledger call`() {
+        val accountId = UUID.randomUUID()
+        try {
+            persistAccrual(accountId, "100.000000", periodTo)
+            ledger.crashAfterNextBooking("simulated post-then-timeout")
+
+            assertThatThrownBy {
+                VertxContextSupport.subscribeAndAwait {
+                    service.capitalize(accountId, PRODUCT, periodTo, synthetic = true).replaceWith(Unit)
+                }
+            }.hasMessageContaining("simulated post-then-timeout")
+            assertThat(ledger.postingAttempts).isEqualTo(1)
+
+            val response = RestAssured.given()
+                .contentType("application/json")
+                .post("/api/v1/interest/capitalize/$accountId?productId=$PRODUCT&toDate=$periodTo")
+
+            assertThat(response.statusCode).isEqualTo(422)
+            assertThat(response.jsonPath().getString("code")).isEqualTo("BUSINESS_RULE_VIOLATION")
+            assertThat(response.jsonPath().getString("message")).contains("classification conflicts")
+            assertThat(ledger.postingAttempts).isEqualTo(1)
+            assertThat(ledger.booked()).hasSize(1)
+            assertThat(capRowsOf(accountId)).isEmpty()
+            assertThat(statusesOf(accountId)).containsOnly(AccrualStatus.CAPITALIZING)
+        } finally {
+            deleteAccrualsFor(accountId)
+        }
+    }
+
+    @Test
     fun `legacy claims without frozen provenance refuse both classifications before any Ledger posting`() {
         val accountId = UUID.randomUUID()
         persistAccrual(accountId, "100.000000", periodTo)
@@ -177,12 +249,7 @@ class CapitalizationLedgerBoundaryIT {
             assertThat(ledger.postingAttempts).isZero()
             assertThat(statusesOf(accountId)).containsOnly(AccrualStatus.CAPITALIZING)
         } finally {
-            VertxContextSupport.subscribeAndAwait {
-                sf.withTransaction { session ->
-                    session.createMutationQuery("DELETE FROM InterestAccrualEntity WHERE accountId = :accountId")
-                        .setParameter("accountId", accountId).executeUpdate()
-                }
-            }
+            deleteAccrualsFor(accountId)
         }
     }
 
@@ -493,6 +560,15 @@ class CapitalizationLedgerBoundaryIT {
             createdAt = OffsetDateTime.parse("2026-01-01T00:00:00Z")
         }
         VertxContextSupport.subscribeAndAwait { sf.withTransaction { s -> s.persist(entity) } }
+    }
+
+    private fun deleteAccrualsFor(accountId: UUID) {
+        VertxContextSupport.subscribeAndAwait {
+            sf.withTransaction { session ->
+                session.createMutationQuery("DELETE FROM InterestAccrualEntity WHERE accountId = :accountId")
+                    .setParameter("accountId", accountId).executeUpdate()
+            }
+        }
     }
 
     private fun accrualsOf(accountId: UUID): List<InterestAccrualEntity> = VertxContextSupport.subscribeAndAwait {

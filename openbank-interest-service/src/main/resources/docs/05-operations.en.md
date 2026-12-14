@@ -66,21 +66,23 @@ Flyway runs `migrate-at-start` with `connect-retries: 10` (2s interval) so the p
 `openbank.interest.record-only-enabled` defaults to `false`. When enabled, a capitalization with
 a posted journal and a positive net credit writes an internal `interest.record-only.command.v1`
 outbox row in the same database transaction as the capitalization and withholding records.
+This flag controls creation of those outbox commands only; setting it to `false` does not stop
+capitalization or claim recovery.
 The dispatcher uses the existing interest producer credentials to ask transaction-service to
 record the net credit against the posted journal. Transaction-service verifies the journal and
 uses its stable transaction ID to make repeated deliveries idempotent. Interest stores the
 synthetic classification returned in a successful Ledger receipt. The dispatcher restores that
 marker for the outgoing HTTP request.
 
-Deploy dispatcher support across all interest replicas and verify that transaction-service
-preserves the journal's synthetic classification before enabling command creation. Verify that
-the deployed Interest principal is trusted to forward the synthetic marker to Ledger and that
-the scheduled recovery can resume a synthetic claim with its original classification. New
-capitalization claims freeze the authenticated request classification before the ledger call.
-Synthetic replays use Ledger's synthetic-only posting route and can proceed only when Ledger
-trusts the authenticated caller. Drain outstanding claims while booking is quiesced before
-deploying this change. Claims with absent or inconsistent frozen classification are blocked
-before any Ledger call and counted in `openbank_interest_capitalization_claims_provenance_blocked_total`.
+During any mixed-version rollout, quiesce synthetic capitalization ingress and claim recovery.
+Drain outstanding claims while booking is quiesced, then keep synthetic ingress and recovery
+quiesced until every Interest replica runs this version. Verify the scheduled recovery resumes
+a synthetic claim with its original classification. New capitalization claims freeze the
+authenticated request classification before the Ledger call. Synthetic replays use Ledger's
+synthetic-only posting route. Keep production Ledger trust for Interest disabled. Before
+sandbox activation, verify every Interest replica and sandbox-only Ledger trust. Claims with
+absent or inconsistent frozen classification are blocked before any Ledger call and counted in
+`openbank_interest_capitalization_claims_provenance_blocked_total`.
 Reconcile such claims using independently verified original classification and existing Ledger evidence.
 Ledger rejects a replay whose classification differs from the original journal. Keep the flag off for this
 rollout until the synthetic recovery path is verified. Upgrade every Interest replica before
@@ -109,13 +111,15 @@ for one of those claims. Keep the column and the reconciliation evidence through
 
 ## FinOps workload tier (ADR-0057)
 
-`interest-service` is **not** a money-path service (not in `rules.yaml: money_path_services`) and is therefore **not T0** by default. Its workload is a mix of:
+`interest-service` is a **money-path service** (listed in `rules.yaml: money_path_services`)
+because capitalization and withholding remittance post to the ledger. Its workload has several
+trigger shapes:
 
 - **Async outbox dispatcher** (Kafka publisher) — a **T2** (event → 0) candidate (KEDA on consumer-group lag / outbox backlog).
 - **Periodic scheduler** (accrual/capitalization cron) — a **T3** (periodic, no listener) shape; the schedule must wake the workload.
 - **HTTP read/admin surface** — a **T1** (HTTP → 0) candidate, cold-start tolerant within SLO.
 
-Per ADR-0057 the tier is **derived from measured behaviour**, not hand-assigned; the default for a new non-money-path service is the lowest tier its trigger allows. **Caveat:** the outbox dispatcher pins the Deployment to `replicas: 1` (single-writer guarantee, ADR-0050), and the cron jobs must fire on schedule — both constrain how aggressively the workload can scale to zero. Reconcile the declared tier with the dispatcher/scheduler invariants before flipping scale-to-zero.
+Per ADR-0057 the tier is **derived from measured behaviour**, not hand-assigned. These trigger shapes do not change the service's money-path classification or authorize scale-to-zero. The outbox dispatcher pins the Deployment to `replicas: 1` (single-writer guarantee, ADR-0050), and the cron jobs must fire on schedule. Reconcile the money-path and dispatcher/scheduler invariants before changing the declared tier.
 
 ## SLO
 

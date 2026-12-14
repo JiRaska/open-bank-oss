@@ -393,29 +393,56 @@ class InterestService(
      *
      * ### Crash recovery
      *
-     * A crash at any point after the claim leaves the set `CAPITALIZING`. A **plain retry of
-     * `capitalize(accountId, productId, toDate)` recovers it**: this method looks for a claimed set
-     * first, finds that exact one, re-derives the identical gross/net/tax and therefore the identical
-     * idempotency key, and the ledger collapses the replay onto the journal it already booked (or
-     * books it now, if the crash preceded the post). Nothing needs an operator, and there is no way
-     * to wedge: a claimed set is always completable. An accrual backfilled after the claim is
-     * `ACCRUING`, outside it, and falls into the next period — which is the right answer, because it
-     * is not part of the credit the ledger booked.
+     * A crash at any point after the claim leaves the set `CAPITALIZING`. An explicit retry of
+     * `capitalize(accountId, productId, toDate, synthetic)` must use the same classification as the
+     * frozen claim; a mismatch is refused before posting. Background recovery has no request
+     * context and instead replays the classification stored on the claim. Both paths re-derive the
+     * identical gross/net/tax and idempotency key, so the ledger collapses the replay onto the journal
+     * it already booked (or books it now, if the crash preceded the post). An accrual backfilled
+     * after the claim is `ACCRUING`, outside it, and falls into the next period — it is not part of
+     * the credit the ledger booked.
      *
-     * The one case that is refused rather than guessed is a claim held for a *different* period end:
-     * completing it under this `toDate` would mint a second key and post a second journal. See
-     * [inFlightClaimFailure].
+     * A claim held for a *different* period end is refused because completing it under this
+     * `toDate` would mint a second key and post a second journal ([inFlightClaimFailure]). A legacy
+     * or internally inconsistent classification is also refused; an explicit retry whose request
+     * classification differs from the frozen claim is rejected before posting.
      */
     override fun capitalize(
         accountId: UUID,
         productId: String,
         toDate: LocalDate,
         synthetic: Boolean,
+    ): Uni<InterestCapitalization> = capitalizeWithExpectedClassification(accountId, productId, toDate, synthetic)
+
+    /** A recovery has no request context; the durable claim alone selects the Ledger route. */
+    private fun capitalizeForRecovery(
+        accountId: UUID,
+        productId: String,
+        toDate: LocalDate,
+    ): Uni<InterestCapitalization> = capitalizeWithExpectedClassification(accountId, productId, toDate, null)
+
+    /** A null expected classification is reserved for recovery and can never create a fresh claim. */
+    private fun capitalizeWithExpectedClassification(
+        accountId: UUID,
+        productId: String,
+        toDate: LocalDate,
+        expectedSynthetic: Boolean?,
     ): Uni<InterestCapitalization> = accrualRepo.findClaimedForCapitalization(accountId, productId).flatMap { claimed ->
         when {
-            claimed.isEmpty() -> claimAndCapitalize(accountId, productId, toDate, synthetic)
-            claimed.all { it.claimedPeriodTo == toDate } ->
-                capitalizeSet(accountId, productId, toDate, claimed, true, claimed.claimSynthetic())
+            claimed.isEmpty() ->
+                if (expectedSynthetic == null) {
+                    Uni.createFrom().failure(IllegalStateException("No outstanding capitalization claim to recover"))
+                } else {
+                    claimAndCapitalize(accountId, productId, toDate, expectedSynthetic)
+                }
+            claimed.all { it.claimedPeriodTo == toDate } -> {
+                val claimedSynthetic = claimed.claimSynthetic()
+                if (expectedSynthetic != null && claimedSynthetic != expectedSynthetic) {
+                    Uni.createFrom().failure(CapitalizationClaimClassificationConflictException())
+                } else {
+                    capitalizeSet(accountId, productId, toDate, claimed, true, claimedSynthetic)
+                }
+            }
             else -> Uni.createFrom().failure(inFlightClaimFailure(accountId, productId, toDate, claimed))
         }
     }
@@ -738,13 +765,12 @@ class InterestService(
      * therefore replay the original period, which is the one thing an operator was previously
      * required to know.
      *
-     * **Idempotent by construction, not by convention.** Passing the claimed period sends
-     * [capitalize] down its `claimed.all { it.claimedPeriodTo == toDate }` branch, so the set is
-     * `alreadyClaimed`, [claimProfile] replays the tax profile frozen at claim time rather than
-     * re-resolving it, and the derived gross/net/tax — and hence the amount-blind idempotency key —
-     * are bit-identical to the interrupted attempt's. The ledger collapses the replay onto the
-     * journal it already booked, or books it now if the crash preceded the post. There is no input
-     * under which this posts a second journal for the same `(account, product, period)`.
+     * **Idempotent by construction, not by convention.** The recovery path selects a claim's frozen
+     * classification and [claimProfile] replays its frozen tax profile rather than re-resolving it.
+     * An explicit retry is accepted only when its requested classification matches the claim. In
+     * either path, the derived gross/net/tax — and hence the amount-blind idempotency key — are
+     * bit-identical to the interrupted attempt's. The ledger collapses the replay onto the journal
+     * it already booked, or books it now if the crash preceded the post.
      *
      * Recovery failures are logged at ERROR, not WARN: a claim that cannot be completed is money
      * frozen mid-credit, which is the state this whole method exists to make visible. The counts are
@@ -770,7 +796,7 @@ class InterestService(
                 capitalizationMetrics?.outstandingClaims(claims.size)
                 Multi.createFrom().iterable(claims)
                     .onItem().transformToUniAndConcatenate { (accountId, productId, claimedPeriodTo) ->
-                        capitalize(accountId, productId, claimedPeriodTo)
+                        capitalizeForRecovery(accountId, productId, claimedPeriodTo)
                             .map { RecoveryCount(1, 0, null) }
                             .onItem().invoke { _ ->
                                 log.warnf(
@@ -829,6 +855,8 @@ class InterestService(
                 } else {
                     Multi.createFrom().iterable(pairs)
                         .onItem().transformToUniAndConcatenate { (accountId, productId) ->
+                            // Batch capitalization starts ordinary. A concurrent synthetic claim is
+                            // refused by the expected-classification check instead of being relabeled.
                             capitalize(accountId, productId, toDate)
                                 .map { PairResult(capitalized = true) }
                                 .onFailure().recoverWithItem { e ->
@@ -1021,6 +1049,11 @@ private fun Throwable.isLedgerRejection(): Boolean =
 
 internal class CapitalizationClaimProvenanceException :
     IllegalStateException("Capitalization claim has no consistent frozen classification; reconcile it before replay")
+
+internal class CapitalizationClaimClassificationConflictException :
+    IllegalStateException(
+        "Capitalization retry classification conflicts with its frozen claim; reconcile before replay",
+    )
 
 private fun List<InterestAccrual>.claimSynthetic(): Boolean =
     map { it.claimedSynthetic }.distinct().singleOrNull() ?: throw CapitalizationClaimProvenanceException()
