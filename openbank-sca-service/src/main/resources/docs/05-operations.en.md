@@ -131,3 +131,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts deleted evidence rows after each transaction commits.
 If a later batch fails, it reports the earlier deletes and leaves workflow
 liveness unchanged.
+
+## Operator approval retention
+
+Deleted approval rows are counted after each batch commits. If a later batch
+fails, the scheduler reports a degraded outcome when it already deleted rows
+and preserves the timestamp of the last successful run.
