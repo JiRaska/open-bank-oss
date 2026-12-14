@@ -34,7 +34,10 @@ class PayoutScheduleSweepLivenessTest {
     private val payouts = mockk<PayoutService>()
     private val launcher = mockk<ExitWorkflowLauncher>(relaxed = true)
 
-    private fun scheduler(interval: String = "30m", workflowLauncher: ExitWorkflowLauncher = launcher): PayoutScheduleSweep {
+    private fun scheduler(
+        interval: String = "30m",
+        workflowLauncher: ExitWorkflowLauncher = launcher,
+    ): PayoutScheduleSweep {
         val instance = mockk<Instance<MeterRegistry>>()
         every { instance.isResolvable } returns true
         every { instance.get() } returns registry
@@ -123,7 +126,10 @@ class PayoutScheduleSweepLivenessTest {
         scheduler(workflowLauncher = temporalLauncher).sweep()
 
         verify(exactly = 1) {
-            client.newWorkflowStub(RegularPayoutWorkflow::class.java, match { it.workflowId == "pension-payout-${payout.id}" })
+            client.newWorkflowStub(
+                RegularPayoutWorkflow::class.java,
+                match { it.workflowId == "pension-payout-${payout.id}" },
+            )
         }
         assertOutcome("nothing_to_do")
     }
