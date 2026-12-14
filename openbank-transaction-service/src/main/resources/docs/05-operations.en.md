@@ -149,3 +149,9 @@ value and last successful refresh time.
 The scheduler counts newly started recovery workflows. Payments with an
 existing workflow need no new start. If a later attempt fails, the scheduler
 preserves the count of earlier starts and leaves workflow liveness unchanged.
+
+## Transaction partition maintenance
+
+The scheduler counts committed maintenance actions and audit records. A
+failed read of an attached default partition records a failed outcome and
+leaves workflow liveness unchanged.

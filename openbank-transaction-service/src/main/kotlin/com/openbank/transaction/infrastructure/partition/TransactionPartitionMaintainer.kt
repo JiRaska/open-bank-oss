@@ -6,6 +6,7 @@ package com.openbank.transaction.infrastructure.partition
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.lock.ClusterLock
 import com.openbank.libs.persistence.partition.PartitionMaintenance
 import com.openbank.libs.persistence.partition.PartitionMaintenanceReport
@@ -14,6 +15,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -61,24 +63,37 @@ class TransactionPartitionMaintainer(
         delayed = "{openbank.transaction.partition.delayed}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
-    // Broad catch is the contract: any failure (DDL, lock, connection) must leave the scheduler
-    // alive for the next tick, and the unrecorded success is what pages.
-    @Suppress("TooGenericExceptionCaught")
     suspend fun maintain() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
-                val report = PartitionMaintenance.maintain(LocalDate.now(clock), policy(), executor)
-                logReport(report)
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                // The scheduler must never crash; a failed pass is retried on the next tick and
-                // the missing success is what the liveness alert reads.
-                log.error("transactions partition maintenance failed", ex)
-            }
+        @Suppress("TooGenericExceptionCaught")
+        val outcome = try {
+            clusterLock.tryRunExclusively(JOB_NAME, ::maintainWithinLock)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
-        if (ran == null) {
+        if (outcome == null) {
             log.infof("transactions partition maintenance: another pod already holds this tick's lock — skipping")
+            return
         }
+        // DDL and audit entries are durable only after the lock transaction returns.
+        liveness?.recordRun(outcome)
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun maintainWithinLock(): WorkflowOutcome = try {
+        val report = PartitionMaintenance.maintain(LocalDate.now(clock), policy(), executor)
+        logReport(report)
+        val auditForMisroutedRows = if (report.defaultPartitionRows > 0) 1 else 0
+        val actions = report.executed.size + report.skippedDryRun.size + auditForMisroutedRows
+        if (actions > 0) WorkflowOutcome.Succeeded(actions) else WorkflowOutcome.NothingToDo
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        // Report a failed pass and let the next tick retry.
+        log.error("transactions partition maintenance failed", failure)
+        WorkflowOutcome.Failed
     }
 
     private fun policy() = PartitionPolicy(

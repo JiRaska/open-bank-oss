@@ -114,7 +114,8 @@ object PartitionMaintenance {
         // Default-partition guard: a non-empty default partition means inserts are being misrouted
         // (horizon gap, or an entry_date outside every declared range). Surface it loudly + audit.
         val defaultName = PartitionManager.defaultPartitionName(policy.prefix)
-        val defaultRows = runCatching { executor.rowCount(defaultName) }.getOrDefault(0L)
+        // An absent default partition is valid. An unreadable attached one is a failed check.
+        val defaultRows = if (defaultName in children) executor.rowCount(defaultName) else 0L
         if (defaultRows > 0) {
             executor.recordAudit(
                 PartitionAuditRecord(

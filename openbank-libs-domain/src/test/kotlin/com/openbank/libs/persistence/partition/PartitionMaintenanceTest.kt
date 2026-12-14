@@ -100,4 +100,42 @@ class PartitionMaintenanceTest {
             it.action == PartitionAction.DEFAULT_NONEMPTY && !it.dryRun
         }
     }
+
+    @Test
+    fun `a failed count of an attached default partition propagates`(): Unit = runBlocking {
+        val failure = IllegalStateException("partition count unavailable")
+        val delegate = FakeExecutor(listOf("journal_entries_2026", "journal_entries_default"))
+        val executor = object : PartitionExecutor by delegate {
+            override suspend fun rowCount(table: String): Long = throw failure
+        }
+
+        val result = runCatching {
+            PartitionMaintenance.maintain(today, PartitionPolicy("journal_entries", "journal_entries"), executor)
+        }
+
+        assertThat(result.exceptionOrNull()).isSameAs(failure)
+        assertThat(delegate.ddls).hasSize(2)
+        assertThat(delegate.audits).noneMatch { it.action == PartitionAction.DEFAULT_NONEMPTY }
+    }
+
+    @Test
+    fun `an absent default partition is not queried`(): Unit = runBlocking {
+        val delegate = FakeExecutor(listOf("journal_entries_2026"))
+        var queried = false
+        val executor = object : PartitionExecutor by delegate {
+            override suspend fun rowCount(table: String): Long {
+                queried = true
+                return 0
+            }
+        }
+
+        val report = PartitionMaintenance.maintain(
+            today,
+            PartitionPolicy("journal_entries", "journal_entries", futureYears = 0),
+            executor,
+        )
+
+        assertThat(queried).isFalse()
+        assertThat(report.defaultPartitionRows).isZero()
+    }
 }

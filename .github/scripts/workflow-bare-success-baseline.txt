@@ -108,7 +108,6 @@ openbank-swift-service/src/main/kotlin/com/openbank/swift/infrastructure/observa
 openbank-swift-service/src/main/kotlin/com/openbank/swift/infrastructure/scheduler/SwiftSettlementRedriveScheduler.kt|liveness|1
 openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/returns/StatutoryReturnInfrastructure.kt|liveness|1
 openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/returns/ceu/CeuDailyOverviewScheduler.kt|liveness|4
-openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/partition/TransactionPartitionMaintainer.kt|liveness|1
 openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/close/TreasuryCloseParticipationScheduler.kt|liveness|1
 openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/scheduler/FixingScheduler.kt|liveness|1
 openbank-treasury-service/src/main/kotlin/com/openbank/treasury/infrastructure/scheduler/FundingMonitorScheduler.kt|liveness|1
