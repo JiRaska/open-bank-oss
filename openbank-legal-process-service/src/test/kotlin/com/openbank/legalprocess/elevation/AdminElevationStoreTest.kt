@@ -184,7 +184,10 @@ class AdminElevationStoreTest {
         val operation = if (enabled) "ENABLE" else "DISABLE"
         db.dataSource.connection.use { connection ->
             connection.createStatement().use {
-                it.execute("ALTER TABLE legal_admin_elevation_log $operation TRIGGER legal_admin_elevation_log_append_only")
+                it.execute(
+                    "ALTER TABLE legal_admin_elevation_log $operation " +
+                        "TRIGGER legal_admin_elevation_log_append_only",
+                )
             }
         }
     }
