@@ -4,6 +4,8 @@
 
 package com.openbank.sanctions.application.usecase
 
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.sanctions.application.port.`in`.MonitoredSubjectRequest
 import com.openbank.sanctions.application.port.out.ListedEntry
 import com.openbank.sanctions.application.port.out.MonitoredSubjectCandidate
@@ -20,11 +22,15 @@ import com.openbank.sanctions.domain.model.MonitoringRunOutcome
 import com.openbank.sanctions.domain.model.SanctionsListType
 import com.openbank.sanctions.domain.model.SanctionsMatch
 import com.openbank.sanctions.domain.model.SanctionsMonitoringDisabled
+import com.openbank.sanctions.infrastructure.scheduler.SanctionsMonitoringScheduler
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -46,21 +52,23 @@ class SanctionsMonitoringServiceTest {
     private val metrics = mockk<SanctionsMonitoringMetricsPort>(relaxed = true)
     private val now = Instant.parse("2026-11-12T10:00:00Z")
 
+    private fun settings(enabled: Boolean = true, maxCandidates: Int = 2) = SanctionsMonitoringSettings(
+        enabled = enabled,
+        deltaMaxEntriesPerRun = 20,
+        deltaMaxPending = 100,
+        deltaMaxCandidatesPerEntry = maxCandidates,
+        sweepBatchSize = 25,
+        sweepInterval = Duration.ofDays(30),
+        claimLease = Duration.ofMinutes(15),
+    )
+
     private fun service(enabled: Boolean = true, maxCandidates: Int = 2) = SanctionsMonitoringService(
         subjects,
         work,
         screening,
         importer,
         profiles,
-        SanctionsMonitoringSettings(
-            enabled = enabled,
-            deltaMaxEntriesPerRun = 20,
-            deltaMaxPending = 100,
-            deltaMaxCandidatesPerEntry = maxCandidates,
-            sweepBatchSize = 25,
-            sweepInterval = Duration.ofDays(30),
-            claimLease = Duration.ofMinutes(15),
-        ),
+        settings(enabled, maxCandidates),
         metrics,
         Clock.fixed(now, ZoneOffset.UTC),
     )
@@ -221,6 +229,63 @@ class SanctionsMonitoringServiceTest {
             coVerify(exactly = 0) { subjects.markSwept(broken.id) }
             coVerify(exactly = 1) { subjects.markSwept(healthy.id) }
         }
+
+    @Test
+    fun `the scheduler records degradation when one subject fails and one completes`(): Unit = runBlocking {
+        val broken = subject()
+        val healthy = subject()
+        coEvery { subjects.claimDueForSweep(any(), any(), any()) } returns listOf(broken, healthy)
+        coEvery { screening.uncoveredMatches(match { it.idempotencyKey == "monitoring:${broken.id}" }) } throws
+            IllegalStateException("synthetic read failure")
+        coEvery { screening.uncoveredMatches(match { it.idempotencyKey == "monitoring:${healthy.id}" }) } returns
+            emptyList()
+        val registry = SimpleMeterRegistry()
+
+        scheduler(registry).sweep()
+
+        coVerify(exactly = 1) { subjects.markSwept(healthy.id) }
+        coVerify(exactly = 0) { subjects.markSwept(broken.id) }
+        assertOutcome(registry, "sanctions-monitoring-sweep", "degraded")
+        val success = registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "sanctions-monitoring-sweep").gauge()?.value()
+        assertThat(success).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `the delta scheduler distinguishes idle and irrelevant work from a requested resweep`(): Unit = runBlocking {
+        val missing = change()
+        coEvery { work.pendingCount() } returnsMany listOf(0L, 1L, 101L)
+        coEvery { work.claimPending(any(), any()) } returnsMany listOf(emptyList(), listOf(missing))
+        coEvery { work.findEntry(missing.entryId) } returns null
+        val empty = SimpleMeterRegistry()
+        val irrelevant = SimpleMeterRegistry()
+        val deferred = SimpleMeterRegistry()
+
+        scheduler(empty).delta()
+        scheduler(irrelevant).delta()
+        scheduler(deferred).delta()
+
+        assertOutcome(empty, "sanctions-monitoring-delta", "nothing_to_do")
+        assertOutcome(irrelevant, "sanctions-monitoring-delta", "nothing_to_do")
+        assertOutcome(deferred, "sanctions-monitoring-delta", "failed")
+        coVerify(exactly = 1) { work.completePending(missing.id) }
+        coVerify(exactly = 1) { work.requestResweep() }
+    }
+
+    private fun scheduler(registry: MeterRegistry): SanctionsMonitoringScheduler {
+        val instance = mockk<Instance<MeterRegistry>>()
+        every { instance.isResolvable } returns true
+        every { instance.get() } returns registry
+        val domainMetrics = DomainMetrics().apply { registryInstance = instance }
+        return SanctionsMonitoringScheduler(service(), subjects, work, settings(), metrics, domainMetrics)
+    }
+
+    private fun assertOutcome(registry: MeterRegistry, workflow: String, expected: String) {
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow).counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected)
+        assertThat(outcome.count()).isEqualTo(1.0)
+    }
 
     @Test
     fun `a match the live screen would report as CLEAR raises nothing`(): Unit = runBlocking {

@@ -25,6 +25,7 @@ import com.openbank.sanctions.domain.model.SanctionsMonitoringDisabled
 import com.openbank.sanctions.domain.model.ScreeningProfile
 import io.quarkus.logging.Log
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Instant
 
@@ -130,7 +131,13 @@ class SanctionsMonitoringService(
     }
 
     /** Match the next bounded batch of changed list entries against the registry. */
-    suspend fun runDelta(): MonitoringRunOutcome {
+    suspend fun runDelta(): MonitoringRunOutcome = runDelta { }
+
+    /**
+     * [onCompleted] counts handled changes, not findings raised or rows removed. A concurrent resweep
+     * can already have removed a queue row when acknowledgement runs.
+     */
+    internal suspend fun runDelta(onCompleted: () -> Unit): MonitoringRunOutcome {
         if (!settings.enabled) return MonitoringRunOutcome.DISABLED
         if (work.pendingCount() > settings.deltaMaxPending) {
             Log.warn("Sanctions monitoring delta backlog exceeds its bound; requesting a full re-sweep instead")
@@ -138,27 +145,33 @@ class SanctionsMonitoringService(
             return MonitoringRunOutcome.RESWEEP_REQUESTED
         }
         for (change in work.claimPending(settings.claimLease, settings.deltaMaxEntriesPerRun)) {
-            if (!matchChange(change)) {
+            val result = matchChange(change)
+            if (result == ChangeEvaluation.RESWEEP) {
                 work.requestResweep()
                 return MonitoringRunOutcome.RESWEEP_REQUESTED
             }
             work.completePending(change.id)
+            if (result == ChangeEvaluation.HANDLED) onCompleted()
         }
         return MonitoringRunOutcome.COMPLETED
     }
 
-    /** @return false when the entry matches more subjects than one run may raise, so the sweep must take over. */
-    private suspend fun matchChange(change: PendingEntryChange): Boolean {
+    private enum class ChangeEvaluation { HANDLED, IRRELEVANT, RESWEEP }
+
+    private suspend fun matchChange(change: PendingEntryChange): ChangeEvaluation {
         val entry = work.findEntry(change.entryId)
         if (!change.active) {
             // The entry left its list. Close what was found about it, so that the same person
             // being listed again later is a new finding and not a duplicate of the old one.
             val ref = change.externalId?.let { "id:$it" } ?: entry?.let { "name:${it.primaryName}" }
-            if (ref != null) work.markDelisted(change.listType, ref)
-            return true
+            if (ref == null) return ChangeEvaluation.IRRELEVANT
+            work.markDelisted(change.listType, ref)
+            return ChangeEvaluation.HANDLED
         }
         // Gone or inactive again since it was queued: the later change is queued too.
-        if (entry == null || !entry.active || entry.listType !in ScreeningProfile.CUSTOMER.lists) return true
+        if (entry == null || !entry.active || entry.listType !in ScreeningProfile.CUSTOMER.lists) {
+            return ChangeEvaluation.IRRELEVANT
+        }
         val limit = settings.deltaMaxCandidatesPerEntry
         val candidates = subjects.findMatching(
             entry.searchText,
@@ -167,7 +180,7 @@ class SanctionsMonitoringService(
         )
         if (candidates.size > limit) {
             Log.warnf("List entry %s:%s matches more than %d monitored subjects", entry.listType, change.entryId, limit)
-            return false
+            return ChangeEvaluation.RESWEEP
         }
         // searchText is every name of the entry, normalized and joined with " | " (SanctionsEntry).
         val entryNames = entry.searchText.split(" | ")
@@ -190,25 +203,36 @@ class SanctionsMonitoringService(
             )
             raiseIfUncovered(candidate.subject, match, entry.namesVersion, MonitoringDetection.LIST_DELTA)
         }
-        return true
+        return ChangeEvaluation.HANDLED
     }
 
     /** Fully re-evaluate the next bounded batch of due subjects. */
+    suspend fun runSweep(): MonitoringRunOutcome = runSweep { }
+
+    /**
+     * [onEvaluated] describes evaluations of the returned snapshots. It does not confirm persisted findings
+     * or a claim update. A registration that replaces a snapshot clears the claim and remains due separately.
+     */
     // One unreadable subject must not stop the batch; the run still reports FAILED.
     @Suppress("TooGenericExceptionCaught")
-    suspend fun runSweep(): MonitoringRunOutcome {
+    internal suspend fun runSweep(onEvaluated: (Boolean) -> Unit): MonitoringRunOutcome {
         if (!settings.enabled) return MonitoringRunOutcome.DISABLED
         var failed = false
         val due = subjects.claimDueForSweep(settings.sweepInterval, settings.claimLease, settings.sweepBatchSize)
         for (subject in due) {
-            try {
+            val completed = try {
                 sweep(subject)
                 subjects.markSwept(subject.id)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 // Not marked swept: the lease expires and the subject is retried.
                 failed = true
                 Log.errorf(e, "Sanctions monitoring sweep failed for registry row %s", subject.id)
+                false
             }
+            onEvaluated(completed)
         }
         return if (failed) MonitoringRunOutcome.FAILED else MonitoringRunOutcome.COMPLETED
     }

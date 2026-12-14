@@ -5,6 +5,7 @@
 package com.openbank.sanctions.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.sanctions.application.port.out.MonitoredSubjectRepository
 import com.openbank.sanctions.application.port.out.MonitoringWorkRepository
 import com.openbank.sanctions.application.port.out.SanctionsMonitoringMetricsPort
@@ -15,6 +16,7 @@ import io.quarkus.logging.Log
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import java.time.Duration
 
 /**
@@ -28,7 +30,8 @@ import java.time.Duration
  * heartbeat registered by a disabled job would never record a success, and `WorkflowLivenessStale`
  * would fire in every environment that has not switched the feature on. When it is enabled, a
  * success is recorded only for a run that completed its work: a failed run and a run that could
- * only request a re-sweep both leave the heartbeat to age.
+ * only request a re-sweep both leave the heartbeat to age. Counts represent handled list changes
+ * or evaluated subject snapshots. Findings and lease transitions have separate persistence contracts.
  *
  * `@Startup`: the heartbeat must exist from boot, not from the first tick of a lazy bean.
  */
@@ -54,7 +57,9 @@ class SanctionsMonitoringScheduler(
         identity = DELTA_WORKFLOW,
     )
     suspend fun delta() {
-        if (run(DELTA_PATH) { monitoring.runDelta() } == MonitoringRunOutcome.COMPLETED) deltaLiveness?.recordSuccess()
+        run(DELTA_PATH, deltaLiveness) { progress ->
+            monitoring.runDelta { progress.completed++ }
+        }
     }
 
     @Scheduled(
@@ -64,29 +69,47 @@ class SanctionsMonitoringScheduler(
         identity = SWEEP_WORKFLOW,
     )
     suspend fun sweep() {
-        val outcome = run(SWEEP_PATH) {
-            monitoring.runSweep().also {
+        run(SWEEP_PATH, sweepLiveness) { progress ->
+            monitoring.runSweep { evaluated ->
+                if (evaluated) progress.completed++ else progress.failed++
+            }.also {
                 if (it != MonitoringRunOutcome.DISABLED) {
                     monitoringMetrics.registryObserved(subjects.stats(), work.pendingCount())
                 }
             }
         }
-        if (outcome == MonitoringRunOutcome.COMPLETED) sweepLiveness?.recordSuccess()
     }
 
     // TooGenericExceptionCaught: a failed tick must be counted as FAILED and must not escape into
     // the scheduler, which would log it and carry on with nothing recording that the run failed.
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun run(path: String, block: suspend () -> MonitoringRunOutcome): MonitoringRunOutcome {
+    private suspend fun run(
+        path: String,
+        liveness: WorkflowLivenessRecorder?,
+        block: suspend (MonitoringProgress) -> MonitoringRunOutcome,
+    ) {
+        val progress = MonitoringProgress()
         val outcome = try {
-            block()
+            block(progress)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
+            progress.failed++
             Log.errorf(e, "Sanctions monitoring %s run failed", path)
             MonitoringRunOutcome.FAILED
         }
         monitoringMetrics.runFinished(path, outcome)
-        return outcome
+        if (outcome == MonitoringRunOutcome.DISABLED) return
+        liveness?.recordRun(
+            succeeded = progress.completed,
+            failedByReason = mapOf(
+                "evaluation" to progress.failed,
+                "resweep" to if (outcome == MonitoringRunOutcome.RESWEEP_REQUESTED) 1 else 0,
+            ),
+        )
     }
+
+    private class MonitoringProgress(var completed: Int = 0, var failed: Int = 0)
 
     private companion object {
         const val DELTA_WORKFLOW = "sanctions-monitoring-delta"
