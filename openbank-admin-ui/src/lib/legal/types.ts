@@ -115,7 +115,7 @@ export const LEGAL_INSTRUMENT_KINDS = ['ENFORCEMENT', 'INFO_REQUEST', 'INSOLVENC
 const legalInstrumentTime = z.iso.datetime({ offset: true }).regex(/T\d{2}:\d{2}:\d{2}/)
 const nonblank = z.string().refine(value => value.trim().length > 0)
 
-export const legalInstrumentSnapshotSchema = z.strictObject({
+const legalInstrumentBase = z.strictObject({
   kind: z.enum(LEGAL_INSTRUMENT_KINDS),
   jurisdiction: z.string().regex(/^[A-Z]{2}$/),
   subjectPartyId: z.uuid(),
@@ -125,14 +125,27 @@ export const legalInstrumentSnapshotSchema = z.strictObject({
   triggerAt: legalInstrumentTime,
   knownAt: legalInstrumentTime,
   authorityReference: nonblank.max(200),
-  evidenceReference: nonblank.max(512),
-  evidenceDigest: z.string().regex(/^[0-9a-f]{64}$/),
   packRevision: nonblank.max(128),
   reviewData: z.record(nonblank, nonblank).refine(value => Object.keys(value).length > 0),
-}).refine(value =>
-  value.kind === 'INSOLVENCY'
+})
+
+type InstrumentDates = Pick<z.infer<typeof legalInstrumentBase>, 'kind' | 'servedAt' | 'publishedAt'>
+
+function hasInstrumentDate(value: InstrumentDates) {
+  return value.kind === 'INSOLVENCY'
     ? Boolean(value.publishedAt) && !value.servedAt
-    : Boolean(value.servedAt) && !value.publishedAt,
-)
+    : Boolean(value.servedAt) && !value.publishedAt
+}
+
+export const legalInstrumentSnapshotSchema = legalInstrumentBase.extend({
+  evidenceReference: nonblank.max(512),
+  evidenceDigest: z.string().regex(/^[0-9a-f]{64}$/),
+}).refine(hasInstrumentDate)
+
+export const legalInstrumentInputSchema = z.union([
+  legalInstrumentSnapshotSchema,
+  legalInstrumentBase.extend({ evidenceReceiptId: z.uuid() }).refine(hasInstrumentDate),
+])
 
 export type LegalInstrumentSnapshot = z.infer<typeof legalInstrumentSnapshotSchema>
+export type LegalInstrumentInput = z.infer<typeof legalInstrumentInputSchema>

@@ -3,15 +3,16 @@
 'use client'
 
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { LegalCaseEvidencePicker, type CaseEvidenceReceipt } from './LegalCaseEvidencePicker'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import {
-  LEGAL_INSTRUMENT_KINDS, legalInstrumentSnapshotSchema, type LegalInstrumentSnapshot,
+  LEGAL_INSTRUMENT_KINDS, legalInstrumentInputSchema, type LegalInstrumentInput, type LegalInstrumentSnapshot,
 } from '@/lib/legal/types'
 
 type Props = {
   initial?: LegalInstrumentSnapshot
   busy: boolean
-  onSubmit: (snapshot: LegalInstrumentSnapshot) => void
+  onSubmit: (instrument: LegalInstrumentInput) => void
   submitLabel: string
   children?: ReactNode
 }
@@ -21,6 +22,8 @@ type StringField = Exclude<keyof LegalInstrumentSnapshot, 'kind' | 'reviewData'>
 export function LegalCaseInstrumentForm({ initial, busy, onSubmit, submitLabel, children }: Props) {
   const { t } = useLanguage()
   const dateHint = useId()
+  const [evidenceSource, setEvidenceSource] = useState<'receipt' | 'reference'>(initial ? 'reference' : 'receipt')
+  const [receipt, setReceipt] = useState<CaseEvidenceReceipt | null>(null)
   const [kind, setKind] = useState(initial?.kind ?? 'ENFORCEMENT')
   const [reviewData, setReviewData] = useState(() => {
     const initialData = Object.entries(initial?.reviewData ?? {})
@@ -36,7 +39,7 @@ export function LegalCaseInstrumentForm({ initial, busy, onSubmit, submitLabel, 
     const value = (key: StringField) => String(form.get(key) ?? '').trim()
     const entries = reviewData.map(({ key, text }) => [key, text] as const)
     const data = Object.fromEntries(entries)
-    const snapshot = legalInstrumentSnapshotSchema.safeParse({
+    const input = legalInstrumentInputSchema.safeParse({
       kind,
       jurisdiction: value('jurisdiction'),
       subjectPartyId: value('subjectPartyId'),
@@ -46,19 +49,20 @@ export function LegalCaseInstrumentForm({ initial, busy, onSubmit, submitLabel, 
       triggerAt: value('triggerAt'),
       knownAt: value('knownAt'),
       authorityReference: value('authorityReference'),
-      evidenceReference: value('evidenceReference'),
-      evidenceDigest: value('evidenceDigest'),
+      ...(evidenceSource === 'receipt'
+        ? { evidenceReceiptId: receipt?.receiptId }
+        : { evidenceReference: value('evidenceReference'), evidenceDigest: value('evidenceDigest') }),
       packRevision: value('packRevision'),
       reviewData: data,
     })
-    if (!snapshot.success || Object.keys(data).length !== entries.length ||
-        Date.parse(snapshot.data.triggerAt) < Date.parse(snapshot.data.issuedAt) ||
-        Date.parse(snapshot.data.knownAt) < Date.parse(snapshot.data.triggerAt)) {
+    if (!input.success || Object.keys(data).length !== entries.length ||
+        Date.parse(input.data.triggerAt) < Date.parse(input.data.issuedAt) ||
+        Date.parse(input.data.knownAt) < Date.parse(input.data.triggerAt)) {
       setInvalid(true)
       return
     }
     setInvalid(false)
-    onSubmit(snapshot.data)
+    onSubmit(input.data)
   }
 
   const field = (name: StringField, label: string, options: { maxLength?: number; pattern?: string; date?: boolean } = {}) => (
@@ -76,7 +80,28 @@ export function LegalCaseInstrumentForm({ initial, busy, onSubmit, submitLabel, 
 
   return <form className="grid gap-3" onSubmit={submit}>
     {children}
-    <fieldset className="grid gap-3">
+    <fieldset className="grid gap-3 rounded-lg border border-[var(--border)] p-3" disabled={busy}>
+      <legend className="px-1 font-semibold">{t('Zdroj důkazu', 'Evidence source')}</legend>
+      <div className="flex flex-wrap gap-3">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="radio" name="evidence-source" checked={evidenceSource === 'receipt'} onChange={() => setEvidenceSource('receipt')} />
+          {t('Právní schránka', 'Legal inbox')}
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="radio" name="evidence-source" checked={evidenceSource === 'reference'} onChange={() => setEvidenceSource('reference')} />
+          {t('Evidovaný důkaz', 'Evidence reference and digest')}
+        </label>
+      </div>
+      {evidenceSource === 'receipt' ? <>
+        <p className="text-sm tone-text-neutral">{t('Vyberte zprávu. Právní agenda převezme referenci a otisk uloženého originálu.',
+          'Choose a message. The case uses the reference and digest of the stored original.')}</p>
+        <LegalCaseEvidencePicker selected={receipt} onSelect={setReceipt} busy={busy} />
+      </> : <>
+        {field('evidenceReference', t('Reference důkazu', 'Evidence reference'), { maxLength: 512 })}
+        {field('evidenceDigest', t('SHA-256 důkazu', 'Evidence SHA-256'), { maxLength: 64, pattern: '[a-f0-9]{64}' })}
+      </>}
+    </fieldset>
+    <fieldset className="grid gap-3" disabled={busy}>
       <legend>{t('Podklady právního instrumentu', 'Legal instrument details')}</legend>
       <label className="grid gap-1">
         {t('Druh instrumentu', 'Instrument kind')}
@@ -98,11 +123,9 @@ export function LegalCaseInstrumentForm({ initial, busy, onSubmit, submitLabel, 
       {field('triggerAt', t('Rozhodný okamžik', 'Trigger time'), { date: true })}
       {field('knownAt', t('Zjištěno bankou', 'Known to the bank at'), { date: true })}
       {field('authorityReference', t('Reference orgánu', 'Authority reference'), { maxLength: 200 })}
-      {field('evidenceReference', t('Reference důkazu', 'Evidence reference'), { maxLength: 512 })}
-      {field('evidenceDigest', t('SHA-256 důkazu', 'Evidence SHA-256'), { maxLength: 64, pattern: '[a-f0-9]{64}' })}
       {field('packRevision', t('Revize právního balíčku', 'Legal pack revision'), { maxLength: 128 })}
     </fieldset>
-    <fieldset className="grid gap-2">
+    <fieldset className="grid gap-2" disabled={busy}>
       <legend>{t('Údaje k posouzení', 'Review data')}</legend>
       {reviewData.map(({ id, key, text }) => <div key={id} className="grid gap-2">
         <label className="grid gap-1">
@@ -130,6 +153,6 @@ export function LegalCaseInstrumentForm({ initial, busy, onSubmit, submitLabel, 
     </fieldset>
     {invalid && <p role="alert">{t('Zkontrolujte formát a pořadí časů, UUID osoby a údaje k posouzení s jedinečnými názvy.',
       'Check the timestamp format and order, subject UUID, and review data with unique field names.')}</p>}
-    <button className="btn btn-primary" type="submit" disabled={busy}>{submitLabel}</button>
+    <button className="btn btn-primary" type="submit" disabled={busy || (evidenceSource === 'receipt' && !receipt)}>{submitLabel}</button>
   </form>
 }

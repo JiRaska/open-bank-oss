@@ -156,31 +156,56 @@ test('a supervisor requeues a failed reply with a reason and the current version
   await expect(retry).toHaveCount(0)
 })
 
-test('an officer creates a case with its first instrument', async ({ page, baseURL }) => {
+test('an officer creates and revises a case with evidence from the legal inbox', async ({ page, baseURL }) => {
   await signInWithRoles(page.context(), baseURL!, ['ROLE_LEGAL_OFFICER'])
   const reference = 'ENF-2026-001'
   const issuedAt = '2026-12-01T08:00:00Z'
   const servedAt = '2026-12-01T08:30:00Z'
   const knownAt = '2026-12-01T09:00:00Z'
-  const instrument = {
+  const firstInstrument = {
     kind: 'ENFORCEMENT', jurisdiction: 'CZ', subjectPartyId: ID, issuedAt, servedAt,
     publishedAt: null, triggerAt: servedAt, knownAt, authorityReference: 'TEST-AUTHORITY-1',
-    evidenceReference: 'synthetic-evidence', evidenceDigest: 'a'.repeat(64), packRevision: 'test-pack-1',
-    reviewData: { 'Synthetic note': 'Reviewed in the test fixture' },
+    packRevision: 'test-pack-1', reviewData: { 'Synthetic note': 'Reviewed in the test fixture' },
+  }
+  const caseInstrumentId = 'c6303855-dcf6-4d46-b013-32a83725704b'
+  const firstRevision = {
+    caseId: ID, instrumentId: caseInstrumentId, revision: 1, digest: 'c'.repeat(64), actorSubject: 'test-operator',
+    recordedAt: knownAt, verification: { status: 'REVIEW_REQUIRED' },
+    snapshot: { ...firstInstrument, evidenceReference: 'synthetic-evidence', evidenceDigest: 'a'.repeat(64) },
   }
   const created = {
-    caseId: ID, reference, restricted: false, revision: 1, assignee: null, createdAt: knownAt, instruments: [],
+    caseId: ID, reference, restricted: false, revision: 1, assignee: null, createdAt: knownAt, instruments: [firstRevision],
   }
-  let items: typeof created[] = []
-  await page.route('**/api/legal-process/cases?offset=0', route => route.fulfill({ json: { items, hasMore: false } }))
+  let current = created
+  let caseCreated = false
+  await page.route('**/api/legal-inbox?offset=0', route => route.fulfill({
+    json: { items: [row, other], hasMore: false },
+  }))
+  await page.route('**/api/legal-process/cases?offset=0', route => route.fulfill({
+    json: { items: caseCreated ? [current] : [], hasMore: false },
+  }))
   await page.route('**/api/legal-process/cases', route => {
     expect(route.request().method()).toBe('POST')
-    expect(route.request().postDataJSON()).toEqual({ reference, restricted: false, instrument })
-    items = [created]
+    expect(route.request().postDataJSON()).toEqual({
+      reference, restricted: false, instrument: { ...firstInstrument, evidenceReceiptId: ID },
+    })
+    caseCreated = true
     return route.fulfill({ status: 201, json: created })
   })
+  await page.route(`**/api/legal-process/cases/${ID}/instruments/${caseInstrumentId}/revisions`, route => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({
+      expectedRevision: 1, instrument: { ...firstInstrument, evidenceReceiptId: other.receiptId },
+    })
+    const revised = {
+      ...firstRevision, revision: 2,
+      snapshot: { ...firstInstrument, evidenceReference: 'synthetic-second-evidence', evidenceDigest: 'b'.repeat(64) },
+    }
+    current = { ...created, instruments: [revised] }
+    return route.fulfill({ json: revised })
+  })
   await page.route(`**/api/legal-process/cases/${ID}/timeline`, route => route.fulfill({
-    json: { case: created, caseRevisions: [], instrumentRevisions: [], audit: [] },
+    json: { case: current, caseRevisions: [], instrumentRevisions: current.instruments, audit: [] },
   }))
   await page.goto('/legal-process/cases')
   await page.getByRole('button', { name: /Nový případ|New case/ }).click()
@@ -192,14 +217,20 @@ test('an officer creates a case with its first instrument', async ({ page, baseU
   await dialog.getByLabel(/Doručeno|Served at/).fill(servedAt)
   await dialog.getByLabel(/Rozhodný okamžik|Trigger time/).fill(servedAt)
   await dialog.getByLabel(/Zjištěno bankou|Known to the bank at/).fill(knownAt)
-  await dialog.getByLabel(/Reference orgánu|Authority reference/).fill(instrument.authorityReference)
-  await dialog.getByLabel(/Reference důkazu|Evidence reference/).fill(instrument.evidenceReference)
-  await dialog.getByLabel(/SHA-256 důkazu|Evidence SHA-256/).fill(instrument.evidenceDigest)
-  await dialog.getByLabel(/Revize právního balíčku|Legal pack revision/).fill(instrument.packRevision)
+  await dialog.getByLabel(/Reference orgánu|Authority reference/).fill(firstInstrument.authorityReference)
+  await dialog.getByLabel(/Doručená zpráva ISDS|Incoming ISDS message/).selectOption(ID)
+  await expect(dialog.getByText(/Vybraná zpráva ISDS|Selected ISDS message/)).toContainText(row.deliveryId)
+  await dialog.getByLabel(/Revize právního balíčku|Legal pack revision/).fill(firstInstrument.packRevision)
   await dialog.getByLabel(/Název údaje|Field name/).fill('Synthetic note')
   await dialog.getByLabel(/Hodnota údaje|Field value/).fill('Reviewed in the test fixture')
   await dialog.getByRole('button', { name: /Založit případ|Create case/ }).click()
   await expect(page.getByText(/Případ založen|Case created/)).toBeVisible()
+  await dialog.getByRole('button', { name: /Přidat revizi instrumentu|Add instrument revision/ }).click()
+  await expect(dialog.getByLabel(/^(Reference důkazu|Evidence reference)$/)).toHaveValue('synthetic-evidence')
+  await dialog.getByRole('radio', { name: /Právní schránka|Legal inbox/ }).check()
+  await dialog.getByLabel(/Doručená zpráva ISDS|Incoming ISDS message/).selectOption(other.receiptId)
+  await dialog.getByRole('button', { name: /Uložit revizi|Save revision/ }).click()
+  await expect(dialog.getByText(/Revize instrumentu uložena|Instrument revision saved/)).toBeVisible()
   await page.getByRole('button', { name: /Zavřít detail|Close details/ }).click()
   await expect(page.getByRole('button', { name: reference, exact: true })).toBeVisible()
 })

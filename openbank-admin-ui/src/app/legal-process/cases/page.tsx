@@ -16,7 +16,7 @@ import { LegalCaseInstrumentForm } from '@/components/legal/LegalCaseInstrumentF
 import { LegalDetailDrawer } from '@/components/legal/LegalDetailDrawer'
 import { classifyBffFailure } from '@/lib/services/bff'
 import { postJson, refusalText, visibleToClearance } from '@/lib/legal/ui'
-import { legalCaseSchema, legalInstrumentSnapshotSchema, timelineSchema, type LegalCase, type LegalInstrumentSnapshot, type Timeline } from '@/lib/legal/types'
+import { legalCaseSchema, legalInstrumentSnapshotSchema, timelineSchema, type LegalCase, type LegalInstrumentInput, type Timeline } from '@/lib/legal/types'
 import { z } from 'zod'
 
 const PAGE = z.object({ items: z.array(legalCaseSchema), hasMore: z.boolean() })
@@ -101,7 +101,7 @@ export default function LegalCasesPage() {
     setOffset(next)
   }
 
-  async function create(snapshot: LegalInstrumentSnapshot) {
+  async function create(instrument: LegalInstrumentInput) {
     if (!reference.trim()) {
       setMessage(t('Zadejte spisovou značku.', 'Enter a case reference.'))
       return
@@ -112,7 +112,7 @@ export default function LegalCasesPage() {
       const res = await postJson('/api/legal-process/cases', {
         reference: reference.trim(),
         restricted: clearance && restricted,
-        instrument: snapshot,
+        instrument,
       })
       if (res.ok) {
         const created = legalCaseSchema.parse(await res.json())
