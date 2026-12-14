@@ -88,6 +88,7 @@ def reviewed_environment(control, environment, policy, fetch=api):
     require(live.get('name') == environment and live.get('id') == pin['environment_id']
             and live.get('deployment_branch_policy') == {'protected_branches': False, 'custom_branch_policies': True},
             'Broker verify environment identity or branch policy changed')
+    require(live.get('can_admins_bypass') is False, 'Broker environment must disable administrator bypass')
     rules = [rule for rule in live['protection_rules'] if rule.get('type') == 'required_reviewers']
     require(len(rules) == 1 and rules[0].get('prevent_self_review') is True,
             'Broker verify environment requires independent approval')

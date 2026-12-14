@@ -120,22 +120,32 @@ def writer_credentials(control, scoped):
 
 
 def native_subject_keys(subjects):
-    return {
-        (key.split('-', 1)[1], value['consumer_version'], value['provider_version'], value['canonical_pact_sha256'])
-        for key, value in subjects.items()
-    }
+    keys = set()
+    for key, value in subjects.items():
+        pair = (SERVICE, key.split('-', 1)[1], value['provider_version'])
+        keys.add((*pair, 'canonical', value['canonical_pact_sha256']))
+        if 'pact_version' in value:
+            require(PREFLIGHT['PACT_VERSION'].fullmatch(value['pact_version']), 'invalid immutable Broker Pact version')
+            keys.add((*pair, 'immutable', value['pact_version']))
+        else:
+            keys.add((*pair, 'legacy', 'unresolved'))
+    return keys
 
 
 def authorized_subjects(control, replays):
+    pin = json_object(git('show', f'{control}:{SUBJECT_POLICY}'))
+    versions = {key: value['pact_version'] for key, value in pin['subjects'].items()}
+    require(all(PREFLIGHT['PACT_VERSION'].fullmatch(version) for version in versions.values()),
+            'approved subjects require immutable Broker Pact versions')
     subjects = {
         f'{receipt["lane"]}-{receipt["provider"]}': {
             'consumer_version': receipt['consumer_version'], 'provider_version': receipt['provider_version'],
             'canonical_pact_sha256': receipt['canonical_pact_sha256'],
+            'pact_version': versions[f'{receipt["lane"]}-{receipt["provider"]}'],
         } for _, receipt, _ in replays
     }
     require(len(subjects) == len(PAIRS), 'expected four distinct approved provider results')
     digest = hashlib.sha256(json.dumps(subjects, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-    pin = json_object(git('show', f'{control}:{SUBJECT_POLICY}'))
     authorization = pin.get('authorization') or {}
     require(pin == {'mode': 'exclusive-writer', 'subjects': subjects, 'subject_sha256': digest,
                     'authorization': authorization}
@@ -155,7 +165,12 @@ def authorized_subjects(control, replays):
             continue
         old = json_object(git('show', f'{commit}:{SUBJECT_POLICY}'))
         previous = old['subjects']
-        overlapping |= bool(subject_keys & native_subject_keys(previous))
+        previous_keys = native_subject_keys(previous)
+        overlapping |= bool(subject_keys & previous_keys)
+        # A legacy grant without an immutable version cannot prove that a new
+        # canonical representation is distinct at the Broker.
+        unresolved = {entry[:3] for entry in previous_keys if entry[3] == 'legacy'}
+        overlapping |= any(entry[:3] in unresolved for entry in subject_keys)
         if old.get('subject_sha256') == digest or previous == subjects:
             earlier.append(old.get('authorization') or {})
     mode = authorization.get('mode')
@@ -172,7 +187,7 @@ def authorized_subjects(control, replays):
                 and all((old.get('workflow_id'), old.get('run_number'))
                         != (authorization['workflow_id'], authorization['run_number']) for old in earlier),
                 'recovery requires a new reviewed run and original replay provenance; it can only read')
-    return digest, authorization
+    return digest, authorization, versions
 
 
 def receipt_base(origin, plan):
@@ -226,7 +241,7 @@ def matrix_result(origin, plan, env, request):
     return receipt_base(origin, plan) + '/verification-results/' + match[1]
 
 
-def publish_four(origin, env, replay_run, attempt, replays, request=BROKER['broker_request'], *, readback_only=False):
+def publish_four(origin, env, replay_run, attempt, replays, versions, request=BROKER['broker_request'], *, readback_only=False):
     require({(entry['lane'], entry['provider']) for _, entry, _ in replays} == set(PAIRS)
             and len(replays) == len(PAIRS), 'expected exactly four attested compatibility results')
     ready = []
@@ -234,6 +249,8 @@ def publish_four(origin, env, replay_run, attempt, replays, request=BROKER['brok
         provider, runtime = receipt['provider'], receipt['consumer_version']
         envelope = request(SELECTOR['exact_url'](origin, provider, runtime), env)
         version, relation = RESULT['publication_link'](origin, provider, runtime, envelope)
+        require(versions[f'{receipt["lane"]}-{provider}'] == version,
+                'Broker immutable Pact version differs from the reviewed subject')
         immutable = relation.split('/metadata/', 1)[0]
         plan = RESULT['make_plan'](origin, envelope, request(origin + immutable, env),
                                    snapshot, receipt, report, replay_run)
@@ -247,9 +264,14 @@ def publish_four(origin, env, replay_run, attempt, replays, request=BROKER['brok
         ready.append((receipt['lane'], snapshot, plan, prior))
     published = {}
     completed = []
+    completed_subjects = {}
     for lane, snapshot, plan, prior in ready:
         current = matrix_result(origin, plan, env, request)
         require(prior is None or prior == current, 'exact existing result changed after preflight')
+        subject = (plan['provider'], plan['provider_version'], plan['pact_version'])
+        if subject in completed_subjects:
+            require(current == completed_subjects[subject],
+                    'shared Pact result is not yet visible for this consumer; a second POST is forbidden')
         location = current
         if current is None:
             require(not readback_only, 'reviewed recovery cannot write a provider result')
@@ -258,6 +280,7 @@ def publish_four(origin, env, replay_run, attempt, replays, request=BROKER['brok
                                   body=json.dumps(plan['body']).encode(), creation_receipt=True)
         number = readback(origin, plan, snapshot, location, env, request)
         completed.append((plan, location))
+        completed_subjects[subject] = location
         published[f'{lane}-{plan["provider"]}'] = {
             'consumer_version': plan['consumer_version'], 'provider_version': plan['provider_version'],
             'pact_version': plan['pact_version'], 'canonical_pact_sha256': plan['canonical_pact_sha256'],
@@ -294,7 +317,7 @@ def main():
                 return 0
             require(args.replay_run > 0 and args.replay_run != args.handoff_run, 'invalid replay run ID')
             attempt, replays, artifacts, handoffs = attested_replays(control, args.handoff_run, args.replay_run, temporary)
-            subjects_digest, authorization = authorized_subjects(control, replays)
+            subjects_digest, authorization, versions = authorized_subjects(control, replays)
             require_authorized_run(control, int(os.environ['GITHUB_RUN_ID']), int(os.environ['GITHUB_RUN_ATTEMPT']),
                                    args.handoff_run, args.replay_run, authorization)
             env = writer_credentials(control, scoped)
@@ -302,7 +325,7 @@ def main():
             recovering = authorization['mode'] == 'readback-recovery'
             build_run = authorization['original_replay_run'] if recovering else args.replay_run
             build_attempt = authorization['original_replay_attempt'] if recovering else attempt
-            results = publish_four(origin, env, build_run, build_attempt, replays, readback_only=recovering)
+            results = publish_four(origin, env, build_run, build_attempt, replays, versions, readback_only=recovering)
             print(json.dumps({'control': control, 'handoff_run': args.handoff_run, 'handoff_archives': handoffs,
                               'replay_run': args.replay_run, 'replay_attempt': attempt, 'replay_archives': artifacts,
                               'subject_sha256': subjects_digest, 'authorized_run_number': authorization['run_number'],

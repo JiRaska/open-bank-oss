@@ -57,7 +57,7 @@ class BrokerQualificationTest(unittest.TestCase):
         target = MODULE['READ_ENVIRONMENT']
         policy = {'environment_id': 88, 'reviewers': [{'type': 'User', 'id': 42}],
                   'username_sha256': hashlib.sha256(b'fixture-reader').hexdigest()}
-        environment = {'name': target, 'id': 88,
+        environment = {'name': target, 'id': 88, 'can_admins_bypass': False,
                        'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
                        'protection_rules': [{'type': 'required_reviewers', 'prevent_self_review': True,
                                              'reviewers': [{'type': 'User', 'reviewer': {'id': 42}}]}]}
@@ -71,6 +71,13 @@ class BrokerQualificationTest(unittest.TestCase):
         with patch.dict(MODULE['reviewed_read_environment'].__globals__,
                         {'git': lambda *_: json.dumps(policy).encode()}):
             self.assertEqual(MODULE['reviewed_read_environment'](CONTROL, read), policy['username_sha256'])
+            environment['can_admins_bypass'] = True
+            with self.assertRaisesRegex(ValueError, 'administrator bypass'):
+                MODULE['reviewed_read_environment'](CONTROL, read)
+            del environment['can_admins_bypass']
+            with self.assertRaisesRegex(ValueError, 'administrator bypass'):
+                MODULE['reviewed_read_environment'](CONTROL, read)
+            environment['can_admins_bypass'] = False
             environment['protection_rules'][0]['prevent_self_review'] = False
             with self.assertRaisesRegex(ValueError, 'requires independent approval'):
                 MODULE['reviewed_read_environment'](CONTROL, read)

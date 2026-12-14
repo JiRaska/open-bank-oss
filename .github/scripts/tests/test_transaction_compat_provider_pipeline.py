@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,6 +15,7 @@ from xml.sax.saxutils import quoteattr
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
+hermetic_git_env = runpy.run_path(str(ROOT / '.github/scripts/gatelib.py'))['hermetic_git_env']
 MODULE = runpy.run_path(str(ROOT / '.github/scripts/transaction-compat-provider-pipeline.py'))
 BROKER, REPLAY = MODULE['BROKER'], MODULE['REPLAY']
 REPO, SERVICE, PAIRS = (MODULE[key] for key in ('REPO', 'SERVICE', 'PAIRS'))
@@ -30,6 +32,7 @@ class ProviderPipelineTest(unittest.TestCase):
         self.pairs = {}
         self.posts = []
         self.replays = []
+        self.versions = {}
         self.unknown = set(PAIRS)
         self.ambiguous = None
         self.bad_receipt = None
@@ -42,7 +45,9 @@ class ProviderPipelineTest(unittest.TestCase):
                     'interactions': [{'description': case} for case in descriptions]}
             canonical, count = MODULE['SELECTOR']['canonical_contract'](json.dumps(pact), provider)
             pair = f'{ORIGIN}/pacts/provider/{provider}/consumer/{SERVICE}'
-            immutable = f'{pair}/pact-version/{str(index) * 40}'
+            version = str(index) * 40
+            self.versions[f'{lane}-{provider}'] = version
+            immutable = f'{pair}/pact-version/{version}'
             metadata = base64.urlsafe_b64encode(f'cvn={runtime}'.encode()).decode().rstrip('=')
             bound = f'{immutable}/metadata/{metadata}'
             endpoint = f'{pair}/version/{runtime}'
@@ -107,7 +112,7 @@ class ProviderPipelineTest(unittest.TestCase):
         self.fail(f'unexpected Broker destination: {url}')
 
     def publish(self):
-        return MODULE['publish_four'](ORIGIN, {}, 43, 2, self.replays, self.request)
+        return MODULE['publish_four'](ORIGIN, {}, 43, 2, self.replays, self.versions, self.request)
 
     def test_publishes_exactly_four_and_reuses_same_attested_result(self):
         result = self.publish()
@@ -167,9 +172,7 @@ class ProviderPipelineTest(unittest.TestCase):
 
     def test_reviewed_policy_history_prevents_reauthorizing_same_subjects(self):
         current, previous = ('2' * 40, '1' * 40)
-        subjects = {f'{receipt["lane"]}-{receipt["provider"]}': {
-            key: receipt[key] for key in ('consumer_version', 'provider_version', 'canonical_pact_sha256')
-        } for _, receipt, _ in self.replays}
+        subjects = self.subjects(self.replays)
         digest = hashlib.sha256(json.dumps(subjects, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         initial = {'mode': 'initial', 'workflow_id': 117, 'run_number': 12}
         pin = {'mode': 'exclusive-writer', 'subjects': subjects, 'subject_sha256': digest,
@@ -191,7 +194,7 @@ class ProviderPipelineTest(unittest.TestCase):
             return (' '.join([current, *historic]) + '\n').encode()
 
         with patch.dict(MODULE['authorized_subjects'].__globals__, {'git': git}):
-            self.assertEqual(MODULE['authorized_subjects'](CONTROL, self.replays), (digest, initial))
+            self.assertEqual(MODULE['authorized_subjects'](CONTROL, self.replays), (digest, initial, self.versions))
             modified['shallow'] = True
             with self.assertRaisesRegex(ValueError, 'complete protected-main'):
                 MODULE['authorized_subjects'](CONTROL, self.replays)
@@ -210,15 +213,96 @@ class ProviderPipelineTest(unittest.TestCase):
             recovery = {'mode': 'readback-recovery', 'workflow_id': 117, 'run_number': 13,
                         'original_replay_run': 43, 'original_replay_attempt': 2}
             modified['current'] = pin | {'authorization': recovery}
-            self.assertEqual(MODULE['authorized_subjects'](CONTROL, self.replays), (digest, recovery))
+            self.assertEqual(MODULE['authorized_subjects'](CONTROL, self.replays), (digest, recovery, self.versions))
+
+    def subjects(self, replays):
+        subjects = {}
+        for _, receipt, _ in replays:
+            name = f'{receipt["lane"]}-{receipt["provider"]}'
+            subjects[name] = {key: receipt[key] for key in (
+                'consumer_version', 'provider_version', 'canonical_pact_sha256',
+            )} | {'pact_version': self.versions[name]}
+        return subjects
+
+    def test_persisted_history_blocks_new_consumer_shas_with_same_pacts(self):
+        def git(*args):
+            return subprocess.check_output(['git', *args], cwd=self.directory, env=hermetic_git_env())
+
+        def record(replays, number):
+            subjects = self.subjects(replays)
+            digest = hashlib.sha256(json.dumps(subjects, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+            policy.write_text(json.dumps({
+                'mode': 'exclusive-writer', 'subjects': subjects, 'subject_sha256': digest,
+                'authorization': {'mode': 'initial', 'workflow_id': 117, 'run_number': number},
+            }))
+            git('add', MODULE['SUBJECT_POLICY'])
+            git('commit', '-qm', f'Reviewed fixture authorization {number}')
+            return git('rev-parse', 'HEAD').decode().strip()
+
+        git('init', '-q', '-b', 'main')
+        policy = self.directory / MODULE['SUBJECT_POLICY']
+        policy.parent.mkdir()
+        original = record(self.replays, 12)
+        new_consumers = [(snapshot, receipt | {'consumer_version': '7' * 40 if receipt['lane'] == 'legacy' else '8' * 40}, report)
+                         for snapshot, receipt, report in self.replays]
+        renamed = record(new_consumers, 13)
+        with patch.dict(MODULE['authorized_subjects'].__globals__, {'git': git}):
+            self.assertEqual(MODULE['authorized_subjects'](original, self.replays)[1]['run_number'], 12)
+            with self.assertRaisesRegex(ValueError, 'previously authorized'):
+                MODULE['authorized_subjects'](renamed, new_consumers)
+            with self.assertRaisesRegex(ValueError, 'exact subject digest'):
+                MODULE['authorized_subjects'](renamed, self.replays)
+
+    def test_immutable_version_aliases_also_share_one_history_fence(self):
+        subjects = self.subjects(self.replays)
+        renamed = {name: result | {'consumer_version': CONTROL, 'canonical_pact_sha256': 'f' * 64}
+                   for name, result in subjects.items()}
+        original_keys = MODULE['native_subject_keys'](subjects)
+        alias_keys = MODULE['native_subject_keys'](renamed)
+        self.assertEqual({key[3] for key in original_keys & alias_keys}, {'immutable'})
+        for name in renamed:
+            renamed[name]['pact_version'] = 'e' * 40
+        self.assertFalse(original_keys & MODULE['native_subject_keys'](renamed))
+
+    def test_broker_relation_must_match_reviewed_immutable_version_before_writes(self):
+        last_lane, last_provider = PAIRS[-1]
+        self.versions[f'{last_lane}-{last_provider}'] = '8' * 40
+        with self.assertRaisesRegex(ValueError, 'immutable Pact version differs'):
+            self.publish()
+        self.assertEqual(self.posts, [])
+
+    def test_same_run_does_not_repost_shared_pact_when_matrix_is_delayed(self):
+        provider = 'openbank-balance-service'
+        legacy = ('legacy', provider)
+        candidate = ('candidate', provider)
+        old, alias = self.pairs[legacy], self.pairs[candidate]
+        original_url = alias['immutable']
+        for field in ('immutable', 'bound'):
+            alias[field] = alias[field].replace(original_url, old['immutable'])
+        alias['canonical'] = old['canonical']
+        alias['envelope']['interactions'] = old['envelope']['interactions']
+        links = alias['envelope']['_links']
+        for link in ('pb:pact-version', 'pb:publish-verification-results'):
+            links[link]['href'] = links[link]['href'].replace(original_url, old['immutable'])
+        self.versions[f'candidate-{provider}'] = self.versions[f'legacy-{provider}']
+        snapshot, legacy_receipt, report = self.replays[PAIRS.index(legacy)]
+        _, candidate_receipt, _ = self.replays[PAIRS.index(candidate)]
+        self.replays[PAIRS.index(candidate)] = (
+            snapshot, candidate_receipt | {'passed': legacy_receipt['passed'],
+                                           'canonical_pact_sha256': legacy_receipt['canonical_pact_sha256']}, report,
+        )
+        with self.assertRaisesRegex(ValueError, 'shared Pact result is not yet visible'):
+            self.publish()
+        self.assertIn(legacy, self.posts)
+        self.assertNotIn(candidate, self.posts)
 
     def test_explicit_recovery_never_posts_and_requires_all_original_results(self):
         self.unknown.remove(PAIRS[0])
         with self.assertRaisesRegex(ValueError, 'read-only and an exact original result is unresolved'):
-            MODULE['publish_four'](ORIGIN, {}, 43, 2, self.replays, self.request, readback_only=True)
+            MODULE['publish_four'](ORIGIN, {}, 43, 2, self.replays, self.versions, self.request, readback_only=True)
         self.assertEqual(self.posts, [])
         self.unknown.clear()
-        verified = MODULE['publish_four'](ORIGIN, {}, 43, 2, self.replays, self.request, readback_only=True)
+        verified = MODULE['publish_four'](ORIGIN, {}, 43, 2, self.replays, self.versions, self.request, readback_only=True)
         self.assertEqual(len(verified), 4)
         self.assertTrue(all(result['reused'] for result in verified.values()))
         self.assertEqual(self.posts, [])
