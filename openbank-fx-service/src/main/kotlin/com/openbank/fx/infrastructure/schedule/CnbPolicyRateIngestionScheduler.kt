@@ -15,18 +15,19 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 
 /**
  * Downloads and ingests the ČNB policy-rate histories (2W repo, discount, lombard) and the
- * minimum-reserve workbook (reserve ratio + remuneration). Runs daily after the ČNB's usual 14:30 publication, AND shortly after
- * every boot, so a fresh deployment (or one that missed the cron while down) does not wait up to a
- * day for its first data. Every run re-reads the whole history; the upsert is idempotent, so a
- * repeated or overlapping run stores nothing new.
+ * minimum-reserve workbook (reserve ratio + remuneration). Runs daily after the ČNB's usual 14:30
+ * publication and after startup to catch up on missed runs. Each run re-reads the whole history and
+ * the upsert is idempotent, so an unchanged history stores nothing new.
  *
  * Each feed is attempted independently and records its OWN feed outcome — one dead URL must not
- * hide the others. The workflow heartbeat advances only when every feed succeeded.
+ * hide the others. Each completed feed is one work unit, including an unchanged history.
+ * The workflow heartbeat advances only when every feed completes.
  */
 @ApplicationScoped
 class CnbPolicyRateIngestionScheduler(
@@ -63,17 +64,14 @@ class CnbPolicyRateIngestionScheduler(
         delayed = "{openbank.cnb.policy-rates.initial-delay:30s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
-    // Each step records its own outcome and never throws, so the scheduler thread never sees one.
     suspend fun ingestPolicyRates() {
-        var allFetched = true
-        for (instrument in CnbPolicyInstrument.FEED_BACKED) {
-            allFetched = ingestOne(instrument) && allFetched
-        }
-        allFetched = ingestMinimumReserves() && allFetched
-        if (allFetched) liveness?.recordSuccess()
+        var completed = CnbPolicyInstrument.FEED_BACKED.count { ingestOne(it) }
+        if (ingestMinimumReserves()) completed++
+        val failed = CnbPolicyInstrument.FEED_BACKED.size + 1 - completed
+        liveness?.recordRun(succeeded = completed, failedByReason = mapOf("feed_failed" to failed))
     }
 
-    @Suppress("TooGenericExceptionCaught") // classified by CnbFetchOutcomes, never rethrown
+    @Suppress("TooGenericExceptionCaught") // Feed errors are classified before continuing the run.
     private suspend fun ingestMinimumReserves(): Boolean = try {
         val outcomes = useCase.ingestMinimumReserves()
         outcomes.forEach { (instrument, outcome) ->
@@ -88,6 +86,8 @@ class CnbPolicyRateIngestionScheduler(
         }
         minReservesFeed?.record(FeedFetchOutcome.FETCHED)
         true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (ex: Exception) {
         // observed-by: openbank_feed_fetch_total{feed=FEED_MIN_RESERVES}; the freshness gauge stops
         // advancing and CnbPolicyRateFeedStale fires. The whole workbook is re-read next run.
@@ -96,7 +96,7 @@ class CnbPolicyRateIngestionScheduler(
         false
     }
 
-    @Suppress("TooGenericExceptionCaught") // classified by CnbFetchOutcomes, never rethrown
+    @Suppress("TooGenericExceptionCaught") // Feed errors are classified before continuing the run.
     private suspend fun ingestOne(instrument: CnbPolicyInstrument): Boolean = try {
         val outcome = useCase.ingest(instrument)
         rowMetrics.record(instrument, outcome.counts)
@@ -110,6 +110,8 @@ class CnbPolicyRateIngestionScheduler(
             outcome.published,
         )
         true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (ex: Exception) {
         // observed-by: openbank_feed_fetch_total{feed=<FEED_NAMES[instrument]>} — the outcome
         // counter names the failure class and the feed's freshness gauge stops advancing, which is

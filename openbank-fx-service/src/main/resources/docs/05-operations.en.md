@@ -134,3 +134,7 @@ The fixing job counts rates written by the ingestion transaction. An
 idempotent replay confirms rates already present and refreshes liveness as
 an empty run. A feed with none of the configured currencies records a failed
 ingestion and leaves workflow liveness unchanged.
+
+Policy-rate ingestion counts each completed feed, including unchanged
+histories. The combined reserve workbook counts once after both histories
+finish. A failed feed leaves workflow liveness unchanged.

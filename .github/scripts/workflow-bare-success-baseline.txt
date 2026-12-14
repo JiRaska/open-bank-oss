@@ -43,13 +43,11 @@ openbank-dispute-service/src/main/kotlin/com/openbank/dispute/infrastructure/obs
 openbank-docs-truth-agent/src/main/kotlin/com/openbank/docstruth/infrastructure/schedule/DocsTruthCheckScheduler.kt|liveness|1
 openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/observability/DomesticBookingAgeGauge.kt|liveness|1
 openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/observability/DomesticPaymentStrandedGauge.kt|liveness|1
-openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/scheduler/DelegatedSpendFinalizerScheduler.kt|liveness|1
 openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/scheduler/ScreeningRedriveScheduler.kt|liveness|1
 openbank-fetch-broker/src/main/kotlin/com/openbank/fetchbroker/infrastructure/metrics/MicrometerFetchMetrics.kt|liveness|1
 openbank-finops-agent/src/main/kotlin/com/openbank/finops/infrastructure/schedule/FinOpsAnalysisScheduler.kt|liveness|1
 openbank-flaky-test-hunter/src/main/kotlin/com/openbank/flakytest/infrastructure/audit/JdbcFlakyTestAuditOutbox.kt|liveness|1
 openbank-fraud-service/src/main/kotlin/com/openbank/fraud/application/usecase/FraudHoldService.kt|liveness|1
-openbank-fx-service/src/main/kotlin/com/openbank/fx/infrastructure/schedule/CnbPolicyRateIngestionScheduler.kt|liveness|1
 openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/infrastructure/schedule/GovernanceAuditScheduler.kt|liveness|1
 openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/scheduler/CatalogInterestSnapshotScheduler.kt|liveness|1
 openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/scheduler/InterestCloseParticipationScheduler.kt|liveness|1

@@ -18,6 +18,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -45,6 +46,29 @@ class CnbPolicyRateIngestionSchedulerTest {
     private fun successRecorded(workflow: String): Double = registry.get(WorkflowLivenessMetrics.SUCCESS_RECORDED)
         .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow).gauge().value()
 
+    private fun workflowOutcomes() = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, CnbPolicyRateIngestionScheduler.WORKFLOW_NAME)
+        .counters()
+
+    private fun assertWorkflowOutcome(expected: String, completed: Double, failed: Double) {
+        val outcome = workflowOutcomes().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected)
+        assertThat(outcome.count()).isEqualTo(1.0)
+        assertThat(unitCount("succeeded", "none")).isEqualTo(completed)
+        assertThat(unitCount("failed", "feed_failed")).isEqualTo(failed)
+    }
+
+    private fun unitCount(outcome: String, reason: String) = registry.find(WorkflowLivenessMetrics.UNITS)
+        .tags(
+            WorkflowLivenessMetrics.WORKFLOW_TAG,
+            CnbPolicyRateIngestionScheduler.WORKFLOW_NAME,
+            WorkflowLivenessMetrics.OUTCOME_TAG,
+            outcome,
+            WorkflowLivenessMetrics.REASON_TAG,
+            reason,
+        )
+        .counter()?.count() ?: 0.0
+
     private fun minReserves() = mapOf(
         CnbPolicyInstrument.MIN_RESERVE_RATIO to outcome(),
         CnbPolicyInstrument.MIN_RESERVE_REMUNERATION to outcome(),
@@ -67,6 +91,7 @@ class CnbPolicyRateIngestionSchedulerTest {
 
         CnbPolicyInstrument.FEED_BACKED.forEach { coVerify(exactly = 1) { useCase.ingest(it) } }
         assertThat(successRecorded(CnbPolicyRateIngestionScheduler.WORKFLOW_NAME)).isEqualTo(1.0)
+        assertWorkflowOutcome("succeeded", completed = 4.0, failed = 0.0)
         val feeds =
             CnbPolicyRateIngestionScheduler.FEED_NAMES.values + CnbPolicyRateIngestionScheduler.FEED_MIN_RESERVES
         feeds.forEach {
@@ -89,6 +114,7 @@ class CnbPolicyRateIngestionSchedulerTest {
 
         coVerify(exactly = 1) { useCase.ingest(CnbPolicyInstrument.LOMBARD) }
         assertThat(successRecorded(CnbPolicyRateIngestionScheduler.WORKFLOW_NAME)).isZero()
+        assertWorkflowOutcome("degraded", completed = 3.0, failed = 1.0)
         assertThat(successRecorded("feed-${CnbPolicyRateIngestionScheduler.FEED_REPO}")).isZero()
         assertThat(successRecorded("feed-${CnbPolicyRateIngestionScheduler.FEED_LOMBARD}")).isEqualTo(1.0)
         assertThat(
@@ -132,4 +158,26 @@ class CnbPolicyRateIngestionSchedulerTest {
                     .counter().count(),
             ).isEqualTo(1.0)
         }
+
+    @Test
+    fun `all failed feeds record one failed run`(): Unit = runBlocking {
+        coEvery { useCase.ingest(any()) } throws IOException("connection reset")
+        coEvery { useCase.ingestMinimumReserves() } throws IOException("connection reset")
+
+        scheduler.ingestPolicyRates()
+
+        assertWorkflowOutcome("failed", completed = 0.0, failed = 4.0)
+        assertThat(successRecorded(CnbPolicyRateIngestionScheduler.WORKFLOW_NAME)).isZero()
+    }
+
+    @Test
+    fun `cancellation exits without recording a workflow outcome`(): Unit = runBlocking {
+        val cancelled = CancellationException("run cancelled")
+        coEvery { useCase.ingest(any()) } throws cancelled
+
+        assertThat(runCatching { scheduler.ingestPolicyRates() }.exceptionOrNull()).isSameAs(cancelled)
+
+        assertThat(workflowOutcomes()).isEmpty()
+        coVerify(exactly = 0) { useCase.ingestMinimumReserves() }
+    }
 }
