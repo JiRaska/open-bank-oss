@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+name: ADR-0356 owned Transaction read pilot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adr-0356-owned-transaction-read
+  cancel-in-progress: false
+
+jobs:
+  owned-transaction-read:
+    if: github.ref == 'refs/heads/main' && vars.ADR0356_OWNED_TXN_READ_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: adr-0356-owned-transaction-read
+    timeout-minutes: 5
+    env:
+      K6_IMAGE: ghcr.io/grafana/k6:0.54.0@sha256:32000aaa40b848add83425ed7cc77535c343ca473498b0bd29464d00fdca6c79
+      OWNED_READ_EDGE_URL: ${{ vars.ADR0356_OWNED_READ_EDGE_URL }}
+      OWNED_READ_CLIENT_ID: ${{ vars.ADR0356_OWNED_READ_CLIENT_ID }}
+      OWNED_READ_PARTY_ID: ${{ vars.ADR0356_OWNED_READ_PARTY_ID }}
+      OWNED_READ_ACCOUNT_ID: ${{ vars.ADR0356_OWNED_READ_ACCOUNT_ID }}
+      OWNED_READ_TRANSFER_ID: ${{ vars.ADR0356_OWNED_READ_TRANSFER_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run the fixed owned transaction read workload
+        env:
+          PERF_READ_TOKEN: ${{ secrets.ADR0356_OWNED_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/run-k6-advisory-baseline.py \
+            --target-env OWNED_READ_EDGE_URL \
+            --required-fixtures 'OWNED_READ_CLIENT_ID OWNED_READ_PARTY_ID OWNED_READ_ACCOUNT_ID OWNED_READ_TRANSFER_ID' \
+            --summary owned-transaction-read-summary.json --definition perf/k6/owned-transaction-read.js --fail-thresholds
+
+      - name: Retain the bounded run summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: adr-0356-owned-transaction-read-summary
+          path: owned-transaction-read-summary.json
+          retention-days: 30
