@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.12.0...kyb-service-v0.12.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **kyb:** reject Czech VAT identifiers with future birth dates ([#18810](https://github.com/JiRaska/open-bank-oss/issues/18810)) ([ebc90fd](https://github.com/JiRaska/open-bank-oss/commit/ebc90fd7b5cb5d00b722921f817c828dc9667f41))
+
 ## [0.12.0](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.11.6...kyb-service-v0.12.0) (2026-12-01)
 
 
