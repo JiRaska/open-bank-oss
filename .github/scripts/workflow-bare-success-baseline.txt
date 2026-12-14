@@ -58,7 +58,6 @@ openbank-kyc-service/src/main/kotlin/com/openbank/kyc/infrastructure/trigger/Scr
 openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/partition/JournalPartitionMaintainer.kt|liveness|1
 openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/AccountingDayScheduler.kt|liveness|1
 openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/FxRevaluationScheduler.kt|liveness|1
-openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/TieOutScheduler.kt|liveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/courtnotification/CourtNotificationScheduler.kt|liveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/effect/RestrictionOutboxRelay.kt|liveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/isds/IsdsPollScheduler.kt|pollLiveness|1

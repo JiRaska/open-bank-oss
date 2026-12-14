@@ -15,6 +15,7 @@ import com.openbank.ledger.domain.model.TieOutRunStatus
 import com.openbank.ledger.infrastructure.persistence.repository.JournalReadWatermark
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.libs.testing.lock.NoOpClusterLock
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -24,9 +25,11 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.quarkus.runtime.StartupEvent
 import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
@@ -50,19 +53,27 @@ class TieOutSchedulerTest {
         clock,
         maxCatchUpDays = 7,
         NoOpClusterLock(),
-        noOpDomainMetrics(),
+        metrics(),
         registry,
     )
 
-    /**
-     * A [DomainMetrics] with no resolvable registry — every metric method is a documented no-op,
-     * so the liveness wiring added in #2239 does not have to be re-mocked in each of this class's
-     * behavioural tests. The liveness gauge itself is asserted in LedgerWorkflowLivenessTest.
-     */
-    private fun noOpDomainMetrics(): DomainMetrics {
+    private fun metrics(): DomainMetrics {
         val instance = mockk<Instance<MeterRegistry>>()
-        every { instance.isResolvable } returns false
+        every { instance.isResolvable } returns true
+        every { instance.get() } returns registry
         return DomainMetrics().apply { registryInstance = instance }
+    }
+
+    @BeforeEach
+    fun register() = scheduler.onStart(StartupEvent())
+
+    private fun runOutcome(): String? {
+        val counter = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, TieOutScheduler.WORKFLOW_NAME)
+            .counters()
+            .single()
+        assertThat(counter.count()).isEqualTo(1.0)
+        return counter.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)
     }
 
     private fun runRecord(asOf: LocalDate) = TieOutRunRecord(
@@ -184,6 +195,7 @@ class TieOutSchedulerTest {
         assertThat(saved.captured.status).isEqualTo(TieOutRunStatus.BREAK)
         assertThat(saved.captured.breaks).isEqualTo(1)
         assertThat(registry.counter("openbank.subledger.tieout.break").count()).isEqualTo(1.0)
+        assertThat(runOutcome()).isEqualTo("succeeded")
     }
 
     @Test
@@ -223,6 +235,7 @@ class TieOutSchedulerTest {
         assertThat(saved.captured.status).isEqualTo(TieOutRunStatus.BREAK)
         assertThat(saved.captured.breaks).isEqualTo(1)
         assertThat(saved.captured.errors).isEqualTo(1)
+        assertThat(runOutcome()).isEqualTo("failed")
     }
 
     @Test
@@ -237,6 +250,7 @@ class TieOutSchedulerTest {
         runBlocking { scheduler.runTieOut() } // must not throw
 
         coVerify(exactly = 1) { runs.save(any()) }
+        assertThat(runOutcome()).isEqualTo("failed")
     }
 
     // --- Catch-up (issue #1378) -----------------------------------------------------------
@@ -279,7 +293,7 @@ class TieOutSchedulerTest {
                 clock,
                 maxCatchUpDays = 2,
                 NoOpClusterLock(),
-                noOpDomainMetrics(),
+                metrics(),
                 registry,
             )
         val account = control("2100")
@@ -307,5 +321,21 @@ class TieOutSchedulerTest {
 
         coVerify(exactly = 0) { runs.save(any()) }
         coVerify(exactly = 0) { glAccounts.findByCode(any()) }
+        assertThat(runOutcome()).isEqualTo("nothing_to_do")
+    }
+
+    @Test
+    fun `a later incomplete catch-up date degrades the run`() {
+        val account = control("2100")
+        coEvery { glAccounts.findByCode(any()) } returns null
+        coEvery { glAccounts.findByCode("2100") } returns account
+        coEvery { runs.findLatest() } returns runRecord(LocalDate.of(2026, 7, 13))
+        coEvery { ledger.getControlAccountTieOut(any()) } returns emptyList() andThenThrows
+            IllegalStateException("db down")
+        coEvery { runs.save(any()) } answers { firstArg() }
+
+        runBlocking { scheduler.runTieOut() }
+
+        assertThat(runOutcome()).isEqualTo("degraded")
     }
 }

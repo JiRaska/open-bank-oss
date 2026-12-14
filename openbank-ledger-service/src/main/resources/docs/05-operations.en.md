@@ -201,3 +201,9 @@ investigating a stale purge. The counter contains outcome labels and never conta
 The scheduler counts a completed freshness check after the lock transaction
 finishes. Stale, missing, or erroneous tie-outs retain their alerts. A read
 or lock failure records a failed outcome and leaves liveness unchanged.
+
+## Daily tie-out execution
+
+The scheduler counts days with a completed, committed control report. A
+reported discrepancy is a completed control result. Incomplete checks or
+failed persistence leave workflow liveness unchanged.
