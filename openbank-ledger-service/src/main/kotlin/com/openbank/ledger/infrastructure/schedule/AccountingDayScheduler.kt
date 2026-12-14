@@ -18,6 +18,7 @@ import com.openbank.ledger.domain.model.TieOutRunStatus
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.lock.ClusterLock
 import com.openbank.libs.security.sanitizeForLog
 import io.micrometer.core.instrument.Gauge
@@ -29,6 +30,7 @@ import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -169,18 +171,35 @@ class AccountingDayScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun reconcile() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            val today = accountingClock.today()
-            openMissingDays(today)
-            cutOverPastDays(today)
-            tieOutEligibleDays()
-            publishStuckCutoff()
+        @Suppress("TooGenericExceptionCaught")
+        val run = try {
+            clusterLock.tryRunExclusively(JOB_NAME, ::reconcileLocked)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
-        if (ran == null) {
+        if (run == null) {
             log.debugf("Accounting-day reconcile: another pod holds this tick's lock — skipping")
-        } else {
-            liveness?.recordSuccess()
+            return
         }
+        liveness?.recordRun(succeeded = run.changed, failedByReason = mapOf("reconcile_step" to run.failed))
+    }
+
+    private suspend fun reconcileLocked(): ReconcileRun {
+        val today = accountingClock.today()
+        val run = ReconcileRun()
+        openMissingDays(today, run)
+        cutOverPastDays(today, run)
+        tieOutEligibleDays(run)
+        publishStuckCutoff()
+        return run
+    }
+
+    private class ReconcileRun {
+        var changed = 0
+        var failed = 0
     }
 
     /**
@@ -188,7 +207,7 @@ class AccountingDayScheduler(
      * oldest first, bounded by [maxCatchUpDays] per tick (forward progress on a long gap, same
      * shape as [TieOutScheduler.catchUpDates]). First tick ever: open [today] only.
      */
-    private suspend fun openMissingDays(today: LocalDate) {
+    private suspend fun openMissingDays(today: LocalDate, run: ReconcileRun) {
         val latest = accountingDayRepository.findLatest()
         val toOpen: List<LocalDate> = if (latest == null) {
             listOf(today)
@@ -207,19 +226,20 @@ class AccountingDayScheduler(
             )
         }
         toOpen.forEach { date ->
-            runStep("open", date) {
+            runStep(run, "open", date) {
                 accountingDayUseCase.open(OpenAccountingDayCommand(businessDate = date, openedBy = SYSTEM_ACTOR))
                 log.infof("Accounting day %s opened by scheduler", date)
+                run.changed++
             }
         }
     }
 
     /** Every OPEN day the clock has moved past goes to CUTOFF; the current day stays OPEN. */
-    private suspend fun cutOverPastDays(today: LocalDate) {
+    private suspend fun cutOverPastDays(today: LocalDate, run: ReconcileRun) {
         accountingDayRepository.findInStatus(AccountingDayStatus.OPEN)
             .filter { it.businessDate < today }
             .forEach { day ->
-                runStep("cutoff", day.businessDate) {
+                runStep(run, "cutoff", day.businessDate) {
                     accountingDayUseCase.transition(
                         TransitionAccountingDayCommand(
                             businessDate = day.businessDate,
@@ -228,6 +248,7 @@ class AccountingDayScheduler(
                         ),
                     )
                     log.infof("Accounting day %s cut off (accounting clock has moved past it)", day.businessDate)
+                    run.changed++
                 }
             }
     }
@@ -237,10 +258,10 @@ class AccountingDayScheduler(
      * The runAt-after-cutoff requirement is what makes TIED_OUT mean something: a verdict
      * produced while the day could still change is a snapshot, not evidence.
      */
-    private suspend fun tieOutEligibleDays() {
+    private suspend fun tieOutEligibleDays(reconcileRun: ReconcileRun) {
         val reRunBudget = AtomicInteger(maxCatchUpDays)
         accountingDayRepository.findInStatus(AccountingDayStatus.CUTOFF).forEach { day ->
-            runStep("tie-out", day.businessDate) {
+            runStep(reconcileRun, "tie-out", day.businessDate) {
                 val cutoffAt = day.cutoffAt ?: return@runStep
                 val run = tieOutRunRepository.findLatestFor(day.businessDate)
                 if (needsFreshRun(day.businessDate, cutoffAt, run)) {
@@ -264,6 +285,7 @@ class AccountingDayScheduler(
                         okRun.status,
                         okRun.runAt,
                     )
+                    reconcileRun.changed++
                 }
             }
         }
@@ -374,9 +396,11 @@ class AccountingDayScheduler(
      * here as conflicts, which the next tick resolves by re-reading state.
      */
     @Suppress("TooGenericExceptionCaught") // scheduler must survive any infra failure per tick
-    private suspend fun runStep(step: String, date: LocalDate, block: suspend () -> Unit) {
+    private suspend fun runStep(run: ReconcileRun, step: String, date: LocalDate, block: suspend () -> Unit) {
         try {
             block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (held: CloseParticipantsPendingException) {
             meterRegistry.counter(PARTICIPANTS_DECISIONS, "outcome", "held", "mode", "enforce").increment()
             log.warnf(
@@ -385,6 +409,7 @@ class AccountingDayScheduler(
                 held.message.sanitizeForLog(),
             )
         } catch (ex: Exception) {
+            run.failed++
             log.errorf(
                 ex,
                 "Accounting-day reconcile step '%s' failed for %s: %s",

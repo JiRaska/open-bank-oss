@@ -219,3 +219,9 @@ and leaves workflow liveness unchanged.
 The scheduler counts newly posted revaluation journals after the lock
 transaction commits. Replaying a journal requires no new posting. A missing
 fixing for an exposure leaves the last successful run timestamp unchanged.
+
+## Accounting day scheduler outcomes
+
+The scheduler counts opened days and completed state transitions after the
+lock transaction commits. A day waiting on a participant adds no new work.
+A failed step leaves the last successful run timestamp unchanged.

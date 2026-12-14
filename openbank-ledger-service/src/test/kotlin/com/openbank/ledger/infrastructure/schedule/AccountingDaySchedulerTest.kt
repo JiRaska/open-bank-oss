@@ -22,6 +22,7 @@ import com.openbank.ledger.domain.model.TieOutRunStatus
 import com.openbank.ledger.infrastructure.persistence.repository.JournalReadWatermark
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.libs.testing.lock.NoOpClusterLock
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -29,6 +30,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.quarkus.runtime.StartupEvent
 import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -121,6 +123,33 @@ class AccountingDaySchedulerTest {
 
     private fun noDaysInAnyStatus() {
         coEvery { dayRepository.findInStatus(any()) } returns emptyList()
+    }
+
+    @Test
+    fun `one failed day does not cancel later steps and the tick is degraded`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val instance = mockk<Instance<MeterRegistry>>()
+        every { instance.isResolvable } returns true
+        every { instance.get() } returns registry
+        scheduler.domainMetrics = DomainMetrics().apply { registryInstance = instance }
+        scheduler.meterRegistry = registry
+        scheduler.onStart(StartupEvent())
+        val yesterday = today.minusDays(1)
+        coEvery { dayRepository.findLatest() } returns day(yesterday, AccountingDayStatus.OPEN)
+        noDaysInAnyStatus()
+        coEvery { dayRepository.findInStatus(AccountingDayStatus.OPEN) } returns
+            listOf(day(yesterday, AccountingDayStatus.OPEN))
+        coEvery { useCase.open(any()) } throws IllegalStateException("opening failed")
+
+        scheduler.reconcile()
+
+        coVerify(exactly = 1) { useCase.transition(any()) }
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, AccountingDayScheduler.WORKFLOW_NAME)
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, "degraded")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
     }
 
     @Test
