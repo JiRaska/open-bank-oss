@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.interest.integration
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.interest.application.port.`in`.AccrueInterestUseCase
 import com.openbank.interest.application.port.`in`.CapitalizeInterestUseCase
 import com.openbank.interest.application.port.out.InterestAccrualRepository
@@ -82,6 +83,9 @@ class CapitalizationLedgerBoundaryIT {
     @Inject
     lateinit var sf: Mutiny.SessionFactory
 
+    @Inject
+    lateinit var objectMapper: ObjectMapper
+
     private val periodTo: LocalDate = LocalDate.of(2026, 1, 20)
 
     @BeforeEach
@@ -126,11 +130,27 @@ class CapitalizationLedgerBoundaryIT {
             accrualRepo.findClaimedForCapitalization(accountId, PRODUCT)
         }!!.single()
         assertThat(claim.claimedSynthetic).isTrue()
+        assertThat(capRowsOf(accountId)).isEmpty()
         val journal = ledger.booked().single()
 
         assertThat(VertxContextSupport.subscribeAndAwait { service.recoverOutstandingClaims() }).isEqualTo(1)
         assertThat(ledger.booked()).containsExactly(journal)
+        assertThat(ledger.postingAttempts).isEqualTo(2)
         assertThat(journal.receipt.synthetic).isTrue()
+        val capitalization = capRowsOf(accountId).single()
+        assertThat(capitalization.ledgerEntryId).isEqualTo(journal.receipt.journalId)
+        val events = outboxFor(capitalization.id)
+        assertThat(events.map { it.eventType to it.synthetic }).containsExactlyInAnyOrder(
+            InterestRecordOnlyOutbox.EVENT_TYPE to true,
+            "interest.withholding.recorded.v1" to true,
+        )
+        val commandEvent = events.single { it.eventType == InterestRecordOnlyOutbox.EVENT_TYPE }
+        val command = objectMapper.readTree(commandEvent.payload)
+        assertThat(command.get("journalId").asText()).isEqualTo(journal.receipt.journalId.toString())
+        assertThat(command.get("transactionId").asText()).isEqualTo(journal.transactionId.toString())
+        val laterRecoveryCount = VertxContextSupport.subscribeAndAwait { service.recoverOutstandingClaims() }
+        assertThat(laterRecoveryCount).isZero()
+        assertThat(ledger.postingAttempts).isEqualTo(2)
     }
 
     @Test
