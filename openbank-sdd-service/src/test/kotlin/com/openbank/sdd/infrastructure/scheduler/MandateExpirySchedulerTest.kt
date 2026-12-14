@@ -3,6 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.sdd.infrastructure.scheduler
 
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.sdd.application.port.out.SddMandateRepository
 import com.openbank.sdd.domain.model.MandateAmendment
 import com.openbank.sdd.domain.model.MandateStatus
@@ -37,16 +39,23 @@ class MandateExpirySchedulerTest {
         writer = writer,
         clock = clock,
         enabled = enabled,
-        domainMetrics = mockk(relaxed = true),
+        domainMetrics = if (registry == null) {
+            mockk(relaxed = true)
+        } else {
+            DomainMetrics().apply { registryInstance = registryProvider(registry) }
+        },
     ).also { s ->
         if (registry != null) {
-            val instance = mockk<Instance<MeterRegistry>>()
-            every { instance.isResolvable } returns true
-            every { instance.get() } returns registry
-            s.registryInstance = instance
+            s.registryInstance = registryProvider(registry)
         }
         s.onStart(StartupEvent())
     }
+
+    private fun registryProvider(registry: MeterRegistry): Instance<MeterRegistry> =
+        mockk<Instance<MeterRegistry>>().also { instance ->
+            every { instance.isResolvable } returns true
+            every { instance.get() } returns registry
+        }
 
     private fun mandate(umr: String) = SddMandate(
         id = UUID.randomUUID(),
@@ -105,5 +114,15 @@ class MandateExpirySchedulerTest {
         verify(exactly = 1) { writer.expireIfIdle(live, today) }
         assertThat(registry.get("openbank.sdd.mandate.expiry.expired").counter().count()).isEqualTo(1.0)
         assertThat(registry.get("openbank.sdd.mandate.expiry.failed").counter().count()).isEqualTo(1.0)
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "sdd-mandate-expiry")
+            .counters()
+            .single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo("degraded")
+        assertThat(outcome.count()).isEqualTo(1.0)
+        val successRecorded = registry.get(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "sdd-mandate-expiry")
+            .gauge()
+        assertThat(successRecorded.value()).isZero()
     }
 }

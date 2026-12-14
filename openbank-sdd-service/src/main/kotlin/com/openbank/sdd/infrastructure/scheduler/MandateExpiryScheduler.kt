@@ -5,6 +5,7 @@ package com.openbank.sdd.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.sdd.application.port.out.SddMandateRepository
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
@@ -76,15 +77,20 @@ class MandateExpiryScheduler(
                     }
             }
             .collect().asList()
+            .onFailure().invoke { _ -> liveness?.recordRun(WorkflowOutcome.Failed) }
             .onItem().invoke { outcomes ->
                 val expired = outcomes.count { it == Outcome.EXPIRED }
                 val failed = outcomes.count { it == Outcome.FAILED }
                 expiredCounter?.increment(expired.toDouble())
                 failedCounter?.increment(failed.toDouble())
                 LOG.infof("SDD idle-expiry sweep: scanned=%d expired=%d failed=%d", outcomes.size, expired, failed)
-                // A partial sweep is still a run of the workflow; failures are visible on the counter
-                // and are retried tomorrow (the row is still ACTIVE/SUSPENDED).
-                liveness?.recordSuccess()
+                val outcome = when {
+                    failed > 0 && expired > 0 -> WorkflowOutcome.Degraded
+                    failed > 0 -> WorkflowOutcome.Failed
+                    expired > 0 -> WorkflowOutcome.Succeeded(expired)
+                    else -> WorkflowOutcome.NothingToDo
+                }
+                liveness?.recordRun(outcome)
             }
             .replaceWithVoid()
     }
