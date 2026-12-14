@@ -613,8 +613,10 @@ class InstitutionTransferServiceTest {
     fun `the sweeper records a failed lookup and propagates the original exception`() {
         val failure = IllegalStateException("due transfer lookup failed")
         val failingRepo = object : InstitutionTransferRepository by repo {
-            override suspend fun findDueForResolution(cutoff: java.time.Instant, limit: Int): List<InstitutionTransfer> =
-                throw failure
+            override suspend fun findDueForResolution(
+                cutoff: java.time.Instant,
+                limit: Int,
+            ): List<InstitutionTransfer> = throw failure
         }
         val recorder = mockk<WorkflowLivenessRecorder>(relaxed = true)
         val domainMetrics = mockk<DomainMetrics>()
