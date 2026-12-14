@@ -15,13 +15,18 @@ the separate, sandbox-scoped `synthetic-transfer/journey` KV entry before enabli
 runner. Its fields are `customer_base`, `customer_token_url`, `ledger_token_url`,
 `ledger_client_secret`, `fixture_source_account`, `fixture_target_account`,
 `fixture_source_booked_czk` and `fixture_target_booked_czk`.
-Use the already approved customer and issuer HTTPS endpoints.
+Before activation, the fixture owner must verify the exact approved sandbox Customer Edge
+HTTPS origin for `customer_base` and the exact approved Keycloak HTTPS origins and
+realm-specific token paths for `customer_token_url` and `ledger_token_url`. These settings
+control where the runner sends the fixture bearer token and client credentials. An HTTPS
+scheme alone does not establish that an origin is approved.
 
 A loopback-only sidecar relays the synthetic journal proof GET to Ledger's existing
 internal mTLS listener on port 8443. Only the sidecar mounts the client certificate.
 It verifies the Ledger hostname and CA and forwards the scoped verifier bearer token.
 The runner accepts no incoming pod traffic. Ledger admits the labelled runner pods
-from observability on 8443.
+from observability on 8443. These NetworkPolicies constrain ingress only.
+The runner retains the namespace's existing egress access.
 
 The Keycloak template declares the verifier and its service account disabled. Its only realm role
 assignment is `ROLE_API`. The realm renderer expects `SYNTHETIC_TRANSFER_VERIFIER_CLIENT_SECRET`
