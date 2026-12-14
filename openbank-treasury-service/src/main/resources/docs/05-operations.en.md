@@ -241,6 +241,9 @@ After a renewal the new certificate is in use within an hour, with no restart. T
 
 The reported contra (nostro / settlement) balance stayed below zero for 15 minutes (#12115).
 If the monitor cannot read the ledger's account map, it retains the last reported balance.
+The workflow records a failed run when the map cannot be read. A run with both readable and
+unavailable balances records a degraded outcome. Inspect `missing_balance` and `read_failed`
+to distinguish missing contra balances from read errors.
 
 1. Confirm the funding monitor is current and check the balance against the ledger. Read the
    account's journals for the day (`GET /api/v1/journals`) to identify any unfunded outflow.

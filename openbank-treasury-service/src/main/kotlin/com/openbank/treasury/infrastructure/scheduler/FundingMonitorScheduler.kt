@@ -7,6 +7,7 @@ package com.openbank.treasury.infrastructure.scheduler
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.treasury.application.port.out.LedgerReadPort
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
@@ -14,6 +15,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -67,13 +69,17 @@ class FundingMonitorScheduler(
         val today = AccountingClock.bank(clock).today()
         val accounts = try {
             ledger.nostroAccounts()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (
             @Suppress("TooGenericExceptionCaught") e: Exception, // logged; gauges keep their last measured state
         ) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
             log.error("funding monitor could not read the ledger's accounting-class map", e)
             return
         }
-        var failures = 0
+        var missing = 0
+        var failedReads = 0
         accounts.forEach { (currency, account) ->
             val ref = balances.computeIfAbsent(currency) {
                 AtomicReference(Double.NaN).also { r ->
@@ -87,20 +93,25 @@ class FundingMonitorScheduler(
                 val balance = ledger.accountBalance(account.glCode, currency, today)
                 if (balance == null) {
                     ref.set(Double.NaN)
-                    failures++
+                    missing++
                     log.errorf("funding monitor: the ledger holds no %s contra account %s", currency, account.glCode)
                 } else {
                     ref.set(balance.toDouble())
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (
                 @Suppress("TooGenericExceptionCaught") e: Exception, // one account's outage must not blank the rest
             ) {
                 ref.set(Double.NaN)
-                failures++
+                failedReads++
                 log.errorf(e, "funding monitor could not read the %s contra account %s", currency, account.glCode)
             }
         }
-        if (failures == 0) liveness?.recordSuccess()
+        liveness?.recordRun(
+            succeeded = accounts.size - missing - failedReads,
+            failedByReason = mapOf("missing_balance" to missing, "read_failed" to failedReads),
+        )
     }
 
     private companion object {
