@@ -235,6 +235,9 @@ flowchart LR
   only; secret `OIDC_M2M_CLIENT_SECRET` from KV `keycloak/legal-process-service`). Without it the
   service boots, `openbank_legal_process_ledger_restriction_identity_configured` is 0 and the
   ledger lane is not attempted (fail closed).
+  Keep the default outbound OIDC client disabled. Quarkus also binds the configured realm URL to
+  that client, which otherwise requires its own client ID during startup. The named
+  `ledger-restriction` client remains enabled and uses the same realm URL.
 - **No enforcement yet.** The ledger's `openbank.ledger.restriction.legal-enforcement-enabled` stays
   `false` until Balance-funded permits exist (S2b), so an enrolled LEGAL restriction blocks nothing
   at the ledger today.

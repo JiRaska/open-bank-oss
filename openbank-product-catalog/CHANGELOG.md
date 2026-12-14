@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.20.0...product-catalog-v1.21.0) (2026-12-14)
+
+
+### Features
+
+* **product-catalog:** protected account as a pack-bound catalog product (ADR-0405 slice 1) ([#18792](https://github.com/JiRaska/open-bank-oss/issues/18792)) ([4056ca9](https://github.com/JiRaska/open-bank-oss/commit/4056ca9c12b8770eec6af69a7e9ce73161a7fe15))
+
 ## [1.20.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.19.0...product-catalog-v1.20.0) (2026-12-13)
 
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [4.46.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.45.1...admin-ui-v4.46.0) (2026-12-14)
+
+
+### Features
+
+* **product-catalog:** protected account as a pack-bound catalog product (ADR-0405 slice 1) ([#18792](https://github.com/JiRaska/open-bank-oss/issues/18792)) ([4056ca9](https://github.com/JiRaska/open-bank-oss/commit/4056ca9c12b8770eec6af69a7e9ce73161a7fe15))
+
+## [4.45.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.45.0...admin-ui-v4.45.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **admin-ui:** align Playwright 1.66 with the visual test image ([#18864](https://github.com/JiRaska/open-bank-oss/issues/18864)) ([e3c4481](https://github.com/JiRaska/open-bank-oss/commit/e3c448170f5aaa9db012b5c4b3230389a02f0625))
+
 ## [4.45.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.44.0...admin-ui-v4.45.0) (2026-12-13)
 
 

@@ -118,6 +118,7 @@ class CatalogReferenceOfferingSeeder(
     internal fun plans(packs: Set<String>): List<SpecificationPlan> = buildList {
         if ("banking" in packs) {
             add(treasuryPlan())
+            add(protectedAccountPlan())
             addAll(
                 deposits.definitions.map { definition ->
                     SpecificationPlan(
@@ -145,6 +146,36 @@ class CatalogReferenceOfferingSeeder(
         schema = SchemaRef("org.openbank.banking.treasury-instrument", 1),
         offerings = TREASURY.map { it.toOffering(mapper) },
     )
+
+    /**
+     * ADR-0405: the CZ protected account (o.s.r. s.304c) as an ordinary DRAFT. Fee-free and CZK; a
+     * human checker publishes it. Statutory terms are not attributes — the jurisdiction pack owns
+     * them and the pack's legalBinding refuses a fee at write and at publish.
+     */
+    private fun protectedAccountPlan(): SpecificationPlan {
+        val attributes = mapper.createObjectNode().apply {
+            put("currency", "CZK")
+            put("capability", "legal.protected-account")
+            set<ObjectNode>(
+                "features",
+                mapper.createObjectNode().put("debitCard", false).put("overdraft", false).put("onlineBanking", true),
+            )
+            put("accountingClass", "CUSTOMER_DEPOSIT_DEMAND")
+            set<ObjectNode>(
+                "regulatoryClass",
+                mapper.createObjectNode()
+                    .put("finrepInstrument", "DEPOSITS_OVERNIGHT")
+                    .put("counterpartySector", "HOUSEHOLDS"),
+            )
+        }
+        return SpecificationPlan(
+            code = "PROTECTED_ACCOUNT",
+            schema = SchemaRef("org.openbank.banking.statutory-protection", 1),
+            offerings = listOf(
+                OfferingPlan("CZ_PROTECTED_ACCOUNT", "Protected account (CZ, o.s.r. s.304c)", attributes),
+            ),
+        )
+    }
 
     private fun pensionPlans(): List<SpecificationPlan> {
         val fixture = requireNotNull(javaClass.getResourceAsStream(PENSION_RESOURCE)) {

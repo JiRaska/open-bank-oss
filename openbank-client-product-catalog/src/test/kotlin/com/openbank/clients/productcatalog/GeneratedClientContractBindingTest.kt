@@ -8,6 +8,7 @@ import com.openbank.clients.productcatalog.api.CatalogEventsApi
 import com.openbank.clients.productcatalog.api.CatalogV2Api
 import com.openbank.clients.productcatalog.model.CatalogEventPage
 import com.openbank.clients.productcatalog.model.Offering
+import com.openbank.clients.productcatalog.model.OfferingLegalTerms
 import com.openbank.clients.productcatalog.model.ProductRevision
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.GET
@@ -41,6 +42,30 @@ class GeneratedClientContractBindingTest {
         assertThat(route(CatalogEventsApi::class.java, "listCatalogEvents")).isEqualTo("GET /api/v2/events")
         assertThat(route(CatalogV2Api::class.java, "getRevisionV2")).isEqualTo("GET /api/v2/revisions/{id}")
         assertThat(route(CatalogV2Api::class.java, "getOfferingV2")).isEqualTo("GET /api/v2/offerings/{id}")
+    }
+
+    @Test
+    fun `the legal-terms read resolves to its literal route and binds the provider body (ADR-0405)`() {
+        assertThat(route(CatalogV2Api::class.java, "getOfferingLegalTermsV2"))
+            .isEqualTo("GET /api/v2/offerings/{id}/legal-terms")
+        val body = """
+            {"offeringId":"00000000-0000-0000-0000-000000000405","bound":true,
+             "requiredRequirement":"protected-account-link",
+             "priceRules":[{"requirement":"protected-account-fees","forbidNonZeroRoles":["FEE"],"exemptCadences":["USAGE"]}],
+             "jurisdictions":[{"country":"CZ","packPresent":true,"packRevision":2,"packState":"design",
+               "packSha256":"ab","currency":"CZK",
+               "requirements":[{"id":"protected-account-establishment","provision":"s.304c(1)","expected":"5 days",
+                 "deadline":{"rule":"working-days-after","amount":5}}],
+               "parameters":[{"id":"subsistence-minimum-individual","unit":"CZK/month"}]}]}
+        """.trimIndent()
+        val terms = mapper.readValue(body, OfferingLegalTerms::class.java)
+        assertThat(terms.bound).isTrue()
+        assertThat(terms.priceRules.single().forbidNonZeroRoles).containsExactly("FEE")
+        val cz = terms.jurisdictions.single()
+        assertThat(cz.country).isEqualTo("CZ")
+        assertThat(cz.packRevision).isEqualTo(2)
+        assertThat(cz.requirements.single().deadline).containsEntry("rule", "working-days-after")
+        assertThat(cz.parameters.single()).containsEntry("unit", "CZK/month")
     }
 
     @Test
