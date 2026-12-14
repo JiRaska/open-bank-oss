@@ -318,6 +318,9 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: diagnostics-reference
+              mountPath: /etc/openbank/diagnostics
+              readOnly: true
             # ADR-0177 Phase 1: kubelet-rotated ServiceAccount token for the
             # workload-identity exchange at Keycloak (audience 'keycloak' matches
             # the realm template's kubernetes IdP clientId). Not consumed by the
@@ -413,6 +416,9 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: diagnostics-reference
+          configMap:
+            name: agent-diagnostics-reference
         # ADR-0177 Phase 1: projected SA token (workload identity). ~1h TTL,
         # rotated by the kubelet, audience scoped to Keycloak.
         - name: k8s-sa-token
@@ -440,6 +446,18 @@ spec:
         - name: msg-override
           configMap:
             name: agent-service-msg-override
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-diagnostics-reference
+  namespace: platform
+data:
+  customer-reconciliation.yaml: |
+    service: customer-edge
+    namespace: customer-edge
+    port: 8128
+    statusPath: /internal/reconciliation/status
 ---
 apiVersion: v1
 kind: Service
