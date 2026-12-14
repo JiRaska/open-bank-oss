@@ -195,3 +195,9 @@ expired receipts deleted. A positive count is `succeeded`, and an empty purge is
 Both refresh the workflow liveness gauge. A database failure is counted as `failed` and propagates
 without refreshing liveness. Check `openbank_workflow_outcome_total` with the workflow label when
 investigating a stale purge. The counter contains outcome labels and never contains receipt IDs.
+
+## Tie-out freshness watchdog
+
+The scheduler counts a completed freshness check after the lock transaction
+finishes. Stale, missing, or erroneous tie-outs retain their alerts. A read
+or lock failure records a failed outcome and leaves liveness unchanged.

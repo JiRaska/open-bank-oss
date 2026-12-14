@@ -8,11 +8,13 @@ import com.openbank.ledger.application.port.out.TieOutRunRepository
 import com.openbank.ledger.domain.model.TieOutRunStatus
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.lock.ClusterLock
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
@@ -64,44 +66,66 @@ class TieOutFreshnessWatchdog(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun checkFreshness() {
-        clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
-                val latest = runRepository.findLatest()
-                if (latest == null) {
-                    log.error(
-                        "Tie-out freshness: NO tie-out run has ever been recorded — the daily " +
-                            "GL control-account ⇄ sub-ledger tie-out (ADR-0039 Phase B) is absent. Investigate.",
-                    )
-                } else {
-                    val ageHours = Duration.between(latest.runAt, Instant.now(clock)).toHours()
-                    when {
-                        ageHours > staleAfter.toHours() -> log.errorf(
-                            "Tie-out freshness: STALE — last run was %dh ago (as-of %s, status %s), past the " +
-                                "%dh daily SLA; a scheduled run was likely missed.",
-                            ageHours,
-                            latest.asOf,
-                            latest.status,
-                            staleAfter.toHours(),
-                        )
-                        latest.status == TieOutRunStatus.ERROR -> log.errorf(
-                            "Tie-out freshness: last run (as-of %s) ended in ERROR — %d of %d control-account " +
-                                "checks failed; the day's control is incomplete. Investigate and re-run.",
-                            latest.asOf,
-                            latest.errors,
-                            latest.errors + latest.accountsChecked,
-                        )
-                        else -> log.debugf(
-                            "Tie-out freshness OK: last run %dh ago (as-of %s, status %s).",
-                            ageHours,
-                            latest.asOf,
-                            latest.status,
-                        )
-                    }
-                }
-                liveness?.recordSuccess()
-            } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
-                log.errorf(ex, "Tie-out freshness check failed: %s", ex.message)
-            }
+        @Suppress("TooGenericExceptionCaught")
+        val checked = try {
+            clusterLock.tryRunExclusively(JOB_NAME, ::reportFreshness)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        // Every completed check produces one verdict. The tie-out's own status is reported separately.
+        when (checked) {
+            true -> liveness?.recordRun(succeeded = 1)
+            false -> liveness?.recordRun(WorkflowOutcome.Failed)
+            null -> Unit
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun reportFreshness(): Boolean = try {
+        logFreshness()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        log.errorf(failure, "Tie-out freshness check failed: %s", failure.message)
+        false
+    }
+
+    private suspend fun logFreshness() {
+        val latest = runRepository.findLatest()
+        if (latest == null) {
+            log.error(
+                "Tie-out freshness: NO tie-out run has ever been recorded — the daily " +
+                    "GL control-account ⇄ sub-ledger tie-out (ADR-0039 Phase B) is absent. Investigate.",
+            )
+            return
+        }
+        val ageHours = Duration.between(latest.runAt, Instant.now(clock)).toHours()
+        when {
+            ageHours > staleAfter.toHours() -> log.errorf(
+                "Tie-out freshness: STALE — last run was %dh ago (as-of %s, status %s), past the " +
+                    "%dh daily SLA; a scheduled run was likely missed.",
+                ageHours,
+                latest.asOf,
+                latest.status,
+                staleAfter.toHours(),
+            )
+            latest.status == TieOutRunStatus.ERROR -> log.errorf(
+                "Tie-out freshness: last run (as-of %s) ended in ERROR — %d of %d control-account " +
+                    "checks failed; the day's control is incomplete. Investigate and re-run.",
+                latest.asOf,
+                latest.errors,
+                latest.errors + latest.accountsChecked,
+            )
+            else -> log.debugf(
+                "Tie-out freshness OK: last run %dh ago (as-of %s, status %s).",
+                ageHours,
+                latest.asOf,
+                latest.status,
+            )
         }
     }
 
