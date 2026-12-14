@@ -86,7 +86,7 @@ class PensionAccountingCloseReporter(
     }
 
     private suspend fun reportBook(destination: Destination, onDelivered: () -> Unit) {
-        val (bookId, kind, url, funds) = destination
+        val (bookId, kind, url) = destination
         clients.open(url).use { client ->
             val identity = client.identity()
             check(identity.bookId == bookId && identity.kind == kind) { "Close destination belongs to another book" }
@@ -97,7 +97,7 @@ class PensionAccountingCloseReporter(
             val current = client.days(monthStart, today)
             val days = (pending + previous + current).distinctBy { it.businessDate }.sortedBy { it.businessDate }
             for (day in days) {
-                val source = funds.map { evidence.day(it, day.businessDate, kind) }
+                val source = destination.funds.map { evidence.day(it, day.businessDate, kind) }
                 val blockers = source.flatMap { it.blockers }.distinct().sorted()
                 val ready = blockers.isEmpty()
                 client.report(

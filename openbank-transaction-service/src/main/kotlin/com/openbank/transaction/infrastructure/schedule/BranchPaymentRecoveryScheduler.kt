@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 
 /** Recovers the commit-before-Temporal-start gap; the workflow id is the durable dispatch key. */
 @ApplicationScoped
@@ -45,13 +46,7 @@ class BranchPaymentRecoveryScheduler(
         val cutoff = clock.instant().minusSeconds(DISPATCH_GRACE_SECONDS)
         var started = 0
         try {
-            var pending = transactions.findPending(cutoff, null)
-            while (pending.isNotEmpty()) {
-                for (id in pending) {
-                    if (dispatch.startIfAbsent(id)) started++
-                }
-                pending = transactions.findPending(cutoff, pending.last())
-            }
+            startPending(cutoff) { started++ }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -59,6 +54,16 @@ class BranchPaymentRecoveryScheduler(
             throw failure
         }
         liveness?.recordRun(succeeded = started)
+    }
+
+    private suspend fun startPending(cutoff: Instant, onStarted: () -> Unit) {
+        var pending = transactions.findPending(cutoff, null)
+        while (pending.isNotEmpty()) {
+            for (id in pending) {
+                if (dispatch.startIfAbsent(id)) onStarted()
+            }
+            pending = transactions.findPending(cutoff, pending.last())
+        }
     }
 
     private companion object {
