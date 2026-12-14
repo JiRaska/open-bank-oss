@@ -19,6 +19,7 @@ import io.mockk.verify
 import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Clock
@@ -120,9 +121,36 @@ class MandateExpirySchedulerTest {
             .single()
         assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo("degraded")
         assertThat(outcome.count()).isEqualTo(1.0)
+        assertThat(unitCount(registry, "succeeded", "none")).isEqualTo(1.0)
+        assertThat(unitCount(registry, "failed", "expiry")).isEqualTo(1.0)
         val successRecorded = registry.get(WorkflowLivenessMetrics.SUCCESS_RECORDED)
             .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "sdd-mandate-expiry")
             .gauge()
         assertThat(successRecorded.value()).isZero()
     }
+
+    @Test
+    fun `a cancelled expiry stops the sweep without recording an outcome`() {
+        val first = mandate("UMR-CANCELLED")
+        val later = mandate("UMR-LATER")
+        val cancelled = CancellationException("sweep cancelled")
+        every { mandates.listLive() } returns Uni.createFrom().item(listOf(first, later))
+        every { writer.expireIfIdle(first, today) } returns Uni.createFrom().failure(cancelled)
+        val registry = SimpleMeterRegistry()
+        val job = scheduler(enabled = true, registry = registry)
+
+        assertThat(runCatching { job.sweep().await().indefinitely() }.exceptionOrNull()).isSameAs(cancelled)
+
+        verify(exactly = 0) { writer.expireIfIdle(later, today) }
+        assertThat(registry.find(WorkflowLivenessMetrics.OUTCOMES).counters()).isEmpty()
+        assertThat(registry.find(WorkflowLivenessMetrics.UNITS).counters()).isEmpty()
+        assertThat(registry.get("openbank.sdd.mandate.expiry.failed").counter().count()).isZero()
+    }
+
+    private fun unitCount(registry: MeterRegistry, outcome: String, reason: String) =
+        registry.find(WorkflowLivenessMetrics.UNITS)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "sdd-mandate-expiry")
+            .tag(WorkflowLivenessMetrics.OUTCOME_TAG, outcome)
+            .tag(WorkflowLivenessMetrics.REASON_TAG, reason)
+            .counter()?.count()
 }

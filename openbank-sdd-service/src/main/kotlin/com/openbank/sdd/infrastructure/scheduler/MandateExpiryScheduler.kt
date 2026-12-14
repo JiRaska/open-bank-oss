@@ -5,7 +5,6 @@ package com.openbank.sdd.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
-import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.sdd.application.port.out.SddMandateRepository
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
@@ -17,6 +16,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -71,29 +71,28 @@ class MandateExpiryScheduler(
             .onItem().transformToUniAndConcatenate { mandate ->
                 writer.expireIfIdle(mandate, today)
                     .map { expired -> if (expired) Outcome.EXPIRED else Outcome.UNCHANGED }
-                    .onFailure().recoverWithItem { e ->
+                    .onFailure(::isOperationalFailure).recoverWithItem { e ->
                         LOG.errorf(e, "SDD idle-expiry failed for mandate %s; continuing sweep", mandate.id)
                         Outcome.FAILED
                     }
             }
             .collect().asList()
-            .onFailure().invoke { _ -> liveness?.recordRun(WorkflowOutcome.Failed) }
+            .onFailure(::isOperationalFailure).invoke { _ ->
+                liveness?.recordRun(succeeded = 0, failedByReason = mapOf("discovery" to 1))
+            }
             .onItem().invoke { outcomes ->
                 val expired = outcomes.count { it == Outcome.EXPIRED }
                 val failed = outcomes.count { it == Outcome.FAILED }
                 expiredCounter?.increment(expired.toDouble())
                 failedCounter?.increment(failed.toDouble())
                 LOG.infof("SDD idle-expiry sweep: scanned=%d expired=%d failed=%d", outcomes.size, expired, failed)
-                val outcome = when {
-                    failed > 0 && expired > 0 -> WorkflowOutcome.Degraded
-                    failed > 0 -> WorkflowOutcome.Failed
-                    expired > 0 -> WorkflowOutcome.Succeeded(expired)
-                    else -> WorkflowOutcome.NothingToDo
-                }
-                liveness?.recordRun(outcome)
+                liveness?.recordRun(succeeded = expired, failedByReason = mapOf("expiry" to failed))
             }
             .replaceWithVoid()
     }
+
+    private fun isOperationalFailure(failure: Throwable): Boolean =
+        failure is Exception && failure !is CancellationException
 
     internal enum class Outcome { EXPIRED, UNCHANGED, FAILED }
 
