@@ -250,3 +250,9 @@ workflow liveness unchanged.
 The scheduler counts a successfully refreshed booking-age snapshot, including
 a snapshot of an empty queue. A read failure preserves the previous snapshot
 and leaves workflow liveness unchanged.
+
+## Stranded payment gauges
+
+The scheduler counts each refreshed gauge. If a later read fails, it keeps
+the observations already published and records a degraded outcome without
+refreshing workflow liveness.

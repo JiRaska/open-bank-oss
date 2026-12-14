@@ -59,6 +59,7 @@ class DomesticPaymentWorkflowLivenessTest {
         private val oldest: Map<DomesticPaymentStatus, Instant> = emptyMap(),
         private val redrivable: List<UUID> = emptyList(),
         private val failCounts: Boolean = false,
+        private val failOldest: Boolean = false,
         private val failFindRedrivable: Boolean = false,
     ) : DomesticPaymentRepository {
         override suspend fun countByStatus(status: DomesticPaymentStatus): Long {
@@ -66,7 +67,7 @@ class DomesticPaymentWorkflowLivenessTest {
             return counts[status] ?: 0L
         }
         override suspend fun oldestCreatedAt(status: DomesticPaymentStatus): Instant? {
-            if (failCounts) error("oldest failed")
+            if (failCounts || failOldest) error("oldest failed")
             return oldest[status]
         }
         override suspend fun findRedrivable(maxAttempts: Int, minAge: Instant, limit: Int): List<UUID> {
@@ -129,6 +130,7 @@ class DomesticPaymentWorkflowLivenessTest {
         gauge.refresh()
 
         assertThat(ageOf(registry, "domestic-payment-stranded-gauge")!!).isLessThan(TOLERANCE_SECONDS)
+        assertStrandedGaugeOutcome(registry, "succeeded")
     }
 
     @Test
@@ -144,11 +146,43 @@ class DomesticPaymentWorkflowLivenessTest {
         gauge.onStart(StartupEvent())
         gauge.register()
 
-        runCatching { gauge.refresh() }
+        val failure = runCatching { gauge.refresh() }.exceptionOrNull()
 
+        assertThat(failure).hasMessage("count failed")
         assertThat(successRecordedOf(registry, "domestic-payment-stranded-gauge"))
             .describedAs("a failed run must not record a success")
             .isEqualTo(NOT_YET_SUCCEEDED)
+        assertStrandedGaugeOutcome(registry, "failed")
+    }
+
+    @Test
+    fun `a failed age read after publishing a count leaves the sweep degraded`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val firstStatus = DomesticPaymentStrandedGauge.NON_TERMINAL.first()
+        val gauge = DomesticPaymentStrandedGauge(
+            StubRepository(counts = mapOf(firstStatus to 7L), failOldest = true),
+            registry,
+            Clock.systemUTC(),
+            metricsOver(registry),
+        )
+        gauge.onStart(StartupEvent())
+        gauge.register()
+
+        val failure = runCatching { gauge.refresh() }.exceptionOrNull()
+
+        assertThat(failure).hasMessage("oldest failed")
+        val published = registry.get("openbank.domestic.payments.non_terminal")
+            .tag("status", firstStatus.name).gauge().value()
+        assertThat(published).isEqualTo(7.0)
+        assertThat(successRecordedOf(registry, "domestic-payment-stranded-gauge")).isEqualTo(NOT_YET_SUCCEEDED)
+        assertStrandedGaugeOutcome(registry, "degraded")
+    }
+
+    private fun assertStrandedGaugeOutcome(registry: MeterRegistry, expected: String) {
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "domestic-payment-stranded-gauge").counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected)
+        assertThat(outcome.count()).isEqualTo(1.0)
     }
 
     @Test
