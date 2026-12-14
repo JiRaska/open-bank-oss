@@ -13,6 +13,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -58,6 +59,7 @@ class DecisionEvidencePurgeScheduler(
             .register(registry)
     }
 
+    @Suppress("TooGenericExceptionCaught") // A failed pass is retried on the next tick.
     @Scheduled(
         cron = "\${openbank.sca.decision-purge.cron:0 30 3 * * ?}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -65,13 +67,21 @@ class DecisionEvidencePurgeScheduler(
     )
     suspend fun purge() {
         if (!enabled) return
-        runCatching { retention.purgeExpired() }
-            .onSuccess { deleted ->
+        var committed = 0
+        try {
+            retention.purgeExpiredBatches { deleted ->
+                committed += deleted
                 purged?.increment(deleted.toDouble())
-                liveness?.recordSuccess()
-                if (deleted > 0) log.infof("purged %d SCA decision-evidence row(s) past retention", deleted)
             }
-            .onFailure { log.error("SCA decision-evidence purge failed", it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = committed, failedByReason = mapOf("purge_failed" to 1))
+            log.error("SCA decision-evidence purge failed", failure)
+            return
+        }
+        liveness?.recordRun(succeeded = committed)
+        if (committed > 0) log.infof("purged %d SCA decision-evidence row(s) past retention", committed)
     }
 
     private companion object {
