@@ -127,7 +127,6 @@ openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/scheduler/PeriodCloseScheduler.kt|liveness|1
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/scheduler/UnbackedPostingCheckScheduler.kt|liveness|1
 openbank-swift-service/src/main/kotlin/com/openbank/swift/infrastructure/observability/SwiftBookingAgeGauge.kt|liveness|1
-openbank-swift-service/src/main/kotlin/com/openbank/swift/infrastructure/scheduler/InstitutionTransferResolutionSweeper.kt|liveness|1
 openbank-swift-service/src/main/kotlin/com/openbank/swift/infrastructure/scheduler/SwiftSettlementRedriveScheduler.kt|liveness|1
 openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/returns/StatutoryReturnInfrastructure.kt|liveness|1
 openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/returns/ceu/CeuDailyOverviewScheduler.kt|liveness|4

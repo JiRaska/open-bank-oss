@@ -6,6 +6,7 @@ package com.openbank.swift.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.swift.application.port.out.InstitutionTransferMetrics
 import com.openbank.swift.application.port.out.InstitutionTransferRepository
 import com.openbank.swift.application.port.out.ResolutionOutcome
@@ -15,6 +16,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -65,8 +67,21 @@ class InstitutionTransferResolutionSweeper(
     suspend fun sweep() {
         if (!enabled) return
         val due = repo.findDueForResolution(Instant.now(clock).minus(minAge), batchSize)
-        for (transfer in due) metrics.resolution(resolveOne(transfer))
-        liveness?.recordSuccess()
+        var failed = 0
+        for (transfer in due) {
+            val outcome = resolveOne(transfer)
+            metrics.resolution(outcome)
+            if (outcome == ResolutionOutcome.FAILED || outcome == ResolutionOutcome.UNRESOLVED) failed++
+        }
+        // STILL_SENT is a completed status check: the scheme explicitly reports it is in process.
+        val checked = due.size - failed
+        val outcome = when {
+            failed > 0 && checked > 0 -> WorkflowOutcome.Degraded
+            failed > 0 -> WorkflowOutcome.Failed
+            checked > 0 -> WorkflowOutcome.Succeeded(checked)
+            else -> WorkflowOutcome.NothingToDo
+        }
+        liveness?.recordRun(outcome)
     }
 
     // TooGenericExceptionCaught: isolation is the point — whatever one transfer throws (scheme
@@ -83,6 +98,8 @@ class InstitutionTransferResolutionSweeper(
             InstitutionTransferStatus.MANUAL_RECONCILIATION -> ResolutionOutcome.MANUAL_RECONCILIATION
             else -> ResolutionOutcome.UNRESOLVED
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (e: Exception) {
         log.warnf(
             "Resolution of bank-own transfer %s failed (%s); retried next pass",

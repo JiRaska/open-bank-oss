@@ -5,6 +5,9 @@
 package com.openbank.swift.institution
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.swift.application.port.out.InstitutionTransferMetrics
 import com.openbank.swift.application.port.out.InstitutionTransferRejection
 import com.openbank.swift.application.port.out.InstitutionTransferRepository
@@ -24,6 +27,10 @@ import com.openbank.swift.domain.institution.InstitutionTransferStatus
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.institution.InstitutionTransferFixtures.parsed
 import com.openbank.swift.institution.InstitutionTransferFixtures.release
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import io.quarkus.runtime.StartupEvent
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -574,17 +581,22 @@ class InstitutionTransferServiceTest {
             }
         }
         val clock = Clock.fixed(InstitutionTransferFixtures.NOW.plus(java.time.Duration.ofMinutes(10)), ZoneOffset.UTC)
+        val recorder = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val domainMetrics = mockk<DomainMetrics>()
+        every { domainMetrics.registerWorkflowLiveness(any(), any()) } returns recorder
         val sweeper = com.openbank.swift.infrastructure.scheduler.InstitutionTransferResolutionSweeper(
             repo,
             InstitutionTransferService(repo, flaky, metrics, mapper, clock, 1),
             metrics,
-            io.mockk.mockk(relaxed = true),
+            domainMetrics,
             clock,
             true,
             java.time.Duration.ofMinutes(2),
             2,
         )
+        sweeper.registerLiveness(StartupEvent())
         sweeper.sweep()
+        verify(exactly = 1) { recorder.recordRun(WorkflowOutcome.Degraded) }
         assertThat(metrics.outcomes).hasSize(2)
         sweeper.sweep()
         sweeper.sweep()
