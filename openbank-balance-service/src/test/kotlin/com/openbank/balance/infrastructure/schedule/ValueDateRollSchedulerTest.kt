@@ -71,7 +71,8 @@ class ValueDateRollSchedulerTest {
         coEvery { balanceRepo.findCreditsMaturingOn(accountingClock.today()) } returns listOf(missing, present)
         coEvery { balanceRepo.findByAccountIdAndCurrency(missing.accountId, missing.currency) } returns null
         coEvery { balanceRepo.findByAccountIdAndCurrency(present.accountId, present.currency) } returns balance(present)
-        coEvery { balanceRepo.sumNotYetEffectiveCredit(present.accountId, present.currency, any()) } returns BigDecimal.ZERO
+        coEvery { balanceRepo.sumNotYetEffectiveCredit(present.accountId, present.currency, any()) } returns
+            BigDecimal.ZERO
 
         scheduler().rollDaily()
 

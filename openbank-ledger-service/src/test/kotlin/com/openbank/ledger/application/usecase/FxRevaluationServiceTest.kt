@@ -310,7 +310,8 @@ class FxRevaluationServiceTest {
         coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
         coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
         val cmd = slot<PostJournalCommand>()
-        coEvery { ledger.postJournalWithOutcome(capture(cmd)) } returns PostJournalOutcome(stubEntry(), replayed = false)
+        coEvery { ledger.postJournalWithOutcome(capture(cmd)) } returns
+            PostJournalOutcome(stubEntry(), replayed = false)
 
         val result = service.revalue(RevalueFxCommand(date))
 
@@ -375,7 +376,8 @@ class FxRevaluationServiceTest {
         coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
         coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
         val commands = mutableListOf<PostJournalCommand>()
-        coEvery { ledger.postJournalWithOutcome(capture(commands)) } returns PostJournalOutcome(stubEntry(), replayed = false)
+        coEvery { ledger.postJournalWithOutcome(capture(commands)) } returns
+            PostJournalOutcome(stubEntry(), replayed = false)
 
         // ── Run 1: the original fixing, marked from a zero carry.
         coEvery { ledger.getTrialBalance(GetTrialBalanceQuery(date)) } returns longEurWithCarry("0")
@@ -468,7 +470,8 @@ class FxRevaluationServiceTest {
             coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
             coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
             val cmd = slot<PostJournalCommand>()
-            coEvery { ledger.postJournalWithOutcome(capture(cmd)) } returns PostJournalOutcome(stubEntry(), replayed = false)
+            coEvery { ledger.postJournalWithOutcome(capture(cmd)) } returns
+                PostJournalOutcome(stubEntry(), replayed = false)
 
             service.revalue(RevalueFxCommand(date))
 

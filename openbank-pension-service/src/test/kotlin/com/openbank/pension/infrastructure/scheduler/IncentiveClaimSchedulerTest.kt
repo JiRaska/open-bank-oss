@@ -36,7 +36,8 @@ class IncentiveClaimSchedulerTest {
 
     @Test
     fun `monthly claims record filed batches and unavailable formats separately`(): Unit = runBlocking {
-        coEvery { incentives.runMonthlyClaims(any(), any()) } returns ClaimRunResult(4, listOf(mockk()), setOf("missing"))
+        coEvery { incentives.runMonthlyClaims(any(), any()) } returns
+            ClaimRunResult(4, listOf(mockk()), setOf("missing"))
 
         scheduler.monthlyClaims()
 
