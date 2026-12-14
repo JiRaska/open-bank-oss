@@ -20,7 +20,6 @@ openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/observa
 openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/retention/SessionLogRetentionScheduler.kt|liveness|1
 openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/infrastructure/schedule/AuthzPolicyCheckScheduler.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/BalanceReconciliationScheduler.kt|liveness|1
-openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/BranchBookReconciliationScheduler.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/LegalDisbursementExpiryScheduler.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/ReconciliationFreshnessWatchdog.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/ValueDateRollScheduler.kt|liveness|1
@@ -90,7 +89,6 @@ openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/com
 openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/servicing/InterestAccrualScheduler.kt|liveness|1
 openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/servicing/LendingCloseParticipationScheduler.kt|liveness|1
 openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/servicing/ProvisioningCycleScheduler.kt|liveness|1
-openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/servicing/SignatureRecoveryScheduler.kt|liveness|1
 openbank-loyalty-service/src/main/kotlin/com/openbank/loyalty/infrastructure/scheduler/LeafExpirySweep.kt|expiryLiveness|1
 openbank-loyalty-service/src/main/kotlin/com/openbank/loyalty/infrastructure/scheduler/LeafExpirySweep.kt|provisioningLiveness|1
 openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/telemetry/McpToolCallFacts.kt|flushLiveness|1

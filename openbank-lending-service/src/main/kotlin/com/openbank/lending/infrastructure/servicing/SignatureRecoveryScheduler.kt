@@ -5,6 +5,8 @@
 package com.openbank.lending.infrastructure.servicing
 
 import com.openbank.lending.application.port.out.FosLoanOperations
+import com.openbank.lending.application.port.out.FosOperation
+import com.openbank.lending.application.port.out.SignatureIntent
 import com.openbank.lending.application.port.out.SignatureIntents
 import com.openbank.lending.application.usecase.LendingService
 import com.openbank.libs.messaging.SyntheticTaintKafkaRail
@@ -33,33 +35,61 @@ class SignatureRecoveryScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun recover() {
-        val pending = intents.claimDue(BATCH_SIZE).awaitSuspending()
-        pending.forEach { intent ->
-            SyntheticTaintKafkaRail.withTaint(intent.synthetic) {
-                lending.finishSignatureIntent(intent).replaceWith(Unit)
-                    .onFailure { failure -> failure is RuntimeException && failure !is CancellationException }
-                    .recoverWithItem { failure: Throwable ->
-                        log.warnf(
-                            "Signature recovery could not complete operation %s (%s)",
-                            intent.id,
-                            failure.javaClass.simpleName,
-                        )
-                        Unit
-                    }.awaitSuspending()
+        var succeeded = 0
+        var signatureFailed = 0
+        var fosFailed = 0
+        try {
+            intents.claimDue(BATCH_SIZE).awaitSuspending().forEach { intent ->
+                if (recoverSignature(intent)) succeeded++ else signatureFailed++
             }
-        }
-        fos.claimDue(BATCH_SIZE).awaitSuspending().forEach { operation ->
-            SyntheticTaintKafkaRail.withTaint(operation.command.synthetic) {
-                lending.resumeFosOperation(operation)
-                    .onFailure { failure -> failure is RuntimeException && failure !is CancellationException }
-                    .recoverWithItem { failure: Throwable ->
-                        log.warnf("FOS commitment recovery failed (%s)", failure.javaClass.simpleName)
-                        Unit
-                    }.awaitSuspending()
+            fos.claimDue(BATCH_SIZE).awaitSuspending().forEach { operation ->
+                if (recoverFos(operation)) succeeded++ else fosFailed++
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness.recordRun(
+                succeeded,
+                mapOf(
+                    "recovery_aborted" to 1,
+                    "signature_recovery_failed" to signatureFailed,
+                    "fos_recovery_failed" to fosFailed,
+                ),
+            )
+            throw failure
         }
-        liveness.recordSuccess()
+        liveness.recordRun(
+            succeeded = succeeded,
+            failedByReason = mapOf(
+                "signature_recovery_failed" to signatureFailed,
+                "fos_recovery_failed" to fosFailed,
+            ),
+        )
     }
+
+    private suspend fun recoverSignature(intent: SignatureIntent): Boolean =
+        SyntheticTaintKafkaRail.withTaint(intent.synthetic) {
+            lending.finishSignatureIntent(intent).replaceWith(true)
+                .onFailure { failure -> failure is RuntimeException && failure !is CancellationException }
+                .recoverWithItem { failure: Throwable ->
+                    log.warnf(
+                        "Signature recovery could not complete operation %s (%s)",
+                        intent.id,
+                        failure.javaClass.simpleName,
+                    )
+                    false
+                }.awaitSuspending()
+        }
+
+    private suspend fun recoverFos(operation: FosOperation): Boolean =
+        SyntheticTaintKafkaRail.withTaint(operation.command.synthetic) {
+            lending.resumeFosOperation(operation).replaceWith(true)
+                .onFailure { failure -> failure is RuntimeException && failure !is CancellationException }
+                .recoverWithItem { failure: Throwable ->
+                    log.warnf("FOS commitment recovery failed (%s)", failure.javaClass.simpleName)
+                    false
+                }.awaitSuspending()
+        }
 
     private companion object {
         val log: Logger = Logger.getLogger(SignatureRecoveryScheduler::class.java)

@@ -219,3 +219,9 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Signature recovery liveness
+
+The `lending-signature-recovery` workflow counts the results of signature and FOS recovery
+attempts. An empty queue and an entirely successful batch refresh liveness. A partially
+completed or failed batch does not. Failures still use the existing retry behavior.

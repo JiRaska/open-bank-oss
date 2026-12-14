@@ -5,11 +5,17 @@
 package com.openbank.balance.infrastructure.schedule
 
 import com.openbank.balance.infrastructure.persistence.repository.BranchBookReconciliations
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.persistence.lock.ClusterLock
+import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
 
 /** Reader-first: the projection cutover enables periodic retry, including after a restart. */
@@ -20,16 +26,15 @@ class BranchBookReconciliationScheduler(
     private val lock: ClusterLock,
     @ConfigProperty(name = "openbank.balance.projection.enabled", defaultValue = "false")
     private val enabled: Boolean,
-    private val metrics: com.openbank.libs.observability.DomainMetrics,
+    private val metrics: DomainMetrics,
     @ConfigProperty(name = "openbank.balance.branch-reconciliation.interval", defaultValue = "PT1M")
-    private val interval: java.time.Duration,
+    private val interval: Duration,
 ) {
-    private var liveness: com.openbank.libs.observability.WorkflowLivenessRecorder? = null
+    private var liveness: WorkflowLivenessRecorder? = null
 
-    fun onStart(@jakarta.enterprise.event.Observes event: io.quarkus.runtime.StartupEvent) {
+    fun onStart(@Observes event: StartupEvent) {
         if (enabled) {
-            liveness =
-                metrics.registerWorkflowLiveness("branch-book-reconciliation", interval)
+            liveness = metrics.registerWorkflowLiveness("branch-book-reconciliation", interval)
         }
     }
 
@@ -40,8 +45,19 @@ class BranchBookReconciliationScheduler(
     suspend fun reconcile() {
         if (!enabled) return
         lock.tryRunExclusively("balance.branch-book-reconciliation") {
-            reports.banks().forEach { reports.run(it, LocalDate.now(clock)) }
-            liveness?.recordSuccess()
+            var completed = 0
+            try {
+                for (bank in reports.banks()) {
+                    reports.run(bank, LocalDate.now(clock))
+                    completed++
+                }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                liveness?.recordRun(succeeded = completed, failedByReason = mapOf("report_failed" to 1))
+                throw ex
+            }
+            liveness?.recordRun(succeeded = completed)
         }
     }
 }
