@@ -104,4 +104,47 @@ class BusinessSigningExpiryTest {
         coVerify(exactly = 1) { repository.transition(any(), any(), any()) }
         coVerify(exactly = 0) { sca.consumeApprovalChallenge(any(), any(), any()) }
     }
+
+    @Test
+    fun `expiry counts a committed transition and excludes a race winner`(): Unit = runBlocking {
+        val now = Instant.parse("2026-10-19T10:00:00Z")
+        val first = expiredPendingRequest(now, UUID.randomUUID())
+        val second = expiredPendingRequest(now, UUID.randomUUID())
+        val repository = mockk<BusinessSigningRepository>()
+        coEvery { repository.findExpirable(now, any()) } returns listOf(first, second)
+        coEvery { repository.transition(first.entityPartyId, first.id, any()) } answers {
+            thirdArg<(ApprovalRequest, TransitionContext) -> Transition>()(first, TransitionContext(0)).next
+        }
+        coEvery { repository.transition(second.entityPartyId, second.id, any()) } answers {
+            val alreadyExpired = second.copy(status = ApprovalStatus.EXPIRED)
+            thirdArg<(ApprovalRequest, TransitionContext) -> Transition>()(alreadyExpired, TransitionContext(0)).next
+        }
+        val service = BusinessSigningService(repository, mockk(), mockk(), mockk(), Clock.fixed(now, ZoneOffset.UTC))
+        var confirmed = 0
+
+        assertThat(service.expireDue { confirmed++ }).isEqualTo(1)
+        assertThat(confirmed).isEqualTo(1)
+    }
+
+    @Test
+    fun `a later rolled-back transition never reaches the committed prefix`(): Unit = runBlocking {
+        val now = Instant.parse("2026-10-19T10:00:00Z")
+        val first = expiredPendingRequest(now, UUID.randomUUID())
+        val second = expiredPendingRequest(now, UUID.randomUUID())
+        val failure = IllegalStateException("commit failed")
+        val repository = mockk<BusinessSigningRepository>()
+        coEvery { repository.findExpirable(now, any()) } returns listOf(first, second)
+        coEvery { repository.transition(first.entityPartyId, first.id, any()) } answers {
+            thirdArg<(ApprovalRequest, TransitionContext) -> Transition>()(first, TransitionContext(0)).next
+        }
+        coEvery { repository.transition(second.entityPartyId, second.id, any()) } answers {
+            thirdArg<(ApprovalRequest, TransitionContext) -> Transition>()(second, TransitionContext(0))
+            throw failure
+        }
+        val service = BusinessSigningService(repository, mockk(), mockk(), mockk(), Clock.fixed(now, ZoneOffset.UTC))
+        var confirmed = 0
+
+        assertThat(runCatching { service.expireDue { confirmed++ } }.exceptionOrNull()).isSameAs(failure)
+        assertThat(confirmed).isEqualTo(1)
+    }
 }

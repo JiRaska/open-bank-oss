@@ -10,6 +10,7 @@ import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Duration
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * #16650: MCP connection activity is kept 90 days (ADR-0118 session-log tier). `suspend fun`, the
@@ -25,17 +26,27 @@ class McpConnectionActivityRetentionJob(
 ) {
     private val liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, Duration.ofMinutes(INTERVAL_MINUTES))
 
+    @Suppress("TooGenericExceptionCaught") // Record committed batches before propagating a failed purge.
     @Scheduled(
         every = "\${openbank.delegation.mcp-activity-retention.every:15m}",
         identity = WORKFLOW_NAME,
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun purge() {
-        var rounds = 0
-        while (rounds++ < MAX_ROUNDS && activity.purgeExpired(CHUNK) == CHUNK) {
-            // a full chunk means more may be due; bounded so one tick cannot run unbounded
+        var deleted = 0
+        try {
+            for (round in 0 until MAX_ROUNDS) {
+                val batch = activity.purgeExpired(CHUNK)
+                deleted += batch
+                if (batch != CHUNK) break
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness.recordRun(succeeded = deleted, failedByReason = mapOf("purge_failed" to 1))
+            throw failure
         }
-        liveness.recordSuccess()
+        liveness.recordRun(succeeded = deleted)
     }
 
     private companion object {

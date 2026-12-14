@@ -661,11 +661,14 @@ class BusinessSigningService(
     // ---------------------------------------------------------------- expiry
 
     /** Called by the scheduler. Expired = nothing executes: PENDING, and APPROVED-but-unclaimed payments. */
-    suspend fun expireDue(): Int {
+    suspend fun expireDue(): Int = expireDue {}
+
+    internal suspend fun expireDue(onExpired: () -> Unit): Int {
         val now = clock.instant()
         var expired = 0
         for (candidate in repository.findExpirable(now, EXPIRY_BATCH)) {
-            val result = repository.transition(candidate.entityPartyId, candidate.id) { fresh, _ ->
+            var changed = false
+            repository.transition(candidate.entityPartyId, candidate.id) { fresh, _ ->
                 val expirable = fresh.isExpiredAt(now) &&
                     (
                         fresh.status == ApprovalStatus.PENDING ||
@@ -682,9 +685,13 @@ class BusinessSigningService(
                 } else {
                     listOf(event(ApprovalExpired.EVENT_TYPE, next, null, now))
                 }
+                changed = true
                 Transition(next, events)
             }
-            if (result.status == ApprovalStatus.EXPIRED) expired++
+            if (changed) {
+                expired++
+                onExpired()
+            }
         }
         return expired
     }

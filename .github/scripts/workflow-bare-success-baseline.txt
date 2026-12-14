@@ -22,9 +22,7 @@ openbank-context-service/src/main/kotlin/com/openbank/context/infrastructure/Con
 openbank-control-liveness-sentinel/src/main/kotlin/com/openbank/liveness/application/workflow/RecordRunOutcomeActivityImpl.kt|liveness|1
 openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/retention/ConversationRetentionScheduler.kt|liveness|1
 openbank-copilot-service/src/main/kotlin/com/openbank/copilot/infrastructure/retrieval/HelpCorpusIndexer.kt|liveness|1
-openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/BusinessApprovalExpiryJob.kt|liveness|1
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/DelegationRecertificationJob.kt|liveness|1
-openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/McpConnectionActivityRetentionJob.kt|liveness|1
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/McpGrantProjectionJob.kt|liveness|1
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/audit/DelegationAuditChainHealth.kt|liveness|1
 openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/receipt/ReceiptSigning.kt|liveness|2

@@ -13,6 +13,7 @@ import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import java.time.Duration
 
 /**
@@ -42,13 +43,17 @@ class BusinessApprovalExpiryJob {
     @Suppress("TooGenericExceptionCaught") // a sweep must survive and log a failed run
     @Scheduled(cron = "{openbank.delegation.business-signing.expiry-cron}", identity = "business-approval-expiry-sweep")
     suspend fun sweep() {
+        var committed = 0
         val expired = try {
-            service.expireDue()
+            service.expireDue { committed++ }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
+            liveness?.recordRun(succeeded = committed, failedByReason = mapOf("sweep_failed" to 1))
             Log.errorf(e, "business-approval.expiry.sweep FAILED")
             return
         }
-        liveness?.recordSuccess()
+        liveness?.recordRun(succeeded = expired)
         if (expired > 0) Log.infof("business-approval.expiry.sweep expired=%d", expired)
     }
 
