@@ -171,16 +171,14 @@ class PanacheLegalProceedingsRepository : LegalProceedingsRepository {
         }
     }.awaitSuspending()
 
-    override suspend fun settleProvisional(allowanceId: UUID, amount: BigDecimal) {
-        Panache.withTransaction {
-            Panache.getSession().flatMap { s ->
-                s.createNativeQuery<Any>(
-                    "UPDATE balance_protected_allowance SET amount = GREATEST(amount, :amount), " +
-                        "parameter_provisional = FALSE WHERE allowance_id = :id AND parameter_provisional",
-                ).setParameter("amount", amount).setParameter("id", allowanceId).executeUpdate()
-            }
-        }.awaitSuspending()
-    }
+    override suspend fun settleProvisional(allowanceId: UUID, amount: BigDecimal): Boolean = Panache.withTransaction {
+        Panache.getSession().flatMap { s ->
+            s.createNativeQuery<Any>(
+                "UPDATE balance_protected_allowance SET amount = GREATEST(amount, :amount), " +
+                    "parameter_provisional = FALSE WHERE allowance_id = :id AND parameter_provisional",
+            ).setParameter("amount", amount).setParameter("id", allowanceId).executeUpdate()
+        }
+    }.awaitSuspending() > 0
 
     private companion object {
         const val CONFLICT_DELIVERED = 3

@@ -91,18 +91,23 @@ class LegalFundsService(
      * the verified amount, never lowered below what was already protected. Returns how many
      * allowances are STILL provisional (the gauge the alert reads).
      */
-    suspend fun settleProvisional(): Int {
+    suspend fun settleProvisional(): Int = settleProvisionalBatch().remaining
+
+    internal suspend fun settleProvisionalBatch(): ProvisionalSettlement {
         var remaining = 0
+        var settled = 0
         proceedings.openProvisional().forEach { (id, date, current) ->
             val resolved = schedule.amountOn(date)
             if (resolved.provisional) {
                 remaining++
-            } else {
-                proceedings.settleProvisional(id, resolved.value.max(current))
+            } else if (proceedings.settleProvisional(id, resolved.value.max(current))) {
+                settled++
             }
         }
-        return remaining
+        return ProvisionalSettlement(remaining = remaining, settled = settled)
     }
+
+    internal data class ProvisionalSettlement(val remaining: Int, val settled: Int)
 
     suspend fun authorize(cmd: LegalDebitCommand): LegalDebitOutcome {
         require(cmd.amount.signum() > 0) { "amount must be positive" }

@@ -107,6 +107,7 @@ class LegalFundsIT {
                 "WHERE debtor_party_id = '$debtor';" +
                 "ALTER TABLE balance_protected_allowance ENABLE TRIGGER balance_protected_allowance_guard",
         )
+        assertThat(await { service.settleProvisionalBatch() }.settled).isPositive()
         assertThat(await { service.settleProvisional() }).isGreaterThanOrEqualTo(0)
         assertThat(
             count(

@@ -4,9 +4,11 @@
 
 package com.openbank.balance.infrastructure.schedule
 
+import com.openbank.balance.application.port.out.Disbursement
 import com.openbank.balance.application.usecase.LegalFundsService
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.lock.ClusterLock
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.StartupEvent
@@ -14,6 +16,7 @@ import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 import java.util.UUID
@@ -53,30 +56,42 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun expire() {
-        clusterLock.tryRunExclusively(JOB_NAME) {
-            // Rethrow so the scheduler records a failed tick; the next tick retries and liveness exposes a stuck job.
-            @Suppress("TooGenericExceptionCaught")
-            try {
-                provisional.set(service.settleProvisional())
-                val current = service.overdueUnbooked()
-                overdue.set(current.size)
-                reported.retainAll(current.map { it.transactionId }.toSet())
-                current.filter { reported.add(it.transactionId) }.forEach {
-                    log.errorf(
-                        "Legal disbursement %s (%s) on account %s is past its permit window and unbooked; " +
-                            "held fail-closed until an operator pair releases it",
-                        it.transactionId,
-                        it.kind,
-                        it.accountId,
-                    )
-                }
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                log.errorf(ex, "Legal disbursement expiry failed: %s", ex.message)
-                throw ex
-            }
+        @Suppress("TooGenericExceptionCaught")
+        val result = try {
+            clusterLock.tryRunExclusively(JOB_NAME, ::settleAndRead)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            log.errorf(failure, "Legal disbursement expiry failed: %s", failure.message)
+            throw failure
         }
+        if (result != null) publishReport(result)
     }
+
+    private suspend fun settleAndRead() = ExpiryReport(service.settleProvisionalBatch(), service.overdueUnbooked())
+
+    private fun publishReport(report: ExpiryReport) {
+        provisional.set(report.settlements.remaining)
+        overdue.set(report.overdue.size)
+        reported.retainAll(report.overdue.map { it.transactionId }.toSet())
+        val newlyReported = report.overdue.filter { reported.add(it.transactionId) }
+        newlyReported.forEach {
+            log.errorf(
+                "Legal disbursement %s (%s) on account %s is past its permit window and unbooked; " +
+                    "held fail-closed until an operator pair releases it",
+                it.transactionId,
+                it.kind,
+                it.accountId,
+            )
+        }
+        liveness?.recordRun(succeeded = report.settlements.settled + newlyReported.size)
+    }
+
+    private data class ExpiryReport(
+        val settlements: LegalFundsService.ProvisionalSettlement,
+        val overdue: List<Disbursement>,
+    )
 
     companion object {
         const val JOB_NAME = "balance.legal-disbursement-expiry"

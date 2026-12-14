@@ -123,8 +123,8 @@ interface LegalProceedingsRepository {
     /** Open allowances whose amount was derived provisionally: (allowanceId, parameterDate, amount). */
     suspend fun openProvisional(): List<Triple<UUID, LocalDate, BigDecimal>>
 
-    /** Raises a provisional allowance to [amount] (never lowers) and clears the flag. */
-    suspend fun settleProvisional(allowanceId: UUID, amount: BigDecimal)
+    /** Raises a provisional allowance without lowering it. Returns whether the flag was cleared. */
+    suspend fun settleProvisional(allowanceId: UUID, amount: BigDecimal): Boolean
 }
 
 /** Outcome of the maker-checker release of a PERMITTED disbursement whose permit expired unused. */

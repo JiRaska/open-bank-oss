@@ -139,3 +139,10 @@ or lock failures record a failed outcome and leave workflow liveness unchanged.
 The scheduler counts maturity announcements after the outbox transaction
 commits. A missing balance counts as incomplete and the rest of the batch
 continues. An incomplete run leaves workflow liveness unchanged.
+
+## Legal disbursement expiry checks
+
+The scheduler counts settled provisional entries and first observations of
+overdue disbursements. It publishes these results after the lock transaction
+commits. Overdue disbursements still require the existing review and release
+process.
