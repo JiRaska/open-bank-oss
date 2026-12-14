@@ -391,15 +391,34 @@ class PartyEventConsumerTest {
             val excludedSavingsId = UUID.randomUUID()
             val otherPartyId = UUID.randomUUID()
             val otherCurrentId = UUID.randomUUID()
-            coEvery { accountRepository.findByPartyId(excludedPartyId, any(), any()) } returns listOf(
-                pendingAccount(excludedCurrentId),
-                pendingAccount(excludedSavingsId, AccountType.SAVINGS),
+            val openedCommands = mutableListOf<OpenAccountCommand>()
+            coEvery { accountUseCase.openAccount(capture(openedCommands)) } returns mockk(relaxed = true)
+            coEvery { accountRepository.findByPartyId(excludedPartyId, any(), any()) } returnsMany listOf(
+                emptyList(),
+                listOf(
+                    pendingAccount(excludedCurrentId),
+                    pendingAccount(excludedSavingsId, AccountType.SAVINGS),
+                ),
             )
             coEvery { accountRepository.findByPartyId(otherPartyId, any(), any()) } returns
                 listOf(pendingAccount(otherCurrentId))
 
             val consumer = consumer(bonusEnabled = true, bonusExcludedPartyId = excludedPartyId)
+            consumer.consume(createdEvent(excludedPartyId))
+
+            assertThat(openedCommands.map { it.accountType }).containsExactly(AccountType.CURRENT, AccountType.SAVINGS)
+            assertThat(openedCommands.map { it.idempotencyKey })
+                .containsExactly("onboarding-account-$excludedPartyId", "onboarding-savings-$excludedPartyId")
+            assertThat(openedCommands).allSatisfy {
+                assertThat(it.partyId).isEqualTo(excludedPartyId)
+                assertThat(it.currency.code).isEqualTo("CZK")
+                assertThat(it.initialStatus).isEqualTo(AccountStatus.PENDING_ACTIVATION)
+            }
+            coVerify(exactly = 0) { accountUseCase.activateAccount(any()) }
+
             consumer.consume(activeEvent(excludedPartyId))
+            coVerify(exactly = 0) { welcomeBonusPort.grantWelcomeBonus(any(), any(), any()) }
+            coVerify(exactly = 0) { notificationRequestPort.notifyIncomingCredit(any(), any(), any()) }
             consumer.consume(activeEvent(otherPartyId))
 
             coVerify(exactly = 1) { accountUseCase.activateAccount(excludedCurrentId) }
