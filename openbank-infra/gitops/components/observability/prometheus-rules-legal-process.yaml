@@ -510,6 +510,8 @@ spec:
             severity: warning
             team: legal
           annotations:
+            subject_period: continuous
+            for_zero_reason: "One admitted request is a security signal even during otherwise quiet periods. Alert on the first evaluation that observes it."
             absence: "not-applicable:use-alert; no traffic is the healthy state and the counter is pre-registered at 0"
             summary: "An ADMIN is acting under a legal elevation ({{ $labels.access }})"
             description: >-

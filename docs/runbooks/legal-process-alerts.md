@@ -188,12 +188,13 @@ exists at all. Fix the cause and replay the record (the consumer is idempotent o
 
 ## LegalAdminElevationInUse
 
-An ADMIN took over legal roles (ADR-0406) and is making requests under that elevation. This is
-expected only during debugging or repair, and only where the flag is on (the sandbox).
+Legal Process admitted at least one request under an ADR-0406 elevation in the last five
+minutes. A later authorization check can still deny the request. This activity is expected only
+during debugging or repair in the sandbox, where the elevation flag is enabled.
 
-1. Find the elevation: `SELECT * FROM legal_admin_elevation WHERE status = 'ACTIVE'` in the
-   legal-process database. It names the actor, roles, READ/WRITE access, reason, ticket and expiry.
-2. Confirm the ticket exists and matches the reason. If it does not, end the elevation
-   (`POST /api/v1/admin-elevations/current/end` as that admin, or set the status to `ENDED`) and
-   escalate as a possible misuse.
-3. Every request is in `legal_admin_elevation_log` (append-only, hash-chained); keep it.
+1. Find the recent request in `legal_admin_elevation_log` by time and READ/WRITE access, then
+   follow its elevation ID to `legal_admin_elevation`. The elevation may already have ended.
+2. Confirm the ticket matches the reason and actor. If it does not, escalate as possible misuse.
+   If the elevation is still open, have the elevated administrator end it through
+   `POST /api/v1/admin-elevations/current/end`.
+3. Preserve the append-only, hash-chained audit log.
