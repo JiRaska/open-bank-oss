@@ -49,7 +49,6 @@ openbank-kyc-service/src/main/kotlin/com/openbank/kyc/infrastructure/retention/K
 openbank-kyc-service/src/main/kotlin/com/openbank/kyc/infrastructure/screening/UnscreenedCaseRetryJob.kt|liveness|1
 openbank-kyc-service/src/main/kotlin/com/openbank/kyc/infrastructure/trigger/ScreeningTriggerRetryJob.kt|liveness|1
 openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/AccountingDayScheduler.kt|liveness|1
-openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/FxRevaluationScheduler.kt|liveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/courtnotification/CourtNotificationScheduler.kt|liveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/effect/RestrictionOutboxRelay.kt|liveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/isds/IsdsPollScheduler.kt|pollLiveness|1
@@ -68,7 +67,6 @@ openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastr
 openbank-onboarding-service/src/main/kotlin/com/openbank/onboarding/infrastructure/observability/OnboardingFunnelGauge.kt|liveness|1
 openbank-onboarding-service/src/main/kotlin/com/openbank/onboarding/infrastructure/scheduler/AbandonedRegistrationCleaner.kt|liveness|2
 openbank-pension-fund-service/src/main/kotlin/com/openbank/pensionfund/infrastructure/accounting/PensionAccountingCloseReporter.kt|liveness|1
-openbank-pension-fund-service/src/main/kotlin/com/openbank/pensionfund/infrastructure/observability/PensionFundStateGauges.kt|liveness|1
 openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/exit/PayoutScheduleSweep.kt|liveness|1
 openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/scheduler/IncentiveClaimScheduler.kt|claimLiveness|1
 openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/scheduler/IncentiveClaimScheduler.kt|sweepLiveness|1

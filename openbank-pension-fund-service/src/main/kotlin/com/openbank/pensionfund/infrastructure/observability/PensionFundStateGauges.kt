@@ -17,6 +17,7 @@ import io.vertx.mutiny.sqlclient.Pool
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 
@@ -198,26 +199,38 @@ class PensionFundStateGaugePublisher(private val registry: MeterRegistry) {
         "Age of the oldest item in a pension-fund queue; 0 when the queue is empty",
     )
 
-    fun publish(snapshot: PensionFundStateSnapshot) {
+    fun publish(snapshot: PensionFundStateSnapshot) = publish(snapshot) { }
+
+    /** Each completed group contributes a gauge-set refresh, including replacement with an empty set. */
+    internal fun publish(snapshot: PensionFundStateSnapshot, onRefreshed: () -> Unit) {
         val funds = snapshot.funds
         units.register(funds.map { row(Tags.of("fund", it.isin), it.unitsOutstanding) }, true)
+        onRefreshed()
         netAssets.register(
             funds.mapNotNull { f -> f.netAssets?.let { row(Tags.of("fund", f.isin, "currency", f.currency), it) } },
             true,
         )
+        onRefreshed()
         navPerUnit.register(
             funds.mapNotNull { f -> f.navPerUnit?.let { row(Tags.of("fund", f.isin, "currency", f.currency), it) } },
             true,
         )
+        onRefreshed()
         navAge.register(
             funds.mapNotNull { f -> f.lastPublishedAgeSeconds?.let { row(Tags.of("fund", f.isin), it) } },
             true,
         )
+        onRefreshed()
         pendingAge.register(funds.map { row(Tags.of("fund", it.isin), it.pendingOrdersOldestAgeSeconds) }, true)
+        onRefreshed()
         pendingOrders.register(snapshot.pendingOrders.map { it.toRow() }, true)
+        onRefreshed()
         aggregates.register(snapshot.aggregates.map { it.toRow() }, true)
+        onRefreshed()
         queueSize.register(snapshot.queueSize.map { (q, n) -> row(Tags.of("queue", q), n) }, true)
+        onRefreshed()
         queueAge.register(snapshot.queueOldestAgeSeconds.map { (q, age) -> row(Tags.of("queue", q), age) }, true)
+        onRefreshed()
     }
 
     private fun row(tags: Tags, value: Number): MultiGauge.Row<Number> = MultiGauge.Row.of(tags, value)
@@ -245,6 +258,7 @@ class PensionFundStateGaugeRefresher(
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW, INTERVAL)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record incomplete refreshes and retry on the next tick.
     @Scheduled(
         identity = "pension-fund-state-gauges",
         every = "\${openbank.pension-fund.state-gauges.every:60s}",
@@ -252,11 +266,17 @@ class PensionFundStateGaugeRefresher(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun refresh() {
-        // observed-by: WorkflowLivenessStale — no recordSuccess() on failure, so the liveness age
-        // gauge goes stale at 2x INTERVAL and alerts; a gauge refresh has no message to dead-letter.
-        runCatching { publisher.publish(source.snapshot()) }
-            .onSuccess { liveness?.recordSuccess() }
-            .onFailure { log.warnf(it, "pension-fund state gauges not refreshed; the previous values stay published") }
+        var refreshed = 0
+        try {
+            publisher.publish(source.snapshot()) { refreshed++ }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = refreshed, failedByReason = mapOf("refresh" to 1))
+            log.warnf(failure, "pension-fund state gauge refresh incomplete")
+            return
+        }
+        liveness?.recordRun(succeeded = refreshed)
     }
 
     companion object {
