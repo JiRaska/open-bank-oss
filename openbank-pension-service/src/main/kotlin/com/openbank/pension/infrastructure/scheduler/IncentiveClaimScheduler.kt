@@ -50,6 +50,7 @@ class IncentiveClaimScheduler(
     }
 
     /** Claims the month that has just closed. Re-running it is harmless (claims are unique per period). */
+    @Suppress("TooGenericExceptionCaught") // Keep regular job failures logged and visible to liveness.
     @Scheduled(
         cron = "\${openbank.pension.incentive-claim-cron:0 0 4 5 * ?}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -57,18 +58,28 @@ class IncentiveClaimScheduler(
     )
     suspend fun monthlyClaims() {
         val period = YearMonth.now(clock.withZone(ZoneOffset.UTC)).minusMonths(1)
-        runCatching { incentives.runMonthlyClaims(period) }
-            .onSuccess {
-                claimLiveness?.recordSuccess()
-                log.infof(
-                    "incentive claims for %s: %d created, %d batch(es) filed, unfiled formats %s",
-                    period,
-                    it.claimsCreated,
-                    it.batches.size,
-                    it.unfiledFormats,
-                )
-            }
-            .onFailure { log.error("monthly incentive claim run failed", it) }
+        var filed = 0
+        val result = try {
+            incentives.runMonthlyClaims(period) { filed++ }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            claimLiveness?.recordRun(succeeded = filed, failedByReason = mapOf("filing_aborted" to 1))
+            log.error("monthly incentive claim run failed", failure)
+            return
+        }
+        // Generated claims are still pending. Count only completed batches and blocked filing formats.
+        claimLiveness?.recordRun(
+            succeeded = result.batches.size,
+            failedByReason = mapOf("unfiled_format" to result.unfiledFormats.size),
+        )
+        log.infof(
+            "incentive claims for %s: %d created, %d batch(es) filed, unfiled formats %s",
+            period,
+            result.claimsCreated,
+            result.batches.size,
+            result.unfiledFormats,
+        )
     }
 
     @Suppress("TooGenericExceptionCaught") // Record partial progress when discovery fails mid-sweep.

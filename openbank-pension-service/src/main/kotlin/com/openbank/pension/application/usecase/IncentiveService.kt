@@ -91,9 +91,12 @@ class IncentiveService(
      * contract, then one batch per claim format for everything PENDING. Re-running it is harmless:
      * claims are unique per period and only PENDING claims are filed.
      */
-    suspend fun runMonthlyClaims(period: YearMonth): ClaimRunResult {
+    suspend fun runMonthlyClaims(period: YearMonth): ClaimRunResult = runMonthlyClaims(period) {}
+
+    /** Reports each batch once its filing and reference update have completed. */
+    internal suspend fun runMonthlyClaims(period: YearMonth, onFiled: () -> Unit): ClaimRunResult {
         val created = generateClaims(period)
-        val (filed, unfiled) = submitPending()
+        val (filed, unfiled) = submitPending(onFiled)
         return ClaimRunResult(created, filed, unfiled)
     }
 
@@ -134,7 +137,9 @@ class IncentiveService(
     }
 
     /** Files every PENDING claim, one batch per (format, period). Formats with no adapter stay PENDING. */
-    suspend fun submitPending(): Pair<List<ClaimBatch>, Set<String>> {
+    suspend fun submitPending(): Pair<List<ClaimBatch>, Set<String>> = submitPending {}
+
+    private suspend fun submitPending(onFiled: () -> Unit): Pair<List<ClaimBatch>, Set<String>> {
         val pending = claims.byStatus(ClaimStatus.PENDING)
         val unfiled = mutableSetOf<String>()
         val filed = mutableListOf<ClaimBatch>()
@@ -184,6 +189,7 @@ class IncentiveService(
                     group.first().currency,
                 )
                 filed += stored
+                onFiled()
             } else {
                 log.warnf(
                     "claim batch for %s/%s lost a race with a concurrent run; nothing filed twice",
