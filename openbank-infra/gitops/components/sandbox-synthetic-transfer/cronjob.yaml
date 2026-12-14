@@ -79,9 +79,51 @@ spec:
                   value: http://127.0.0.1:18081
                 - name: LEDGER_PROXY_ENABLED
                   value: "true"
-              envFrom:
-                - secretRef:
-                    name: journey-synthetic-transfer-fixture
+                - name: CUSTOMER_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: CUSTOMER_CLIENT_SECRET
+                - name: CUSTOMER_BASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: CUSTOMER_BASE
+                - name: CUSTOMER_TOKEN_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: CUSTOMER_TOKEN_URL
+                - name: LEDGER_TOKEN_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: LEDGER_TOKEN_URL
+                - name: LEDGER_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: LEDGER_CLIENT_SECRET
+                - name: FIXTURE_SOURCE_ACCOUNT
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: FIXTURE_SOURCE_ACCOUNT
+                - name: FIXTURE_TARGET_ACCOUNT
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: FIXTURE_TARGET_ACCOUNT
+                - name: FIXTURE_SOURCE_BOOKED_CZK
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: FIXTURE_SOURCE_BOOKED_CZK
+                - name: FIXTURE_TARGET_BOOKED_CZK
+                  valueFrom:
+                    secretKeyRef:
+                      name: journey-synthetic-transfer-fixture
+                      key: FIXTURE_TARGET_BOOKED_CZK
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

@@ -942,6 +942,15 @@ Evidence requires exactly one posted synthetic journal with two legs matching th
 accounts and amount. The response carries the scoped posting evidence. Unknown, ordinary or
 ambiguous journals produce the same absence response.
 
+The suspended sandbox journey adds a Ledger ingress rule on TCP 8443 for the labeled
+runner pods in the observability namespace. This narrows the new network path to that workload.
+The runner's loopback proxy verifies the Ledger hostname and CA, and only the proxy mounts
+its client certificate. It forwards the bearer for the scoped journal proof GET. Ledger still
+checks the proof identity and the exact synthetic journal scope. Namespace egress is unchanged
+by these policies. The local disposable mTLS test covers successful GET and denied missing
+bearer, write method and unscoped path. Shared-cluster execution still needs verification.
+Rollback suspends the runner and removes this ingress rule and the dedicated certificate.
+
 ### Period freeze lock enforced in sandbox (#15760 item 6)
 - **Threat:** back-dating a journal into an already reported (FROZEN) month changes the live ledger
   without changing the reported figures (tampering, repudiation of reported numbers).
