@@ -20,8 +20,38 @@ import yaml
 SOURCE = "00000000-0000-4000-8000-000000000012"
 TARGET = "00000000-0000-4000-8000-000000000013"
 JOURNEY = (Path(__file__).resolve().parents[2] / "gitops/components/sandbox-synthetic-transfer/cronjob.yaml")
+SERVICE_BINDINGS = (Path(__file__).resolve().parents[2]
+                    / "gitops/components/sandbox-synthetic-transfer/service-bindings-externalsecrets.yaml")
+ACCOUNT_ROLLOUT = (Path(__file__).resolve().parents[2]
+                   / "gitops/components/accounts/account-service.yaml")
+ACCOUNT_SCOPE = "journey-synthetic-transfer-account-scope"
 # 2026-07-15T22:02Z falls on July 16 in the Prague booking calendar.
 BANK_DAY = "2026-07-16"
+
+
+class SyntheticTransferAccountBindingTest(unittest.TestCase):
+    def test_account_party_projection_matches_rollout_secret_reference(self):
+        bindings = [doc for doc in yaml.safe_load_all(SERVICE_BINDINGS.read_text())
+                    if doc["metadata"]["name"] == ACCOUNT_SCOPE]
+        self.assertEqual(len(bindings), 1, "Account's optional Secret reference needs a declared projection")
+        binding = bindings[0]
+        self.assertEqual(binding["kind"], "ExternalSecret")
+        self.assertEqual(binding["metadata"]["namespace"], "accounts")
+        self.assertEqual(binding["spec"]["target"]["name"], ACCOUNT_SCOPE)
+        self.assertEqual(binding["spec"]["data"], [{
+            "secretKey": "party-id",
+            "remoteRef": {"key": "synthetic-transfer/service-binding", "property": "party_id"},
+        }])
+
+        rollout = next(doc for doc in yaml.safe_load_all(ACCOUNT_ROLLOUT.read_text())
+                       if doc.get("kind") == "Rollout")
+        references = [env for container in rollout["spec"]["template"]["spec"]["containers"]
+                      for env in container.get("env", [])
+                      if env["name"] == "OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID"]
+        self.assertEqual(references, [{
+            "name": "OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID",
+            "valueFrom": {"secretKeyRef": {"name": ACCOUNT_SCOPE, "key": "party-id", "optional": True}},
+        }])
 
 
 class FixtureHandler(BaseHTTPRequestHandler):

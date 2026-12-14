@@ -14,13 +14,15 @@ BIAN-aligned account lifecycle: open / query / freeze / unfreeze / close, IBAN a
 multi-currency pockets. Source of truth for account *identity and state* (not balances —
 that is balance-service).
 
-### Sandbox transfer fixture onboarding (ADR-0355)
+### Sandbox transfer fixture onboarding (ADR-0252)
 
-The sandbox Account Rollout imports an optional fixture party UUID from an operator-managed Secret
-in the Accounts namespace. A trusted sandbox fixture operator assigns the UUID before Party
-creation and verifies that the ready Account replica uses the same value. The comparison only
-suppresses the onboarding bonus and its notification for that party. Account creation, activation
-and authorization follow the existing paths. An absent value preserves the existing bonus behavior,
+The sandbox Account Rollout imports an optional fixture party UUID from the GitOps-managed
+`journey-synthetic-transfer-account-scope` ExternalSecret in the Accounts namespace. It projects
+`party_id` from the independently owner-provisioned OpenBao `synthetic-transfer/service-binding`
+entry. A trusted sandbox fixture operator assigns the UUID before Party creation or activation
+and verifies that the ready Account replica uses the same value. The comparison only suppresses
+the onboarding bonus and its notification for that party. Account creation, activation and
+authorization follow the existing paths. An absent value preserves the existing bonus behavior,
 so a missing or stale binding must stop fixture provisioning. To remove the fixture, consume its
 onboarding events before removing the binding.
 

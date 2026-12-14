@@ -319,12 +319,12 @@ openbao:
   unprovisioned:
     - kind: openbao
       names: [synthetic-transfer/service-binding]
-      reason: "sandbox fixture identity is owner-provisioned separately from journey credentials; optional Customer Edge and Ledger bindings stay absent until the exact owned party and account pair are approved"
+      reason: "sandbox fixture identity is owner-provisioned separately from journey credentials; optional Customer Edge, Ledger and Account bindings stay absent until the exact owned party and account pair are approved"
       issue: 13888
       review_by: 2027-01-08
     - kind: openbao
       names: [keycloak/synthetic-transfer, synthetic-transfer/journey]
-      reason: "suspended ADR-0355 transfer runner awaits owner provisioning of the dedicated customer and scoped Ledger verifier credentials, approved HTTPS endpoints, and dedicated fixture accounts and opening balances"
+      reason: "suspended ADR-0252 transfer runner awaits owner provisioning of the dedicated customer and scoped Ledger verifier credentials, approved HTTPS endpoints, and dedicated fixture accounts and opening balances"
       issue: 13888
       review_by: 2027-01-08
     - kind: openbao
