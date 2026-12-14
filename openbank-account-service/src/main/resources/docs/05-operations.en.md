@@ -243,3 +243,7 @@ new root trace in ten is exported; a request that arrives with a sampled `tracep
 stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
 which count every request regardless of sampling. Tests always record every span:
 `openbank-libs-testing` pins `always_on` for the `test` profile.
+
+## Savings proposal expiry liveness
+
+The expiry sweep reports `succeeded` when it expires proposals, `nothing_to_do` when the batch is empty, and `failed` when the sweep errors. A failed sweep leaves the last-success timestamp unchanged.
