@@ -2225,12 +2225,14 @@ class LendingServiceTest {
         every { loans.findUnprovisioned("2026-06", 1) } returns Uni.createFrom().item(listOf(loan))
         every { loans.findById(loan.id) } returns Uni.createFrom().item(loan.copy(status = LoanStatus.CLOSED))
 
+        var assessed = 0
         assertThatThrownBy {
-            service.runProvisioningCycle("2026-06", LocalDate.parse("2026-06-01"), 1)
+            service.runProvisioningCycle("2026-06", LocalDate.parse("2026-06-01"), 1) { assessed += it }
                 .await().indefinitely()
         }.isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("made no progress")
 
+        assertThat(assessed).isEqualTo(1)
         verify(exactly = 2) { loans.findUnprovisioned("2026-06", 1) }
         verify(exactly = 0) { provisioning.save(any()) }
     }

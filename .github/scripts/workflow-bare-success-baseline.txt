@@ -58,7 +58,6 @@ openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/kpi/Leg
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/reply/ReplyScheduler.kt|followUpLiveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/reply/ReplyScheduler.kt|sendLiveness|1
 openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/servicing/InterestAccrualScheduler.kt|liveness|1
-openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/servicing/ProvisioningCycleScheduler.kt|liveness|1
 openbank-loyalty-service/src/main/kotlin/com/openbank/loyalty/infrastructure/scheduler/LeafExpirySweep.kt|expiryLiveness|1
 openbank-loyalty-service/src/main/kotlin/com/openbank/loyalty/infrastructure/scheduler/LeafExpirySweep.kt|provisioningLiveness|1
 openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/telemetry/McpToolCallFacts.kt|flushLiveness|1

@@ -153,7 +153,7 @@ class ProvisioningCycleRunIT {
         sql("DELETE FROM provisioning_cycle_run WHERE period = '2098-01-03'")
         try {
             val cycle = mockk<RunProvisioningCycleUseCase> {
-                every { runProvisioningCycle(any(), any(), any()) } returns
+                every { runProvisioningCycle(any(), any(), any(), any()) } returns
                     Uni.createFrom().item(ProvisioningRunOutcome(date.toString(), 0, 0))
             }
             val coverage = mockk<ProvisioningCoverageRepository> {

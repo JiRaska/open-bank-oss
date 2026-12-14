@@ -22,6 +22,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -29,6 +30,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -152,7 +154,7 @@ class ProvisioningCycleScheduler(
                     result
                 }
             }
-        }.onFailure().recoverWithItem { e ->
+        }.onFailure { it is Exception && it !is CancellationException }.recoverWithItem { e ->
             log.warnf(e, "IFRS 9 provisioning coverage could not be counted; leaving the previous gauge values")
             null
         }
@@ -166,6 +168,7 @@ class ProvisioningCycleScheduler(
         // The Prague accounting day (ADR-0207): the reporting date and the day-close evidence agree.
         val asOf = AccountingClock.bank(clock).today()
         val period = asOf.format(periodFormat)
+        val assessed = AtomicInteger()
         // In-flight marker first (ADR-0342): while it stands the reporter does not report this day.
         LendingCloseJobs.markStarted(closeJobRuns, clock, asOf, LendingCloseJobs.PROVISIONING)
             // Commit the start BEFORE any loan-level transaction. An abrupt stop leaves durable RUNNING
@@ -180,8 +183,9 @@ class ProvisioningCycleScheduler(
                         }
                     }
                     .flatMap { unresolved ->
-                        cycle.runProvisioningCycle(period, asOf, batchSize)
+                        cycle.runProvisioningCycle(period, asOf, batchSize) { assessed.addAndGet(it) }
                             .invoke { outcome ->
+                                assessed.set(outcome.loansAssessed)
                                 log.infof(
                                     "IFRS 9 provisioning cycle %s: %d loans assessed, %d allowance commands queued",
                                     outcome.period,
@@ -197,11 +201,13 @@ class ProvisioningCycleScheduler(
                                     .replaceWith(outcome to missing)
                             }
                             .call { (outcome, missing) -> recordCloseEvidence(asOf, outcome, missing) }
-                            .map { (_, missing) -> missing == 0L && unresolved == 0L }
+                            .invoke { (outcome, missing) -> recordWorkflowOutcome(outcome, missing, unresolved) }
                     }
             }
-            .invoke { complete -> if (complete) liveness?.recordSuccess() }
-            .onFailure().invoke { e -> log.error("IFRS 9 provisioning cycle failed", e) }
+            .onFailure { it is Exception && it !is CancellationException }.invoke { failure ->
+                liveness?.recordRun(succeeded = assessed.get(), failedByReason = mapOf("cycle_failed" to 1))
+                log.error("IFRS 9 provisioning cycle failed", failure)
+            }
             .onFailure().call { _ ->
                 LendingCloseJobs.record(
                     closeJobRuns,
@@ -215,6 +221,17 @@ class ProvisioningCycleScheduler(
                 )
             }
             .replaceWithVoid()
+    }
+
+    private fun recordWorkflowOutcome(outcome: ProvisioningRunOutcome, missing: Long?, unresolved: Long) {
+        liveness?.recordRun(
+            succeeded = outcome.loansAssessed,
+            failedByReason = mapOf(
+                "coverage_unavailable" to if (missing == null) 1 else 0,
+                "unprovisioned" to (missing ?: 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                "prior_day_unresolved" to unresolved.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            ),
+        )
     }
 
     /**

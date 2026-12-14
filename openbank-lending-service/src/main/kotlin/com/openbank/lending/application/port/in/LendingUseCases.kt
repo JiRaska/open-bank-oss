@@ -173,6 +173,14 @@ interface ProvisioningUseCase {
  */
 interface RunProvisioningCycleUseCase {
     fun runProvisioningCycle(period: String, asOf: LocalDate, limit: Int): Uni<ProvisioningRunOutcome>
+
+    /** Reports confirmed exposure assessments, including the prefix of a cycle that later fails. */
+    fun runProvisioningCycle(
+        period: String,
+        asOf: LocalDate,
+        limit: Int,
+        onAssessed: (Int) -> Unit,
+    ): Uni<ProvisioningRunOutcome> = runProvisioningCycle(period, asOf, limit).invoke { onAssessed(it.loansAssessed) }
 }
 
 /** READ-ONLY: the loan book as the risk engine's instrument model reads it (ADR-0314 D4). */

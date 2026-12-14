@@ -2125,38 +2125,55 @@ class LendingService @Inject constructor(
      * `openbank-ledger-service`: a signed movement, zero-delta skipped, never a full re-post). Idempotent
      * per `(loanId, period)` — a loan already provisioned for [period] is left untouched.
      */
-    override fun runProvisioningCycle(period: String, asOf: LocalDate, limit: Int): Uni<ProvisioningRunOutcome> {
+    override fun runProvisioningCycle(period: String, asOf: LocalDate, limit: Int): Uni<ProvisioningRunOutcome> =
+        runProvisioningCycle(period, asOf, limit) {}
+
+    override fun runProvisioningCycle(
+        period: String,
+        asOf: LocalDate,
+        limit: Int,
+        onAssessed: (Int) -> Unit,
+    ): Uni<ProvisioningRunOutcome> {
         require(limit in 1..MAX_PROVISIONING_BATCH) { "Provisioning batch size must be between 1 and 10000" }
         require(period == asOf.toString() || period == java.time.YearMonth.from(asOf).toString()) {
             "Reporting key must match asOf (yyyy-MM-dd or legacy yyyy-MM)"
         }
-        return provisionBatch(period, asOf, limit, 0, 0, null)
+        return provisionBatch(period, asOf, limit, ProvisioningScan(onAssessed))
     }
+
+    private data class ProvisioningScan(
+        val onAssessed: (Int) -> Unit,
+        val assessed: Int = 0,
+        val queued: Int = 0,
+        val previousBatchIds: Set<LoanId>? = null,
+    )
 
     private fun provisionBatch(
         period: String,
         asOf: LocalDate,
         limit: Int,
-        assessed: Int,
-        posted: Int,
-        previousBatchIds: Set<LoanId>?,
+        scan: ProvisioningScan,
     ): Uni<ProvisioningRunOutcome> = loans.findUnprovisioned(period, limit).flatMap { active ->
         val batchIds = active.map { it.id }.toSet()
-        if (active.isNotEmpty() && batchIds == previousBatchIds) {
+        if (active.isNotEmpty() && batchIds == scan.previousBatchIds) {
             return@flatMap Uni.createFrom().failure(
                 IllegalStateException("Provisioning scan made no progress for period $period"),
             )
         }
         Multi.createFrom().iterable(active)
-            .onItem().transformToUniAndConcatenate { loan -> provisionOne(loan, period, asOf) }
+            .onItem().transformToUniAndConcatenate { loan ->
+                // The loan lock transaction has returned before the assessment is reported.
+                provisionOne(loan, period, asOf).invoke { scan.onAssessed(1) }
+            }
             .collect().asList()
             .flatMap { results ->
-                val total = assessed + results.size
-                val journals = posted + results.count { it }
+                val total = scan.assessed + results.size
+                val journals = scan.queued + results.count { it }
                 if (active.size < limit) {
                     Uni.createFrom().item(ProvisioningRunOutcome(period, total, journals))
                 } else {
-                    provisionBatch(period, asOf, limit, total, journals, batchIds)
+                    val next = scan.copy(assessed = total, queued = journals, previousBatchIds = batchIds)
+                    provisionBatch(period, asOf, limit, next)
                 }
             }
     }

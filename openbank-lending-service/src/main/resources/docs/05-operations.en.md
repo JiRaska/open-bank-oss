@@ -237,3 +237,10 @@ An unchanged valid refresh needs no new work.
 The scheduler counts reports confirmed by Ledger, including unchanged
 reports previously confirmed. Partial confirmation records a degraded run
 and preserves the timestamp of the last successful run.
+
+## Provisioning cycle outcomes
+
+The scheduler counts assessed exposures after their transactions return.
+Earlier assessments remain counted if a later assessment fails. An aborted
+cycle keeps its existing failed-day evidence. Incomplete coverage and
+unresolved prior days leave the last successful run timestamp unchanged.

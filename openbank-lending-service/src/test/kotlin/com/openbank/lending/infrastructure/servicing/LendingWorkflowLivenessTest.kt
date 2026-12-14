@@ -296,7 +296,7 @@ class LendingWorkflowLivenessTest {
         val registry = SimpleMeterRegistry()
         val clock = Clock.fixed(Instant.parse("2026-06-16T04:00:00Z"), ZoneOffset.UTC)
         val cycle = mockk<RunProvisioningCycleUseCase> {
-            every { runProvisioningCycle(any(), any(), any()) } returns
+            every { runProvisioningCycle(any(), any(), any(), any()) } returns
                 Uni.createFrom().item(ProvisioningRunOutcome("2026-06-16", 2, 1))
         }
         val coverage = mockk<com.openbank.lending.application.port.out.ProvisioningCoverageRepository> {
