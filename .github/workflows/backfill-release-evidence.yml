@@ -43,14 +43,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
-          aws-region: eu-north-1   # KMS cosign key lives in eu-north-1
-
       - name: Resolve component + module + release from tag
         id: map
         run: |
@@ -71,6 +63,19 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Backfilling $TAG → component=$comp version=$ver path=$path"
 
+      - name: Check out the historical wrapper for validation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: .backfill-wrapper-source
+          persist-credentials: false
+          sparse-checkout: |
+            /gradlew
+            /gradle/wrapper/
+          sparse-checkout-cone-mode: false
+      - name: Validate Gradle wrappers
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
       # trivy is NOT preinstalled on hosted runners — without it the non-Gradle SBOM
       # fallback below silently falls through (`command -v trivy` guard) and the
       # backfill hard-fails for any module without the cyclonedx plugin (admin-ui).
@@ -88,13 +93,13 @@ jobs:
           MOD: ${{ steps.map.outputs.path }}
         run: |
           set -euo pipefail
-          commit="$(python3 .github/scripts/prepare-release-evidence.py "$MOD" "$COMP" "$VER" "$TAG")"
+          commit="$(python3 .github/scripts/prepare-release-evidence.py --validated-wrapper .backfill-wrapper-source "$MOD" "$COMP" "$VER" "$TAG")"
           python3 .github/scripts/verify-release-evidence-manifest.py "$TAG" \
             --expected-component "$COMP" --expected-version "$VER" --expected-commit "$commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
           aws-region: eu-north-1   # KMS cosign key lives in eu-north-1
