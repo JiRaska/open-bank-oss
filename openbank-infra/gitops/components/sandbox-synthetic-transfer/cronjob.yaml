@@ -4,6 +4,9 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: journey-synthetic-own-account-transfer
+  namespace: observability
+  annotations:
+    openbank.tech/max-success-age-seconds: "180000"
   labels:
     app.kubernetes.io/part-of: observability
     app.kubernetes.io/component: journey
@@ -32,13 +35,50 @@ spec:
           securityContext:
             runAsNonRoot: true
             runAsUser: 12345
+            fsGroup: 12345
             seccompProfile:
               type: RuntimeDefault
+          initContainers:
+            - name: ledger-mtls-proxy
+              image: docker.io/library/nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+              restartPolicy: Always
+              command: [nginx, "-c", "/scripts/ledger-proxy.conf", "-g", "daemon off;"]
+              startupProbe:
+                exec:
+                  command: [wget, "-q", "-O", "/dev/null", "http://127.0.0.1:18081/healthz"]
+                periodSeconds: 1
+                failureThreshold: 10
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 16Mi
+                limits:
+                  cpu: 100m
+                  memory: 32Mi
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                  readOnly: true
+                - name: ledger-tls
+                  mountPath: /ledger-tls
+                  readOnly: true
+                - name: proxy-temporary
+                  mountPath: /tmp
           containers:
             - name: k6
               image: docker.io/grafana/k6:2.3.0@sha256:9c2dee7f8ed74d317e4027c06a10f169b625638189de8d4555d0b3486a5aeb34
               workingDir: /tmp
               args: ["run", "--no-usage-report", "/scripts/journey.js"]
+              env:
+                - name: LEDGER_BASE
+                  value: http://127.0.0.1:18081
+                - name: LEDGER_PROXY_ENABLED
+                  value: "true"
               envFrom:
                 - secretRef:
                     name: journey-synthetic-transfer-fixture
@@ -61,6 +101,13 @@ spec:
                 - name: temporary
                   mountPath: /tmp
           volumes:
+            - name: proxy-temporary
+              emptyDir:
+                sizeLimit: 16Mi
+            - name: ledger-tls
+              secret:
+                secretName: journey-synthetic-transfer-ledger-client
+                defaultMode: 0440
             - name: temporary
               emptyDir:
                 sizeLimit: 16Mi

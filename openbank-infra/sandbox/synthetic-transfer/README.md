@@ -9,14 +9,19 @@ configuration to the same two fixture IDs, and configure the trusted taint princ
 Transaction and Ledger hops. Keep the schedule suspended until the compatible service versions and
 fixture are available.
 
-The `journey-synthetic-transfer-fixture` Secret supplies these values.
+The `journey-synthetic-transfer-fixture` ExternalSecret projects the customer credential
+from the provisioner's `keycloak/synthetic-transfer` entry. The fixture owner must create
+the separate, sandbox-scoped `synthetic-transfer/journey` KV entry before enabling the
+runner. Its fields are `customer_base`, `customer_token_url`, `ledger_token_url`,
+`ledger_client_secret`, `fixture_source_account`, `fixture_target_account`,
+`fixture_source_booked_czk` and `fixture_target_booked_czk`.
+Use the already approved customer and issuer HTTPS endpoints.
 
-- `CUSTOMER_BASE`, `CUSTOMER_TOKEN_URL` and `CUSTOMER_CLIENT_SECRET` for the
-  `openbank-synthetic-transfer` customer.
-- `LEDGER_BASE`, `LEDGER_TOKEN_URL` and `LEDGER_CLIENT_SECRET` for the
-  `openbank-synthetic-transfer-verifier` reader.
-- `FIXTURE_SOURCE_ACCOUNT` and `FIXTURE_TARGET_ACCOUNT` for the pinned accounts.
-- `FIXTURE_SOURCE_BOOKED_CZK` and `FIXTURE_TARGET_BOOKED_CZK` for their expected opening balances.
+A loopback-only sidecar relays the synthetic journal proof GET to Ledger's existing
+internal mTLS listener on port 8443. Only the sidecar mounts the client certificate.
+It verifies the Ledger hostname and CA and forwards the scoped verifier bearer token.
+The runner accepts no incoming pod traffic. Ledger admits the labelled runner pods
+from observability on 8443.
 
 The Keycloak template declares the verifier and its service account disabled. Its only realm role
 assignment is `ROLE_API`. The realm renderer expects `SYNTHETIC_TRANSFER_VERIFIER_CLIENT_SECRET`

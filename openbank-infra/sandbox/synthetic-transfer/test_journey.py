@@ -14,10 +14,12 @@ import unittest
 from urllib.parse import parse_qs, urlsplit
 import uuid
 
+import yaml
+
 
 SOURCE = "00000000-0000-4000-8000-000000000012"
 TARGET = "00000000-0000-4000-8000-000000000013"
-JOURNEY = (Path(__file__).resolve().parents[2] / "gitops/components/sandbox-synthetic-transfer/journey.js")
+JOURNEY = (Path(__file__).resolve().parents[2] / "gitops/components/sandbox-synthetic-transfer/configmap.yaml")
 # 2026-07-15T22:02Z falls on July 16 in the Prague booking calendar.
 BANK_DAY = "2026-07-16"
 
@@ -129,19 +131,28 @@ class ScheduledTransferTest(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=5)
 
-    def run_journey(self):
+    def run_journey(self, *, ledger_proxy_enabled=False):
         base = f"http://127.0.0.1:{self.server.server_port}"
         with TemporaryDirectory(prefix="openbank-k6-fixture-") as workdir:
+            script = Path(workdir) / "journey.js"
+            script.write_text(yaml.safe_load(JOURNEY.read_text())["data"]["journey.js"])
             return subprocess.run(
-                [shutil.which("k6"), "run", "--quiet", "--no-usage-report", str(JOURNEY)],
+                [shutil.which("k6"), "run", "--quiet", "--no-usage-report", str(script)],
                 cwd=workdir,
                 env=dict(CUSTOMER_BASE=base, LEDGER_BASE=base,
                          CUSTOMER_TOKEN_URL=base + "/customer-token", LEDGER_TOKEN_URL=base + "/ledger-token",
                          CUSTOMER_CLIENT_SECRET="loopback-test", LEDGER_CLIENT_SECRET="loopback-test",
                          FIXTURE_SOURCE_ACCOUNT=SOURCE, FIXTURE_TARGET_ACCOUNT=TARGET,
-                         FIXTURE_SOURCE_BOOKED_CZK="1.00", FIXTURE_TARGET_BOOKED_CZK="0.00"),
+                         FIXTURE_SOURCE_BOOKED_CZK="1.00", FIXTURE_TARGET_BOOKED_CZK="0.00",
+                         LEDGER_PROXY_ENABLED="true" if ledger_proxy_enabled else "false"),
                 capture_output=True, text=True, timeout=20, check=False,
             )
+
+    def test_deployed_mode_refuses_other_ledger_ports_before_any_transfer(self):
+        run = self.run_journey(ledger_proxy_enabled=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("unexpected Ledger proxy endpoint", run.stderr)
+        self.assertEqual(self.server.submits, 0)
 
     def test_timeout_replay_and_same_day_rerun_book_only_the_two_directions(self):
         run = self.run_journey()
