@@ -7,6 +7,7 @@ package com.openbank.account.infrastructure.observability
 import com.openbank.account.application.port.out.AccountRestrictionFailureStore
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.quarkus.scheduler.Scheduled
 import kotlinx.coroutines.CancellationException
@@ -14,11 +15,13 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import kotlin.coroutines.Continuation
 
 class AccountRestrictionBarrierObservabilityTest {
     private val registry = SimpleMeterRegistry()
+    private val recorder = mock(WorkflowLivenessRecorder::class.java)
 
     @Test
     fun `gauge distinguishes active empty and unmeasured durable evidence`(): Unit = runBlocking {
@@ -47,6 +50,8 @@ class AccountRestrictionBarrierObservabilityTest {
 
         gauge.refresh()
         assertThat(metricValue()).isEqualTo(-1.0)
+        verify(recorder).recordRun(WorkflowOutcome.Succeeded(1))
+        verify(recorder).recordRun(WorkflowOutcome.Failed)
     }
 
     @Test
@@ -78,7 +83,7 @@ class AccountRestrictionBarrierObservabilityTest {
                 AccountRestrictionBarrierObservability.WORKFLOW_NAME,
                 AccountRestrictionBarrierObservability.EXPECTED_INTERVAL,
             ),
-        ).thenReturn(mock(WorkflowLivenessRecorder::class.java))
+        ).thenReturn(recorder)
         return AccountRestrictionBarrierObservability(store, registry, domainMetrics).also { it.register() }
     }
 

@@ -7,6 +7,7 @@ package com.openbank.account.infrastructure.observability
 import com.openbank.account.application.port.out.AccountRestrictionFailureStore
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.Startup
@@ -49,13 +50,14 @@ class AccountRestrictionBarrierObservability(
     suspend fun refresh() {
         try {
             active.set(if (failures.hasFailures()) 1 else 0)
-            liveness.recordSuccess()
+            liveness.recordRun(WorkflowOutcome.Succeeded(1))
         } catch (cancelled: CancellationException) {
             active.set(NOT_MEASURED)
             throw cancelled
         } catch (failure: Exception) {
             // A stale zero must never masquerade as proof that the durable barrier is empty.
             active.set(NOT_MEASURED)
+            liveness.recordRun(WorkflowOutcome.Failed)
             log.warnf("restriction-barrier read failed; gauge is -1: %s", failure.toString())
         }
     }

@@ -9,6 +9,7 @@ import com.openbank.account.application.port.out.ProductRevisionPinMetrics
 import com.openbank.account.infrastructure.persistence.repository.AccountRepositoryImpl
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
@@ -16,6 +17,7 @@ import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
@@ -77,11 +79,14 @@ class UnpinnedAccountsGauge(
     )
     @Suppress("TooGenericExceptionCaught") // any failure is the same "not counted this tick"
     suspend fun refresh() {
-        // observed-by: the liveness heartbeat (no recordSuccess on a failed count) and the -1 value.
+        // Count one completed observation, even if the snapshot contains zero unpinned accounts.
         try {
             unpinned.set(accounts.countUnpinnedNotClosed())
-            liveness.recordSuccess()
+            liveness.recordRun(WorkflowOutcome.Succeeded(1))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
+            liveness.recordRun(WorkflowOutcome.Failed)
             log.warnf("unpinned-account count failed; gauge keeps its last value: %s", e.toString())
         }
     }
