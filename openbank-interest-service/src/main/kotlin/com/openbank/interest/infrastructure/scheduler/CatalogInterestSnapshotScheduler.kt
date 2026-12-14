@@ -7,12 +7,14 @@ import com.openbank.interest.infrastructure.catalog.CatalogInterestProfileSynchr
 import com.openbank.interest.infrastructure.catalog.CatalogInterestSyncOutcome
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import io.smallrye.config.ConfigMapping
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 
@@ -30,6 +32,7 @@ internal class CatalogInterestSnapshotScheduler(
         if (config.enabled()) liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW, EXPECTED_INTERVAL)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Report ordinary sync errors, leaving the cursor available for retry.
     @Scheduled(
         every = "{interest.catalog-sync.interval}",
         delayed = "{interest.catalog-sync.initial-delay}",
@@ -38,21 +41,26 @@ internal class CatalogInterestSnapshotScheduler(
     )
     suspend fun synchronize() {
         if (!config.enabled()) return
-        val outcome = synchronizer.synchronizeOne()
-            .onFailure().invoke { e ->
-                // The cursor intentionally stays put on transport/auth failures. A subsequent tick retries
-                // the same event, rather than allowing a temporary catalog outage to change money inputs.
-                log.error("catalog interest snapshot sync failed; cursor was not advanced", e)
-            }
-            .onFailure().recoverWithItem(CatalogInterestSyncOutcome.FAILED)
-            .awaitSuspending()
-        if (outcome != CatalogInterestSyncOutcome.FAILED) {
-            liveness?.recordSuccess()
-            if (outcome ==
-                CatalogInterestSyncOutcome.REJECTED
-            ) {
+        val outcome = try {
+            synchronizer.synchronizeOne().awaitSuspending()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // The cursor intentionally stays put on transport/auth failures; the next tick retries.
+            log.error("catalog interest snapshot sync failed; cursor was not advanced", failure)
+            CatalogInterestSyncOutcome.FAILED
+        }
+        when (outcome) {
+            CatalogInterestSyncOutcome.APPLIED -> liveness?.recordRun(succeeded = 1)
+            CatalogInterestSyncOutcome.IDLE,
+            CatalogInterestSyncOutcome.SKIPPED,
+            CatalogInterestSyncOutcome.UNCHANGED,
+            -> liveness?.recordRun(WorkflowOutcome.NothingToDo)
+            CatalogInterestSyncOutcome.REJECTED -> {
                 log.warn("catalog interest event rejected; see durable receipt")
+                liveness?.recordRun(WorkflowOutcome.Failed)
             }
+            CatalogInterestSyncOutcome.FAILED -> liveness?.recordRun(WorkflowOutcome.Failed)
         }
     }
 

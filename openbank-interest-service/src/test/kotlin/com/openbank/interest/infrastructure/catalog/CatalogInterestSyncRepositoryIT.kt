@@ -60,7 +60,10 @@ internal class CatalogInterestSyncRepositoryIT {
         assertThat(onEventLoop { repository.record(resolution, "cursor-1") })
             .isEqualTo(CatalogInterestSyncOutcome.APPLIED)
         assertThat(onEventLoop { repository.record(resolution, "cursor-2") })
-            .isEqualTo(CatalogInterestSyncOutcome.APPLIED)
+            .isEqualTo(CatalogInterestSyncOutcome.UNCHANGED)
+        val repeatedRevision = CatalogInterestEventResolution.applied(event(UUID.randomUUID(), revisionId), profile)
+        assertThat(onEventLoop { repository.record(repeatedRevision, "cursor-3") })
+            .isEqualTo(CatalogInterestSyncOutcome.UNCHANGED)
 
         val persisted = onEventLoop {
             sessions.withSession { session ->
@@ -86,11 +89,17 @@ internal class CatalogInterestSyncRepositoryIT {
         assertThat(persisted.config.productId).isEqualTo(profile.specificationId.toString())
         assertThat(persisted.config.annualRate).isEqualByComparingTo("0.012345678901234567")
         assertThat(persisted.receipt.outcome).isEqualTo("APPLIED")
-        assertThat(persisted.cursor.cursor).isEqualTo("cursor-2")
+        val repeatedReceipt = onEventLoop {
+            sessions.withSession { session ->
+                session.find(CatalogInterestEventReceiptEntity::class.java, repeatedRevision.event.id)
+            }
+        }
+        assertThat(repeatedReceipt.outcome).isEqualTo("APPLIED")
+        assertThat(persisted.cursor.cursor).isEqualTo("cursor-3")
         assertThat(countSnapshots(revisionId)).isEqualTo(1)
         assertThat(countConfigs(profile.specificationId)).isEqualTo(1)
         // ADR-0314 D5: the applied profile announced its config once, in the same transaction; the
-        // idempotent second record wrote no second event.
+        // replayed event and repeated revision wrote no additional rate-change event.
         assertThat(rateChangedEvents(persisted.config.id)).containsExactly("CREATED")
     }
 

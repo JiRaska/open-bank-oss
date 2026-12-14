@@ -26,7 +26,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
 
-internal enum class CatalogInterestSyncOutcome { IDLE, APPLIED, SKIPPED, REJECTED, FAILED }
+internal enum class CatalogInterestSyncOutcome { IDLE, APPLIED, UNCHANGED, SKIPPED, REJECTED, FAILED }
 
 /**
  * One-event-at-a-time durable consumer for catalog revisions.
@@ -119,7 +119,8 @@ internal class CatalogInterestSyncRepository @Inject constructor(
             val now = OffsetDateTime.now(clock)
             session.find(CatalogInterestEventReceiptEntity::class.java, resolution.event.id).flatMap { receipt ->
                 if (receipt != null) {
-                    acknowledge(session, nextCursor, now).replaceWith(receipt.outcome.toSyncOutcome())
+                    val outcome = receipt.outcome.toSyncOutcome().withoutNewSnapshot()
+                    acknowledge(session, nextCursor, now).replaceWith(outcome)
                 } else {
                     persistResolution(session, resolution, now).flatMap { outcome ->
                         acknowledge(session, nextCursor, now).replaceWith(outcome)
@@ -138,6 +139,7 @@ internal class CatalogInterestSyncRepository @Inject constructor(
         return session.find(CatalogInterestRateSnapshotEntity::class.java, profile.revisionId).flatMap { existing ->
             if (existing != null) {
                 persistReceipt(session, resolution, now, existing.outcome.toSyncOutcome())
+                    .map { it.withoutNewSnapshot() }
             } else {
                 applyProfile(session, resolution, profile, now)
             }
@@ -292,6 +294,10 @@ internal class CatalogInterestSyncRepository @Inject constructor(
             mutable.updatedAt = now
             if (state == null) session.persist(mutable) else Uni.createFrom().voidItem()
         }
+
+    // UNCHANGED is a polling outcome only. Receipts and snapshots retain their original resolution.
+    private fun CatalogInterestSyncOutcome.withoutNewSnapshot(): CatalogInterestSyncOutcome =
+        if (this == CatalogInterestSyncOutcome.APPLIED) CatalogInterestSyncOutcome.UNCHANGED else this
 
     private fun String.toSyncOutcome(): CatalogInterestSyncOutcome = when (this) {
         "APPLIED" -> CatalogInterestSyncOutcome.APPLIED

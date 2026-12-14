@@ -259,3 +259,9 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Catalog interest snapshot synchronization
+
+The scheduler counts newly applied revisions. A replay or a revision already
+applied needs no new work and preserves the stored receipt and cursor rules.
+A rejected or failed synchronization leaves workflow liveness unchanged.
