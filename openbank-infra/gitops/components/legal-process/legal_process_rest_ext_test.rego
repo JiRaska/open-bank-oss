@@ -883,3 +883,8 @@ test_invalid_config_preserves_staff_and_admin_end if {
 	allow with input as elev_req(admin, "legal.admin-elevation.end", {"admin_elevation_id": false})
 		with data.rules.admin_elevation as null
 }
+
+test_unknown_lifecycle_action_is_not_granted_to_admin if {
+	not allow with input as elev_req(admin, "legal.admin-elevation.unknown", {})
+	not allow with input as elev_req(admin, "legal.admin-elevation.end.unknown", {})
+}

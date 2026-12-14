@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: tpp-registry-service
     app.kubernetes.io/part-of: tpp-registry
   annotations:
-    openbank.tech/policy-checksum: "7c90b7f30d61b608"
+    openbank.tech/policy-checksum: "3f7377f8c7ec8566"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -934,8 +934,17 @@ data:
     #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, open question in
     #    the ADR) is refused even when elevated;
     #  - a READ elevation reaches only admin_elevation.read_actions (fail closed: an unlisted action
-    #    counts as a write), plus the legal.admin-elevation.* endpoints so the admin can always END it.
+    #    counts as a write), plus the five lifecycle actions so the admin can always END it.
     # ---------------------------------------------------------------------------------------
+    # Keep in sync with the @Authorize actions declared by AdminElevationResource.
+    admin_elevation_lifecycle_actions := {
+    	"legal.admin-elevation.config.inspect",
+    	"legal.admin-elevation.current.inspect",
+    	"legal.admin-elevation.request",
+    	"legal.admin-elevation.end",
+    	"legal.admin-elevation.approve",
+    }
+
     admin_elevated if {
     	some key in object.keys(input.attributes)
     	startswith(key, "admin_elevation_")
@@ -982,26 +991,26 @@ data:
 
     prohibited if {
     	admin_elevated
-    	not startswith(input.action, "legal.admin-elevation.")
+    	not input.action in admin_elevation_lifecycle_actions
     	not admin_elevation_config_valid
     }
 
     prohibited if {
     	admin_elevated
-    	not startswith(input.action, "legal.admin-elevation.")
+    	not input.action in admin_elevation_lifecycle_actions
     	not admin_elevation_live
     }
 
     prohibited if {
     	admin_elevated
-    	not startswith(input.action, "legal.admin-elevation.")
+    	not input.action in admin_elevation_lifecycle_actions
     	input.action in data.rules.admin_elevation.excluded_actions
     }
 
     prohibited if {
     	admin_elevated
     	input.attributes.admin_elevation_access == "READ"
-    	not startswith(input.action, "legal.admin-elevation.")
+    	not input.action in admin_elevation_lifecycle_actions
     	not input.action in data.rules.admin_elevation.read_actions
     }
   tpp_registry_rest_ext.rego: |
