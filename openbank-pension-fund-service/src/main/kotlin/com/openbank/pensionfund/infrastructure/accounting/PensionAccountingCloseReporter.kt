@@ -6,6 +6,7 @@ package com.openbank.pensionfund.infrastructure.accounting
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.pensionfund.application.port.PensionFundStore
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
@@ -45,33 +46,47 @@ class PensionAccountingCloseReporter(
     )
     suspend fun report() {
         if (!config.deliveryEnabled()) return
+        val destinations = prepareDestinations()
+        var delivered = 0
+        var failedDestinations = 0
+        var firstFailure: Exception? = null
+        for (destination in destinations) {
+            try {
+                reportBook(destination) { delivered++ }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
+                // Isolate any adapter failure; the first error still fails this scheduler invocation.
+                failedDestinations++
+                if (firstFailure == null) firstFailure = failure
+                log.errorf(failure, "Pension close destination %s %s failed", destination.kind, destination.bookId)
+            }
+        }
+        // Accepted REFUSED reports are successful delivery; unaccepted reports leave liveness stale.
+        liveness?.recordRun(succeeded = delivered, failedByReason = mapOf("destination" to failedDestinations))
+        firstFailure?.let { throw it }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Record destination preparation failure before propagating it.
+    private suspend fun prepareDestinations(): List<Destination> = try {
         val funds = store.funds().map { it.id }.toSet()
         val declared = config.funds().keys.map { UUID.fromString(it) }.toSet()
         check(funds.isNotEmpty() && declared == funds) { "Every fund needs its own accounting destination" }
         val company = config.companyBookId().orElseThrow { IllegalStateException("Company book id is missing") }
         val companyUrl = config.companyUrl().orElseThrow { IllegalStateException("Company destination is missing") }
         for (fund in funds) receipts.bind(fund, company)
-        val destinations = listOf(Destination(company, "PENSION_COMPANY", companyUrl, funds)) + funds.map { fund ->
+        listOf(Destination(company, "PENSION_COMPANY", companyUrl, funds)) + funds.map { fund ->
             Destination(fund, "PENSION_FUND", config.funds().getValue(fund.toString()), setOf(fund))
         }
-        var firstFailure: Exception? = null
-        for (destination in destinations) {
-            try {
-                reportBook(destination.bookId, destination.kind, destination.url, destination.funds)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-                // Isolate any adapter failure; the first error still fails this scheduler invocation.
-                if (firstFailure == null) firstFailure = failure
-                log.errorf(failure, "Pension close destination %s %s failed", destination.kind, destination.bookId)
-            }
-        }
-        firstFailure?.let { throw it }
-        // Accepted REFUSED reports are successful delivery; a partial destination failure is not.
-        liveness?.recordSuccess()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        liveness?.recordRun(WorkflowOutcome.Failed)
+        throw failure
     }
 
-    private suspend fun reportBook(bookId: UUID, kind: String, url: URI, funds: Set<UUID>) {
+    private suspend fun reportBook(destination: Destination, onDelivered: () -> Unit) {
+        val (bookId, kind, url, funds) = destination
         clients.open(url).use { client ->
             val identity = client.identity()
             check(identity.bookId == bookId && identity.kind == kind) { "Close destination belongs to another book" }
@@ -102,6 +117,7 @@ class PensionAccountingCloseReporter(
                         sourceRunId = sourceRunId(source, ready, blockers),
                     ),
                 )
+                onDelivered()
                 if (!ready) {
                     log.warnf(
                         "Pension close %s %s refused: %s",

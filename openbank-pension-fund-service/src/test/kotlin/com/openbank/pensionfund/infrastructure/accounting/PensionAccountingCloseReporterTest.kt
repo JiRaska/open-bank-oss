@@ -117,6 +117,7 @@ class PensionAccountingCloseReporterTest {
         verify(exactly = 2) { fundClient.close() }
         verify(exactly = 2) { companyClient.close() }
         assertThat(successRecorded()).isEqualTo(0.0)
+        assertOutcome("degraded", 2.0)
     }
 
     @Test
@@ -156,6 +157,7 @@ class PensionAccountingCloseReporterTest {
         assertThat(reports).isEmpty()
         verify(exactly = 1) { companyClient.close() }
         assertThat(successRecorded()).isEqualTo(0.0)
+        assertThat(outcomes()).isEmpty()
     }
 
     @Test
@@ -181,6 +183,11 @@ class PensionAccountingCloseReporterTest {
         reporter.report()
 
         assertThat(successRecorded()).isEqualTo(1.0)
+        assertOutcome("succeeded", 1.0)
+        val delivered = registry.find(WorkflowLivenessMetrics.UNITS)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, PensionAccountingCloseReporter.WORKFLOW)
+            .tag(WorkflowLivenessMetrics.OUTCOME_TAG, "succeeded").counter()?.count()
+        assertThat(delivered).isEqualTo(2.0)
         coVerify(exactly = 1) { companyClient.report(oldDay, any()) }
         coVerify(exactly = 1) { fundClient.report(oldDay, any()) }
         assertThat(reports.single().outcome).isEqualTo("REFUSED")
@@ -199,6 +206,50 @@ class PensionAccountingCloseReporterTest {
         verify(exactly = 0) { clients.open(any()) }
         coVerify(exactly = 0) { store.funds() }
     }
+
+    @Test
+    fun `a destination failure after an accepted day retains that delivery`(): Unit = runBlocking {
+        reporter.register(StartupEvent())
+        val laterDay = oldDay.plusDays(1)
+        val failure = IllegalStateException("fund report not accepted")
+        coEvery { companyClient.identity() } returns PensionBookDescriptor("PENSION_COMPANY", companyId)
+        coEvery { companyClient.pendingDays() } returns emptyList()
+        coEvery { companyClient.days(any(), any()) } returns emptyList()
+        coEvery { fundClient.pendingDays() } returns listOf(
+            PensionClosingDay(oldDay, "CUTOFF"),
+            PensionClosingDay(laterDay, "CUTOFF"),
+        )
+        val laterEvidence = evidence.day(fundId, oldDay, "PENSION_FUND").copy(businessDate = laterDay)
+        coEvery { evidence.day(fundId, laterDay, "PENSION_FUND") } returns laterEvidence
+        coEvery { fundClient.report(laterDay, any()) } throws failure
+
+        assertThat(runCatching { reporter.report() }.exceptionOrNull()).isSameAs(failure)
+
+        assertThat(reportDates).containsExactly(oldDay)
+        assertOutcome("degraded", 1.0)
+        assertThat(successRecorded()).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `missing destination configuration records failure before polling any book`(): Unit = runBlocking {
+        reporter.register(StartupEvent())
+        every { config.funds() } returns emptyMap()
+
+        val failure = runCatching { reporter.report() }.exceptionOrNull()
+
+        assertThat(failure).hasMessage("Every fund needs its own accounting destination")
+        verify(exactly = 0) { clients.open(any()) }
+        assertOutcome("failed", 1.0)
+    }
+
+    private fun assertOutcome(expected: String, count: Double) {
+        val outcome = outcomes().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected)
+        assertThat(outcome.count()).isEqualTo(count)
+    }
+
+    private fun outcomes() = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, PensionAccountingCloseReporter.WORKFLOW).counters()
 
     private fun workflowGauge(name: String): Double? = registry.find(name)
         .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, PensionAccountingCloseReporter.WORKFLOW).gauge()?.value()

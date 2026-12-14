@@ -53,3 +53,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts groups of measurements after publication. If a later
 group fails to refresh, the scheduler records a degraded outcome and
 preserves the timestamp of the last successful run.
+
+## Accounting close reports
+
+The scheduler counts reports acknowledged for each day, including accepted
+reports that record a refusal. A later delivery failure preserves earlier
+acknowledgements and leaves the last successful run timestamp unchanged.
