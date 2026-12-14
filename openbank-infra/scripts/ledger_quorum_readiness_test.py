@@ -44,6 +44,56 @@ class LedgerQuorumReadinessTest(unittest.TestCase):
         self.assertTrue(output["clusters"]["ledger"]["topology_ready"])
         self.assertIn("acknowledged Ledger write volume and latency baseline", output["remaining_readiness_evidence"])
 
+    def replication_snapshot(self, *, sync="async", state="streaming"):
+        instances = [
+            {"pod": value, "isPrimary": index == 0, "isWalReceiverActive": index > 0, "replayPaused": False}
+            for index, value in enumerate(self.pods["items"])
+        ]
+        instances[0]["replicationInfo"] = [
+            {"applicationName": f"db-{index}", "state": state, "syncState": sync, "writeLag": "00:00:00",
+             "flushLag": "00:00:00.250", "replayLag": "00:00:01.5" if index == 2 else None,
+             "replayLsn": "sentinel-lsn"} for index in (2, 3)
+        ]
+        return {"ErrorList": None, "instanceStatus": {"items": instances}}
+
+    def test_replication_collates_allowlisted_values_and_preserves_unknown_lag(self):
+        snapshot = self.replication_snapshot(sync="quorum")
+        result = MODULE["observe_replication"](snapshot, self.cluster, self.pods)
+        self.assertTrue(result["both_standbys_streaming"])
+        self.assertEqual(result["sync_state_counts"], {"async": 0, "potential": 0, "sync": 0, "quorum": 2})
+        self.assertEqual(result["lag"]["flushLag"], {"observed_standbys": 2, "max_seconds": 0.25})
+        self.assertEqual(result["lag"]["replayLag"], {"observed_standbys": 1, "max_seconds": 1.5})
+        for identifier in ("sentinel-lsn", "db-", "node-"):
+            self.assertNotIn(identifier, str(result))
+
+    def test_replication_rejects_mismatched_primary_or_duplicate_connection(self):
+        snapshot = self.replication_snapshot()
+        self.cluster["status"]["currentPrimary"] = "db-2"
+        self.assertEqual(MODULE["observe_replication"](snapshot, self.cluster, self.pods), {"available": False})
+        self.cluster["status"]["currentPrimary"] = "db-1"
+        connections = snapshot["instanceStatus"]["items"][0]["replicationInfo"]
+        connections[1]["applicationName"] = "db-2"
+        self.assertEqual(MODULE["observe_replication"](snapshot, self.cluster, self.pods), {"available": False})
+
+    def test_non_streaming_status_does_not_pass_and_raw_sync_string_is_omitted(self):
+        result = MODULE["observe_replication"](
+            self.replication_snapshot(sync="untrusted-value", state="catchup"), self.cluster, self.pods,
+        )
+        self.assertFalse(result["both_standbys_streaming"])
+        self.assertEqual(result["unknown_sync_state_standbys"], 2)
+        self.assertNotIn("untrusted-value", str(result))
+        self.assertEqual(MODULE["lag_seconds"]("1 day 01:00:00"), 90000)
+        self.assertIsNone(MODULE["lag_seconds"]("-00:00:01"))
+
+    def test_replication_query_uses_status_and_explicit_context(self):
+        with patch("subprocess.run") as run:
+            run.return_value.stdout = b'{}'
+            MODULE["replication_query"]("fixture-context", "ledger", "ledger-db")
+        self.assertEqual(run.call_args.args[0], [
+            "kubectl", "cnpg", "status", "ledger-db", "--context", "fixture-context",
+            "--namespace", "ledger", "--request-timeout=8s", "-o", "json",
+        ])
+
     def test_invokes_only_resource_get_with_explicit_context(self):
         with patch("subprocess.run") as run:
             run.return_value.stdout = b'{}'

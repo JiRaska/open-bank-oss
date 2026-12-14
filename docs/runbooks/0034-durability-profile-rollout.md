@@ -95,6 +95,13 @@ primary's streaming replication and replay lag, record a measured baseline for a
 journal writes and their latency, and obtain the change approval before enabling synchronous
 commits. A ready-pod count alone cannot show whether either standby can acknowledge a write.
 
+Add `--include-replication` when the read-only operator context can run
+`kubectl cnpg status` for both clusters. This adds counts of streaming standbys and
+synchronous states, and the maximum observed write, flush and replay lag in seconds. Pod and
+node names, WAL locations and raw status payloads stay out of the report. Missing lag is
+reported as unavailable, since an idle standby may not have a recent acknowledgement.
+One snapshot cannot establish sustained lag, write latency or recovery behavior.
+
 Verify (read-only):
 
 ```bash
