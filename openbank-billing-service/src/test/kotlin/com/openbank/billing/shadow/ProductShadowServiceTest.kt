@@ -148,7 +148,10 @@ class ProductShadowServiceTest {
     @Test
     fun `a required unknown balance is explicitly not comparable and never counted as agreement`(): Unit = runBlocking {
         val queue = Queue(ShadowFixtures.input(null, listOf(ShadowFixtures.charged())))
-        service(queue, { signed(it) }).runOnce(10)
+        val result = service(queue, { signed(it) }).runBatch(10)
+        assertThat(result.claimed).isEqualTo(1)
+        assertThat(result.compared).isZero()
+        assertThat(result.incomplete).isEqualTo(1)
         assertThat(queue.completed.values).containsExactly("INPUT_UNKNOWN")
         assertThat(queue.compared).isEmpty()
         assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "input_unknown")).isEqualTo(1.0)
@@ -312,7 +315,7 @@ class ProductShadowServiceTest {
         val emptyInput = ShadowFixtures.input("500.00", emptyList())
         val queue =
             Queue(emptyInput.copy(expectedRevision = ShadowFixtures.identity(emptyInput.productRevisionId, empty)))
-        service(queue, {
+        val result = service(queue, {
             StoredRevisionIr(
                 it,
                 true,
@@ -321,7 +324,10 @@ class ProductShadowServiceTest {
                 signer.sign(ShadowFixtures.pin(it, empty)),
                 ShadowFixtures.identity(it, empty),
             )
-        }).runOnce(10)
+        }).runBatch(10)
+        assertThat(result.claimed).isEqualTo(1)
+        assertThat(result.compared).isZero()
+        assertThat(result.incomplete).isZero()
         assertThat(queue.completed.values).containsExactly(ProductShadowService.NO_FEES)
         assertThat(queue.compared).isEmpty()
         assertThat(count(ProductShadowService.NOTHING_TO_COMPARE)).isEqualTo(1.0)

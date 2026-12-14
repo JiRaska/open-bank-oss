@@ -42,18 +42,46 @@ class ProductShadowService(
 
     /** Processes one batch; returns how many inputs were claimed. */
     suspend fun runOnce(limit: Int): Int {
+        val result = runBatch(limit)
+        result.queueFailure?.let { throw it }
+        return result.claimed
+    }
+
+    internal data class BatchResult(
+        val claimed: Int,
+        val compared: Int,
+        val incomplete: Int,
+        val queueFailure: Exception? = null,
+    )
+
+    @Suppress("TooGenericExceptionCaught") // Preserve completed outcomes before propagating a queue failure.
+    internal suspend fun runBatch(limit: Int): BatchResult {
         val batch = queue.claim(limit)
+        var compared = 0
+        var incomplete = 0
         for (item in batch) {
-            when (val outcome = processGuarded(item)) {
-                is Outcome.Done -> queue.complete(item.id, outcome.label, outcome.compared)
-                is Outcome.Retry -> if (item.attempts + 1 >= maxAttempts) {
-                    queue.complete(item.id, "${outcome.label}_EXHAUSTED", compared = false)
-                } else {
-                    queue.retryLater(item.id, outcome.label)
+            try {
+                when (val outcome = processGuarded(item)) {
+                    is Outcome.Done -> {
+                        queue.complete(item.id, outcome.label, outcome.compared)
+                        if (outcome.compared) compared++ else if (outcome.label != NO_FEES) incomplete++
+                    }
+                    is Outcome.Retry -> {
+                        if (item.attempts + 1 >= maxAttempts) {
+                            queue.complete(item.id, "${outcome.label}_EXHAUSTED", compared = false)
+                        } else {
+                            queue.retryLater(item.id, outcome.label)
+                        }
+                        incomplete++
+                    }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                return BatchResult(batch.size, compared, incomplete, failure)
             }
         }
-        return batch.size
+        return BatchResult(batch.size, compared, incomplete)
     }
 
     private sealed interface Outcome {

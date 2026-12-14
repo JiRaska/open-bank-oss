@@ -11,6 +11,7 @@ import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -72,21 +73,39 @@ class ProductShadowScheduler(
      * queueing rows (and their facts) either way, and a switched-off comparator must not mean the facts
      * are kept for ever.
      */
+    @Suppress("TooGenericExceptionCaught") // Count the interrupted run and propagate its original queue failure.
     suspend fun runOnce(): Int {
-        purgeExpiredFacts()
-        if (!enabled) return 0
-        var total = 0
-        repeat(maxBatches) {
-            val n = service.runOnce(batchSize)
-            total += n
-            if (n < batchSize) {
-                liveness?.recordSuccess()
-                return total
+        var claimed = 0
+        var compared = 0
+        var incomplete = 0
+        try {
+            purgeExpiredFacts()
+            if (!enabled) return 0
+            for (batchIndex in 0 until maxBatches) {
+                val batch = service.runBatch(batchSize)
+                claimed += batch.claimed
+                compared += batch.compared
+                incomplete += batch.incomplete
+                batch.queueFailure?.let { throw it }
+                if (batch.claimed < batchSize) break
+                if (batchIndex == maxBatches - 1) {
+                    log.infof(
+                        "product shadow: backlog larger than %d inputs per run; continuing next tick",
+                        batchSize * maxBatches,
+                    )
+                }
             }
+        } catch (failure: Exception) {
+            if (failure !is CancellationException) {
+                liveness?.recordRun(
+                    succeeded = compared,
+                    failedByReason = mapOf("incomplete" to incomplete, "queue" to 1),
+                )
+            }
+            throw failure
         }
-        log.infof("product shadow: backlog larger than %d inputs per run; continuing next tick", batchSize * maxBatches)
-        liveness?.recordSuccess()
-        return total
+        liveness?.recordRun(succeeded = compared, failedByReason = mapOf("incomplete" to incomplete))
+        return claimed
     }
 
     private suspend fun purgeExpiredFacts() {

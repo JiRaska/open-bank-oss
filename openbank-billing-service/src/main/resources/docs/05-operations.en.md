@@ -160,3 +160,9 @@ publication errors appear as failed units and leave workflow liveness unchanged.
 The scheduler counts reports confirmed by Ledger, including previously
 confirmed reports with unchanged evidence. Reports that Ledger does not
 confirm count as failures and leave workflow liveness unchanged.
+
+## Product shadow run outcomes
+
+The scheduler counts completed comparisons. Claims that require retry or
+produce an unavailable comparison count as incomplete. A claim with no fee
+to compare is recorded as no work for the outcome metric.

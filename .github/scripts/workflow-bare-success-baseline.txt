@@ -19,7 +19,6 @@ openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/retenti
 openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/infrastructure/schedule/AuthzPolicyCheckScheduler.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/LegalDisbursementExpiryScheduler.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/ValueDateRollScheduler.kt|liveness|1
-openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/ProductShadowScheduler.kt|liveness|2
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/observability/JourneyStartIntentGauge.kt|liveness|1
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/schedule/BulkAdmissionJob.kt|liveness|1
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/schedule/JourneyStartRecoveryJob.kt|liveness|1
@@ -51,7 +50,6 @@ openbank-finops-agent/src/main/kotlin/com/openbank/finops/infrastructure/schedul
 openbank-flaky-test-hunter/src/main/kotlin/com/openbank/flakytest/infrastructure/audit/JdbcFlakyTestAuditOutbox.kt|liveness|1
 openbank-fraud-service/src/main/kotlin/com/openbank/fraud/application/usecase/FraudHoldService.kt|liveness|1
 openbank-fx-service/src/main/kotlin/com/openbank/fx/infrastructure/schedule/CnbPolicyRateIngestionScheduler.kt|liveness|1
-openbank-fx-service/src/main/kotlin/com/openbank/fx/infrastructure/schedule/CnbRateIngestionScheduler.kt|liveness|1
 openbank-governance-auditor/src/main/kotlin/com/openbank/govaudit/infrastructure/schedule/GovernanceAuditScheduler.kt|liveness|1
 openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/scheduler/CatalogInterestSnapshotScheduler.kt|liveness|1
 openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/scheduler/InterestCloseParticipationScheduler.kt|liveness|1
