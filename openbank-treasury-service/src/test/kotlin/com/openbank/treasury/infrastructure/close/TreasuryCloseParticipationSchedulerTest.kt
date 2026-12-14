@@ -9,9 +9,14 @@ import com.openbank.libs.close.CloseOutcome
 import com.openbank.libs.close.CloseParticipationReport
 import com.openbank.libs.close.CloseParticipationSink
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.treasury.application.port.out.DayJournalPostings
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.every
+import io.mockk.mockk
 import io.smallrye.mutiny.Uni
+import jakarta.enterprise.inject.Instance
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Clock
@@ -54,6 +59,44 @@ class TreasuryCloseParticipationSchedulerTest {
     private fun ran(refused: Int = 0, reason: String? = null, items: Int = 2) {
         evidence.runs[DAY to TreasuryCloseJobs.ACCRUAL] =
             CloseJobRun(DAY, TreasuryCloseJobs.ACCRUAL, items, 0, refused, reason, CLOCK.instant())
+    }
+
+    @Test
+    fun `a ledger delivery failure among confirmed reports records degraded liveness`() {
+        val registry = SimpleMeterRegistry()
+        val metrics = DomainMetrics().apply {
+            registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+                every { instance.isResolvable } returns true
+                every { instance.get() } returns registry
+            }
+        }
+        val partiallyAvailable = CloseParticipationSink { _, report ->
+            if (report.businessDate == DAY) {
+                Uni.createFrom().failure(IllegalStateException("ledger unavailable"))
+            } else {
+                Uni.createFrom().item(Unit)
+            }
+        }
+        val job = TreasuryCloseParticipationScheduler(
+            evidence,
+            partiallyAvailable,
+            registry,
+            CLOCK,
+            metrics,
+            true,
+            BUDGET,
+            1,
+        )
+        job.onStart(mockk())
+
+        job.reportRecentDays().await().indefinitely()
+
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-close-participation")
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, "degraded")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
     }
 
     @Test
