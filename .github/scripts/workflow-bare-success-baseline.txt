@@ -19,7 +19,6 @@ openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/retenti
 openbank-authz-policy-auditor/src/main/kotlin/com/openbank/authzaudit/infrastructure/schedule/AuthzPolicyCheckScheduler.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/LegalDisbursementExpiryScheduler.kt|liveness|1
 openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/schedule/ValueDateRollScheduler.kt|liveness|1
-openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/BillingCloseParticipationScheduler.kt|liveness|1
 openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/ProductShadowScheduler.kt|liveness|2
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/observability/JourneyStartIntentGauge.kt|liveness|1
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/schedule/BulkAdmissionJob.kt|liveness|1
@@ -27,7 +26,6 @@ openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/s
 openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheduler/HoldExpirySweep.kt|liveness|1
 openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheduler/LedgerPostingRedriveSweep.kt|liveness|1
 openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/infrastructure/observability/CaseMetricsScheduler.kt|liveness|1
-openbank-consent-service/src/main/kotlin/com/openbank/consent/infrastructure/ConsentExpirationJob.kt|liveness|1
 openbank-context-service/src/main/kotlin/com/openbank/context/infrastructure/ContextAuditCommitmentRelay.kt|liveness|1
 openbank-context-service/src/main/kotlin/com/openbank/context/infrastructure/ContextDisclosureCommitmentRelay.kt|liveness|1
 openbank-control-liveness-sentinel/src/main/kotlin/com/openbank/liveness/application/workflow/RecordRunOutcomeActivityImpl.kt|liveness|1

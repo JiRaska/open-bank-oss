@@ -154,3 +154,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts newly staged outbox events separately from summaries
 already staged for the same account and year. Missing party references and
 publication errors appear as failed units and leave workflow liveness unchanged.
+
+## Billing close participation
+
+The scheduler counts reports confirmed by Ledger, including previously
+confirmed reports with unchanged evidence. Reports that Ledger does not
+confirm count as failures and leave workflow liveness unchanged.
