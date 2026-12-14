@@ -2,7 +2,7 @@
 date: 2026-12-13
 decision-status: proposed
 delivery-status: partial
-followup: "slice 2 — protected accounts and funds release (account/balance services), forwarding the log into the ADR-0133 chain, approver inbox"
+followup: "#18908 — slice 2 — protected accounts and funds release (account/balance services), forwarding the log into the ADR-0133 chain, approver inbox"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
