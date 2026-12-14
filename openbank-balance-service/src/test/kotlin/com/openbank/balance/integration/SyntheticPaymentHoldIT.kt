@@ -6,7 +6,6 @@ package com.openbank.balance.integration
 
 import com.openbank.balance.it.PostgresRedpandaTestResource
 import com.openbank.libs.synthetic.SyntheticTaint
-import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -36,7 +35,6 @@ import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 @QuarkusTest
-@QuarkusTestResource(PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
 @TestProfile(SyntheticPaymentHoldIT.PilotProfile::class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 @TestSecurity(user = "service-account-openbank-transaction", roles = ["ROLE_API"])
@@ -49,6 +47,10 @@ import javax.sql.DataSource
 )
 class SyntheticPaymentHoldIT {
     class PilotProfile : QuarkusTestProfile {
+        override fun disableGlobalTestResources() = true
+        override fun testResources() =
+            listOf(QuarkusTestProfile.TestResourceEntry(PostgresRedpandaTestResource::class.java))
+
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "openbank.balance.synthetic-holds.enabled" to "true",
             "openbank.balance.synthetic-holds.source-account-id" to SOURCE_ACCOUNT,
@@ -73,6 +75,15 @@ class SyntheticPaymentHoldIT {
             .post("/api/v1/balances/$SOURCE_ACCOUNT/initialize").then().statusCode(201)
 
         val reference = UUID.randomUUID()
+        place(SOURCE_ACCOUNT, reference, key = null).then().statusCode(400)
+        place(SOURCE_ACCOUNT, reference, key = UUID.randomUUID()).then().statusCode(400)
+        val uncovered = place(SOURCE_ACCOUNT, reference, amount = "10.01")
+            .then().statusCode(422).extract().path<String>("error")
+        assertThat(uncovered).isEqualTo("INSUFFICIENT_FUNDS")
+        val missingBalance = place(RETURN_ACCOUNT, reference).then().statusCode(404).extract().path<String>("error")
+        assertThat(missingBalance).isEqualTo("NOT_FOUND")
+        assertThat(outbox()).isEmpty()
+
         val accepted = place(SOURCE_ACCOUNT, reference).then().statusCode(201).extract()
         holdId = accepted.path("id")
         assertThat(accepted.path<Boolean>("synthetic")).isTrue()
@@ -203,15 +214,23 @@ class SyntheticPaymentHoldIT {
         error("The changed-origin replay did not reach the DLQ")
     }
 
-    private fun place(accountId: String, reference: UUID, amount: String = "0.01", synthetic: Boolean = true) =
-        given().contentType("application/json")
-            .body(
-                """
-                {"amount":$amount,"currency":"CZK","reason":"payment $reference",
-                "referenceId":"$reference","ttlSeconds":600}
-                """.trimIndent(),
-            )
-            .post("/api/v1/balances/$accountId/holds" + if (synthetic) "/synthetic" else "")
+    private fun place(
+        accountId: String,
+        reference: UUID,
+        amount: String = "0.01",
+        synthetic: Boolean = true,
+        key: UUID? = reference,
+    ) = given().contentType("application/json")
+        .apply {
+            if (synthetic && key != null) header("Idempotency-Key", key.toString())
+        }
+        .body(
+            """
+            {"amount":$amount,"currency":"CZK","reason":"payment $reference",
+            "referenceId":"$reference","ttlSeconds":600}
+            """.trimIndent(),
+        )
+        .post("/api/v1/balances/$accountId/holds" + if (synthetic) "/synthetic" else "")
 
     private fun amount(column: String): BigDecimal {
         val sql = "SELECT $column FROM balances WHERE account_id = '$SOURCE_ACCOUNT' AND currency = 'CZK'"

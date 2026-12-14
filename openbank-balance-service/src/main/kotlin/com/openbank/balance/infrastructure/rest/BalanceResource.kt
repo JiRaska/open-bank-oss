@@ -147,58 +147,14 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
     @RolesAllowed(Roles.API, Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "balance.hold", resource = "#accountId")
     suspend fun placeHold(@PathParam("accountId") accountId: UUID, body: PlaceHoldRequest?): Response =
-        placeHoldRequest(accountId, body, synthetic = false)
-
-    @POST
-    @Path("/{accountId}/holds/synthetic")
-    @RolesAllowed(Roles.API)
-    @Authorize(action = "balance.hold", resource = "#accountId")
-    suspend fun placeSyntheticHold(@PathParam("accountId") accountId: UUID, body: PlaceHoldRequest?): Response {
-        if (!syntheticHoldScope.enabled || accountId !in syntheticReleaseAccounts()) {
-            throw ForbiddenException("Synthetic reservation is outside the configured scope")
-        }
-        return placeHoldRequest(accountId, body, synthetic = true)
-    }
-
-    private fun syntheticReleaseAccounts(): Set<UUID> = syntheticHoldScope.accountIds
-        .takeIf { it.isNotEmpty() && ServiceAccountIdentity.verifiedClientId(identity) == "openbank-transaction" }
-        .orEmpty()
-
-    private suspend fun placeHoldRequest(accountId: UUID, body: PlaceHoldRequest?, synthetic: Boolean): Response {
-        // A JSON `null` body deserialises to null despite the non-nullable Kotlin type, so the
-        // first field access threw NPE and this answered 500 (#3038). libs-runtime maps
-        // IllegalArgumentException to 400.
-        requireNotNull(body) { "request body is required" }
-        // Kernel Money at the boundary (#11604), before the (accountId, currency, referenceId)
-        // idempotency lookup: an over-scale amount or an unsupported currency is a 400 problem
-        // (libs-runtime InvalidMoneyExceptionMapper) and reserves, records and announces nothing.
-        val amount = Money.parseInbound(body.amount, body.currency)
-        if (synthetic) {
-            require(amount.currency.code == "CZK") { "Synthetic reservation must be in CZK" }
-            require(UUID.fromString(body.referenceId).toString() == body.referenceId) {
-                "Synthetic reservation requires a canonical transaction reference"
-            }
-            require(body.reason == "payment ${body.referenceId}") { "Synthetic reservation requires a payment hold" }
-        }
-        val hold = svc.placeHold(
-            PlaceHoldCommand(
-                accountId,
-                amount,
-                body.reason,
-                body.referenceId,
-                body.ttlSeconds,
-                synthetic = synthetic,
-            ),
-        )
-        return Response.status(201).entity(hold).build()
-    }
+        Response.status(201).entity(svc.placeHold(body.toHoldCommand(accountId, synthetic = false))).build()
 
     @DELETE
     @Path("/holds/{holdId}")
     @RolesAllowed(Roles.API, Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "balance.holdRelease", resource = "#holdId")
     suspend fun releaseHold(@PathParam("holdId") holdId: UUID): Response {
-        val command = ReleaseHoldCommand(holdId, syntheticAccountIds = syntheticReleaseAccounts())
+        val command = ReleaseHoldCommand(holdId, syntheticAccountIds = syntheticHoldScope.releaseAccounts(identity))
         return Response.ok(svc.releaseHold(command)).build()
     }
 
@@ -282,3 +238,48 @@ data class InitializeRequest(
     val arrangedOverdraftLimit: BigDecimal? = null,
 )
 data class OverdraftLimitRequest(val arrangedOverdraftLimit: BigDecimal? = null)
+
+@Path("/api/v1/balances")
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
+class BalanceSyntheticHoldResource(
+    private val svc: BalanceUseCase,
+    private val syntheticHoldScope: SyntheticHoldScope,
+    private val identity: SecurityIdentity,
+) {
+    @POST
+    @Path("/{accountId}/holds/synthetic")
+    @RolesAllowed(Roles.API)
+    @Authorize(action = "balance.hold", resource = "#accountId")
+    suspend fun placeSyntheticHold(
+        @PathParam("accountId") accountId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        body: PlaceHoldRequest?,
+    ): Response {
+        if (!syntheticHoldScope.enabled || accountId !in syntheticHoldScope.releaseAccounts(identity)) {
+            throw ForbiddenException("Synthetic reservation is outside the configured scope")
+        }
+        val command = body.toHoldCommand(accountId, synthetic = true)
+        require(idempotencyKey == command.referenceId) { "Idempotency-Key must equal the transaction reference" }
+        val hold = svc.placeHold(command)
+        return Response.status(Response.Status.CREATED).entity(hold).build()
+    }
+}
+
+private fun SyntheticHoldScope.releaseAccounts(identity: SecurityIdentity): Set<UUID> =
+    accountIds.takeIf { it.isNotEmpty() && ServiceAccountIdentity.verifiedClientId(identity) == "openbank-transaction" }
+        .orEmpty()
+
+private fun PlaceHoldRequest?.toHoldCommand(accountId: UUID, synthetic: Boolean): PlaceHoldCommand {
+    requireNotNull(this) { "request body is required" }
+    // Parse exact currency minor units before checking reservation idempotency (#11604).
+    val parsedAmount = Money.parseInbound(amount, currency)
+    if (synthetic) {
+        require(parsedAmount.currency.code == "CZK") { "Synthetic reservation must be in CZK" }
+        require(UUID.fromString(referenceId).toString() == referenceId) {
+            "Synthetic reservation requires a canonical transaction reference"
+        }
+        require(reason == "payment $referenceId") { "Synthetic reservation requires a payment hold" }
+    }
+    return PlaceHoldCommand(accountId, parsedAmount, reason, referenceId, ttlSeconds, synthetic = synthetic)
+}

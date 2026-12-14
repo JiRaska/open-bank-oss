@@ -530,6 +530,13 @@ paths:
         synthetic hold. A reference already bound to another origin or amount is a conflict.
       parameters:
         - $ref: '#/components/parameters/accountId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: The canonical transaction UUID. It must equal the request body's referenceId.
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -547,8 +554,34 @@ paths:
           $ref: '#/components/responses/InvalidMoney'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The configured account has no CZK balance to reserve against
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, message]
+                properties:
+                  error:
+                    type: string
+                    enum: [NOT_FOUND]
+                  message:
+                    type: string
         '409':
           description: Transaction reference is already bound to another reservation
+        '422':
+          description: The configured CZK balance has insufficient available funds
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, message]
+                properties:
+                  error:
+                    type: string
+                    enum: [INSUFFICIENT_FUNDS]
+                  message:
+                    type: string
 
   /api/v1/balances/holds/{holdId}:
     delete:
