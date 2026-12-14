@@ -244,3 +244,9 @@ a failed outcome and leaves liveness unchanged.
 The scheduler counts started workflow runs. A payment with an already open run
 requires no new work. A failed submission or an interrupted sweep leaves
 workflow liveness unchanged.
+
+## Booking age refresh
+
+The scheduler counts a successfully refreshed booking-age snapshot, including
+a snapshot of an empty queue. A read failure preserves the previous snapshot
+and leaves workflow liveness unchanged.

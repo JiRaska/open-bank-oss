@@ -6,6 +6,7 @@ import com.openbank.domestic.application.port.out.DomesticBookingAgeSnapshot
 import com.openbank.domestic.application.port.out.DomesticBookingQuery
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.Startup
@@ -16,6 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -54,11 +56,18 @@ class DomesticBookingAgeGauge(
         liveness = domainMetrics.registerWorkflowLiveness("domestic-booking-age", Duration.ofSeconds(REFRESH_SECONDS))
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record a failed refresh before rethrowing it.
     @Scheduled(every = "30s", delayed = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     suspend fun refresh() {
-        val current = query.bookingAgeSnapshot()
+        val current = try {
+            query.bookingAgeSnapshot()
+        } catch (failure: Exception) {
+            if (failure !is CancellationException) liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
         snapshot.set(current)
-        liveness?.recordSuccess()
+        // The workflow publishes one observation, including a snapshot of an empty queue.
+        liveness?.recordRun(succeeded = 1)
     }
 
     private fun ageSeconds(): Double {
