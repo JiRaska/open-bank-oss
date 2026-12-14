@@ -103,7 +103,9 @@ def load_docs(path: pathlib.Path):
 def find_journey_cronjobs(root: pathlib.Path):
     """Keep every journey CronJob name and path so duplicate claims cannot hide a workload."""
     found = []
-    for path in sorted((root / COMPONENTS).rglob("*.yaml")):
+    paths = sorted(path for path in (root / COMPONENTS).rglob("*.y*ml")
+                   if path.suffix in {".yaml", ".yml"} and path.is_file())
+    for path in paths:
         try:
             docs = load_docs(path)
         except yaml.YAMLError:
@@ -621,6 +623,10 @@ spec:
 """
     run("planned suspended CronJob may be claimed without a live alert",
         staged_catalog, SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES, expect_finding=False)
+    run("a staged .yml claim is discovered and checked",
+        staged_catalog.replace("cronjob-journey-demo.yaml", "cronjob-journey-demo.yml"),
+        SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES, expect_finding=False,
+        cronjob_name="cronjob-journey-demo.yml")
     run("an unclaimed suspended CronJob still fails",
         SELF_TEST_CATALOG_OK, SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES, expect_finding=True)
     for value in ("false", '"true"'):
@@ -650,11 +656,19 @@ spec:
         root = pathlib.Path(tmp)
         write_tree(root, staged_catalog, SELF_TEST_CRONJOB + staged_manifest, SELF_TEST_RULES)
         cases.append(("staged claims do not enter the active CI executor set", active_ids(root) == ["demo"], []))
-        duplicate = root / COMPONENTS / "observability/duplicate-journey-later.yaml"
+        duplicate = root / COMPONENTS / "observability/duplicate-journey-later.yml"
         duplicate.write_text(staged_manifest.replace("suspend: true", "suspend: false"), encoding="utf-8")
+        orphan = root / COMPONENTS / "observability/orphan-journey.yml"
+        orphan.write_text(staged_manifest.replace("journey-later", "journey-orphan").replace(
+            "suspend: true", "suspend: false",
+        ), encoding="utf-8")
         findings, fatal, _ = check(root)
-        cases.append(("an active duplicate cannot hide behind a staged claim",
-                      fatal is None and any("duplicate-journey-later.yaml" in finding for finding in findings), findings))
+        cases.append(("an unsuspended .yml duplicate cannot hide behind a staged claim",
+                      fatal is None and any("duplicate-journey-later.yml" in finding
+                                            and "duplicates" in finding for finding in findings), findings))
+        cases.append(("an unsuspended .yml orphan cannot escape discovery",
+                      fatal is None and any("orphan-journey.yml" in finding
+                                            and "no catalog entry claims" in finding for finding in findings), findings))
 
     run("active journey with no per-journey absent() alert",
         SELF_TEST_CATALOG_OK, SELF_TEST_CRONJOB,

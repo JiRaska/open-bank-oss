@@ -19,7 +19,7 @@ import yaml
 
 SOURCE = "00000000-0000-4000-8000-000000000012"
 TARGET = "00000000-0000-4000-8000-000000000013"
-JOURNEY = (Path(__file__).resolve().parents[2] / "gitops/components/sandbox-synthetic-transfer/configmap.yaml")
+JOURNEY = (Path(__file__).resolve().parents[2] / "gitops/components/sandbox-synthetic-transfer/cronjob.yaml")
 # 2026-07-15T22:02Z falls on July 16 in the Prague booking calendar.
 BANK_DAY = "2026-07-16"
 
@@ -135,7 +135,9 @@ class ScheduledTransferTest(unittest.TestCase):
         base = f"http://127.0.0.1:{self.server.server_port}"
         with TemporaryDirectory(prefix="openbank-k6-fixture-") as workdir:
             script = Path(workdir) / "journey.js"
-            script.write_text(yaml.safe_load(JOURNEY.read_text())["data"]["journey.js"])
+            config = next(doc for doc in yaml.safe_load_all(JOURNEY.read_text())
+                          if doc.get("kind") == "ConfigMap")
+            script.write_text(config["data"]["journey.js"])
             return subprocess.run(
                 [shutil.which("k6"), "run", "--quiet", "--no-usage-report", str(script)],
                 cwd=workdir,
