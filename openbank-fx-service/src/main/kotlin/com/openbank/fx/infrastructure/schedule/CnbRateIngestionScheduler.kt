@@ -7,7 +7,6 @@ package com.openbank.fx.infrastructure.schedule
 import com.openbank.fx.application.port.`in`.CnbRateIngestionUseCase
 import com.openbank.fx.application.port.`in`.IngestCnbFixingCommand
 import com.openbank.libs.observability.DomainMetrics
-import com.openbank.libs.observability.FeedFetchOutcome
 import com.openbank.libs.observability.FeedFetchRecorder
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.observability.WorkflowOutcome
@@ -103,14 +102,9 @@ class CnbRateIngestionScheduler(
             result.skipped,
             result.currencies,
         )
-        val feedOutcome = CnbFetchOutcomes.of(result)
-        feed?.record(feedOutcome)
-        if (feedOutcome == FeedFetchOutcome.EMPTY) {
-            // The fixing contained no configured currencies. An unchanged fixing still has them.
-            liveness?.recordRun(WorkflowOutcome.Failed)
-        } else {
-            liveness?.recordRun(succeeded = result.ingested)
-        }
+        // A completed tick can have no writes, while an empty feed still cannot confirm freshness.
+        liveness?.recordRun(succeeded = result.ingested)
+        feed?.record(CnbFetchOutcomes.of(result))
     }
 
     private companion object {

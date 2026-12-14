@@ -66,15 +66,14 @@ class CnbRateIngestionSchedulerTest {
     }
 
     @Test
-    fun `a fixing without configured currencies records a failed workflow`() {
+    fun `an empty feed leaves freshness unconfirmed after a completed tick`() {
         coEvery { useCase.ingest(any()) } returns
             CnbIngestionResult(LocalDate.of(2026, 5, 30), 104, 0, 0, emptyList())
 
         runBlocking { scheduler.ingestDailyFixing() }
 
         verify(exactly = 1) { feed.record(FeedFetchOutcome.EMPTY) }
-        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
-        verify(exactly = 0) { liveness.recordRun(succeeded = any(), failedByReason = any(), policy = any()) }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 0) }
     }
 
     @Test
