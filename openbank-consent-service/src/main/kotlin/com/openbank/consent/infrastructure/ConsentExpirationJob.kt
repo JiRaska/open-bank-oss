@@ -92,32 +92,30 @@ class ConsentExpirationJob {
         private val EXPECTED_INTERVAL: Duration = Duration.ofHours(1)
     }
 
-    internal fun buildSweepPipeline(
-        threshold: OffsetDateTime,
-        onCommittedTransition: () -> Unit = {},
-    ): Uni<Int> = consentRepo.findExpiredActive(threshold)
-        .flatMap { expired ->
-            if (expired.isEmpty()) return@flatMap Uni.createFrom().item(0)
-            Multi.createFrom().iterable(expired)
-                .onItem().transformToUniAndConcatenate { consent ->
-                    consentRepo.markExpired(
-                        consent.id,
-                        threshold,
-                        ConsentExpired(
-                            aggregateId = consent.id,
-                            partyId = consent.partyId,
-                            granteeId = consent.granteeId,
-                            occurredAt = threshold.toInstant(),
-                            sourceService = "consent-service",
-                        ),
-                    ).map { transitioned ->
-                        if (!transitioned) return@map 0
-                        // markExpired emits true after the status and outbox transaction commits.
-                        onCommittedTransition()
-                        1
+    internal fun buildSweepPipeline(threshold: OffsetDateTime, onCommittedTransition: () -> Unit = {}): Uni<Int> =
+        consentRepo.findExpiredActive(threshold)
+            .flatMap { expired ->
+                if (expired.isEmpty()) return@flatMap Uni.createFrom().item(0)
+                Multi.createFrom().iterable(expired)
+                    .onItem().transformToUniAndConcatenate { consent ->
+                        consentRepo.markExpired(
+                            consent.id,
+                            threshold,
+                            ConsentExpired(
+                                aggregateId = consent.id,
+                                partyId = consent.partyId,
+                                granteeId = consent.granteeId,
+                                occurredAt = threshold.toInstant(),
+                                sourceService = "consent-service",
+                            ),
+                        ).map { transitioned ->
+                            if (!transitioned) return@map 0
+                            // markExpired emits true after the status and outbox transaction commits.
+                            onCommittedTransition()
+                            1
+                        }
                     }
-                }
-                .collect().asList()
-                .map { results -> results.sum() }
-        }
+                    .collect().asList()
+                    .map { results -> results.sum() }
+            }
 }

@@ -15,8 +15,8 @@ import com.openbank.account.application.port.out.ShadowLegacySourcePort
 import com.openbank.account.application.port.out.StoredRevisionIr
 import com.openbank.account.application.usecase.OpeningShadowComparator
 import com.openbank.account.application.usecase.ProductShadowService
-import com.openbank.account.application.usecase.ProductShadowWork
 import com.openbank.account.application.usecase.ProductShadowSources
+import com.openbank.account.application.usecase.ProductShadowWork
 import com.openbank.account.domain.model.ShadowLegacyOpening
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
