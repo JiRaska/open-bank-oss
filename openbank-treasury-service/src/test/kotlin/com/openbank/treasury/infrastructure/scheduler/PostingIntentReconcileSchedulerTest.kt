@@ -95,6 +95,7 @@ class PostingIntentReconcileSchedulerTest {
         assertThat(gauge("openbank.treasury.posting_intents.open")).isEqualTo(-1.0)
         assertThat(gauge("openbank.treasury.posting_intents.oldest_age_seconds")).isEqualTo(-1.0)
     }
+
     @Test
     fun `cancelling observation preserves the last readable open intent gauge`() {
         val cancellation = CancellationException("observation cancelled")
@@ -106,5 +107,4 @@ class PostingIntentReconcileSchedulerTest {
         assertThatThrownBy { runBlocking { reconciler.observe() } }.isSameAs(cancellation)
         assertThat(gauge("openbank.treasury.posting_intents.open")).isEqualTo(1.0)
     }
-
 }
