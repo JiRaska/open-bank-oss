@@ -577,7 +577,7 @@ class DomainMetrics {
      * happened; seeding here is what makes the rule's own comment and ADR-0237 true.
      *
      * The cost of the seed is one bit of information, and it is published rather than lost:
-     * [WorkflowLivenessMetrics.SUCCESS_RECORDED] is `0` until the first [recordSuccess] and `1`
+     * [WorkflowLivenessMetrics.SUCCESS_RECORDED] is `0` until the first healthy outcome and `1`
      * after, so triage can still separate "ran once, then stopped" from "has not succeeded since
      * this pod started". Detection is unaffected either way — a job that has never run crosses its
      * own 2x threshold once its grace elapses, exactly like one that stopped. What the seed does
@@ -591,8 +591,8 @@ class DomainMetrics {
      * bespoke, log-only watchdog. This is that watchdog, generalized to any `@Scheduled` job.
      *
      * Call **once at startup** (e.g. from the caller's constructor) with the workflow's own name
-     * and expected run interval; call [WorkflowLivenessRecorder.recordSuccess] at the end of the
-     * job's success path on every run. Re-registration with the same `workflow` tag is a no-op
+     * and expected run interval. Record each observed outcome with [WorkflowLivenessRecorder.recordRun].
+     * Re-registration with the same `workflow` tag is a no-op
      * gauge re-register (safe, matches [registerOutboxBacklog]); a no-op [WorkflowLivenessRecorder]
      * is returned when no [MeterRegistry] is resolvable (same fallback as every method above).
      *
@@ -835,11 +835,6 @@ class DomainMetrics {
 }
 
 /**
- * Handle returned by [DomainMetrics.registerWorkflowLiveness]; call [recordSuccess] at the end of
- * the workflow's success path on every run. Not a CDI bean — a plain value object held by the
- * scheduled job that registered it.
- */
-/**
  * Handle returned by [DomainMetrics.registerFeedFetch]; call [record] once per fetch **attempt**,
  * whatever the outcome.
  *
@@ -898,6 +893,7 @@ class WorkflowRunRecorder internal constructor(private val success: Timer?, priv
     }
 }
 
+/** Records outcomes for the workflow registered by [DomainMetrics.registerWorkflowLiveness]. */
 class WorkflowLivenessRecorder internal constructor(
     private val lastSuccessEpochMillis: java.util.concurrent.atomic.AtomicLong,
     private val successRecorded: java.util.concurrent.atomic.AtomicLong,
