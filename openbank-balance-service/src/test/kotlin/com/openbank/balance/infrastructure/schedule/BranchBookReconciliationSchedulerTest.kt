@@ -7,7 +7,6 @@ package com.openbank.balance.infrastructure.schedule
 import com.openbank.balance.infrastructure.persistence.repository.BranchBookReconciliations
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
-import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.testing.lock.NoOpClusterLock
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -87,7 +86,7 @@ class BranchBookReconciliationSchedulerTest {
 
         assertThat(runCatching { scheduler.reconcile() }.exceptionOrNull()).isSameAs(failure)
 
-        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 0, failedByReason = mapOf("report_failed" to 1)) }
     }
 
     @Test
