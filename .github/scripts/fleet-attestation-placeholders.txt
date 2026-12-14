@@ -49,7 +49,6 @@
 # the exact class this file is for.
 #
 # REMOVE THIS LINE once auto-deploy has built and pushed the service.
-265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fetch-broker:sandbox-4d9ef15b
 
 # 2026-12-09. openbank-legal-process-service is a new service whose GitOps pin
 # precedes its first image build; the referenced image is absent from ECR.
