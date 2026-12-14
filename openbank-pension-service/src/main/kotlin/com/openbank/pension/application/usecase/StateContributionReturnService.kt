@@ -171,12 +171,14 @@ class StateContributionReturnService(
      * other than CZK therefore never blocks the crown report, and vice versa. Each per-currency
      * report is filed atomically on its own: one losing a race does not hold back the others.
      */
-    suspend fun fileReturnReport(month: YearMonth): List<ReturnReport> {
+    suspend fun fileReturnReport(month: YearMonth): List<ReturnReport> = fileReturnReport(month) {}
+
+    internal suspend fun fileReturnReport(month: YearMonth, onFiled: () -> Unit): List<ReturnReport> {
         val due = returns.byStatus(ReturnStatus.DUE)
         if (due.isEmpty()) return emptyList()
         return due.groupBy { CurrencyCode.of(it.currency) }
             .toSortedMap(compareBy { it.code })
-            .mapNotNull { (currency, items) -> fileCurrencyReport(month, currency, items) }
+            .mapNotNull { (currency, items) -> fileCurrencyReport(month, currency, items)?.also { onFiled() } }
     }
 
     private suspend fun fileCurrencyReport(

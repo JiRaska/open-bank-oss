@@ -139,7 +139,7 @@ class IncentiveService(
     /** Files every PENDING claim, one batch per (format, period). Formats with no adapter stay PENDING. */
     suspend fun submitPending(): Pair<List<ClaimBatch>, Set<String>> = submitPending {}
 
-    private suspend fun submitPending(onFiled: () -> Unit): Pair<List<ClaimBatch>, Set<String>> {
+    internal suspend fun submitPending(onFiled: () -> Unit): Pair<List<ClaimBatch>, Set<String>> {
         val pending = claims.byStatus(ClaimStatus.PENDING)
         val unfiled = mutableSetOf<String>()
         val filed = mutableListOf<ClaimBatch>()

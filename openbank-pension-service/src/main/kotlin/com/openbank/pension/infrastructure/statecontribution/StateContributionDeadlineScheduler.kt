@@ -14,6 +14,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
@@ -34,7 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *    `openbank_pension_state_contribution_deadline_breaches{kind=…}` — absent until the first check.
  *
  * `suspend fun` (rules.yaml: scheduled_methods); `StateContributionDeadlineSchedulerCronIT` drives
- * the real cron. Liveness is registered on [StartupEvent] and recorded only on success.
+ * the real cron. Liveness is registered on [StartupEvent] and tracks each deadline pass.
  */
 @ApplicationScoped
 class StateContributionDeadlineScheduler(
@@ -76,17 +77,37 @@ class StateContributionDeadlineScheduler(
         identity = "pension-state-contribution-deadlines",
     )
     suspend fun daily() {
-        runCatching { runOnce(LocalDate.now(clock.withZone(ZoneOffset.UTC))) }
-            .onSuccess { liveness?.recordSuccess() }
-            .onFailure { log.error("state contribution deadline job failed", it) }
+        val progress = FilingProgress()
+        runCatching { runOnce(LocalDate.now(clock.withZone(ZoneOffset.UTC)), progress) }
+            .onSuccess { recordOutcome(progress) }
+            .onFailure {
+                if (it is CancellationException) throw it
+                recordOutcome(progress, passFailed = 1)
+                log.error("state contribution deadline job failed", it)
+            }
+    }
+
+    private fun recordOutcome(progress: FilingProgress, passFailed: Int = 0) {
+        liveness?.recordRun(
+            succeeded = progress.filed,
+            failedByReason = mapOf("unfiled_format" to progress.unfiled, "pass_failed" to passFailed),
+        )
     }
 
     /** One pass; public so a test can drive it with a chosen date. */
-    suspend fun runOnce(today: LocalDate) {
-        val (filed, unfiled) = incentives.submitPending()
+    suspend fun runOnce(today: LocalDate) = runOnce(today, FilingProgress())
+
+    private class FilingProgress {
+        var filed = 0
+        var unfiled = 0
+    }
+
+    private suspend fun runOnce(today: LocalDate, progress: FilingProgress) {
+        val (filed, unfiled) = incentives.submitPending { progress.filed++ }
+        progress.unfiled = unfiled.size
         if (filed.isNotEmpty()) log.infof("filed %d claim batch(es); unfiled formats %s", filed.size, unfiled)
         val month = YearMonth.from(today)
-        returns.fileReturnReport(month).forEach { report ->
+        returns.fileReturnReport(month) { progress.filed++ }.forEach { report ->
             if (today.isAfter(CzStateContributionCalendar.returnReportDeadline(month))) {
                 log.warnf(
                     "%s return report %s for %s filed after the 10th (ZDPS §18(4))",

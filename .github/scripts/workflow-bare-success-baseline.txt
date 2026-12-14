@@ -65,7 +65,6 @@ openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastr
 openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/observability/PendingNotificationGauge.kt|liveness|1
 openbank-onboarding-service/src/main/kotlin/com/openbank/onboarding/infrastructure/observability/OnboardingFunnelGauge.kt|liveness|1
 openbank-onboarding-service/src/main/kotlin/com/openbank/onboarding/infrastructure/scheduler/AbandonedRegistrationCleaner.kt|liveness|2
-openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/statecontribution/StateContributionDeadlineScheduler.kt|liveness|1
 openbank-pid-service/src/main/kotlin/com/openbank/pid/infrastructure/crypto/TrustedListService.kt|liveness|1
 openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/catalog/CatalogReferenceOfferingSeeder.kt|liveness|2
 openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/persistence/BankV1CompatibilityBackfill.kt|liveness|3
