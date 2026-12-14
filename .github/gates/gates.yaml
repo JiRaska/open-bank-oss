@@ -862,6 +862,25 @@ gates:
     run: |
       python3 .github/scripts/check-scheduler-liveness.py --root .
 
+  - id: workflow-bare-success-ratchet
+    name: "production workflow recorders use explicit outcomes (#17840)"
+    group: kotlin
+    mode: enforced
+    needs_base: optional
+    rationale: >-
+      A bare recordSuccess can mark a zero-output failure healthy. Ratchet production Kotlin uses
+      outside the recorder library and require the baseline to shrink whenever a caller migrates.
+    review_after: 2027-06-14
+    min_subjects: 3500
+    budget_seconds: 30
+    selftest_inputs:
+      - ".github/scripts/check-workflow-bare-success.py"
+      - ".github/scripts/workflow-bare-success-baseline.txt"
+      - ".github/scripts/check-domain-purity.py"
+    selftest: python3 .github/scripts/check-workflow-bare-success.py --self-test
+    run: |
+      python3 .github/scripts/check-workflow-bare-success.py --base "${PR_DIFF_BASE:-}"
+
   # Issue #3344: every deployed image pin must be a `sandbox-<sha>` tag on a module
   # that has a release axis (version.txt). This is the DECLARATION half of the
   # deployed==main drift watch — deterministic, offline, blocking; the daily drift

@@ -4,10 +4,12 @@ package com.openbank.ledger.infrastructure.schedule
 import com.openbank.ledger.infrastructure.persistence.repository.JournalHistoryCaptureReceipts
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.Startup
 import io.quarkus.runtime.configuration.DurationConverter
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 
 /** Expiry is enforced on every replay; this removes only already expired request metadata. */
@@ -33,8 +35,15 @@ class HistoryCaptureReceiptPurge(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun purge() {
-        receipts.purgeExpired()
-        liveness?.recordSuccess()
+        val purged = try {
+            receipts.purgeExpired()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        liveness?.recordRun(succeeded = purged)
     }
     internal companion object {
         const val WORKFLOW_NAME = "ledger-history-capture-receipt-purge"

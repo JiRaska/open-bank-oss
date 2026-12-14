@@ -85,14 +85,12 @@ class DomainMetricsTest {
             reg.get(WorkflowLivenessMetrics.UNITS).tags("outcome", "failed", "reason", "balance_unavailable")
                 .counter().count(),
         ).isEqualTo(106.0)
-        // ANY_UNIT also refuses a run where nothing succeeded.
-        assertThat(rec.recordRun(0, mapOf("x" to 1), WorkflowLivenessRecorder.RunPolicy.ANY_UNIT)).isFalse()
+        assertThat(rec.recordRun(5, mapOf("balance_unavailable" to 1))).isFalse()
         assertThat(flag()).isEqualTo(0.0)
-        // ALL_UNITS refuses partial; ANY_UNIT accepts it.
-        assertThat(rec.recordRun(5, mapOf("x" to 1))).isFalse()
-        assertThat(flag()).isEqualTo(0.0)
-        assertThat(rec.recordRun(5, mapOf("x" to 1), WorkflowLivenessRecorder.RunPolicy.ANY_UNIT)).isTrue()
-        assertThat(flag()).isEqualTo(1.0)
+        assertThat(reg.get(WorkflowLivenessMetrics.OUTCOMES).tag("outcome", "failed").counter().count())
+            .isEqualTo(1.0)
+        assertThat(reg.get(WorkflowLivenessMetrics.OUTCOMES).tag("outcome", "degraded").counter().count())
+            .isEqualTo(1.0)
     }
 
     @Test
@@ -113,6 +111,10 @@ class DomainMetricsTest {
         assertThat(rec.recordRun(succeeded = 0)).isTrue()
         assertThat(reg.get(WorkflowLivenessMetrics.SUCCESS_RECORDED).gauge().value()).isEqualTo(1.0)
         assertThat(rec.recordRun(succeeded = 3)).isTrue()
+        assertThat(reg.get(WorkflowLivenessMetrics.OUTCOMES).tag("outcome", "nothing_to_do").counter().count())
+            .isEqualTo(1.0)
+        assertThat(reg.get(WorkflowLivenessMetrics.OUTCOMES).tag("outcome", "succeeded").counter().count())
+            .isEqualTo(1.0)
         assertThat(reg.get(WorkflowLivenessMetrics.UNITS).tags("outcome", "succeeded").counter().count()).isEqualTo(3.0)
     }
 
