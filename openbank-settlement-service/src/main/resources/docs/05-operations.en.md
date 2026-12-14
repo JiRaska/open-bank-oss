@@ -31,3 +31,9 @@ liveness unchanged.
 The scheduler counts a published age observation, including an empty backlog.
 A failed query preserves the last published value and the timestamp of the
 last successful refresh.
+
+## Stranded settlement gauges
+
+The scheduler counts each refreshed gauge independently, including zero values.
+If a later read fails, it keeps the observations already published and records
+a degraded run without refreshing the last successful run timestamp.

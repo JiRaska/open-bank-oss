@@ -18,6 +18,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -147,6 +148,7 @@ class SettlementStrandedGauge(
             .register(r)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record partial refresh progress before propagating a failed read.
     @Scheduled(
         every = "30s",
         delayed = "15s",
@@ -154,15 +156,26 @@ class SettlementStrandedGauge(
     )
     suspend fun refresh() {
         val now = Instant.now(clock)
-        NON_TERMINAL.forEach { status ->
-            counts.getValue(status).set(settlementRepository.countByStatus(status))
-            // Absent oldest row means the state is empty — report 0, not a stale previous age.
-            val oldest = settlementRepository.oldestCreatedAt(status)
-            oldestAgeSeconds.getValue(status).set(
-                oldest?.let { maxOf(0L, Duration.between(it, now).seconds) } ?: 0L,
-            )
+        // Each published gauge value is an observation, even when the underlying count or age is zero.
+        var published = 0
+        try {
+            NON_TERMINAL.forEach { status ->
+                counts.getValue(status).set(settlementRepository.countByStatus(status))
+                published++
+                // Absent oldest row means the state is empty — report 0, not a stale previous age.
+                val oldest = settlementRepository.oldestCreatedAt(status)
+                oldestAgeSeconds.getValue(status).set(
+                    oldest?.let { maxOf(0L, Duration.between(it, now).seconds) } ?: 0L,
+                )
+                published++
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = published, failedByReason = mapOf("read" to 1))
+            throw failure
         }
-        liveness?.recordSuccess()
+        liveness?.recordRun(succeeded = published)
     }
 
     companion object {

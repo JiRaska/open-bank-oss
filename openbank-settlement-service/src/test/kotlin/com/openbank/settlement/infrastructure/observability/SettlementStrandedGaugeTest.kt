@@ -4,12 +4,19 @@
 package com.openbank.settlement.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.settlement.application.port.out.SettlementRepository
 import com.openbank.settlement.domain.model.SettlementStatus
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import io.quarkus.runtime.StartupEvent
+import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -169,6 +176,56 @@ class SettlementStrandedGaugeTest {
             """openbank_settlement_non_terminal{service="settlement",status="PENDING"} 0.0""",
         )
     }
+
+    @Test
+    fun `a failed age read after publishing a count leaves the sweep degraded`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val failure = IllegalStateException("age read failed")
+        val repo = mockk<SettlementRepository>()
+        coEvery { repo.countByStatus(any()) } returns 7L
+        coEvery { repo.oldestCreatedAt(any()) } throws failure
+        val gauge = gaugeWithLiveness(repo, registry)
+
+        val observed = runCatching { gauge.refresh() }.exceptionOrNull()
+
+        assertThat(observed).isSameAs(failure)
+        val publishedCount = registry.find(SettlementStrandedGauge.NON_TERMINAL_METRIC).gauges()
+        assertThat(publishedCount.count { it.value() == 7.0 }).isEqualTo(1)
+        val outcome = outcomes(registry).single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo("degraded")
+        assertThat(outcome.count()).isEqualTo(1.0)
+        val success = registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "settlement-stranded-gauge").gauge()?.value()
+        assertThat(success).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `cancellation propagates without recording an outcome`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val cancelled = CancellationException("refresh cancelled")
+        val repo = mockk<SettlementRepository>()
+        coEvery { repo.countByStatus(any()) } throws cancelled
+        val gauge = gaugeWithLiveness(repo, registry)
+
+        val observed = runCatching { gauge.refresh() }.exceptionOrNull()
+
+        assertThat(observed).isSameAs(cancelled)
+        assertThat(outcomes(registry)).isEmpty()
+    }
+
+    private fun gaugeWithLiveness(repo: SettlementRepository, registry: MeterRegistry): SettlementStrandedGauge {
+        val instance = mockk<Instance<MeterRegistry>>()
+        every { instance.isResolvable } returns true
+        every { instance.get() } returns registry
+        val metrics = DomainMetrics().apply { registryInstance = instance }
+        return SettlementStrandedGauge(repo, registry, clock, metrics).apply {
+            register()
+            onStart(StartupEvent())
+        }
+    }
+
+    private fun outcomes(registry: MeterRegistry) = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "settlement-stranded-gauge").counters()
 
     /** A missing Prometheus registry must not break startup — the gauge is optional telemetry. */
     @Test
