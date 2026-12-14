@@ -17,7 +17,12 @@ import java.util.UUID
 /** The original caller and every recovery replica share one Temporal operation id. */
 @ApplicationScoped
 class BranchPaymentDispatch(private val temporal: TemporalConfig, private val client: Provider<WorkflowClient>) {
-    suspend fun start(id: UUID) = withContext(Dispatchers.IO) {
+    suspend fun start(id: UUID) {
+        startIfAbsent(id)
+    }
+
+    /** Returns true only when this call started a new workflow. */
+    internal suspend fun startIfAbsent(id: UUID): Boolean = withContext(Dispatchers.IO) {
         val workflow = client.get().newUntypedWorkflowStub(
             BranchPaymentWorkflow.TYPE,
             WorkflowOptions.newBuilder().setTaskQueue(temporal.taskQueue()).setWorkflowId("payment-$id")
@@ -25,9 +30,10 @@ class BranchPaymentDispatch(private val temporal: TemporalConfig, private val cl
         )
         try {
             workflow.start(id)
+            true
         } catch (_: WorkflowExecutionAlreadyStarted) {
             // An existing running or completed workflow must never dispatch a second payment.
+            false
         }
-        Unit
     }
 }

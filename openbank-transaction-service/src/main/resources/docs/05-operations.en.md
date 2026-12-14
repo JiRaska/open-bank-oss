@@ -143,3 +143,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 A successful query refreshes the gauge even when it finds zero stuck sagas.
 A query failure records a failed outcome and preserves the previous gauge
 value and last successful refresh time.
+
+## Branch payment recovery
+
+The scheduler counts newly started recovery workflows. Payments with an
+existing workflow need no new start. If a later attempt fails, the scheduler
+preserves the count of earlier starts and leaves workflow liveness unchanged.
