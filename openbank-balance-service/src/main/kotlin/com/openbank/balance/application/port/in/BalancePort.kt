@@ -27,6 +27,7 @@ data class PlaceHoldCommand(
     val reason: String,
     val referenceId: String,
     val ttlSeconds: Long? = null,
+    val synthetic: Boolean = false,
 ) {
     init {
         requirePositive(amount)
@@ -36,7 +37,11 @@ data class PlaceHoldCommand(
 }
 
 /** Generic/payment recovery is never a legal release; only Balance's legal workflow may opt in. */
-data class ReleaseHoldCommand(val holdId: UUID, val legalWorkflow: Boolean = false)
+data class ReleaseHoldCommand(
+    val holdId: UUID,
+    val legalWorkflow: Boolean = false,
+    val syntheticAccountId: UUID? = null,
+)
 data class CreditAccountCommand(val accountId: UUID, val amount: Money, val referenceId: String) {
     init {
         requirePositive(amount)

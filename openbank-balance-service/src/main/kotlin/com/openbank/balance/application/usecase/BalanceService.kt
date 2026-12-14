@@ -8,12 +8,15 @@ import com.openbank.balance.application.port.`in`.*
 import com.openbank.balance.application.port.out.*
 import com.openbank.balance.domain.model.*
 import com.openbank.libs.domain.calendar.AccountingClock
+import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import jakarta.persistence.OptimisticLockException
 import java.sql.SQLException
 import java.time.Clock
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -126,7 +129,7 @@ class BalanceService(
         // hold with no second reservation and no second event. The check runs BEFORE the balance
         // guard on purpose: a replay arriving after funds moved must still return the original hold,
         // not fail with insufficient funds. `uq_balance_holds_reference` (V14) is the race backstop.
-        holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId)?.let { return it }
+        holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId)?.let { return it.replayFor(cmd) }
 
         // The cover decision (#1745). Hydrating the value-date basis here is what actually stops a
         // posted-but-not-yet-effective credit being spent: `withReservation` guards on
@@ -140,9 +143,15 @@ class BalanceService(
         val updated = try {
             balance.withReservation(cmd.amount.amount).copy(updatedAt = OffsetDateTime.now(clock))
         } catch (e: IllegalArgumentException) {
+            // The identical attempt may have reserved the last available funds after our first read.
+            if (cmd.synthetic) {
+                val concurrentHold = holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId)
+                if (concurrentHold != null) return concurrentHold.replayFor(cmd)
+            }
             throw InsufficientFundsException(e.message ?: "Insufficient funds")
         }
 
+        val now = OffsetDateTime.now(clock)
         val hold = BalanceHold(
             id = Ids.newId(),
             accountId = cmd.accountId,
@@ -150,9 +159,10 @@ class BalanceService(
             currency = cmd.currency,
             reason = cmd.reason,
             referenceId = cmd.referenceId,
-            expiresAt = cmd.ttlSeconds?.let { OffsetDateTime.now(clock).plusSeconds(it) },
-            createdAt = OffsetDateTime.now(clock),
+            expiresAt = cmd.ttlSeconds?.let(now::plusSeconds),
+            createdAt = now,
             releasedAt = null,
+            synthetic = cmd.synthetic,
         )
         // Transactional outbox (#8510): the balance reservation, the hold row and the HOLD_PLACED
         // event commit in ONE transaction — no event is written for a hold that never landed, and
@@ -181,14 +191,34 @@ class BalanceService(
             // unique index rejected our insert, so the winner's row IS the correct replay answer.
             // The catch is deliberately wide (Hibernate Reactive wraps the PgException several
             // layers deep) and immediately narrowed by the constraint-name check.
-            if (!e.isHoldReferenceConflict()) throw e
-            holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId) ?: throw e
+            val possibleReplay = e.isHoldReferenceConflict() ||
+                (cmd.synthetic && generateSequence<Throwable>(e) { it.cause }.any { it is OptimisticLockException })
+            if (!possibleReplay) throw e
+            holdRepo.findByNaturalKey(cmd.accountId, cmd.currency, cmd.referenceId)?.replayFor(cmd) ?: throw e
         }
     }
+
+    private fun BalanceHold.replayFor(cmd: PlaceHoldCommand): BalanceHold {
+        if (synthetic != cmd.synthetic || (synthetic && !matchesSyntheticTerms(cmd))) {
+            throw ResourceConflictException(
+                "Hold reference is already bound to another reservation",
+                "HOLD_REFERENCE_CONFLICT",
+            )
+        }
+        return this
+    }
+
+    private fun BalanceHold.matchesSyntheticTerms(cmd: PlaceHoldCommand): Boolean =
+        amount.compareTo(cmd.amount.amount) == 0 &&
+            reason == cmd.reason &&
+            expiresAt?.let { Duration.between(createdAt, it).seconds } == cmd.ttlSeconds
 
     override suspend fun releaseHold(cmd: ReleaseHoldCommand): BalanceHold {
         val hold = holdRepo.findById(cmd.holdId)
             ?: throw HoldNotFoundException("Hold ${cmd.holdId} not found")
+        if (hold.synthetic && hold.accountId != cmd.syntheticAccountId) {
+            throw HoldNotFoundException("Hold ${cmd.holdId} not found")
+        }
         if (hold.releasedAt != null) return hold
         require(hold.reason !in LegalFundsService.LEGAL_HOLD_REASONS || cmd.legalWorkflow) {
             "legal holds require booked settlement or the legal maker-checker workflow"

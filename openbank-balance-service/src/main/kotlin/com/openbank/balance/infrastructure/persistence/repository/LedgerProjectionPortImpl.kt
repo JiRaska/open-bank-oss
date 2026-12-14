@@ -15,6 +15,7 @@ import com.openbank.balance.infrastructure.persistence.entity.LedgerProjectionEv
 import com.openbank.balance.infrastructure.persistence.entity.LedgerProjectionEventId
 import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepositoryBase
 import io.smallrye.mutiny.Uni
@@ -22,10 +23,12 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.LockModeType
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.util.Optional
 import java.util.UUID
 
 @ApplicationScoped
@@ -38,6 +41,7 @@ class LedgerProjectionPortImpl(
     private val outboxRepo: BalanceOutboxRepository,
     private val mapper: ObjectMapper,
     private val clock: Clock,
+    private val syntheticHoldSourceAccount: Optional<UUID>,
     private val holds: HoldPanacheRepo,
 ) : LedgerProjectionPort {
 
@@ -48,7 +52,9 @@ class LedgerProjectionPortImpl(
         outboxRepo: BalanceOutboxRepository,
         mapper: ObjectMapper,
         holds: HoldPanacheRepo,
-    ) : this(dedupRepo, balanceRepo, outboxRepo, mapper, Clock.systemUTC(), holds)
+        @ConfigProperty(name = "openbank.balance.synthetic-holds.source-account-id")
+        syntheticHoldSourceAccount: Optional<UUID>,
+    ) : this(dedupRepo, balanceRepo, outboxRepo, mapper, Clock.systemUTC(), syntheticHoldSourceAccount, holds)
 
     // The pocket lock serializes booked movement and cover consumption. The marker, both
     // mutations and every outbox event commit together; a payee event cannot release payer cover.
@@ -61,44 +67,63 @@ class LedgerProjectionPortImpl(
         entryDate: LocalDate,
         actorId: String,
         branchBookId: UUID?,
-    ): Balance? = Panache.withTransaction {
-        val change = Projection(accountId, currency, transactionId, actorId, branchBookId)
-        AccountBookContexts.verify(accountId, branchBookId).flatMap { lockedPocket(change) }.flatMap { pocket ->
-            dedupRepo.findById(LedgerProjectionEventId(journalEntryId, accountId, currency)).flatMap { existing ->
-                val firstApplication = existing == null
-                val marker = if (firstApplication) {
-                    pocket.bookedAmount += delta
-                    pocket.availableAmount += delta
-                    pocket.updatedAt = OffsetDateTime.now(clock)
-                    dedupRepo.persist(
-                        LedgerProjectionEventEntity().apply {
-                            this.journalEntryId = journalEntryId
-                            this.accountId = accountId
-                            this.currency = currency
-                            this.delta = delta
-                            this.transactionId = transactionId
-                            this.entryDate = entryDate
-                            this.appliedAt = OffsetDateTime.now(clock)
-                            this.branchBookId = branchBookId
-                        },
-                    ).replaceWithVoid()
-                } else {
-                    val sameMovement = existing.delta.compareTo(delta) == 0 && existing.transactionId == transactionId
-                    val sameBooking = existing.entryDate == entryDate && existing.branchBookId == branchBookId
-                    if (!sameMovement || !sameBooking) throw BookingContextConflict()
-                    Uni.createFrom().voidItem()
-                }
-                marker.flatMap { consumeCover(pocket, change) }.flatMap { releaseEvents ->
-                    val events = if (firstApplication) {
-                        listOf(event(pocket, change, BalanceEventType.BALANCE_UPDATED, delta)) + releaseEvents
+    ): Balance? {
+        val change = Projection(
+            accountId,
+            currency,
+            transactionId,
+            actorId,
+            branchBookId,
+            synthetic = SyntheticTaintKafkaRail.currentlyTainted(),
+            scopedSource = syntheticHoldSourceAccount.orElse(null) == accountId,
+        )
+        return Panache.withTransaction {
+            AccountBookContexts.verify(accountId, branchBookId).flatMap { lockedPocket(change) }.flatMap { pocket ->
+                val projectionId = LedgerProjectionEventId(journalEntryId, accountId, currency)
+                dedupRepo.findById(projectionId).flatMap projection@{ existing ->
+                    val firstApplication = existing == null
+                    val marker = if (firstApplication) {
+                        pocket.bookedAmount += delta
+                        pocket.availableAmount += delta
+                        pocket.updatedAt = OffsetDateTime.now(clock)
+                        dedupRepo.persist(
+                            LedgerProjectionEventEntity().apply {
+                                this.journalEntryId = journalEntryId
+                                this.accountId = accountId
+                                this.currency = currency
+                                this.delta = delta
+                                this.transactionId = transactionId
+                                this.entryDate = entryDate
+                                this.appliedAt = OffsetDateTime.now(clock)
+                                this.branchBookId = branchBookId
+                                this.synthetic = change.synthetic
+                            },
+                        ).replaceWithVoid()
                     } else {
-                        releaseEvents
+                        val sameMovement = existing.delta.compareTo(delta) == 0 &&
+                            existing.transactionId == transactionId
+                        val sameBooking = existing.entryDate == entryDate && existing.branchBookId == branchBookId
+                        val sameOrigin = existing.synthetic == null || existing.synthetic == change.synthetic
+                        if (!sameMovement || !sameBooking || !sameOrigin) throw BookingContextConflict()
+                        // A historical marker cannot authorize late release of synthetic cover.
+                        if (existing.synthetic == null && change.synthetic) {
+                            return@projection Uni.createFrom().nullItem()
+                        }
+                        Uni.createFrom().voidItem()
                     }
-                    persistEvents(events).map { if (firstApplication) pocket.toDomain() else null }
+                    marker.flatMap { consumeCover(pocket, change) }.flatMap { releaseEvents ->
+                        val events = if (firstApplication) {
+                            listOf(event(pocket, change, BalanceEventType.BALANCE_UPDATED, delta)) + releaseEvents
+                        } else {
+                            releaseEvents
+                        }
+                        persistEvents(events, change.synthetic)
+                            .map { if (firstApplication) pocket.toDomain() else null }
+                    }
                 }
             }
-        }
-    }.awaitSuspending()
+        }.awaitSuspending()
+    }
 
     private data class Projection(
         val accountId: UUID,
@@ -106,6 +131,8 @@ class LedgerProjectionPortImpl(
         val transactionId: UUID,
         val actorId: String,
         val branchBookId: UUID?,
+        val synthetic: Boolean,
+        val scopedSource: Boolean,
     )
 
     private fun lockedPocket(change: Projection): Uni<BalanceEntity> =
@@ -133,6 +160,9 @@ class LedgerProjectionPortImpl(
         change.currency,
         change.transactionId.toString(),
     ).withLock(LockModeType.PESSIMISTIC_WRITE).list().map { matching ->
+        if (matching.any { (it.synthetic || change.scopedSource) && it.synthetic != change.synthetic }) {
+            throw BookingContextConflict()
+        }
         val amount = matching.fold(BigDecimal.ZERO) { sum, hold -> sum + hold.amount }
         check(amount <= pocket.reservedAmount) { "Cover exceeds the pocket's reserved amount" }
         pocket.reservedAmount -= amount
@@ -144,9 +174,9 @@ class LedgerProjectionPortImpl(
         }
     }
 
-    private fun persistEvents(events: List<BalanceEvent>): Uni<Void> =
+    private fun persistEvents(events: List<BalanceEvent>, synthetic: Boolean): Uni<Void> =
         events.fold(Uni.createFrom().voidItem()) { pending, event ->
-            pending.flatMap { outboxRepo.persistInTransaction(event.toOutboxMessage(mapper)) }
+            pending.flatMap { outboxRepo.persistInTransaction(event.toOutboxMessage(mapper, synthetic)) }
         }
 
     private fun event(pocket: BalanceEntity, change: Projection, type: BalanceEventType, amount: BigDecimal) =

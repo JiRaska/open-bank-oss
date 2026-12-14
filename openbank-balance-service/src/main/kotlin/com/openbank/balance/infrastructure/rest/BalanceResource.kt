@@ -22,6 +22,7 @@ import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DELETE
+import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
@@ -32,7 +33,9 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.math.BigDecimal
+import java.util.Optional
 import java.util.UUID
 
 /**
@@ -71,6 +74,14 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
 
     @Inject
     lateinit var identity: SecurityIdentity
+
+    @Inject
+    @ConfigProperty(name = "openbank.balance.synthetic-holds.enabled", defaultValue = "false")
+    var syntheticHoldsEnabled: Boolean = false
+
+    @Inject
+    @ConfigProperty(name = "openbank.balance.synthetic-holds.source-account-id")
+    var syntheticHoldSourceAccount: Optional<UUID> = Optional.empty()
 
     companion object {
         private const val CUSTOMER_PARTY_HEADER = "X-Customer-Party-Id"
@@ -141,7 +152,24 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
     @Path("/{accountId}/holds")
     @RolesAllowed(Roles.API, Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "balance.hold", resource = "#accountId")
-    suspend fun placeHold(@PathParam("accountId") accountId: UUID, body: PlaceHoldRequest?): Response {
+    suspend fun placeHold(@PathParam("accountId") accountId: UUID, body: PlaceHoldRequest?): Response =
+        placeHoldRequest(accountId, body, synthetic = false)
+
+    @POST
+    @Path("/{accountId}/holds/synthetic")
+    @RolesAllowed(Roles.API)
+    @Authorize(action = "balance.hold", resource = "#accountId")
+    suspend fun placeSyntheticHold(@PathParam("accountId") accountId: UUID, body: PlaceHoldRequest?): Response {
+        if (!syntheticHoldsEnabled || accountId != syntheticReleaseAccount()) {
+            throw ForbiddenException("Synthetic reservation is outside the configured scope")
+        }
+        return placeHoldRequest(accountId, body, synthetic = true)
+    }
+
+    private fun syntheticReleaseAccount(): UUID? = syntheticHoldSourceAccount.orElse(null)
+        ?.takeIf { ServiceAccountIdentity.verifiedClientId(identity) == "openbank-transaction" }
+
+    private suspend fun placeHoldRequest(accountId: UUID, body: PlaceHoldRequest?, synthetic: Boolean): Response {
         // A JSON `null` body deserialises to null despite the non-nullable Kotlin type, so the
         // first field access threw NPE and this answered 500 (#3038). libs-runtime maps
         // IllegalArgumentException to 400.
@@ -149,13 +177,22 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
         // Kernel Money at the boundary (#11604), before the (accountId, currency, referenceId)
         // idempotency lookup: an over-scale amount or an unsupported currency is a 400 problem
         // (libs-runtime InvalidMoneyExceptionMapper) and reserves, records and announces nothing.
+        val amount = Money.parseInbound(body.amount, body.currency)
+        if (synthetic) {
+            require(amount.currency.code == "CZK") { "Synthetic reservation must be in CZK" }
+            require(UUID.fromString(body.referenceId).toString() == body.referenceId) {
+                "Synthetic reservation requires a canonical transaction reference"
+            }
+            require(body.reason == "payment ${body.referenceId}") { "Synthetic reservation requires a payment hold" }
+        }
         val hold = svc.placeHold(
             PlaceHoldCommand(
                 accountId,
-                Money.parseInbound(body.amount, body.currency),
+                amount,
                 body.reason,
                 body.referenceId,
                 body.ttlSeconds,
+                synthetic = synthetic,
             ),
         )
         return Response.status(201).entity(hold).build()
@@ -166,7 +203,7 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
     @RolesAllowed(Roles.API, Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "balance.holdRelease", resource = "#holdId")
     suspend fun releaseHold(@PathParam("holdId") holdId: UUID): Response =
-        Response.ok(svc.releaseHold(ReleaseHoldCommand(holdId))).build()
+        Response.ok(svc.releaseHold(ReleaseHoldCommand(holdId, syntheticAccountId = syntheticReleaseAccount()))).build()
 
     @POST
     @Path("/{accountId}/credit")
