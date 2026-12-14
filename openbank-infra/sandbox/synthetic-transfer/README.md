@@ -9,6 +9,15 @@ configuration to the same two fixture IDs, and configure the trusted taint princ
 Transaction and Ledger hops. Keep the schedule suspended until the compatible service versions and
 fixture are available.
 
+The fixture app declares namespace-local ExternalSecrets for Customer Edge and Ledger.
+They read the independently owner-provisioned `synthetic-transfer/service-binding`
+KV entry. Supply canonical UUIDs in `party_id`, `source_account_id` and
+`target_account_id` after verifying that the active synthetic party owns both accounts.
+The two account IDs must match the runner's values. Keep this identity-only entry
+separate from the journey credentials. Once both projections are Ready, the service
+pods need a reviewed rollout to pick up their environment values. Until then the
+optional references allow both services to start with their fixture unavailable.
+
 The `journey-synthetic-transfer-fixture` ExternalSecret projects the customer credential
 from the provisioner's `keycloak/synthetic-transfer` entry. The fixture owner must create
 the separate, sandbox-scoped `synthetic-transfer/journey` KV entry before enabling the

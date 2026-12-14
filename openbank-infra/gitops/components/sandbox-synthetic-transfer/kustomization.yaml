@@ -8,3 +8,4 @@ resources:
   - externalsecret.yaml
   - ledger-client-certificate.yaml
   - network-policies.yaml
+  - service-bindings-externalsecrets.yaml
