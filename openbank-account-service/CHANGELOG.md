@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.0...account-service-v0.43.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **account:** exclude the sandbox transfer fixture from the welcome bonus ([#18888](https://github.com/JiRaska/open-bank-oss/issues/18888)) ([5ef6162](https://github.com/JiRaska/open-bank-oss/commit/5ef6162545ac14308736410e5333dd6e4d84b258))
+
 ## [0.43.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.42.0...account-service-v0.43.0) (2026-12-13)
 
 
