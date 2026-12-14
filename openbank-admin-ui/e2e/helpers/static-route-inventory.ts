@@ -162,6 +162,7 @@ export const STATIC_ROUTE_INVENTORY: Record<string, { disposition: StaticRouteDi
   "/system/config": { disposition: "sidebar-navigation-smoke", path: "/system/config" },
   "/system/health": { disposition: "sidebar-navigation-smoke", path: "/system/health" },
   "/system/inventory": { disposition: "sidebar-navigation-smoke", path: "/system/inventory" },
+  "/system/legal-elevation": { disposition: "sidebar-navigation-smoke", path: "/system/legal-elevation" },
   "/system/readiness": { disposition: "sidebar-navigation-smoke", path: "/system/readiness" },
   "/system/tests": { disposition: "sidebar-navigation-smoke", path: "/system/tests" },
   "/system/tests/mobile": { disposition: "static-direct-load-smoke", path: "/system/tests/mobile" },

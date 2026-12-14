@@ -31,6 +31,8 @@ from pathlib import Path
 
 import yaml
 
+from gatelib import subjects
+
 RULES = "openbank-libs/governance/rules.yaml"
 ENV = "OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED"
 PROP = "openbank.authz.admin-elevation.enabled"
@@ -127,7 +129,7 @@ def effective_default(value) -> str:
     return text.lower()
 
 
-def check(root: Path) -> list[str]:
+def check(root: Path) -> tuple[list[str], int]:
     findings: list[str] = []
     rules = yaml.safe_load((root / RULES).read_text())
     block = rules.get("admin_elevation") or {}
@@ -170,7 +172,7 @@ def check(root: Path) -> list[str]:
             on = any(enables(d) for d in docs)
         if on and rel not in sandbox:
             findings.append(f"{rel}: enables admin elevation (or cannot be parsed) but is not in admin_elevation.sandbox_manifests")
-    return findings
+    return findings, declared
 
 
 DEPLOYMENT = f"""apiVersion: apps/v1
@@ -268,8 +270,10 @@ def self_test() -> int:
             for rel, content in files.items():
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text(content)
-            got = 1 if check(root) else 0
-            ok = got == expect
+            findings, declared = check(root)
+            got = 1 if findings else 0
+            expected_declared = int(flag_value(app) is not None)
+            ok = got == expect and declared == expected_declared
             failed += 0 if ok else 1
             print(f"{'ok  ' if ok else 'FAIL'} {name} (expected {'findings' if expect else 'clean'})")
     print(f"self-test: {len(cases) - failed}/{len(cases)} passed")
@@ -283,7 +287,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    findings = check(Path(args.root))
+    findings, declared = check(Path(args.root))
+    subjects(declared, "application.yaml files declaring the elevation flag")
     for f in findings:
         print(f"FAIL {f}")
     if findings:
