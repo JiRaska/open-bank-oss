@@ -101,10 +101,7 @@ class ProductShadowService(
     }
 
     private sealed interface Outcome {
-        data class Done(
-            val completion: ShadowCompletion,
-            val comparison: Comparison = Comparison.Incomplete,
-        ) : Outcome
+        data class Done(val completion: ShadowCompletion, val comparison: Comparison = Comparison.Incomplete) : Outcome
         data class Retry(val label: String) : Outcome
     }
 

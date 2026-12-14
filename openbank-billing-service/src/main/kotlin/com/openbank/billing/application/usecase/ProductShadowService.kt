@@ -61,19 +61,10 @@ class ProductShadowService(
         var incomplete = 0
         for (item in batch) {
             try {
-                when (val outcome = processGuarded(item)) {
-                    is Outcome.Done -> {
-                        queue.complete(item.id, outcome.label, outcome.compared)
-                        if (outcome.compared) compared++ else if (outcome.label != NO_FEES) incomplete++
-                    }
-                    is Outcome.Retry -> {
-                        if (item.attempts + 1 >= maxAttempts) {
-                            queue.complete(item.id, "${outcome.label}_EXHAUSTED", compared = false)
-                        } else {
-                            queue.retryLater(item.id, outcome.label)
-                        }
-                        incomplete++
-                    }
+                when (persistOutcome(item, processGuarded(item))) {
+                    Comparison.Compared -> compared++
+                    Comparison.Incomplete -> incomplete++
+                    Comparison.NoComparableInput -> Unit
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -82,6 +73,31 @@ class ProductShadowService(
             }
         }
         return BatchResult(batch.size, compared, incomplete)
+    }
+
+    private suspend fun persistOutcome(item: QueuedShadowInput, outcome: Outcome): Comparison = when (outcome) {
+        is Outcome.Done -> {
+            queue.complete(item.id, outcome.label, outcome.compared)
+            when {
+                outcome.compared -> Comparison.Compared
+                outcome.label == NO_FEES -> Comparison.NoComparableInput
+                else -> Comparison.Incomplete
+            }
+        }
+        is Outcome.Retry -> {
+            if (item.attempts + 1 >= maxAttempts) {
+                queue.complete(item.id, "${outcome.label}_EXHAUSTED", compared = false)
+            } else {
+                queue.retryLater(item.id, outcome.label)
+            }
+            Comparison.Incomplete
+        }
+    }
+
+    private sealed interface Comparison {
+        data object Compared : Comparison
+        data object Incomplete : Comparison
+        data object NoComparableInput : Comparison
     }
 
     private sealed interface Outcome {
