@@ -6,6 +6,7 @@ package com.openbank.account.infrastructure.rest
 
 import com.openbank.account.application.port.`in`.AccountUseCase
 import com.openbank.account.application.port.`in`.AuthorizationUseCase
+import com.openbank.account.application.port.`in`.GetAccountQuery
 import com.openbank.account.application.port.`in`.SearchAccountsQuery
 import com.openbank.account.application.usecase.AccountRestrictionStandingService
 import com.openbank.account.domain.model.Account
@@ -85,6 +86,16 @@ class AccountCustomerScopeTest {
         assertThat(r.listPockets(accountId, owner).status).isEqualTo(200)
         assertThat(r.listPockets(accountId, other).status).isEqualTo(404)
         assertThat(r.getAccount(accountId, other).status).isEqualTo(404)
+    }
+
+    @Test
+    fun `customer edge cannot read a requested currency on another party's account`(): Unit = runBlocking {
+        val uc = useCase()
+        val r = resource(uc, edge)
+
+        assertThat(r.getBalance(accountId, other, "CZK").status).isEqualTo(404)
+        coVerify(exactly = 1) { uc.getAccount(GetAccountQuery(accountId)) }
+        coVerify(exactly = 0) { uc.getBalance(any(), any()) }
     }
 
     @Test
