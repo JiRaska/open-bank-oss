@@ -5,6 +5,7 @@
 package com.openbank.delegation.infrastructure
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.Startup
@@ -13,6 +14,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Duration
 import java.util.Optional
@@ -52,6 +54,21 @@ class McpGrantProjectionJob(
 
     @Scheduled(every = "1m", identity = WORKFLOW, concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     suspend fun refresh() {
+        @Suppress("TooGenericExceptionCaught") // Record incomplete projections and preserve the scheduler failure.
+        val next = try {
+            readSnapshot()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        snapshot = next
+        // The workflow unit is one published snapshot, even when the measured counts are zero.
+        liveness.recordRun(succeeded = 1)
+    }
+
+    private suspend fun readSnapshot(): Snapshot {
         val parameters = Tuple.tuple().addArrayOfString(clients.toTypedArray())
         val rows = pool.preparedQuery(COUNT_ACTIVE).execute(parameters).awaitSuspending()
         val grants = mutableMapOf<String, Long>()
@@ -61,8 +78,7 @@ class McpGrantProjectionJob(
             connectedClients += row.getLong("clients")
         }
         val overdue = pool.query(COUNT_OVERDUE_REVIEWS).execute().awaitSuspending().first().getLong(0)
-        snapshot = Snapshot(grants, connectedClients, overdue)
-        liveness.recordSuccess()
+        return Snapshot(grants, connectedClients, overdue)
     }
 
     private data class Snapshot(val grants: Map<String, Long>, val clients: Long, val overdueReviews: Long)
