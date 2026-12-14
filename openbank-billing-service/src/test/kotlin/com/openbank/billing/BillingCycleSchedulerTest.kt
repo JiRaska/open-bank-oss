@@ -6,12 +6,24 @@ package com.openbank.billing
 
 import com.openbank.billing.application.port.out.BillableAccountDiscoveryPort
 import com.openbank.billing.application.port.out.BillableAccountsPage
+import com.openbank.billing.application.port.out.CloseJobRunPort
 import com.openbank.billing.application.usecase.BillingCycleService
 import com.openbank.billing.application.usecase.BillingCycleService.CycleOutcome
+import com.openbank.billing.infrastructure.scheduler.BillingCloseJobs
 import com.openbank.billing.infrastructure.scheduler.BillingCycleScheduler
+import com.openbank.libs.close.CloseJobRun
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
+import io.quarkus.runtime.StartupEvent
+import io.smallrye.mutiny.Uni
+import jakarta.enterprise.inject.Instance
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -155,6 +167,35 @@ class BillingCycleSchedulerTest {
     }
 
     @Test
+    fun `a cycle with a failed assessment records one degraded run without advancing liveness`(): Unit = runBlocking {
+        val cycleService = mockk<BillingCycleService>()
+        val discovery = mockk<BillableAccountDiscoveryPort>()
+        coEvery { cycleService.runCycleWithOutcome("2026-07", listOf("acc-1", "acc-2"), "CZK", "MONTHLY") } returns
+            CycleOutcome(processed = 1, failed = 1)
+        val scheduler = discoveryScheduler(cycleService, discovery, csv = Optional.of("acc-1,acc-2"))
+        val recorded = slot<CloseJobRun>()
+        scheduler.closeJobRuns = mockk<CloseJobRunPort>().also { port ->
+            every { port.record(capture(recorded)) } returns Uni.createFrom().item(Unit)
+        }
+        val registry = registerLiveness(scheduler)
+
+        scheduler.runSweep()
+
+        val outcome = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, BillingCycleScheduler.WORKFLOW_NAME)
+            .counters().single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo("degraded")
+        assertThat(outcome.count()).isEqualTo(1.0)
+        val success = registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, BillingCycleScheduler.WORKFLOW_NAME)
+            .gauge()?.value()
+        assertThat(success).isEqualTo(0.0)
+        assertThat(recorded.captured.itemsProcessed).isEqualTo(1)
+        assertThat(recorded.captured.refused).isEqualTo(1)
+        assertThat(recorded.captured.refusalReason).isEqualTo(BillingCloseJobs.REASON_ACCOUNTS_FAILED)
+    }
+
+    @Test
     fun `a failed page read aborts the sweep without throwing`(): Unit = runBlocking {
         val cycleService = mockk<BillingCycleService>()
         val discovery = mockk<BillableAccountDiscoveryPort>()
@@ -171,5 +212,17 @@ class BillingCycleSchedulerTest {
         coVerify(exactly = 1) {
             cycleService.runCycleWithOutcome("2026-07", listOf("acc-1", "acc-2"), "CZK", "MONTHLY")
         }
+    }
+
+    private fun registerLiveness(scheduler: BillingCycleScheduler): MeterRegistry {
+        val registry = SimpleMeterRegistry()
+        val instance = mockk<Instance<MeterRegistry>>()
+        every { instance.isResolvable } returns true
+        every { instance.get() } returns registry
+        scheduler.apply {
+            domainMetrics = DomainMetrics().apply { registryInstance = instance }
+            onStart(StartupEvent())
+        }
+        return registry
     }
 }
