@@ -610,6 +610,33 @@ class InstitutionTransferServiceTest {
     }
 
     @Test
+    fun `the sweeper records a failed lookup and propagates the original exception`() {
+        val failure = IllegalStateException("due transfer lookup failed")
+        val failingRepo = object : InstitutionTransferRepository by repo {
+            override suspend fun findDueForResolution(cutoff: java.time.Instant, limit: Int): List<InstitutionTransfer> =
+                throw failure
+        }
+        val recorder = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val domainMetrics = mockk<DomainMetrics>()
+        every { domainMetrics.registerWorkflowLiveness(any(), any()) } returns recorder
+        val sweeper = com.openbank.swift.infrastructure.scheduler.InstitutionTransferResolutionSweeper(
+            failingRepo,
+            service,
+            metrics,
+            domainMetrics,
+            Clock.fixed(InstitutionTransferFixtures.NOW, ZoneOffset.UTC),
+            true,
+            java.time.Duration.ofMinutes(2),
+            2,
+        )
+        sweeper.registerLiveness(StartupEvent())
+
+        assertThatThrownBy { runBlocking { sweeper.sweep() } }.isSameAs(failure)
+        verify(exactly = 1) { recorder.recordRun(WorkflowOutcome.Failed) }
+        assertThat(metrics.outcomes).isEmpty()
+    }
+
+    @Test
     fun `the sweeper does nothing when disabled or when nothing is old enough`(): Unit = runBlocking {
         gateway.next = { inProcess() }
         service.onReleased(parsed(release()))
