@@ -45,7 +45,7 @@ class CatalogReferenceOfferingSeederIT {
     }
 
     @Test
-    fun `scheduled seeding creates treasury and pension offerings as drafts only`() {
+    fun `scheduled seeding creates treasury, pension and protected-account offerings as drafts only`() {
         val deadline = System.nanoTime() + BUDGET_NANOS
         var rows = offeringStates()
         while (rows.size < EXPECTED_OFFERINGS && System.nanoTime() < deadline) {
@@ -60,6 +60,7 @@ class CatalogReferenceOfferingSeederIT {
             "TREASURY_FX_SPOT",
             "CZ_DPS_CONSERVATIVE",
             "CZ_DIP_LIFECYCLE",
+            "CZ_PROTECTED_ACCOUNT",
         )
         assertThat(rows.keys.filter { it.startsWith("TREASURY_") }).hasSize(TREASURY_COUNT)
         assertThat(rows.keys.filter { it.startsWith("CZ_D") }).hasSize(PENSION_COUNT)
@@ -126,7 +127,7 @@ class CatalogReferenceOfferingSeederIT {
     private fun offeringStates(): Map<String, List<String>> = dataSource.connection.use { connection ->
         connection.prepareStatement(
             "SELECT o.code, r.state FROM catalog_offerings o JOIN catalog_revisions r ON r.offering_id = o.id " +
-                "WHERE o.code LIKE 'TREASURY\\_%' OR o.code LIKE 'CZ\\_D%' ORDER BY o.code, r.revision_no",
+                "WHERE o.code LIKE 'TREASURY\\_%' OR o.code LIKE 'CZ\\_D%' OR o.code = 'CZ_PROTECTED_ACCOUNT' ORDER BY o.code, r.revision_no",
         ).use { statement ->
             statement.executeQuery().use { rows ->
                 buildMap<String, MutableList<String>> {
@@ -139,7 +140,8 @@ class CatalogReferenceOfferingSeederIT {
     private companion object {
         const val TREASURY_COUNT = 5
         const val PENSION_COUNT = 8
-        const val EXPECTED_OFFERINGS = TREASURY_COUNT + PENSION_COUNT
+        const val PROTECTED_ACCOUNT_COUNT = 1 // ADR-0405
+        const val EXPECTED_OFFERINGS = TREASURY_COUNT + PENSION_COUNT + PROTECTED_ACCOUNT_COUNT
         const val BUDGET_NANOS = 60_000_000_000L
         const val POLL_MILLIS = 250L
         const val SETTLE_MILLIS = 2_500L
