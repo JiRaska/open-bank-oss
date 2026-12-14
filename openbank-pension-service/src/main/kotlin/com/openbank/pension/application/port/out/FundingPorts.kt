@@ -49,7 +49,8 @@ interface ContributionRepository {
      */
     suspend fun insertIfAbsent(contribution: Contribution): Pair<Contribution, Boolean>
 
-    suspend fun setSubscriptionOrder(contributionId: UUID, orderId: String)
+    /** Returns true when the subscription order was associated with a stored contribution. */
+    suspend fun setSubscriptionOrder(contributionId: UUID, orderId: String): Boolean
 
     suspend fun byContract(contractId: UUID): List<Contribution>
 

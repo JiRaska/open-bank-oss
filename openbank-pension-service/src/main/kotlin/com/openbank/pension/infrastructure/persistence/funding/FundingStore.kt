@@ -116,10 +116,11 @@ class PgContributions(client: Pool) :
     override suspend fun insertIfAbsent(contribution: Contribution): Pair<Contribution, Boolean> =
         insertContribution(client, contribution).awaitSuspending()
 
-    override suspend fun setSubscriptionOrder(contributionId: UUID, orderId: String) {
-        client.preparedQuery("UPDATE pension_contributions SET subscription_order_id = $2 WHERE id = $1")
-            .execute(Tuple.of(contributionId, orderId)).awaitSuspending()
-    }
+    override suspend fun setSubscriptionOrder(contributionId: UUID, orderId: String): Boolean =
+        exec(
+            "UPDATE pension_contributions SET subscription_order_id = $2 WHERE id = $1",
+            Tuple.of(contributionId, orderId),
+        ) == 1
 
     override suspend fun byContract(contractId: UUID): List<Contribution> =
         rows("${Sql.CONTRIBUTION_SELECT} WHERE contract_id = $1 ORDER BY value_date, received_at", Tuple.of(contractId))

@@ -84,3 +84,8 @@ preserves the timestamp of the last successful run.
 The scheduler counts newly accepted workflow starts. An already-running
 workflow requires no new launch. A later failure preserves the count of
 earlier launches and leaves the last successful run timestamp unchanged.
+
+## Unplaced subscription sweep
+
+The scheduler counts orders associated with their contribution records.
+A retryable failure leaves the last successful run timestamp unchanged.

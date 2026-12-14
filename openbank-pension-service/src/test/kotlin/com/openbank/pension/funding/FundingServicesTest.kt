@@ -95,10 +95,30 @@ class FundingServicesTest {
         f.fundDown = true
         f.contributionService.receive(payment("p", "1000", ref))
         assertThat(f.contributionRows.single().subscriptionOrderId).isNull()
+        val failedAttempts = mutableListOf<Boolean>()
+        f.contributionService.sweepMissingSubscriptions(listOf(c.contractId)) { failedAttempts += it }
+        assertThat(failedAttempts).containsExactly(false)
         f.fundDown = false
         assertThat(f.contributionService.placeMissingSubscriptions(listOf(c.contractId))).isEqualTo(1)
         assertThat(f.contributionService.placeMissingSubscriptions(listOf(c.contractId))).isEqualTo(0)
         assertThat(f.subscriptions).containsExactly("contribution:p")
+    }
+
+    @Test
+    fun `an accepted order without a stored contribution association does not count as placed`(): Unit = runBlocking {
+        val c = f.contract()
+        val ref = f.contributionService.paymentReference(c.contractId)
+        f.fundDown = true
+        f.contributionService.receive(payment("p", "1000", ref))
+        f.fundDown = false
+        f.subscriptionAssociationMissing = true
+
+        val attempts = mutableListOf<Boolean>()
+        f.contributionService.sweepMissingSubscriptions(listOf(c.contractId)) { attempts += it }
+
+        assertThat(attempts).containsExactly(false)
+        assertThat(f.subscriptions).containsExactly("contribution:p")
+        assertThat(f.contributionRows.single().subscriptionOrderId).isNull()
     }
 
     @Test

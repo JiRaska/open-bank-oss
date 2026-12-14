@@ -72,6 +72,7 @@ class InMemoryFunding(
     val external = linkedMapOf<Pair<UUID, Int>, Map<String, BigDecimal>>()
     val subscriptions = mutableListOf<String>()
     var fundDown = false
+    var subscriptionAssociationMissing = false
     var verifiedEmployers = mutableSetOf<UUID>()
 
     fun contract(
@@ -117,9 +118,11 @@ class InMemoryFunding(
             contributionRows += contribution
             return contribution to true
         }
-        override suspend fun setSubscriptionOrder(contributionId: UUID, orderId: String) {
+        override suspend fun setSubscriptionOrder(contributionId: UUID, orderId: String): Boolean {
             val i = contributionRows.indexOfFirst { it.id == contributionId }
+            if (i < 0 || subscriptionAssociationMissing) return false
             contributionRows[i] = contributionRows[i].copy(subscriptionOrderId = orderId)
+            return true
         }
         override suspend fun byContract(contractId: UUID) =
             contributionRows.filter { it.contractId == contractId }.sortedBy { it.valueDate }

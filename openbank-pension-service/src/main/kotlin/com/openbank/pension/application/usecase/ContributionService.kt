@@ -32,6 +32,7 @@ import com.openbank.pension.domain.contribution.MoneyBounds
 import com.openbank.pension.domain.contribution.UnmatchedPayment
 import com.openbank.pension.domain.contribution.UnmatchedReason
 import com.openbank.pension.domain.contribution.UnmatchedStatus
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Instant
@@ -254,12 +255,17 @@ class ContributionService(
     /** Places subscription orders for credited money that has none yet (a previous attempt failed). */
     suspend fun placeMissingSubscriptions(contractIds: List<UUID>): Int {
         var placed = 0
+        sweepMissingSubscriptions(contractIds) { if (it) placed++ }
+        return placed
+    }
+
+    /** Reports each subscription attempt after its outcome is known, including retryable failures. */
+    internal suspend fun sweepMissingSubscriptions(contractIds: List<UUID>, onAttempt: (Boolean) -> Unit) {
         contractIds.forEach { id ->
-            contributions.byContract(id).filter { it.subscriptionOrderId == null }.forEach { c ->
-                if (subscribe(c)) placed++
+            contributions.byContract(id).filter { it.subscriptionOrderId == null }.forEach { contribution ->
+                onAttempt(subscribe(contribution))
             }
         }
-        return placed
     }
 
     private suspend fun credit(
@@ -296,7 +302,8 @@ class ContributionService(
         return ReceiptOutcome.Credited(stored)
     }
 
-    private suspend fun subscribe(c: Contribution): Boolean = runCatching {
+    @Suppress("TooGenericExceptionCaught") // Leave the contribution eligible for the retry sweep.
+    private suspend fun subscribe(c: Contribution): Boolean = try {
         val order = fund.subscribeContribution(
             c.contractId,
             c.amount,
@@ -305,7 +312,12 @@ class ContributionService(
             ContributionOrderOrigin(c.id, c.paymentId, c.source, c.employerPartyId, c.valueDate, c.receivedAt),
         )
         contributions.setSubscriptionOrder(c.id, order)
-    }.onFailure { log.warnf(it, "subscription for contribution %s not placed; the sweep will retry", c.id) }.isSuccess
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        log.warnf(failure, "subscription for contribution %s not placed; the sweep will retry", c.id)
+        false
+    }
 
     private suspend fun park(payment: IncomingPayment, reason: UnmatchedReason): ReceiptOutcome.Unmatched {
         val candidate = UnmatchedPayment(Ids.newId(), payment, reason, UnmatchedStatus.OPEN, now())

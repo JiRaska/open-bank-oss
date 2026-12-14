@@ -13,6 +13,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
@@ -28,7 +29,7 @@ import java.time.ZoneOffset
  * cron from a test profile, because a direct call supplies the context the scheduler does not.
  *
  * Liveness (ADR-0237) is registered on [StartupEvent] — `@ApplicationScoped` is lazy — and recorded
- * only on the success branch.
+ * separately for the claim run and the subscription sweep.
  */
 @ApplicationScoped
 class IncentiveClaimScheduler(
@@ -70,18 +71,31 @@ class IncentiveClaimScheduler(
             .onFailure { log.error("monthly incentive claim run failed", it) }
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record partial progress when discovery fails mid-sweep.
     @Scheduled(
         cron = "\${openbank.pension.subscription-sweep-cron:0 */15 * * * ?}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
         identity = "pension-subscription-sweep",
     )
     suspend fun subscriptionSweep() {
-        runCatching { contributions.placeMissingSubscriptions(directory.fundable().map { it.contractId }) }
-            .onSuccess { placed ->
-                sweepLiveness?.recordSuccess()
-                if (placed > 0) log.infof("placed %d missing subscription order(s)", placed)
+        var placed = 0
+        var failed = 0
+        var discoveryFailed = 0
+        try {
+            contributions.sweepMissingSubscriptions(directory.fundable().map { it.contractId }) { success ->
+                if (success) placed++ else failed++
             }
-            .onFailure { log.error("subscription sweep failed", it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            discoveryFailed = 1
+            log.error("subscription sweep failed", failure)
+        }
+        sweepLiveness?.recordRun(
+            succeeded = placed,
+            failedByReason = mapOf("subscription" to failed, "discovery" to discoveryFailed),
+        )
+        if (placed > 0) log.infof("placed %d missing subscription order(s)", placed)
     }
 
     private companion object {
