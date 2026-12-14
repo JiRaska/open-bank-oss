@@ -54,25 +54,33 @@ class BalanceReconciliationScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun runDaily() {
-        val ran = clusterLock.tryRunExclusively<Unit>(JOB_NAME) {
-            @Suppress("TooGenericExceptionCaught")
-            val report = try {
-                reconcile.reconcile(LocalDate.now(clock))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                liveness?.recordRun(WorkflowOutcome.Failed)
-                log.errorf(failure, "Daily balance reconciliation failed: %s", failure.message)
-                return@tryRunExclusively
+        @Suppress("TooGenericExceptionCaught")
+        val reported = try {
+            clusterLock.tryRunExclusively(JOB_NAME) {
+                try {
+                    val report = reconcile.reconcile(LocalDate.now(clock))
+                    if (report.hasDrift) {
+                        log.warnf("Daily balance reconciliation found drift: %s", report.driftedCurrencies)
+                    }
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    log.errorf(failure, "Daily balance reconciliation failed: %s", failure.message)
+                    false
+                }
             }
-            if (report.hasDrift) {
-                log.warnf("Daily balance reconciliation found drift: %s", report.driftedCurrencies)
-            }
-            // One report was persisted, even when it contains drift or no currencies.
-            liveness?.recordRun(succeeded = 1)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
-        if (ran == null) {
-            log.infof("Daily balance reconciliation: another pod already holds this tick's lock — skipping")
+        // The lock transaction commits before returning. Only then is the report durable.
+        when (reported) {
+            true -> liveness?.recordRun(succeeded = 1)
+            false -> liveness?.recordRun(WorkflowOutcome.Failed)
+            null -> log.infof("Daily balance reconciliation: another pod already holds this tick's lock — skipping")
         }
     }
 

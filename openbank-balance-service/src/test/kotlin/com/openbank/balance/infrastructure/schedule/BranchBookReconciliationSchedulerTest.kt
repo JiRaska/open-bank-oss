@@ -7,6 +7,7 @@ package com.openbank.balance.infrastructure.schedule
 import com.openbank.balance.infrastructure.persistence.repository.BranchBookReconciliations
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.persistence.lock.ClusterLock
 import com.openbank.libs.testing.lock.NoOpClusterLock
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -87,6 +88,27 @@ class BranchBookReconciliationSchedulerTest {
         assertThat(runCatching { scheduler.reconcile() }.exceptionOrNull()).isSameAs(failure)
 
         verify(exactly = 1) { liveness.recordRun(succeeded = 0, failedByReason = mapOf("report_failed" to 1)) }
+    }
+
+    @Test
+    fun `counts completed reports without recording success if the lock transaction fails`(): Unit = runBlocking {
+        val failure = IllegalStateException("lock transaction commit failed")
+        val lock = object : ClusterLock {
+            override suspend fun <T> tryRunExclusively(jobName: String, block: suspend () -> T): T? {
+                block()
+                verify { liveness wasNot Called }
+                throw failure
+            }
+        }
+        val scheduler = BranchBookReconciliationScheduler(reports, clock, lock, true, metrics, interval)
+        scheduler.onStart(StartupEvent())
+        coEvery { reports.banks() } returns listOf(bank)
+        coEvery { reports.run(bank, any()) } returns mockk()
+
+        assertThat(runCatching { scheduler.reconcile() }.exceptionOrNull()).isSameAs(failure)
+
+        verify(exactly = 1) { liveness.recordRun(succeeded = 1, failedByReason = mapOf("lock_failed" to 1)) }
+        verify(exactly = 0) { liveness.recordRun(succeeded = 1, failedByReason = emptyMap()) }
     }
 
     @Test

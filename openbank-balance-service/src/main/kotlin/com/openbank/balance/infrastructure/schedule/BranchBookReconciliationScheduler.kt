@@ -46,20 +46,26 @@ class BranchBookReconciliationScheduler(
     )
     suspend fun reconcile() {
         if (!enabled) return
-        lock.tryRunExclusively("balance.branch-book-reconciliation") {
-            var completed = 0
-            try {
+        var completed = 0
+        var reporting = false
+        val acquired = try {
+            lock.tryRunExclusively("balance.branch-book-reconciliation") {
+                reporting = true
                 for (bank in reports.banks()) {
                     reports.run(bank, LocalDate.now(clock))
                     completed++
                 }
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (ex: Exception) {
-                liveness?.recordRun(succeeded = completed, failedByReason = mapOf("report_failed" to 1))
-                throw ex
+                reporting = false
             }
-            liveness?.recordRun(succeeded = completed)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Report writes use their own pool connection. Completed writes survive a later failure.
+            val reason = if (reporting) "report_failed" else "lock_failed"
+            liveness?.recordRun(succeeded = completed, failedByReason = mapOf(reason to 1))
+            throw failure
         }
+        // Count a clean run only after the lock transaction is complete.
+        if (acquired != null) liveness?.recordRun(succeeded = completed)
     }
 }

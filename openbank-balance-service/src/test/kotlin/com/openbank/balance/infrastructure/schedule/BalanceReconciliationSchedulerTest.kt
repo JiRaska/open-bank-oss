@@ -94,6 +94,27 @@ class BalanceReconciliationSchedulerTest {
     }
 
     @Test
+    fun `a lock commit failure propagates without recording success`(): Unit = runBlocking {
+        val failure = IllegalStateException("lock transaction commit failed")
+        val lock = object : ClusterLock {
+            override suspend fun <T> tryRunExclusively(jobName: String, block: suspend () -> T): T? {
+                block()
+                verify { liveness wasNot Called }
+                throw failure
+            }
+        }
+        val scheduler = BalanceReconciliationScheduler(reconcile, clock, lock, metrics)
+        scheduler.onStart(StartupEvent())
+        coEvery { reconcile.reconcile(today) } returns report(hasDrift = false)
+
+        assertThat(runCatching { scheduler.runDaily() }.exceptionOrNull()).isSameAs(failure)
+
+        coVerify(exactly = 1) { reconcile.reconcile(today) }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
+        verify(exactly = 0) { liveness.recordRun(succeeded = any(), failedByReason = any(), policy = any()) }
+    }
+
+    @Test
     fun `cancellation propagates without recording an outcome`(): Unit = runBlocking {
         val cancelled = CancellationException("run cancelled")
         coEvery { reconcile.reconcile(today) } throws cancelled
