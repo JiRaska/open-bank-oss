@@ -6,9 +6,11 @@ package com.openbank.tax.infrastructure.returns.ceu
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.tax.application.port.out.StatutoryReturnRepository
 import com.openbank.tax.application.usecase.ReportingEntities
 import com.openbank.tax.application.usecase.StatutoryReturnService
+import com.openbank.tax.domain.returns.StatutoryReturn
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.every
@@ -59,7 +61,7 @@ class CeuDailyOverviewSchedulerTest {
 
             assertThat(scheduler.tick()).isEqualTo(CeuTickOutcome.WAITING_FOR_ACKNOWLEDGEMENT)
             assertThat(unfiled()).isEqualTo(1.0)
-            verify { liveness.recordSuccess() }
+            verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.NothingToDo) }
         }
 
     @Test
@@ -71,11 +73,26 @@ class CeuDailyOverviewSchedulerTest {
     }
 
     @Test
+    fun `counts a newly assembled revision but no unit for an existing revision`(): Unit = runBlocking {
+        val assembled = mockk<StatutoryReturn>(relaxed = true)
+        coEvery { service.assemble(any(), any(), any(), any(), any()) } returns assembled
+
+        assertThat(scheduler.tick()).isEqualTo(CeuTickOutcome.ASSEMBLED)
+
+        coEvery { returns.latestRevision(any(), any(), any(), any()) } returns assembled
+
+        assertThat(scheduler.tick()).isEqualTo(CeuTickOutcome.ALREADY_ASSEMBLED)
+        verify(exactly = 1) { liveness.recordRun(succeeded = 1) }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.NothingToDo) }
+    }
+
+    @Test
     fun `cancellation propagates instead of reading as a failed tick`(): Unit = runBlocking {
         assembleThrows(CancellationException("shutdown"))
 
         assertThrows<CancellationException> { scheduler.tick() }
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verify(exactly = 0) { liveness.recordRun(outcome = any()) }
+        verify(exactly = 0) { liveness.recordRun(succeeded = any(), failedByReason = any(), policy = any()) }
     }
 
     @Test
@@ -84,6 +101,6 @@ class CeuDailyOverviewSchedulerTest {
 
         assertThat(scheduler.tick()).isEqualTo(CeuTickOutcome.FAILED)
         assertThat(unfiled()).isEqualTo(1.0)
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
     }
 }

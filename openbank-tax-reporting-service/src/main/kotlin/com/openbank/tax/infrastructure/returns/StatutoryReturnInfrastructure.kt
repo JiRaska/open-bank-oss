@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.tax.application.port.out.ReturnCatalogueSource
 import com.openbank.tax.application.port.out.ReturnWireRendererPort
 import com.openbank.tax.application.port.out.StatutoryReturnMetricsPort
@@ -30,6 +31,7 @@ import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -169,20 +171,28 @@ class StatutoryReturnDeadlineScheduler(
         unconfigured.set(if (entities.missingConfiguration(service.catalogues()) == null) 0 else 1)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record a failed check before propagating it.
     @Scheduled(
         every = "{openbank.statutory-returns.deadline-check-every:1h}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun refresh() {
-        val missing = entities.missingConfiguration(service.catalogues())
-        unconfigured.set(if (missing == null) 0 else 1)
-        if (missing != null) {
-            log.debugf("statutory return deadline check skipped: %s", missing)
-            return
+        val breaches = try {
+            val missing = entities.missingConfiguration(service.catalogues())
+            unconfigured.set(if (missing == null) 0 else 1)
+            if (missing != null) {
+                log.debugf("statutory return deadline check skipped: %s", missing)
+                return
+            }
+            service.breaches().also { metrics.recordBreaches(it.size) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
-        val breaches = service.breaches()
-        metrics.recordBreaches(breaches.size)
-        liveness.recordSuccess()
+        // Even with no breaches, the configured check produced one complete observation.
+        liveness.recordRun(succeeded = 1)
         if (breaches.isNotEmpty()) {
             log.warnf(
                 "%d statutory return(s) past deadline: %s",

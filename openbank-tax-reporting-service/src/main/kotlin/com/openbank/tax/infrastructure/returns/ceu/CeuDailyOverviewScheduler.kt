@@ -6,6 +6,7 @@ package com.openbank.tax.infrastructure.returns.ceu
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.tax.application.port.out.ReturnDataUnavailableException
 import com.openbank.tax.application.port.out.StatutoryReturnRepository
 import com.openbank.tax.application.usecase.ReportingEntities
@@ -100,12 +101,26 @@ class CeuDailyOverviewScheduler(
         tick()
     }
 
+    suspend fun tick(): CeuTickOutcome = assessTick().also { outcome ->
+        when (outcome) {
+            CeuTickOutcome.UNCONFIGURED -> Unit // The unconfigured gauge already describes this state.
+            CeuTickOutcome.ASSEMBLED -> liveness.recordRun(succeeded = 1)
+            CeuTickOutcome.FAILED -> liveness.recordRun(WorkflowOutcome.Failed)
+            CeuTickOutcome.NOT_A_WORKING_DAY,
+            CeuTickOutcome.BEFORE_START,
+            CeuTickOutcome.ALREADY_ASSEMBLED,
+            CeuTickOutcome.WAITING_FOR_ACKNOWLEDGEMENT,
+            CeuTickOutcome.INITIAL_LOAD_NOT_ATTESTED,
+            -> liveness.recordRun(WorkflowOutcome.NothingToDo)
+        }
+    }
+
     /**
      * A cancelled coroutine (shutdown) is not a failed tick; [CancellationException] is an
      * IllegalStateException, so it is rethrown before the generic branch could swallow it.
      */
-    @Suppress("TooGenericExceptionCaught") // any failure leaves liveness unrecorded, which is the alarm
-    suspend fun tick(): CeuTickOutcome {
+    @Suppress("TooGenericExceptionCaught") // Classify operational failures without refreshing liveness.
+    private suspend fun assessTick(): CeuTickOutcome {
         val start = start()
         unconfigured.set(if (start == null) 1 else 0)
         if (start == null) return CeuTickOutcome.UNCONFIGURED
@@ -114,26 +129,22 @@ class CeuDailyOverviewScheduler(
         val today = now.atZone(CeuRegisterEventConsumer.PRAGUE).toLocalDate()
         if (!ReportingPeriod.WORKING_DAYS.isBusinessDay(today)) {
             publishUnfiled(0)
-            liveness.recordSuccess()
             return CeuTickOutcome.NOT_A_WORKING_DAY
         }
         val period = ReportingPeriod(Periodicity.WORKING_DAY, today.minusDays(1))
         if (period.endDate.isBefore(start)) {
             publishUnfiled(0)
-            liveness.recordSuccess()
             return CeuTickOutcome.BEFORE_START
         }
 
         return try {
             val existing = returns.latestRevision(CATALOGUE, CODE, entities.companyId, period)
-            val outcome = if (existing == null) {
+            if (existing == null) {
                 assembleNow(period, now)
             } else {
                 publishUnfiled(unfiledFlag(existing, now))
                 CeuTickOutcome.ALREADY_ASSEMBLED
             }
-            liveness.recordSuccess()
-            outcome
         } catch (e: CeuFilingHeldException) {
             held(e, period, now)
         } catch (e: ReturnValidationException) {
@@ -182,7 +193,6 @@ class CeuDailyOverviewScheduler(
     private fun held(e: CeuFilingHeldException, period: ReportingPeriod, now: Instant): CeuTickOutcome {
         log.warnf("[ceu] %s %s held (%s): %s", CODE, period.label, e.reason, e.message)
         publishUnfiled(unfiledFlag(null, now))
-        liveness.recordSuccess()
         return when (e.reason) {
             CeuHoldReason.WAITING_FOR_ACKNOWLEDGEMENT -> CeuTickOutcome.WAITING_FOR_ACKNOWLEDGEMENT
             CeuHoldReason.INITIAL_LOAD_NOT_ATTESTED -> CeuTickOutcome.INITIAL_LOAD_NOT_ATTESTED
