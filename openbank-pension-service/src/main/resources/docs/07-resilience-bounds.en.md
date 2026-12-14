@@ -78,3 +78,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts groups of measurements after publication. If a later
 group fails to refresh, the scheduler records a degraded outcome and
 preserves the timestamp of the last successful run.
+
+## Scheduled payout launches
+
+The scheduler counts newly accepted workflow starts. An already-running
+workflow requires no new launch. A later failure preserves the count of
+earlier launches and leaves the last successful run timestamp unchanged.

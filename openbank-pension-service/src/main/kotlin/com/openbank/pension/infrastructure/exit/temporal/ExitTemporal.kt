@@ -78,26 +78,34 @@ class TemporalExitWorkflowLauncher(
 
     private fun options(id: String) = WorkflowOptions.newBuilder().setTaskQueue(taskQueue).setWorkflowId(id).build()
 
-    override fun startTermination(noticeId: UUID, noticePeriodDays: Int) = start("pension-termination-$noticeId") {
-        val stub = client.newWorkflowStub(EarlyTerminationWorkflow::class.java, options(it))
-        WorkflowClient.start({ stub.run(noticeId.toString(), noticePeriodDays.toLong()) })
+    override fun startTermination(noticeId: UUID, noticePeriodDays: Int) {
+        start("pension-termination-$noticeId") {
+            val stub = client.newWorkflowStub(EarlyTerminationWorkflow::class.java, options(it))
+            WorkflowClient.start({ stub.run(noticeId.toString(), noticePeriodDays.toLong()) })
+        }
     }
 
-    override fun startPayout(payoutId: UUID) = start("pension-payout-$payoutId") {
+    override fun startPayout(payoutId: UUID) {
+        startPayoutIfAbsent(payoutId)
+    }
+
+    override fun startPayoutIfAbsent(payoutId: UUID): Boolean = start("pension-payout-$payoutId") {
         val stub = client.newWorkflowStub(RegularPayoutWorkflow::class.java, options(it))
         WorkflowClient.start({ stub.run(payoutId.toString()) })
     }
 
-    override fun startDeathSettlement(claimId: UUID) = start("pension-death-$claimId") {
-        val stub = client.newWorkflowStub(DeathSettlementWorkflow::class.java, options(it))
-        WorkflowClient.start({ stub.run(claimId.toString()) })
+    override fun startDeathSettlement(claimId: UUID) {
+        start("pension-death-$claimId") {
+            val stub = client.newWorkflowStub(DeathSettlementWorkflow::class.java, options(it))
+            WorkflowClient.start({ stub.run(claimId.toString()) })
+        }
     }
 
-    private fun start(workflowId: String, launch: (String) -> Unit) {
-        try {
-            launch(workflowId)
-        } catch (e: WorkflowExecutionAlreadyStarted) {
-            log.debugf("workflow %s already running: %s", workflowId, e.message)
-        }
+    private fun start(workflowId: String, launch: (String) -> Unit): Boolean = try {
+        launch(workflowId)
+        true
+    } catch (e: WorkflowExecutionAlreadyStarted) {
+        log.debugf("workflow %s already running: %s", workflowId, e.message)
+        false
     }
 }

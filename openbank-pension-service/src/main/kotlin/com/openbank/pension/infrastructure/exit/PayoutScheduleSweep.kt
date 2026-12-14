@@ -12,6 +12,7 @@ import io.quarkus.runtime.Startup
 import io.quarkus.runtime.configuration.DurationConverter
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -56,6 +57,7 @@ class PayoutScheduleSweep(
         meterRegistry.gauge("openbank_pension_payout_installments_overdue", overdue)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record partial launch progress before propagating a failed sweep.
     @Scheduled(
         every = "\${openbank.pension.payout-sweep.every:1h}",
         delayed = "\${openbank.pension.payout-sweep.delay:5m}",
@@ -63,12 +65,20 @@ class PayoutScheduleSweep(
         identity = "pension-payout-schedule-sweep",
     )
     suspend fun sweep() {
-        val stale = payouts.overdue(LocalDate.now(clock))
-        overdue.set(stale.size)
-        stale.forEach {
-            log.warnf("payout %s has an overdue installment; re-starting its workflow", it.id)
-            launcher.startPayout(it.id)
+        var started = 0
+        try {
+            val stale = payouts.overdue(LocalDate.now(clock))
+            overdue.set(stale.size)
+            stale.forEach {
+                log.warnf("payout %s has an overdue installment; requesting workflow restart", it.id)
+                if (launcher.startPayoutIfAbsent(it.id)) started++
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = started, failedByReason = mapOf("sweep" to 1))
+            throw failure
         }
-        liveness?.recordSuccess()
+        liveness?.recordRun(succeeded = started)
     }
 }

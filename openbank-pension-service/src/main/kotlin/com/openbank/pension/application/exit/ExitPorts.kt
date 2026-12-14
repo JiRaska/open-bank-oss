@@ -206,5 +206,8 @@ interface PaymentInstructionRepository {
 interface ExitWorkflowLauncher {
     fun startTermination(noticeId: UUID, noticePeriodDays: Int)
     fun startPayout(payoutId: UUID)
+
+    /** True when a workflow start was accepted, false when the payout already has a running workflow. */
+    fun startPayoutIfAbsent(payoutId: UUID): Boolean
     fun startDeathSettlement(claimId: UUID)
 }
