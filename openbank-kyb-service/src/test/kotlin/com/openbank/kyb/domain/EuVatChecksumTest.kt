@@ -9,12 +9,16 @@ import com.openbank.kyb.domain.model.LegalEntityIdentifier
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * EU VAT numbers carry a national check digit in most member states. Each case below is a
  * one-digit corruption of a valid number, so it must be rejected before VIES is asked.
  */
 class EuVatChecksumTest {
+    private val checksumClock = Clock.fixed(Instant.parse("2053-01-01T12:00:00Z"), ZoneOffset.UTC)
 
     // Every value below is SYNTHETIC: constructed to satisfy (or break) the published algorithm,
     // not taken from any register. The rodné čísla are dated 2053 and 1900 so no living person holds them.
@@ -37,7 +41,8 @@ class EuVatChecksumTest {
         ],
     )
     fun `accepts valid VAT numbers`(raw: String) {
-        assertThat(LegalEntityIdentifier.parse(IdentifierScheme.EU_VAT, raw).isSuccess).describedAs(raw).isTrue()
+        val parsed = LegalEntityIdentifier.parse(IdentifierScheme.EU_VAT, raw, checksumClock)
+        assertThat(parsed.isSuccess).describedAs(raw).isTrue()
     }
 
     @ParameterizedTest
@@ -62,7 +67,8 @@ class EuVatChecksumTest {
         ],
     )
     fun `rejects a one-digit corruption`(raw: String) {
-        assertThat(LegalEntityIdentifier.parse(IdentifierScheme.EU_VAT, raw).isFailure).describedAs(raw).isTrue()
+        val parsed = LegalEntityIdentifier.parse(IdentifierScheme.EU_VAT, raw, checksumClock)
+        assertThat(parsed.isFailure).describedAs(raw).isTrue()
     }
 
     @org.junit.jupiter.api.Test

@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-1e42a5a9@sha256:8f5f6129cd4a34f79da003b8fe6617e6539869c023bc677b937ce393cfd45bdd
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-53fdd5d2@sha256:a2d32e0388cf03b4edfa5b4b5f8102e25c575e9cc2f0423db853761f7925bef1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -863,7 +863,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-383ea2f9@sha256:17770d49d2027ce0bb2fe85adf13e2a76c4d599e1e6abe8ce101a5ed10a37c42
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-53fdd5d2@sha256:6f14f70e17ab977035b348ac87e472a7f12731058b0277573da16b01aa222abd
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -2859,7 +2859,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: settlement-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-40e48fb4@sha256:c94642856303b8eccacb34722f2d42b223d019c823ed232a1d86ac3b37e7ba6a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-53fdd5d2@sha256:102fe0d834be8d6d6317a17aeb0d1ecccf53a37341d6db466b4bf011b23500bc
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
