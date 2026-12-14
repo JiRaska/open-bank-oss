@@ -90,6 +90,14 @@ DFD edge.
 **Rollback:** `authz.four-eyes.enforce=false` (default) — the endpoint and store exist but do
 not change any existing request's outcome until explicitly flipped.
 
+### Funds recheck on release (ADR-0374)
+
+Domestic requests the debtor's Account pocket in the held payment's currency. The Account
+response must identify the same debtor account and currency before its available amount is
+usable. Missing or inconsistent standing fails closed. The existing named caller and resource
+permissions still govern the balance read. Deploy the additive Account read before switching
+the Domestic client to the currency-specific request.
+
 ## 5. Residual risks / assumptions
 
 Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher owns the current claim token. A stale worker may still deliver an event, so downstream deduplication by event ID remains required. The compatibility rollout pauses all v1 dispatchers before v2 claims begin. The existing SENT retention and synthetic origin rules continue to apply.
