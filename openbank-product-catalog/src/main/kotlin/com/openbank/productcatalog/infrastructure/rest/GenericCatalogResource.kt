@@ -177,6 +177,57 @@ class GenericCatalogResource(
 
     @RolesAllowed(Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ)
     @Authorize(action = "catalog.read", resource = "#id")
+    override suspend fun getOfferingLegalTermsV2(id: UUID): Response {
+        val terms = service.legalTerms(id)
+            ?: return Response.ok(
+                mapOf(
+                    "offeringId" to id,
+                    "bound" to false,
+                    "requiredRequirement" to null,
+                    "priceRules" to emptyList<Any>(),
+                    "jurisdictions" to emptyList<Any>(),
+                ),
+            ).build()
+        val binding = terms.binding
+        return Response.ok(
+            mapOf(
+                "offeringId" to terms.offeringId,
+                "bound" to true,
+                "requiredRequirement" to binding.requiredRequirement,
+                "priceRules" to binding.priceRules.map { rule ->
+                    mapOf(
+                        "requirement" to rule.requirement,
+                        "forbidNonZeroRoles" to rule.forbidNonZeroRoles.map { it.name }.sorted(),
+                        "exemptCadences" to rule.exemptCadences.map { it.name }.sorted(),
+                    )
+                },
+                "jurisdictions" to terms.jurisdictions.map { (country, pack) ->
+                    mapOf(
+                        "country" to country,
+                        "packPresent" to (pack != null),
+                        "packRevision" to pack?.revision,
+                        "packState" to pack?.state,
+                        "packSha256" to pack?.sha256,
+                        "currency" to pack?.currency,
+                        "requirements" to (pack?.requirements.orEmpty())
+                            .filter { binding.terms.isEmpty() || it.id in binding.terms }
+                            .map { row ->
+                                mapOf(
+                                    "id" to row.id,
+                                    "provision" to row.provision,
+                                    "expected" to row.expected,
+                                    "deadline" to row.deadline,
+                                )
+                            },
+                        "parameters" to pack?.parameters.orEmpty(),
+                    )
+                },
+            ),
+        ).build()
+    }
+
+    @RolesAllowed(Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ)
+    @Authorize(action = "catalog.read", resource = "#id")
     override suspend fun getOfferingV2(id: UUID): Response {
         val found = service.findOffering(id)
         return Response.ok(offeringResponse(found)).tag(EntityTag(found.revision.toString())).build()
@@ -292,6 +343,7 @@ class GenericCatalogResource(
             requiredRevision(ifMatch),
             revisionActor(draft.schemaRef),
             request.reason,
+            request.simulationAcknowledgement?.reason,
         )
         return Response.ok(revisionResponse(published)).tag(EntityTag(published.revision.toString())).build()
     }

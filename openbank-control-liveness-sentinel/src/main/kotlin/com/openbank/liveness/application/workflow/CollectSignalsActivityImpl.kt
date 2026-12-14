@@ -6,15 +6,11 @@
 package com.openbank.liveness.application.workflow
 
 import com.openbank.libs.observability.WorkflowLivenessMetrics
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.liveness.application.port.out.PrometheusQueryPort
 import com.openbank.liveness.application.port.out.SignalSeries
 import com.openbank.liveness.application.port.out.VectorQueryResult
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 
 @ApplicationScoped
@@ -82,10 +78,9 @@ open class CollectSignalsActivityImpl(private val prometheusQuery: PrometheusQue
             is VectorQueryResult.Failed -> throw SignalQueryFailedException(promql, result.cause)
         }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    // Every continuation stays on the safe duplicated context, so a Hibernate Reactive call after an
+    // awaited async client still runs where it is allowed to (#18155 follow-up; see the helper KDoc).
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }
 
 /** A signal query that produced no answer. Never caught inside the activity: see [vector]. */

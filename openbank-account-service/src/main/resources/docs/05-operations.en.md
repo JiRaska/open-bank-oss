@@ -119,8 +119,19 @@ The legacy opening path decides; the shadow only compares. `ProductShadowSchedul
 account was pinned to, after the publish-path signature has been verified
 (`openbank.account.product-shadow.verification.mode`: `disabled` default, `openbao`, `hmac` dev/test
 only). It never runs inside an opening, so it cannot block, delay or fail one. A refused opening writes
-no row, so only allowed openings are compared. `openbank.account.product-ir.decision-mode` accepts only
-`shadow`; any other value fails the boot.
+no row, so only allowed openings are compared. `openbank.account.product-ir.decision-mode` is `shadow` by
+default; an unknown value fails the boot.
+
+`decision-mode: ir` (built, off everywhere): the verified `onOpen` hook decides an opening before anything
+is written (before the passport intent too), on the pin instant, and refuses where it cannot decide; the
+legacy path never decides instead. The boot fails for `ir` with `verification.mode=disabled` or with a
+verifier that cannot be built (missing secret, unreadable CA file). Refusals answer 503 `PRODUCT_IR_UNAVAILABLE` + `Retry-After` (reasons
+`REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE`, `RESOLUTION_FAILED`) or 422 `PRODUCT_IR_UNDECIDABLE`;
+the reason is in the log and in `refused_total{reason}` and a rejecting rule
+answers 422 `PRODUCT_IR_REJECTED`. Series (registered at 0 in every mode):
+`openbank_product_ir_opening_decision_total{outcome=ALLOWED|NO_ONOPEN_RULES|REJECTED|REFUSED}` and
+`openbank_product_ir_opening_refused_total{reason}`. Before setting `ir` in an environment: shadow
+divergence zero there and `openbao` verification working. Rollback: set `ACCOUNT_PRODUCT_IR_DECISION_MODE=shadow`.
 
 Series (`consumer="account"`): `openbank_product_shadow_inputs_total`,
 `openbank_product_shadow_compared_total{product,rule_id}`, `openbank_product_shadow_diverged_total{product,rule_id}`,
@@ -232,3 +243,10 @@ new root trace in ten is exported; a request that arrives with a sampled `tracep
 stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
 which count every request regardless of sampling. Tests always record every span:
 `openbank-libs-testing` pins `always_on` for the `test` profile.
+
+### Sandbox fixture without a welcome bonus
+
+Set `OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID` to the dedicated fixture party UUID and verify
+the Account rollout before creating or activating that party. The operator Party API supports a
+caller-supplied UUID. The exclusion leaves CURRENT and SAVINGS activation intact and suppresses
+both the credit and its notification for that UUID. Leave it unset where no exclusion is needed.

@@ -384,6 +384,17 @@ class EuVatChecksumsTest {
     }
 
     @Test
+    fun `a Czech personal VAT number becomes valid on its birth date in Prague`() {
+        val birthNumberPrefix = 261120123L
+        val vat = "CZ$birthNumberPrefix${birthNumberPrefix % 11}"
+        val before = Clock.fixed(Instant.parse("2026-11-19T22:59:59Z"), ZoneOffset.UTC)
+        val midnightInPrague = Clock.fixed(Instant.parse("2026-11-19T23:00:00Z"), ZoneOffset.UTC)
+
+        assertThat(LegalEntityIdentifier.parse(IdentifierScheme.EU_VAT, vat, before).isFailure).isTrue()
+        assertThat(LegalEntityIdentifier.parse(IdentifierScheme.EU_VAT, vat, midnightInPrague).isSuccess).isTrue()
+    }
+
+    @Test
     fun `parse threads the clock down to the rule that decodes the date`() {
         val clock = Clock.fixed(Instant.parse("2026-11-19T12:00:00Z"), ZoneOffset.UTC)
         val tomorrow = "LV20112625928"

@@ -1,11 +1,11 @@
 {
   "schema": "urn:openbank:schema:jurisdiction-pack:1",
   "jurisdiction": "CZ",
-  "revision": 2,
+  "revision": 3,
   "state": "design",
   "currency": "CZK",
   "timezone": "Europe/Prague",
-  "reviewed_on": "2026-12-02",
+  "reviewed_on": "2026-12-13",
   "effective_from": null,
   "effective_to": null,
   "activation": null,
@@ -137,6 +137,24 @@
         "criminal-proceedings-authority",
         "financial-intelligence-unit",
         "central-bank-supervisor"
+      ]
+    },
+    {
+      "id": "protected-account-usage-fees",
+      "source_id": "osr",
+      "provision": "o.s.r. s.304c(1)",
+      "verification": "verified",
+      "entries": [
+        "same-as-source-account"
+      ]
+    },
+    {
+      "id": "protected-account-credit-facilities",
+      "source_id": "osr",
+      "provision": "o.s.r. s.304c(1)",
+      "verification": "unverified",
+      "entries": [
+        "forbidden"
       ]
     }
   ],
@@ -481,15 +499,22 @@
         "osr",
         "protected-account"
       ],
-      "provision": "o.s.r. s.304d",
-      "expected": "Qualifying credits reach the protected account within the statutory deadline, including after recovery; the deadline is not yet established from the text and must become a typed deadline before readiness.",
+      "provision": "o.s.r. s.304c(3)",
+      "expected": "Funds credited to the enforced account that qualify for protection are moved to the protected account by the end of the working day on which they are credited (s.304c(3)). The rule counts the credit day as working day 1.",
       "obligations": [
         "cz-protected-account"
       ],
       "controls": [
         "protected-funds"
       ],
-      "deadline": null,
+      "deadline": {
+        "rule": "end-of-working-day",
+        "amount": 1,
+        "anchor": "qualifying-credit-to-enforced-account",
+        "calendar": "CZ-STATUTORY",
+        "zone": "Europe/Prague",
+        "verification": "unverified"
+      },
       "applies_when": "always",
       "verification": "unverified"
     },
@@ -500,8 +525,8 @@
         "osr",
         "protected-account"
       ],
-      "provision": "o.s.r. s.304c(1): no fee for establishment and maintenance",
-      "expected": "Establishment and maintenance respect the protected-account fee rules rather than commercial product defaults.",
+      "provision": "o.s.r. s.304c(1): no fee for establishment and maintenance; otherwise the source account's terms",
+      "expected": "No fee for establishing or maintaining the protected account (s.304c(1) 'Penezni ustav nema pravo na uplatu za zrizeni a vedeni chraneneho uctu'). Otherwise the account runs on the SAME terms as the account under enforcement, and those terms must not change because of the enforcement: transaction and payment-service fees are allowed but never worse than the source account's (list protected-account-usage-fees).",
       "obligations": [
         "cz-protected-account"
       ],
@@ -686,14 +711,21 @@
         "osr"
       ],
       "provision": "o.s.r. s.304c(1) (declaration, 7-day notice to courts), s.304e(1) (court decides which account stays)",
-      "expected": "Take the debtor's declaration that no other protected account exists; if the bank finds another, notify the courts within 7 days; the court, not the bank, decides which account stays protected.",
+      "expected": "Take the debtor's declaration that no other protected account exists; if the bank finds another, notify the courts within 7 days; the court, not the bank, decides which account stays protected. The 7 days are plain days counted from discovery. Under s.57(2) a period ending on a Saturday, Sunday or public holiday ends on the next working day; whether that roll applies here is counsel-confirm.",
       "obligations": [
         "cz-protected-account"
       ],
       "controls": [
         "protected-funds"
       ],
-      "deadline": null,
+      "deadline": {
+        "rule": "calendar-days-after",
+        "amount": 7,
+        "anchor": "second-protected-account-discovery",
+        "calendar": null,
+        "zone": "Europe/Prague",
+        "verification": "verified"
+      },
       "applies_when": "always",
       "verification": "verified"
     },
@@ -827,6 +859,76 @@
       ],
       "controls": [
         "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "protected-account-source-renomination",
+      "owner": "account",
+      "source_ids": [
+        "osr",
+        "protected-account"
+      ],
+      "provision": "o.s.r. s.304c(4), s.304e(2)",
+      "expected": "When the bank calls on the debtor to name a new source account, the debtor names it within 14 days of the call; the 14 days are plain days. Under s.57(2) a period ending on a Saturday, Sunday or public holiday ends on the next working day; whether that roll applies here is counsel-confirm.",
+      "obligations": [
+        "cz-protected-account"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": {
+        "rule": "calendar-days-after",
+        "amount": 14,
+        "anchor": "bank-call-to-renominate-source-account",
+        "calendar": null,
+        "zone": "Europe/Prague",
+        "verification": "unverified"
+      },
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "non-protected-payout-after-opening",
+      "owner": "balance",
+      "source_ids": [
+        "osr"
+      ],
+      "provision": "o.s.r. s.304b(2)",
+      "expected": "The non-protected payout moves on the next working day after the protected account is opened (s.304b(2)).",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": {
+        "rule": "working-days-after",
+        "amount": 1,
+        "anchor": "protected-account-opening",
+        "calendar": "CZ-STATUTORY",
+        "zone": "Europe/Prague",
+        "verification": "unverified"
+      },
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "protected-account-credit-facilities",
+      "owner": "account",
+      "source_ids": [
+        "osr",
+        "protected-account"
+      ],
+      "provision": "o.s.r. s.304c(1) (same terms as the source account; product decision)",
+      "expected": "A protected account carries no overdraft and no other credit facility (list protected-account-credit-facilities: forbidden). A debit card is allowed. Owner product decision, recorded in the pack so every country states its own.",
+      "obligations": [
+        "cz-protected-account"
+      ],
+      "controls": [
+        "protected-funds"
       ],
       "deadline": null,
       "applies_when": "always",

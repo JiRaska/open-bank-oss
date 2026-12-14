@@ -86,6 +86,9 @@ not be removed until deployed consumers have moved to the generic endpoints.
 | POST | `/api/v2/offerings/{id}/revisions/{revisionId}/publish` | Four-eyes publish with reason and `If-Match` (refuses a revision that carries product IR) |
 | POST | `/api/v2/offerings/{id}/revisions/{revisionId}/publish-ir` | Four-eyes publish of an IR-bearing revision: validates the IR, signs its canonical `revisionHash`, returns `irSignature` (ADR-0352) |
 | POST | `/api/v2/offerings/{id}/revisions/{revisionId}/backtest` | Repricing backtest: canonical behavioural diff of this revision against the published one over a caller-supplied recorded portfolio (ADR-0352 §11.4); read-only |
+| POST | `/api/v2/offerings/{id}/revisions/{revisionId}/explain` | Per-rule explain: the rule trace (instruction, `ruleId`, IR pointer) of one account of a caller-supplied recorded portfolio under this revision (ADR-0352 phase 5); read-only |
+| POST | `/api/v2/offerings/{id}/revisions/{revisionId}/publish-simulation` | Preview of the publish-ir simulation gate verdict (ADR-0352 §11.4); read-only |
+| GET | `/api/v2/offerings/{id}/revisions/{revisionId}/simulation-evidence` | The simulation evidence recorded when the revision was published through publish-ir |
 | GET | `/api/v2/products/{offeringId}?effectiveAt=` | Resolve published effective content for one deterministic offering |
 | GET | `/api/v2/events?after=&limit=` | Poll ordered durable change envelopes with an opaque cursor |
 
@@ -246,6 +249,22 @@ The API contract version is 2.10.0; the change is additive.
 
 `POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/backtest` is the repricing backtest (ADR-0352 §11.4). The body is `{"portfolio": {...}, "from": "yyyy-MM-dd", "to": "yyyy-MM-dd", "baselineRevisionId"?, "materialityThreshold"?}`. The portfolio is recorded history in the `obp simulate` fixture grammar (`zone`, `accounts[].id/state/steps`). Every step is exactly `{at, hook: "prePosting", posting: {kind, direction, amount}}` inside the range, because the replay fires `onOpen` and the schedules itself. The amount must be strictly positive (the direction carries the sign; a zero movement is refused), and the kind must be a customer movement (`DEPOSIT`, `WITHDRAWAL`, `CARD_PAYMENT`, `TRANSFER_OUT`, `TRANSFER_IN`). `INTEREST`, `FEE` and `PENALTY` are refused because the replayed revision posts them itself and they would count twice. Any other member, in the step, the posting or the request body, is refused rather than ignored. The endpoint replays the portfolio under the baseline (default: the currently effective published revision, i.e. the highest-numbered published revision whose effective interval contains now; a later-dated one is not chosen) and under this revision, and returns the canonical `openbank.product-behaviour-diff.v1` document, byte-identical to `obp diff --behavioural`. It is gated as `catalog.author`, not `catalog.read`, because the diff exposes the behaviour of an unpublished draft. Only verified human staff may call it: the service refuses a machine identity with 403 itself, not only through OPA. It stores, signs and publishes nothing. The only account data it sees is the request, and account ids are opaque caller strings. Budget, checked before any replay: portfolio up to 262 144 characters, 1 to 1 000 accounts, range up to 3 660 days, accounts × days up to 200 000, up to 1 000 steps per account; anything over is `400`. A revision without IR is `409`; a revision of another offering, or an offering with nothing published and no `baselineRevisionId`, is `404`. At most two backtests run at once per replica (the cap is in-process, not cluster-wide); a third on that replica is answered `429` with `Retry-After`. A stored revision whose IR no longer parses is `409`, never blamed on the request. A diff whose `valid` is `false` reports an interpreter defect and must be shown as an error.
 
+`POST /api/v2/offerings/{offeringId}/revisions/{revisionId}/explain` answers why this revision emitted what it did for one account. The body is `{"portfolio": {...}, "accountId", "from", "to"}`, the portfolio in exactly the backtest grammar and budget. The service replays that one account under the revision through the same pure interpreter and returns the canonical `openbank.product-explain.v1` document: for every day that emitted anything, each instruction with its `ruleId` and `irPath` (the JSON pointer of that rule in the canonical IR), plus `rules`, every rule that fired mapped to its pointer. Studio renders this document and never evaluates IR itself. Same gate, identity check, error codes and two-permit cap as the backtest; an `accountId` absent from the portfolio is `400`.
+
+**Simulation gate on `publish-ir` (ADR-0352 §11.4).** Before it signs, publish-ir replays a synthetic portfolio under the offering's effective published revision (the baseline) and under the candidate. The catalog generates that portfolio itself, and the caller cannot choose or shrink it: it has 250 holdings over one year from today (UTC), seeded from the offering id and both revision hashes, so the same inputs always give the same verdict. The verdict kinds are:
+
+- `FIRST_PUBLISH` (no IR baseline): the simulation must only be valid.
+- `NEW_CONTRACTS`: an acknowledgement is required when outcomes differ or any holding crosses materiality (1.00).
+- `REPRICE` (the candidate declares an `onParameterChange` hook): an acknowledgement is required whenever any holding changes.
+
+An acknowledgement is `PublishRequest.simulationAcknowledgement: {"reason"}`, and the acknowledging actor is the authenticated checker. The refusals are:
+
+- 422 `PRODUCT_SIMULATION_INVALID`: money was not conserved. This is refused even when acknowledged.
+- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: the gate required an acknowledgement and the request carried none.
+- 409 `PRODUCT_SIMULATION_STALE`: the effective published revision changed between the simulation and the publishing transaction. Publish again.
+
+A refusal stores and signs nothing. On success the verdict, the acknowledgement and the sha256 of the canonical diff are stored with the publication (V26). `POST .../publish-simulation` previews the same verdict without storing it (`catalog.author`, verified human staff), and `GET .../simulation-evidence` returns what was recorded.
+
 Catalog request bodies are decoded strictly: a body that repeats a JSON object key is rejected with `400` instead of the last value silently winning. The 1 MiB size and nesting-depth bounds on the IR lint body are unchanged.
 
 ### Offering market scope (ADR-0380)
@@ -305,3 +324,19 @@ Deploy prerequisite Catalogue V19–V21 before the new V22 receipt-context funct
 400 before any write; the V23 CHECK enforces the same rule in the database. `CZ` is now an
 accepted host, so a deployment for another home country can passport into it. The service has
 no grant read route; grants are read through the `passport-grant.changed` event feed on `GET /api/v2/events`.
+
+### Statutory product terms (ADR-0405)
+
+A pack schema can declare `legalBinding` in its `pack.json`. The banking
+`org.openbank.banking.statutory-protection` v1 schema (the CZ protected account, o.s.r. s.304c) does:
+every market country must have a jurisdiction pack carrying `protected-account-link`, and while the
+pack carries `protected-account-fees`, a non-zero `FEE` price component (or an unclassified
+`AMOUNT`) outside cadence `USAGE` is refused with `422` at draft create, draft update and publish.
+While the pack list `protected-account-credit-facilities` carries `forbidden`, `features.overdraft`
+set to true is refused the same way; a debit card is allowed. Publication is refused while any
+market country's pack is still in state `design`. The jurisdiction packs are bundled at build time from `openbank-libs/governance/legal-process`.
+
+`GET /api/v2/offerings/{id}/legal-terms` (`catalog.read`) returns the read-only terms for product
+studio: `bound`, the binding, and per market country the pack revision, state, manifest SHA-256,
+the selected requirements and the pack parameters. An unbound offering answers `bound: false`.
+The reference seeder creates `CZ_PROTECTED_ACCOUNT` (CZK, no fees) as a draft only.

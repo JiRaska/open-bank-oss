@@ -5,6 +5,7 @@
 #   opa test openbank-libs/governance/policies/rest.rego \
 #            openbank-infra/gitops/components/accounts/account_rest_ext.rego \
 #            openbank-infra/gitops/components/accounts/account_rest_ext_test.rego
+# opa-test-data: real
 
 package openbank.rest_test
 
@@ -396,4 +397,19 @@ test_transaction_reads_booking_context if {
 test_transaction_cannot_mutate_account if {
 	not rest.allow with input as {"principal": {"service_account": true, "type": "HUMAN", "id": "service-account-openbank-transaction", "client_id": "openbank-transaction", "roles": ["ROLE_API"]}, "action": "account.update"}
 		with data.rules as rules_mock
+}
+
+# The protected-account read discloses who holds a court-designated account outside enforcement.
+# Base operator-read-any admits ROLE_OPERATOR/ROLE_ADMIN to every `*.read` unless the action is in
+# rules.yaml authz.operator_read_any_excluded_actions. This suite's opa-test-data directive mounts
+# the REAL generated governance data at data.rules, so dropping the exclusion reddens the admin
+# denial below. Operators are deliberately allowed by the explicit front-line grant tested above.
+
+test_protected_read_denied_to_admin if {
+	not rest.allow with input as {"principal": admin, "action": "account.protected.read", "resource": "r"}
+}
+
+test_protected_read_allowed_to_legal_roles if {
+	rest.allow with input as {"principal": legal_intake, "action": "account.protected.read", "resource": "r"}
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.read", "resource": "r"}
 }

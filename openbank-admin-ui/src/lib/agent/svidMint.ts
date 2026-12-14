@@ -22,7 +22,7 @@ export interface SvidHeaders {
   'X-Agent-PoP-Nonce': string
 }
 
-const BAO_ADDR = process.env.OPENBAO_ADDR ?? 'http://openbao.vault.svc:8200'
+const BAO_ADDR = process.env.OPENBAO_ADDR ?? 'https://openbao.vault.svc:8203'
 const BAO_ROLE = process.env.OPENBAO_MCP_ROLE ?? 'admin-ui-mcp'
 const SA_TOKEN_PATH = '/var/run/secrets/kubernetes.io/serviceaccount/token'
 const ISSUE_PATH = process.env.OPENBAO_PKI_ISSUE_PATH ?? 'pki-agent/issue/agent-run'

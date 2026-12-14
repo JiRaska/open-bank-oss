@@ -25,6 +25,16 @@ Three different people act on every request: legal intake or counsel records the
 a legal officer proposes the opening, and a legal approver approves or rejects it. Withdrawal
 needs the debtor's signed document and is confirmed by a second identity.
 
+## Front-line servicing
+
+`ROLE_OPERATOR` and `ROLE_SUPERVISOR` may read a request, file one for the debtor, and record
+the debtor's withdrawal. These are explicit `account.protected.read`, `.request`, and `.withdraw`
+grants; the protected read remains excluded from the generic operator/admin read rule. Front-line
+staff cannot record the court notice, propose or decide an opening, or decide a withdrawal.
+Those evidence and decision duties remain with the legal roles, and every protected-account
+action remains denied to machine principals. A filing from front-line staff must not embed a
+court notice; submit the notice separately through legal intake or counsel.
+
 ## Deadlines
 
 | Date | Meaning |

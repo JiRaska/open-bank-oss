@@ -6,6 +6,7 @@
 
 package com.openbank.legalprocess.reply
 
+import com.openbank.legalprocess.courtnotification.PostgresCourtNotifications
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.PRAGUE
 import com.openbank.legalprocess.isds.query
@@ -68,6 +69,7 @@ internal data class ReplyView(
     val deliveryBasis: String?,
     val deliveryTime: OffsetDateTime?,
     val acceptanceTime: OffsetDateTime?,
+    val sendFailedAt: OffsetDateTime?,
     val attachments: List<ReplyAttachmentView>,
 )
 
@@ -241,13 +243,16 @@ internal class PostgresReplyStore(
         ids.map { id -> view(db, id).also { audit(db, id, actor.subject, "READ", it.version) } }
     }
 
-    /** Open replies (draft or approved, not yet sent) ordered by due date: the SLA work queue. */
+    /**
+     * Open replies (draft, approved, or SEND_FAILED: not yet sent) ordered by due date: the SLA
+     * work queue. A SEND_FAILED reply stays here until it is requeued or superseded.
+     */
     @Suppress("MagicNumber")
     fun openQueue(actor: ReplyActor, offset: Int): List<ReplyView> = transaction { db ->
         val ids = db.query(
             "SELECT r.reply_id FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
-                "WHERE r.status IN ('DRAFT', 'APPROVED') AND i.source_namespace = ANY(?) " +
-                "AND (? OR NOT $EFFECTIVE_RESTRICTED) " +
+                "WHERE r.status IN ('DRAFT', 'APPROVED', 'SEND_FAILED') AND i.source_namespace = ANY(?) " +
+                "AND (? OR NOT $EFFECTIVE_RESTRICTED) AND ${PostgresCourtNotifications.ACTIONABLE_REPLY} " +
                 "ORDER BY r.due_date, r.reply_id LIMIT 51 OFFSET ?",
             mailboxes(db, actor),
             actor.restrictedClearance,
@@ -341,6 +346,66 @@ internal class PostgresReplyStore(
             expectedVersion,
         )
         audit(db, replyId, actor.subject, "WITHDRAW", next)
+        view(db, replyId)
+    }
+
+    /**
+     * Re-releases a SEND_FAILED reply (#18747): a supervisor, never a machine, with a reason. The
+     * approved content is unchanged, so no new four-eyes approval is needed, but triage is
+     * re-checked as on approval. The outbox row gets a fresh attempt budget; the sender still
+     * reconciles with ISDS (dmSenderIdent) before any resend, so a lost acceptance is recovered.
+     */
+    fun requeue(replyId: UUID, actor: ReplyActor, expectedVersion: Int, reason: String): ReplyView = transaction { db ->
+        // Authorize visibility before touching the related obligation, then lock it before the reply.
+        visible(db, replyId, actor, lock = false)
+        if (actor.machine) throw ReplyRefused(ReplyRefusal.MACHINE_PRINCIPAL)
+        if (!actor.supervisor) throw ReplyRefused(ReplyRefusal.NOT_MAKER)
+        val trimmed = reason.trim()
+        if (trimmed.isEmpty() || trimmed.length > REQUEUE_REASON_LIMIT) {
+            throw ReplyRefused(ReplyRefusal.REQUEUE_REASON_MISSING)
+        }
+        PostgresCourtNotifications.lockCurrentReply(db, replyId)
+        val reply = visible(db, replyId, actor, lock = true)
+        if (reply.status != ReplyStatus.SEND_FAILED) throw ReplyRefused(ReplyRefusal.NOT_SEND_FAILED)
+        if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
+        // The view's `restricted` is EFFECTIVE (it already ORs in the receipt's triage), so it
+        // can never disagree with a reclassification. Compare against the STORED row, read under
+        // the row lock taken by visible(), exactly as approve() does.
+        val (storedRestricted, storedBasis) = db.query(
+            "SELECT restricted, legal_basis FROM legal_reply WHERE reply_id = ?",
+            replyId,
+        ) {
+            check(next())
+            getBoolean(1) to LegalBasis.valueOf(getString(2))
+        }
+        val triage =
+            classification(db, reply.receiptId, lock = "FOR SHARE") ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
+        if (storedBasis !in triage.allowedBases || (triage.restricted && !storedRestricted)) {
+            throw ReplyRefused(ReplyRefusal.RECLASSIFIED)
+        }
+        val rearmed = db.update(
+            "UPDATE legal_reply_outbox SET state = 'PENDING', attempts = 0, next_attempt_at = clock_timestamp(), " +
+                "lease_holder = NULL, lease_expires_at = NULL WHERE reply_id = ? AND state = 'FAILED'",
+            replyId,
+        )
+        check(rearmed == 1) { "SEND_FAILED reply has no FAILED outbox row" }
+        val next = Math.addExact(expectedVersion, 1)
+        val updated = db.update(
+            "UPDATE legal_reply SET status = 'APPROVED', version = ? " +
+                "WHERE reply_id = ? AND version = ? AND status = 'SEND_FAILED'",
+            next,
+            replyId,
+            expectedVersion,
+        )
+        if (updated != 1) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
+        db.update(
+            "INSERT INTO legal_reply_requeue (reply_id, actor_subject, reason, reply_version) VALUES (?, ?, ?, ?)",
+            replyId,
+            actor.subject,
+            trimmed,
+            next,
+        )
+        audit(db, replyId, actor.subject, "REQUEUE", next)
         view(db, replyId)
     }
 
@@ -476,6 +541,8 @@ internal class PostgresReplyStore(
         /** dmSenderIdent: unique per reply, the key that finds a send whose outcome was lost. */
         fun senderIdent(replyId: UUID): String = "OB-$replyId"
 
+        private const val REQUEUE_REASON_LIMIT = 500
+
         private const val RECEIPT = """
             SELECT i.delivery_id, i.recorded_at, t.legal_delivery_date, e.signed_message
             FROM legal_delivery_inbox i
@@ -551,5 +618,6 @@ private fun ResultSet.reply(attachments: List<ReplyAttachmentView>) = ReplyView(
     getString("delivery_basis"),
     getObject("delivery_time", OffsetDateTime::class.java),
     getObject("acceptance_time", OffsetDateTime::class.java),
+    getObject("send_failed_at", OffsetDateTime::class.java),
     attachments,
 )

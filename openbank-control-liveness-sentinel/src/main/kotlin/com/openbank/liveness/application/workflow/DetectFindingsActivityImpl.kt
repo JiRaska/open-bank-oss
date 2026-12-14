@@ -6,18 +6,14 @@
 package com.openbank.liveness.application.workflow
 
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.liveness.application.port.out.GovernanceReadPort
 import com.openbank.liveness.domain.model.ControlMechanism
 import com.openbank.liveness.domain.model.FindingSeverity
 import com.openbank.liveness.domain.model.FindingStatus
 import com.openbank.liveness.domain.model.LivenessFinding
 import com.openbank.liveness.infrastructure.config.LivenessSentinelConfig
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import java.math.BigDecimal
 import java.time.Instant
 
@@ -112,10 +108,9 @@ open class DetectFindingsActivityImpl(
             }
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    // Every continuation stays on the safe duplicated context, so a Hibernate Reactive call after an
+    // awaited async client still runs where it is allowed to (#18155 follow-up; see the helper KDoc).
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
     private fun detectSustainedDrift(signals: Map<String, Double>): List<LivenessFinding> =
         signals.mapNotNull { (control, consecutiveRuns) ->

@@ -98,6 +98,54 @@ PRs containing unsigned-off commits will be blocked by CI.
 ./gradlew :openbank-ledger-service:build
 ```
 
+### Prove a backend fix locally
+
+Start from a clean checkout and a concrete symptom. Choose the smallest test that
+crosses the boundary where the defect lives. Use a fixed clock for date logic and
+real test PostgreSQL for persistence or Flyway changes. Run the same case before
+and after the patch. Record the command, source revision, expected failure and
+passing result. An environment or compilation failure is insufficient evidence of
+a reproduced bug.
+
+Two examples can be run with the existing module test tasks.
+
+```bash
+./gradlew :openbank-kyb-service:test --tests '*EuVatChecksumsTest'
+./gradlew :openbank-audit-service:test --tests '*AuditLongIdentityValuesIT'
+```
+
+The first command exercises a synthetic Czech VAT identifier across local midnight
+in Prague. The second runs the audit consumer against PostgreSQL and checks that
+all six long values are stored exactly and the audit chain verifies. The Gradle
+wrapper runs both from the current source checkout without pushing a branch.
+
+For a small PR experiment, record elapsed wall time from the first focused command
+to the first expected failure and then to the verified fix. Allow 15 minutes for
+first feedback and record dependency setup separately. Keep the time from the
+approved green head to merge as a separate observation.
+
+### Measure approved PR to merge
+
+Use authenticated `gh` and the read-only benchmark. This command reproduces the
+first sample of five merged `codex/` PRs with up to ten changed files and up to
+300 added plus deleted lines.
+
+```sh
+python3 .github/scripts/measure-pr-flow.py 18784 18783 18775 18721 18720
+```
+
+The clock starts at the later of exact-head owner approval and passing results
+for the checks currently required on `main`, excluding the merge train status
+itself. The script reports `unknown` when the required evidence is missing,
+revoked, or still running at merge. Changes to required checks can make a
+historical PR unmeasurable.
+
+The sample ranged from 50.2 to 297.7 minutes, with a median of 224.3 minutes.
+This period can include batching, carrier CI and scheduling. Use the settle
+logs to attribute the wait before changing delivery policy. For the next five
+eligible changes, measure the same interval and record first local proof time
+alongside it when the PR has a timestamped evidence record.
+
 ### Run all checks (same as CI gate)
 
 ```bash
@@ -164,6 +212,25 @@ rerun as a current-attempt job. Never relabel an old snapshot. After an uncertai
 retry request, inspect the actual run state before sending another request; a
 transport timeout does not prove that GitHub rejected it. Other workflow retries
 retain their own dependency rules.
+
+### Turn CI history into a verified regression
+
+When developer-memory recalls an earlier CI failure, use its run, commit and
+fingerprint to locate the evidence. Open the referenced run, identify the same
+observable symptom, then replay it against the current source with the smallest
+deterministic check for that path. Record the exact revision, command and named test
+or self-test case with the lesson in `dev_memory_add`, including the symptom, cause
+and fix. A passing replay verifies the current guard. Confirm the named case fails on
+the pre-fix revision and passes after the fix to verify the regression. Keep
+run-specific details out of public fixtures. Public examples should link to public
+CI artifacts and use synthetic, non-sensitive data.
+
+Public merge-train run [49061751362](https://github.com/JiRaska/open-bank-oss/actions/runs/49061751362)
+logged an up-to-date strict PR reserving `main` while reporting `in_flight`. Re-run
+the scenario with `python3 .github/scripts/merge-train-stall-watch.py --self-test`.
+Its `strict PR reservation replay identifies the holder and skipped build` case
+uses the public log shape and asserts the holder is named. The deterministic
+self-test runs without GitHub credentials or live repository state.
 
 ### Run admin-ui locally
 

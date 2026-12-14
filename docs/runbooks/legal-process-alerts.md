@@ -50,8 +50,25 @@ An approved reply has not been sent for an hour, or was parked `FAILED` after it
 message — check the recipient box and attachments). **Never resend by hand, never insert a new
 outbox row and never clear `legal_reply_send_attempt`:** an earlier attempt may already have
 reached ISDS, and the worker resolves that by searching sent messages for the reply's
-`dmSenderIdent` (`OB-<replyId>`) before any resend. A `FAILED` row is re-armed by setting
-`state = 'PENDING'` and `next_attempt_at = now()`; the reconciliation still runs first.
+`dmSenderIdent` (`OB-<replyId>`) before any resend. A parked `FAILED` row is settled by the
+sender within 15 minutes: recovered from ISDS as `SENT`, or moved to `SEND_FAILED` (next alert).
+Do not re-arm the outbox row by SQL; use the requeue endpoint below.
+
+## LegalReplySendFailed
+
+At least one reply is `SEND_FAILED`: the sender used up its retries, and a final ISDS search by
+`dmSenderIdent` found no accepted copy. The reply will not leave unless someone acts, and its
+statutory due date keeps running (it still counts in `LegalReplyOverdue`). Read
+`legal_reply_outbox.last_failure_kind` to see why it failed, fix the cause, then either:
+
+- **Requeue** it: a legal supervisor (not a machine) calls
+  `POST /api/v1/legal-replies/{replyId}/requeue` with `expectedVersion` and a `reason`. The
+  reason is stored in `legal_reply_requeue`. The reply goes back to `APPROVED` with a new attempt
+  budget, and the sender reconciles with ISDS again before any resend; or
+- **Replace a court notice**: draft a new notice from the obligation. It goes through four-eyes
+  approval. The previous `SEND_FAILED` reply stays as evidence and can no longer be requeued.
+
+Find actionable replies with `GET /api/v1/legal-replies`. The alert gives only a count.
 
 ## LegalReplyDuplicateSend
 
@@ -75,6 +92,31 @@ evidence, not a missing disclosure.
 A sent reply has had no verified signed copy for six hours. Follow-up runs every 15 minutes and
 retries; see the alert above for verification failures, or the failure counters for `AUTH` /
 `TRANSPORT`. ISDS deletes messages 90 days after delivery: the copy must be secured before then.
+
+## LegalRestrictionEffectPending
+
+A four-eyes confirmed legal restriction revision has not reached its target (`ledger` = the
+posting fence PUT, `topic` = `openbank.restriction.snapshots`) for over 15 minutes. The case is
+decided but the effect is not projected.
+
+1. `ledger`: check `LegalRestrictionIdentityMissing` first, then ledger-service health and its
+   OPA decision log for `ledger.restriction.apply` (only `service-account-openbank-legal-process`
+   is admitted).
+2. `topic`: check the legal-process KafkaUser and the keystore ExternalSecret.
+3. The relay retries with backoff on its own. Never insert, edit or delete outbox rows by hand:
+   both receivers are idempotent per `(restrictionId, revision)`.
+
+## LegalRestrictionProjectionRefused
+
+The receiver answered a terminal refusal (`last_failure` such as `HTTP_409`) for a revision.
+A 409 means the ledger already holds a different snapshot at the same revision: investigate,
+then propose and confirm a NEW revision under four eyes. Do not reset the failed row.
+
+## LegalRestrictionIdentityMissing
+
+The KV entry `keycloak/legal-process-service` (`client_secret` of Keycloak client
+`openbank-legal-process`) is not seeded. Seed it (runbook 0009, "Per-service M2M client"); the
+pod picks it up after the ExternalSecret refresh and a restart.
 
 ## ADR-0397 D8 KPIs
 

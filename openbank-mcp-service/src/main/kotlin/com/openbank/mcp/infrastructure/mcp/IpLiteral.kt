@@ -99,7 +99,9 @@ object IpLiteral {
             val rest = bits % BYTE_BITS
             if (rest == 0) return true
             val mask = (BYTE_MASK shl (BYTE_BITS - rest)) and BYTE_MASK
-            return (address[full].toInt() and mask) == (network[full].toInt() and mask)
+            val addressPrefix = address[full].toInt() and mask
+            val networkPrefix = network[full].toInt() and mask
+            return addressPrefix == networkPrefix
         }
 
         companion object {

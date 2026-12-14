@@ -8,20 +8,24 @@
 # group grant below is exactly that prefix.
 #
 # SCOPE — deliberately narrow, and TEMPORARY
-#   * Read+Describe on the three DLQs that currently hold records. Read is a full data grant; it is
-#     limited to these literal topics, never `openbank.dlq.` as a prefix.
+#   * Read+Describe on the two DLQs that still hold records (analytics-sink, account). Read is a full
+#     data grant; it is limited to these literal topics, never `openbank.dlq.` as a prefix. The
+#     agent-audit DLQ grant was dropped after its 26 records were replayed and verified (2026-12-13).
 #   * Read+Describe+Delete on groups `dlq-replay-*` (the replay group itself, and its cleanup).
-#   * Write+Describe on ONE original topic: `openbank.agent.audit.events`. Its single consumer group
-#     (audit-service-agent-provenance) keys entries by the producer `eventId`, which every record in
-#     its DLQ carries, so re-publishing cannot create a second audit row.
-#   NOT granted, on purpose: Write on any analytics source topic or on `openbank.party.events`.
+#   * Write+Describe on TWO original topics, `openbank.onboarding.funnel.events` and
+#     `openbank.feedback.events` (owner decision 2026-12-13: replay the analytics DLQ's records for
+#     them once analytics-sink derives a deterministic event id for id-less bodies). Each has exactly
+#     ONE consumer group, analytics-sink, so a replay does not fan out. Do not replay before that
+#     analytics-sink fix is deployed: without it every replayed record becomes a second bronze row.
+#   The audit-topic Write used for the agent-audit replay is removed: it must not outlive its use.
+#   NOT granted, on purpose: Write on any other analytics source topic or on `openbank.party.events`.
 #   Re-publishing there fans out to every consumer group of that topic (up to 13 for party.events),
 #   including money-path consumers whose idempotency has not been reviewed for a replay. Those
 #   records need an owner decision first; adding a Write line here is that decision, made in review.
 #
 # Remove this file once the replay is done (the alert is clear and no DLQ holds a record).
 # Deleting the file does NOT revoke the principal: apps/kafka.yaml syncs with `prune: false`, so the
-# KafkaUser (DLQ read + audit-topic write) stays live until removed explicitly. The cleanup is two
+# KafkaUser (DLQ read + topic write) stays live until removed explicitly. The cleanup is two
 # steps, in this order: merge the PR that deletes this file, then
 #   kubectl -n messaging delete kafkauser dlq-replay
 # and confirm the operator removed the `dlq-replay` Secret.
@@ -41,9 +45,6 @@ spec:
   authorization:
     type: simple
     acls:
-      - resource: { type: topic, name: openbank.dlq.audit.agent-audit-events-in, patternType: literal }
-        operations: [Read, Describe]
-        host: "*"
       - resource: { type: topic, name: openbank.dlq.analytics-sink.analytics-events-in, patternType: literal }
         operations: [Read, Describe]
         host: "*"
@@ -53,6 +54,9 @@ spec:
       - resource: { type: group, name: dlq-replay-, patternType: prefix }
         operations: [Read, Describe, Delete]
         host: "*"
-      - resource: { type: topic, name: openbank.agent.audit.events, patternType: literal }
+      - resource: { type: topic, name: openbank.onboarding.funnel.events, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
+      - resource: { type: topic, name: openbank.feedback.events, patternType: literal }
         operations: [Write, Describe]
         host: "*"

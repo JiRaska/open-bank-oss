@@ -41,6 +41,52 @@
       "id": "org.openbank.banking.treasury-instrument",
       "version": 1,
       "resource": "treasury-instrument-v1.schema.json"
+    },
+    {
+      "id": "org.openbank.banking.statutory-protection",
+      "version": 1,
+      "resource": "statutory-protection-v1.schema.json",
+      "legalBinding": {
+        "$comment": "ADR-0405: every market country must have a jurisdiction pack carrying requiredRequirement; priceRules apply while the named requirement is in that country's pack; attributeRules forbid a true attribute while the country's pack list carries the entry; publish is refused while a market country's pack is in a refusePublishInPackStates state; terms are the requirement ids product studio shows read-only.",
+        "requiredRequirement": "protected-account-link",
+        "priceRules": [
+          {
+            "requirement": "protected-account-fees",
+            "forbidNonZeroRoles": [
+              "FEE"
+            ],
+            "exemptCadences": [
+              "USAGE"
+            ]
+          }
+        ],
+        "attributeRules": [
+          {
+            "list": "protected-account-credit-facilities",
+            "entry": "forbidden",
+            "forbidTrue": [
+              "/features/overdraft"
+            ]
+          }
+        ],
+        "refusePublishInPackStates": [
+          "design"
+        ],
+        "terms": [
+          "protected-account-link",
+          "protected-account-establishment",
+          "one-protected-account-per-debtor",
+          "protected-account-fees",
+          "protected-transfer-deadline",
+          "qualified-income",
+          "one-off-unseizable-amount",
+          "unseizable-amount-shared-across-proceedings",
+          "combined-protection-and-capacity",
+          "protected-account-credit-facilities",
+          "protected-account-source-renomination",
+          "non-protected-payout-after-opening"
+        ]
+      }
     }
   ]
 }
