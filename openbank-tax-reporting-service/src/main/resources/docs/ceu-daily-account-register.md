@@ -77,8 +77,10 @@ never the account numbers; re-assemble through the API to see the full findings.
 
 ## Liveness and alerting
 
-- Workflow liveness `ceu-daily-overview`: `WorkflowLivenessStale` fires when the scheduler stops
-  succeeding.
+- The `ceu-daily-overview` workflow records one successful unit for each newly assembled revision.
+  An existing revision, a calendar skip, or an expected hold for an operator records
+  `nothing_to_do`. An operational failure records `failed` and leaves the last-success timestamp
+  unchanged. `WorkflowLivenessStale` fires when the scheduler stops reporting healthy outcomes.
 - `openbank_workflow_unconfigured{workflow="ceu-daily-overview"}` reads 1 while no reporting start
   is configured.
 - `openbank_ceu_overview_unfiled_past_cutoff` reads 1 when today's overview is not filed by 11:00
