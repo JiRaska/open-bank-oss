@@ -7,11 +7,13 @@ package com.openbank.domestic.infrastructure.scheduler
 import com.openbank.domestic.application.port.`in`.FinalizeAbsentDelegatedSpendUseCase
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.Startup
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -50,6 +52,7 @@ class DelegatedSpendFinalizerScheduler(
         if (enabled) liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record a failed transaction before rethrowing it.
     @Scheduled(
         every = "{openbank.domestic.delegated-spend-finalizer.interval}",
         delayed = "{openbank.domestic.delegated-spend-finalizer.initial-delay}",
@@ -57,8 +60,13 @@ class DelegatedSpendFinalizerScheduler(
     )
     suspend fun finalizeAbsent() {
         if (!enabled) return
-        val finalized = useCase.finalizeBefore(Instant.now(clock).minus(gracePeriod), batchLimit)
-        liveness?.recordSuccess()
+        val finalized = try {
+            useCase.finalizeBefore(Instant.now(clock).minus(gracePeriod), batchLimit)
+        } catch (failure: Exception) {
+            if (failure !is CancellationException) liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        liveness?.recordRun(succeeded = finalized)
         if (finalized > 0) log.infof("Finalized %d delegated spend reservation(s) without a payment", finalized)
     }
 
