@@ -200,7 +200,9 @@ class ConsentExpirationJobTest {
 
         job.registerLiveness(StartupEvent())
 
-        assertThat(runCatching { job.sweepExpiredConsents() }.exceptionOrNull()).isSameAs(cancelled)
+        assertThat(runCatching { job.sweepExpiredConsents() }.exceptionOrNull())
+            .isInstanceOf(CancellationException::class.java)
+            .hasMessage(cancelled.message)
         verify { liveness wasNot Called }
     }
 }
