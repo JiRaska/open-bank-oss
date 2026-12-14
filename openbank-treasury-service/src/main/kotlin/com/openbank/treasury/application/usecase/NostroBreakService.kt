@@ -62,7 +62,7 @@ class NostroBreakService(
         return changes
     }
 
-    override suspend fun sweep(today: LocalDate): NostroBreakSweep {
+    override suspend fun sweepWithProgress(today: LocalDate, onWorkCompleted: () -> Unit): NostroBreakSweep {
         val failures = mutableListOf<Throwable>()
         val recent = statements.statementIdsSince(today.minusDays(LOOKBACK_DAYS))
         // An open break whose statement has left the lookback window is still re-reconciled, or a
@@ -75,6 +75,7 @@ class NostroBreakService(
         ids.forEach { id ->
             try {
                 observe(id)
+                onWorkCompleted()
             } catch (e: CancellationException) {
                 throw e
             } catch (
@@ -113,6 +114,7 @@ class NostroBreakService(
                 )
             ) {
                 alerted++
+                onWorkCompleted()
             }
         }
         return NostroBreakSweep(ids.size, failures, open.size, aged.size, alerted)

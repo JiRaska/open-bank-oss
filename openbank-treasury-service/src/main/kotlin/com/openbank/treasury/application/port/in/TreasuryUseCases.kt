@@ -275,7 +275,10 @@ interface NostroBreakUseCase {
     suspend fun observe(statementId: UUID): BreakChanges
 
     /** Observe every recent statement, then alert (once each) on open breaks over the threshold. */
-    suspend fun sweep(today: LocalDate): NostroBreakSweep
+    suspend fun sweep(today: LocalDate): NostroBreakSweep = sweepWithProgress(today) {}
+
+    /** Report each completed statement observation or newly queued alert. */
+    suspend fun sweepWithProgress(today: LocalDate, onWorkCompleted: () -> Unit): NostroBreakSweep
 
     /** Breaks of a CONFIGURED nostro [iban], oldest first. @throws NostroAccountNotFoundException */
     suspend fun breaks(iban: String, includeResolved: Boolean): List<NostroBreakView>

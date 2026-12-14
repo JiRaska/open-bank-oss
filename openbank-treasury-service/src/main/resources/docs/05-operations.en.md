@@ -266,3 +266,9 @@ The scheduler counts flows after their fixing transactions commit. A later
 deal failure or a failure to write completion evidence preserves the prior
 count. Fixings blocked by input quality leave the last successful run
 timestamp unchanged.
+
+## Nostro break sweep outcomes
+
+The scheduler counts completed statement reconciliations and alerts queued
+by the guarded write. If a later read or write fails, earlier completed
+observations remain counted and the last successful run timestamp stays put.

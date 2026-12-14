@@ -14,6 +14,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -67,15 +68,23 @@ class NostroBreakScheduler(
     )
     suspend fun run() {
         if (!enabled) return
-        runCatching { breaks.sweep(AccountingClock.bank(clock).today()) }
+        var completed = 0
+        runCatching { breaks.sweepWithProgress(AccountingClock.bank(clock).today()) { completed++ } }
             .onSuccess { r ->
                 openCount.set(r.open.toDouble())
                 agedCount.set(r.aged.toDouble())
                 r.failures.forEach { log.error("nostro break sweep could not observe a statement", it) }
-                if (r.failures.isEmpty()) liveness?.recordSuccess()
+                liveness?.recordRun(
+                    succeeded = completed,
+                    failedByReason = mapOf("observe_statement" to r.failures.size),
+                )
                 if (r.alerted > 0) log.warnf("nostro break sweep: %d break(s) newly aged past the threshold", r.alerted)
             }
-            .onFailure { log.error("nostro break sweep failed", it) }
+            .onFailure {
+                if (it is CancellationException) throw it
+                liveness?.recordRun(succeeded = completed, failedByReason = mapOf("sweep_failed" to 1))
+                log.error("nostro break sweep failed", it)
+            }
     }
 
     private companion object {
