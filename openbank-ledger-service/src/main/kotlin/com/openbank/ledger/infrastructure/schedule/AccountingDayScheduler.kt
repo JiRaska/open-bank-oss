@@ -173,7 +173,15 @@ class AccountingDayScheduler(
     suspend fun reconcile() {
         @Suppress("TooGenericExceptionCaught")
         val run = try {
-            clusterLock.tryRunExclusively(JOB_NAME, ::reconcileLocked)
+            clusterLock.tryRunExclusively(JOB_NAME) {
+                val today = accountingClock.today()
+                val progress = ReconcileRun()
+                openMissingDays(today, progress)
+                cutOverPastDays(today, progress)
+                tieOutEligibleDays(progress)
+                publishStuckCutoff()
+                progress
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -185,16 +193,6 @@ class AccountingDayScheduler(
             return
         }
         liveness?.recordRun(succeeded = run.changed, failedByReason = mapOf("reconcile_step" to run.failed))
-    }
-
-    private suspend fun reconcileLocked(): ReconcileRun {
-        val today = accountingClock.today()
-        val run = ReconcileRun()
-        openMissingDays(today, run)
-        cutOverPastDays(today, run)
-        tieOutEligibleDays(run)
-        publishStuckCutoff()
-        return run
     }
 
     private class ReconcileRun {
