@@ -56,20 +56,7 @@ class BalanceReconciliationScheduler(
     suspend fun runDaily() {
         @Suppress("TooGenericExceptionCaught")
         val reported = try {
-            clusterLock.tryRunExclusively(JOB_NAME) {
-                try {
-                    val report = reconcile.reconcile(LocalDate.now(clock))
-                    if (report.hasDrift) {
-                        log.warnf("Daily balance reconciliation found drift: %s", report.driftedCurrencies)
-                    }
-                    true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    log.errorf(failure, "Daily balance reconciliation failed: %s", failure.message)
-                    false
-                }
-            }
+            clusterLock.tryRunExclusively(JOB_NAME, ::reportReconciliation)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -82,6 +69,20 @@ class BalanceReconciliationScheduler(
             false -> liveness?.recordRun(WorkflowOutcome.Failed)
             null -> log.infof("Daily balance reconciliation: another pod already holds this tick's lock — skipping")
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun reportReconciliation(): Boolean = try {
+        val report = reconcile.reconcile(LocalDate.now(clock))
+        if (report.hasDrift) {
+            log.warnf("Daily balance reconciliation found drift: %s", report.driftedCurrencies)
+        }
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        log.errorf(failure, "Daily balance reconciliation failed: %s", failure.message)
+        false
     }
 
     private companion object {

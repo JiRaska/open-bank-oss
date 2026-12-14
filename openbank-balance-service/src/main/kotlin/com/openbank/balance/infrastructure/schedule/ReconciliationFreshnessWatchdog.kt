@@ -64,17 +64,7 @@ class ReconciliationFreshnessWatchdog(
     )
     suspend fun checkFreshness() {
         val checked = try {
-            clusterLock.tryRunExclusively(JOB_NAME) {
-                try {
-                    logFreshness()
-                    true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    log.errorf(failure, "Balance reconciliation freshness check failed: %s", failure.message)
-                    false
-                }
-            }
+            clusterLock.tryRunExclusively(JOB_NAME, ::reportFreshness)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -87,6 +77,17 @@ class ReconciliationFreshnessWatchdog(
             false -> liveness?.recordRun(WorkflowOutcome.Failed)
             null -> Unit
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun reportFreshness(): Boolean = try {
+        logFreshness()
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        log.errorf(failure, "Balance reconciliation freshness check failed: %s", failure.message)
+        false
     }
 
     private suspend fun logFreshness() {
