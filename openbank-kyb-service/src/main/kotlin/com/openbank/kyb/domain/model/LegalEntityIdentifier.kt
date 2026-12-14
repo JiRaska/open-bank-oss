@@ -256,7 +256,7 @@ object EuVatChecksums {
 
     private val RULES: Map<String, (String, Clock) -> Boolean> = mapOf(
         "AT" to plain(this::at), "BE" to plain(EuVatNationalRules::be), "BG" to EuVatCentralSouthEast::bg,
-        "CY" to plain(EuVatMediterranean::cy), "CZ" to plain(this::czDic), "DE" to plain(this::de),
+        "CY" to plain(EuVatMediterranean::cy), "CZ" to this::czDic, "DE" to plain(this::de),
         "DK" to plain(EuVatNordicBaltic::dk),
         "EE" to plain(EuVatNordicBaltic::ee), "EL" to plain(EuVatMediterranean::el),
         "ES" to plain(EuVatNationalRules::es),
@@ -331,12 +331,12 @@ object EuVatChecksums {
      * with 9); a natural person uses the rodné číslo (9 or 10 digits, validated by [RodneCislo]);
      * a person without one gets a "special" 9-digit number starting with 6 and its own check digit.
      */
-    fun czDic(n: String): Boolean {
+    private fun czDic(n: String, clock: Clock): Boolean {
         if (!n.all(Char::isAsciiDigit)) return false
         return when (n.length) {
             ICO_LENGTH -> n[0] != '9' && IdentifierChecksums.ico(n)
-            RC_LENGTH_SHORT -> RodneCislo.isValid(n) || czSpecial(n)
-            RC_LENGTH_LONG -> RodneCislo.isValid(n)
+            RC_LENGTH_SHORT -> RodneCislo.isValid(n, clock) || czSpecial(n)
+            RC_LENGTH_LONG -> RodneCislo.isValid(n, clock)
             else -> false
         }
     }

@@ -5,6 +5,7 @@
 package com.openbank.interest.shadow
 
 import com.openbank.interest.application.port.out.AccountDirectoryPort
+import com.openbank.interest.application.port.out.CapitalizationReceipt
 import com.openbank.interest.application.port.out.InterestAccrualRepository
 import com.openbank.interest.application.port.out.InterestAccrualTransaction
 import com.openbank.interest.application.port.out.InterestCapitalizationRepository
@@ -191,7 +192,8 @@ class InterestShadowParityTest {
         }
         private val ledger = mockk<LedgerPostingPort>().also {
             every { it.post(any()) } returns Uni.createFrom().item(Unit)
-            every { it.postWithReceipt(any()) } returns Uni.createFrom().item(UUID.randomUUID())
+            every { it.postWithReceipt(any()) } returns
+                Uni.createFrom().item(CapitalizationReceipt(UUID.randomUUID(), synthetic = false))
         }
         private val service = InterestService(
             configRepo, accrualRepo, capRepo, taxes, ledger, mockk<AccountDirectoryPort>(), "ACT_365", "SAVINGS",

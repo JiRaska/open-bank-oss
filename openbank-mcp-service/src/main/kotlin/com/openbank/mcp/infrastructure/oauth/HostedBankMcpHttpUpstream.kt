@@ -80,7 +80,7 @@ internal class HostedBankMcpHttpUpstream private constructor(
         if (protocolVersion != null) options.putHeader("MCP-Protocol-Version", protocolVersion)
         val bytes = Buffer.buffer(mapper.writeValueAsBytes(payload))
         return withTimeoutOrNull(timeoutMs) {
-            val request = http.request(options).toCompletionStage().await().setTimeout(timeoutMs)
+            val request = http.request(options).toCompletionStage().await().idleTimeout(timeoutMs)
             // Attach the body handlers BEFORE the request is written. `send(bytes).compose { }` registers
             // them only after `send` returns; this coroutine is not on the connection's event loop, so a
             // fast peer can deliver and end the whole response in between, and the late `handler` then

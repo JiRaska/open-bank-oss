@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.3](https://github.com/JiRaska/open-bank-oss/compare/control-liveness-sentinel-v0.9.2...control-liveness-sentinel-v0.9.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **control-liveness-sentinel:** keep Temporal activity continuations on the safe Vert.x context ([#18764](https://github.com/JiRaska/open-bank-oss/issues/18764)) ([e8e74d1](https://github.com/JiRaska/open-bank-oss/commit/e8e74d1b39e5eb03ae82e23e2047c5e02171605b))
+
 ## [0.9.2](https://github.com/JiRaska/open-bank-oss/compare/control-liveness-sentinel-v0.9.1...control-liveness-sentinel-v0.9.2) (2026-12-12)
 
 

@@ -41,7 +41,7 @@ class PackagedObligationRegister(yaml: String) : ObligationRegisterPort {
     }
 
     private fun sources(node: JsonNode): Map<String, String> = buildMap {
-        node.fields().forEach { (k, v) -> if (v.isTextual && v.asText().startsWith("https://")) put(k, v.asText()) }
+        node.properties().forEach { (k, v) -> if (v.isTextual && v.asText().startsWith("https://")) put(k, v.asText()) }
     }
 
     companion object {

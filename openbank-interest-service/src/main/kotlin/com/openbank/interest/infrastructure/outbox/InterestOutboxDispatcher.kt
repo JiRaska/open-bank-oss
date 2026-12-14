@@ -39,6 +39,7 @@ import org.eclipse.microprofile.faulttolerance.Timeout
 class InterestOutboxDispatcher(
     private val repo: InterestOutboxRepository,
     private val publisher: KafkaInterestOutboxEventPublisher,
+    private val recordOnly: InterestRecordOnlyOutbox,
     @ConfigProperty(name = "openbank.outbox.dispatch-enabled", defaultValue = "false")
     private val dispatchEnabled: Boolean,
     metrics: DomainMetrics,
@@ -65,8 +66,19 @@ class InterestOutboxDispatcher(
     public override suspend fun dispatchScheduledBatch() = super.dispatchScheduledBatch()
 
     @Bulkhead(1)
-    @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000)
-    @Retry(maxRetries = 2, delay = 200, jitter = 100)
+    @CircuitBreaker(
+        requestVolumeThreshold = 10,
+        failureRatio = 0.5,
+        delay = 5000,
+        skipOn = [TerminalRecordOnlyFailure::class],
+    )
+    @Retry(maxRetries = 2, delay = 200, jitter = 100, abortOn = [TerminalRecordOnlyFailure::class])
     @Timeout(3000)
-    override suspend fun publishWithResilience(entry: OutboxEntry): Unit = publisher.publish(entry)
+    override suspend fun publishWithResilience(entry: OutboxEntry) {
+        if (entry.eventType == InterestRecordOnlyOutbox.EVENT_TYPE) {
+            recordOnly.record(entry)
+        } else {
+            publisher.publish(entry)
+        }
+    }
 }

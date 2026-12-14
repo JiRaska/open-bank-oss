@@ -50,7 +50,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-document-service-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "8a9360ae9830cd41"
+        openbank.tech/policy-checksum: "5834d8de9d985f36"
     spec:
       # ADR-0162 D4 (continued): a dedicated SA (not `default`) is what OpenBao's Kubernetes-auth
       # role `document-service-signing` is bound to — least-privilege, one identity per consumer.
@@ -65,7 +65,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: document-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-40e48fb4@sha256:c6c8342611ec4a30999d503a435683447eefe1204693f988fd183f3a89a4ec23
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-76c9ac4c@sha256:fc0a3145848a0eb3e3e5ccf11ed5343c302f05e61d0119c1d04d86bd6d6f77b3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -156,8 +156,12 @@ spec:
             # electronic-signature adapter (OpenBaoClientSignatureAdapter). Declaring it here (rather
             # than relying only on the @ConfigProperty code default) is what makes gen-network-policies.py
             # emit the documents -> vault egress edge (ADR-0081) — a code-only default is invisible to it.
+            # #18710: OpenBao's TLS listener (8203); its CA is openbank-ca, the same root this pod's
+            # internal-tls Secret already carries as ca.crt.
             - name: OPENBANK_SIGNATURE_CLIENT_PKI_BAO_ADDR
-              value: http://openbao.vault.svc:8200
+              value: https://openbao.vault.svc:8203
+            - name: OPENBANK_SIGNATURE_CLIENT_PKI_BAO_CA_FILE
+              value: /mnt/internal-tls/ca.crt
             # ADR-0162 D4 (continued): the bank's stable institutional PAdES-sealing identity,
             # projected from OpenBao KV via es-document-service-signing-keystore.yaml. Absent =
             # PdfBoxPadesSealAdapter falls back to a DEV-ONLY ephemeral cert (loud warning, never

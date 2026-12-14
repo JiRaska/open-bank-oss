@@ -104,6 +104,27 @@ so a restart forgets the cutover. A consumer with a store should derive the cuto
 (the lowest revision number per product carrying an ML-DSA half). A revision with no signature at
 all is `BROKEN_UNSIGNED`.
 
+## Publish simulation gate on product IR revisions (ADR-0352 §11.4, phase 5)
+
+`publish-ir` simulates every IR revision before signing it. The catalog generates a deterministic
+synthetic portfolio (seed derived from the offering and both revision hashes, size and one-year range
+fixed server-side) and replays it under the effective published revision and under the candidate.
+The verdict, plus the checker's acknowledgement when the gate requires one, is stored in
+`catalog_publish_simulation_evidence` in the publishing transaction (V26).
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| G1 | A reprice that moves existing contracts is published without anyone confirming the moves | For a revision with an `onParameterChange` hook, any changed holding requires `simulationAcknowledgement`. Without it, publish-ir answers 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED` and nothing is signed or stored. A revision for new contracts only needs one when outcomes differ or materiality is crossed. The acknowledging actor is the authenticated checker, never a request field. | `RevisionPublishGateContractTest`, `PublishSimulationGateTest` |
+| G2 | The caller weakens the gate by choosing a small or favourable portfolio | The request carries no portfolio. Seed, size and range are derived server-side; the same inputs always give the same portfolio and verdict. | `PublishSimulationGateTest` |
+| G3 | A revision whose simulation does not conserve money (an interpreter defect) is published | A verdict with `valid=false` is refused with 422 `PRODUCT_SIMULATION_INVALID`, even with an acknowledgement. The V26 table also has `CHECK (valid)`. | `RevisionPublishGateContractTest`, `PublishSimulationGateTest` |
+| G4 | Evidence computed against one baseline is used after another revision became effective | Under the offering's row lock, the publishing transaction reads again the published revision effective at the draft's start (`effectiveFrom`, or now), the one the publication supersedes, and refuses with 409 `PRODUCT_SIMULATION_STALE` if it is not the verdict's baseline. Evidence binds to the exact candidate hash and baseline revision and hash. | `RevisionPublishGateContractTest` |
+| G5 | The evidence is edited or detached from its publication afterwards | One row per revision (`UNIQUE revision_id`), written in the same transaction as the publication; `CHECK` requires the acknowledgement whenever the verdict required one. A V26 trigger refuses every UPDATE and DELETE of a recorded row, whatever the client. The repository port itself refuses to publish an IR-bearing revision without evidence of that same revision, so a future caller cannot skip the gate. | `RevisionPublishGateContractTest` |
+| G6 | Publish or preview requests exhaust the replica's memory (each runs a year-long replay) | The gate's portfolio is fixed server-side (250 holdings, one year; measured ~1-3 MB live, ~1 GB short-lived allocation per run), and every replay takes a permit from the replica's single replay pool (`ReplayPermits`, shared with backtest and explain). With no permit free the request answers 429 with `Retry-After`; it is never queued. | `PublishSimulationGateTest`, `RevisionPublishGateContractTest` |
+
+Residual: the synthetic portfolio is a model, not the bank's real book, so "identical" means
+identical over that model. The gate's replay runs on the publish request (about 91,000 holding-days)
+and is not counted against the backtest permits.
+
 ## Statutory product terms from jurisdiction packs (ADR-0405)
 
 A pack schema may declare `legalBinding` in `pack.json`; the banking `statutory-protection` v1 schema

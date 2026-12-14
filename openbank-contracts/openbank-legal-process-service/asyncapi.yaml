@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+asyncapi: 3.0.0
+info:
+  title: OpenBank Legal Process Service events
+  version: 1.0.0
+  description: >-
+    Four-eyes confirmed LEGAL restriction snapshots (ADR-0397 D2), relayed from the transactional
+    outbox legal_restriction_outbox. Complete snapshots, not deltas: each record carries the whole
+    restriction at one revision; a RELEASE is a tombstone revision that compaction retains. Readers
+    apply a record only if its revision is higher than the one they hold (RevisionGuard), so
+    replays and reordering converge. The payload is stripped: no reason code, case, authority,
+    party or representation data. Schema v1 matches account-service's strict consumer exactly; an
+    undeclared field is rejected there.
+defaultContentType: application/json
+channels:
+  restrictionSnapshots:
+    address: openbank.restriction.snapshots
+    description: Compacted, retention infinite, 6 partitions. Key = restrictionId.
+    x-partition-key: restrictionId
+    x-retention-ms: -1
+    messages:
+      restrictionSnapshot:
+        name: RestrictionSnapshot
+        x-openbank-hand-built: true
+        contentType: application/json
+        payload:
+          type: object
+          additionalProperties: false
+          required: [restrictionId, schemaVersion, revision, source, scope, legalKind, disposition, tippingOff, contentSha256, watermark]
+          properties:
+            restrictionId: {type: string, format: uuid}
+            schemaVersion: {type: integer, const: 1}
+            revision: {type: integer, format: int64, minimum: 1}
+            source: {type: string, const: LEGAL}
+            scope:
+              type: object
+              additionalProperties: false
+              required: [type, id]
+              properties:
+                type: {type: string, enum: [PARTY, ACCOUNT, POCKET]}
+                id: {type: string, format: uuid}
+                currency: {type: string, pattern: '^[A-Z]{3}$'}
+            legalKind: {type: string, enum: [ENFORCEMENT, INSOLVENCY]}
+            disposition: {type: string, enum: [HOLD, RELEASE]}
+            amount:
+              type: [object, "null"]
+              additionalProperties: false
+              required: [type]
+              properties:
+                type: {type: string, enum: [FULL, LIMITED]}
+                value: {type: number, exclusiveMinimum: 0}
+                currency: {type: string, pattern: '^[A-Z]{3}$'}
+            tippingOff: {type: string, enum: [NONE, RESTRICTED]}
+            contentSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+            watermark: {type: string, format: date-time, description: Producer instant at confirmation}
+operations:
+  publishRestrictionSnapshot:
+    action: send
+    channel: {$ref: '#/channels/restrictionSnapshots'}
+    description: Consumed by openbank-account-service (restriction-snapshots-in, standing read model).

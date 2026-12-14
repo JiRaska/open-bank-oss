@@ -55,6 +55,7 @@ openApiGenerate {
                 "PriceComponent",
                 "ProductRevision",
                 "PublishRequest",
+                "PublishSimulationAcknowledgement",
                 "RevisionApprovalPolicy",
                 "RevisionApprovalRole",
                 "RevisionRequest",
@@ -137,9 +138,16 @@ tasks.withType<Test> {
     // banking-compatibility Quarkus profiles in one CI task. Quarkus retains augmentation
     // metadata between profile restarts, so Gradle's 512 MiB test-worker default exhausts the
     // heap before the standalone boot proofs execute. This changes test infrastructure only.
-    // 2 GiB since ADR-0405: with one more Postgres-backed resource test class the suite
-    // exhausted 1536m in CI twice in a row (Gradle Test Executor OutOfMemoryError).
-    maxHeapSize = "2048m"
+    //
+    // 1536m -> 2g with the publish simulation gate (ADR-0352 §11.4, #18794). At 1536m the full :test
+    // died twice in CI with `Java heap space`, thrown inside QuarkusClassLoader during a test-profile
+    // boot (a small allocation into a full heap), and #18786 hit the same OOM once without the gate.
+    // Measured in one test JVM: ~860-900 MB is retained after a full GC before any test logic runs
+    // (coverage agent data, ~386 MB of byte[], three Jandex indexes), and a gate run adds only ~1-3 MB
+    // live after any GC while allocating ~1 GB that is collectable. So the gate does not retain
+    // memory; the suite's boot metadata does, and every publish in it now churns more. The next
+    // profile added here should count boots (or fork per profile) rather than raise this again.
+    maxHeapSize = "2g"
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     inputs.file(keycloakDockerfile)
         .withPropertyName("catalogKeycloakImage")
