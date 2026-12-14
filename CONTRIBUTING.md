@@ -98,6 +98,54 @@ PRs containing unsigned-off commits will be blocked by CI.
 ./gradlew :openbank-ledger-service:build
 ```
 
+### Prove a backend fix locally
+
+Start from a clean checkout and a concrete symptom. Choose the smallest test that
+crosses the boundary where the defect lives. Use a fixed clock for date logic and
+real test PostgreSQL for persistence or Flyway changes. Run the same case before
+and after the patch. Record the command, source revision, expected failure and
+passing result. An environment or compilation failure is insufficient evidence of
+a reproduced bug.
+
+Two examples can be run with the existing module test tasks.
+
+```bash
+./gradlew :openbank-kyb-service:test --tests '*EuVatChecksumsTest'
+./gradlew :openbank-audit-service:test --tests '*AuditLongIdentityValuesIT'
+```
+
+The first command exercises a synthetic Czech VAT identifier across local midnight
+in Prague. The second runs the audit consumer against PostgreSQL and checks that
+all six long values are stored exactly and the audit chain verifies. The Gradle
+wrapper runs both from the current source checkout without pushing a branch.
+
+For a small PR experiment, record elapsed wall time from the first focused command
+to the first expected failure and then to the verified fix. Allow 15 minutes for
+first feedback and record dependency setup separately. Keep the time from the
+approved green head to merge as a separate observation.
+
+### Measure approved PR to merge
+
+Use authenticated `gh` and the read-only benchmark. This command reproduces the
+first sample of five merged `codex/` PRs with up to ten changed files and up to
+300 added plus deleted lines.
+
+```sh
+python3 .github/scripts/measure-pr-flow.py 18784 18783 18775 18721 18720
+```
+
+The clock starts at the later of exact-head owner approval and passing results
+for the checks currently required on `main`, excluding the merge train status
+itself. The script reports `unknown` when the required evidence is missing,
+revoked, or still running at merge. Changes to required checks can make a
+historical PR unmeasurable.
+
+The sample ranged from 50.2 to 297.7 minutes, with a median of 224.3 minutes.
+This period can include batching, carrier CI and scheduling. Use the settle
+logs to attribute the wait before changing delivery policy. For the next five
+eligible changes, measure the same interval and record first local proof time
+alongside it when the PR has a timestamped evidence record.
+
 ### Run all checks (same as CI gate)
 
 ```bash

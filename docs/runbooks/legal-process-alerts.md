@@ -50,8 +50,25 @@ An approved reply has not been sent for an hour, or was parked `FAILED` after it
 message — check the recipient box and attachments). **Never resend by hand, never insert a new
 outbox row and never clear `legal_reply_send_attempt`:** an earlier attempt may already have
 reached ISDS, and the worker resolves that by searching sent messages for the reply's
-`dmSenderIdent` (`OB-<replyId>`) before any resend. A `FAILED` row is re-armed by setting
-`state = 'PENDING'` and `next_attempt_at = now()`; the reconciliation still runs first.
+`dmSenderIdent` (`OB-<replyId>`) before any resend. A parked `FAILED` row is settled by the
+sender within 15 minutes: recovered from ISDS as `SENT`, or moved to `SEND_FAILED` (next alert).
+Do not re-arm the outbox row by SQL; use the requeue endpoint below.
+
+## LegalReplySendFailed
+
+At least one reply is `SEND_FAILED`: the sender used up its retries, and a final ISDS search by
+`dmSenderIdent` found no accepted copy. The reply will not leave unless someone acts, and its
+statutory due date keeps running (it still counts in `LegalReplyOverdue`). Read
+`legal_reply_outbox.last_failure_kind` to see why it failed, fix the cause, then either:
+
+- **Requeue** it: a legal supervisor (not a machine) calls
+  `POST /api/v1/legal-replies/{replyId}/requeue` with `expectedVersion` and a `reason`. The
+  reason is stored in `legal_reply_requeue`. The reply goes back to `APPROVED` with a new attempt
+  budget, and the sender reconciles with ISDS again before any resend; or
+- **Replace a court notice**: draft a new notice from the obligation. It goes through four-eyes
+  approval. The previous `SEND_FAILED` reply stays as evidence and can no longer be requeued.
+
+Find actionable replies with `GET /api/v1/legal-replies`. The alert gives only a count.
 
 ## LegalReplyDuplicateSend
 
