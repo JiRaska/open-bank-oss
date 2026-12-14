@@ -35,10 +35,12 @@ class McpConnectionActivityRetentionJob(
     suspend fun purge() {
         var deleted = 0
         try {
-            for (round in 0 until MAX_ROUNDS) {
+            var rounds = 0
+            while (rounds < MAX_ROUNDS) {
                 val batch = activity.purgeExpired(CHUNK)
                 deleted += batch
                 if (batch != CHUNK) break
+                rounds++
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -24,11 +24,7 @@ data class FxRevaluationResult(
 )
 
 /** Scheduler evidence kept separate from the public revaluation response. */
-data class FxRevaluationRun(
-    val result: FxRevaluationResult,
-    val newlyPosted: Boolean,
-    val missingFixings: Int,
-)
+data class FxRevaluationRun(val result: FxRevaluationResult, val newlyPosted: Boolean, val missingFixings: Int)
 
 /** Inbound port for the daily mark-to-ČNB revaluation of foreign FX positions (ADR-0046). */
 interface FxRevaluationUseCase {
