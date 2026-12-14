@@ -124,7 +124,8 @@ class StandingOrderOnceCompletionIT {
         // nextExecutionDate does NOT advance — for ONCE, calculateNextDate returns the date
         // unchanged — so whether sweep 2 re-picks it is decided purely by the status.
         val firstSweep = onEventLoop { useCase.executeOrders(today) }
-        assertThat(firstSweep).isEqualTo(1)
+        assertThat(firstSweep.scheduled).isEqualTo(1)
+        assertThat(firstSweep.failed).isZero()
         assertThat(dueEventCount(id)).isEqualTo(1L)
 
         // The consumer confirms the (replayed-idempotent) payment — success on the first try,
@@ -136,9 +137,10 @@ class StandingOrderOnceCompletionIT {
 
         // Sweep 2: a COMPLETED order must not be due, nothing scheduled, no new due event.
         val secondSweep = onEventLoop { useCase.executeOrders(today) }
-        assertThat(secondSweep)
+        assertThat(secondSweep.scheduled)
             .describedAs("a COMPLETED ONCE order must not be re-picked by the daily sweep")
             .isEqualTo(0)
+        assertThat(secondSweep.failed).isZero()
         assertThat(dueEventCount(id))
             .describedAs("no duplicate standing-order.due.v1 row may be emitted for a completed ONCE order")
             .isEqualTo(1L)

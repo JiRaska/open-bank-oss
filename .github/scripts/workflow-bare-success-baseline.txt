@@ -28,7 +28,6 @@ openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/sch
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/observability/JourneyStartIntentGauge.kt|liveness|1
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/schedule/BulkAdmissionJob.kt|liveness|1
 openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/schedule/JourneyStartRecoveryJob.kt|liveness|1
-openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/retention/CardPiiRetentionScheduler.kt|liveness|1
 openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheduler/HoldExpirySweep.kt|liveness|1
 openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/scheduler/LedgerPostingRedriveSweep.kt|liveness|1
 openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/infrastructure/observability/CaseMetricsScheduler.kt|liveness|1
@@ -120,7 +119,6 @@ openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/infrastructure/observabi
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/observability/SettlementAuditBacklogGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/observability/SettlementStrandedGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/scheduler/OperatorApprovalPurgeScheduler.kt|liveness|1
-openbank-standing-order-service/src/main/kotlin/com/openbank/standingorder/infrastructure/scheduler/StandingOrderExecutionScheduler.kt|liveness|1
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/metrics/CloseLastRunGauge.kt|liveness|1
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/scheduler/PeriodCloseScheduler.kt|liveness|1
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/scheduler/UnbackedPostingCheckScheduler.kt|liveness|1

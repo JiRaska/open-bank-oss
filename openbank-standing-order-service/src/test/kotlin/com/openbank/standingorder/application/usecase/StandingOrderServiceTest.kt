@@ -17,6 +17,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -74,12 +75,13 @@ class StandingOrderServiceTest {
     }
 
     @Test
-    fun `executeOrders() returns 0 when nothing is due`(): Unit = runBlocking {
+    fun `executeOrders() reports no work when nothing is due`(): Unit = runBlocking {
         coEvery { repo.findDueForExecution(any()) } returns emptyList()
 
-        val count = service.executeOrders(LocalDate.of(2026, 6, 26))
+        val result = service.executeOrders(LocalDate.of(2026, 6, 26))
 
-        assertThat(count).isEqualTo(0)
+        assertThat(result.scheduled).isZero()
+        assertThat(result.failed).isZero()
         coVerify(exactly = 0) { repo.saveWithExecution(any(), any()) }
     }
 
@@ -94,9 +96,10 @@ class StandingOrderServiceTest {
         val savedMsg = slot<OutboxMessage>()
         coEvery { repo.saveWithExecution(capture(savedOrder), capture(savedMsg)) } answers { savedOrder.captured }
 
-        val count = service.executeOrders(LocalDate.of(2026, 6, 26))
+        val result = service.executeOrders(LocalDate.of(2026, 6, 26))
 
-        assertThat(count).isEqualTo(1)
+        assertThat(result.scheduled).isEqualTo(1)
+        assertThat(result.failed).isZero()
         assertThat(savedOrder.captured.executionCount).isEqualTo(order.executionCount + 1)
         assertThat(savedMsg.captured.eventType).isEqualTo(StandingOrderService.EVENT_STANDING_ORDER_DUE)
         coVerify(exactly = 1) { repo.saveWithExecution(any(), any()) }
@@ -215,10 +218,36 @@ class StandingOrderServiceTest {
         coEvery { repo.saveWithExecution(match { it.id == order1.id }, any()) } throws RuntimeException("db error")
         coEvery { repo.saveWithExecution(match { it.id == order2.id }, any()) } answers { firstArg() }
 
-        val count = service.executeOrders(LocalDate.of(2026, 6, 26))
+        val result = service.executeOrders(LocalDate.of(2026, 6, 26))
 
-        assertThat(count).isEqualTo(1)
+        assertThat(result.scheduled).isEqualTo(1)
+        assertThat(result.failed).isEqualTo(1)
         coVerify(exactly = 2) { repo.saveWithExecution(any(), any()) }
+    }
+
+    @Test
+    fun `executeOrders reports failure when no due order could be scheduled`(): Unit = runBlocking {
+        coEvery { repo.findDueForExecution(any()) } returns listOf(standingOrder())
+        coEvery { repo.saveWithExecution(any(), any()) } throws IllegalStateException("db error")
+
+        val result = service.executeOrders(LocalDate.of(2026, 6, 26))
+
+        assertThat(result.scheduled).isZero()
+        assertThat(result.failed).isEqualTo(1)
+    }
+
+    @Test
+    fun `executeOrders propagates cancellation without scheduling the next order`(): Unit = runBlocking {
+        val first = standingOrder(id = UUID.fromString("00000000-0000-0000-0000-000000000401"))
+        val second = standingOrder(id = UUID.fromString("00000000-0000-0000-0000-000000000402"))
+        val cancelled = CancellationException("sweep cancelled")
+        coEvery { repo.findDueForExecution(any()) } returns listOf(first, second)
+        coEvery { repo.saveWithExecution(match { it.id == first.id }, any()) } throws cancelled
+
+        val failure = runCatching { service.executeOrders(LocalDate.of(2026, 6, 26)) }.exceptionOrNull()
+
+        assertThat(failure).isSameAs(cancelled)
+        coVerify(exactly = 1) { repo.saveWithExecution(any(), any()) }
     }
 
     private fun createCommand() = CreateStandingOrderCommand(

@@ -6,12 +6,14 @@ package com.openbank.standingorder.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.standingorder.application.port.`in`.StandingOrderUseCase
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -67,6 +69,8 @@ class StandingOrderExecutionScheduler {
     // no standing order ever executed. A suspending @Scheduled method is dispatched by Quarkus on a
     // proper (duplicated) Vert.x context instead — the same reason the sibling
     // StandingOrderOutboxDispatcher.dispatch() and every other outbox dispatcher in the fleet work.
+    // The scheduler records a failed due-order scan before propagating it.
+    @Suppress("TooGenericExceptionCaught")
     @Scheduled(
         cron = "{openbank.scheduler.execution-cron}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -78,12 +82,20 @@ class StandingOrderExecutionScheduler {
         }
         val today = LocalDate.now(clock)
         log.infof("[execution-scheduler] Starting daily execution sweep for %s", today)
-        val count = standingOrderUseCase.executeOrders(today)
-        log.infof("[execution-scheduler] Daily execution sweep done: %d orders scheduled", count)
-        // Recorded on every successful sweep, including a legitimate "0 orders due today" — the
-        // watchdog tracks that the SWEEP ran, not that it found work; a day with genuinely no due
-        // orders must not read as a missed control.
-        liveness.recordSuccess()
+        val result = try {
+            standingOrderUseCase.executeOrders(today)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        log.infof(
+            "[execution-scheduler] Daily execution sweep done: %d orders scheduled, %d failed",
+            result.scheduled,
+            result.failed,
+        )
+        liveness.recordRun(succeeded = result.scheduled, failedByReason = mapOf("schedule" to result.failed))
     }
 
     private companion object {

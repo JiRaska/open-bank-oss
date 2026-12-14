@@ -28,6 +28,9 @@ data class CreateStandingOrderCommand(
     val replacesStandingOrderId: UUID? = null,
 )
 
+/** Results of scheduling due orders, before payment execution by the outbox consumer. */
+data class StandingOrderExecutionResult(val scheduled: Int, val failed: Int)
+
 interface StandingOrderUseCase {
     suspend fun create(cmd: CreateStandingOrderCommand): StandingOrder
     suspend fun pause(id: UUID, operatorId: String): StandingOrder
@@ -39,7 +42,7 @@ interface StandingOrderUseCase {
     suspend fun listByAccount(accountId: UUID): List<StandingOrder>
     suspend fun listDueForExecution(asOf: LocalDate): List<StandingOrder>
 
-    suspend fun executeOrders(asOf: LocalDate): Int
+    suspend fun executeOrders(asOf: LocalDate): StandingOrderExecutionResult
 
     /** Rail service confirms a payment was dispatched successfully — resets consecutive failure count. */
     suspend fun confirmExecution(id: UUID): StandingOrder

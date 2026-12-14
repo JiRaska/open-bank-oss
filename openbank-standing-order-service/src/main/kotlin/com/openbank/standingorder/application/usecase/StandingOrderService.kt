@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.standingorder.application.port.`in`.CreateStandingOrderCommand
+import com.openbank.standingorder.application.port.`in`.StandingOrderExecutionResult
 import com.openbank.standingorder.application.port.`in`.StandingOrderUseCase
 import com.openbank.standingorder.application.port.out.StandingOrderRepository
 import com.openbank.standingorder.domain.error.SepaCreditSchemeRules
@@ -15,6 +16,7 @@ import com.openbank.standingorder.domain.model.Frequency
 import com.openbank.standingorder.domain.model.StandingOrder
 import com.openbank.standingorder.domain.model.StandingOrderStatus
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Instant
@@ -72,11 +74,12 @@ class StandingOrderService(
     override suspend fun listByAccount(accountId: UUID) = repo.findByAccountId(accountId)
     override suspend fun listDueForExecution(asOf: LocalDate) = repo.findDueForExecution(asOf)
 
-    override suspend fun executeOrders(asOf: LocalDate): Int {
+    override suspend fun executeOrders(asOf: LocalDate): StandingOrderExecutionResult {
         val due = repo.findDueForExecution(asOf)
-        if (due.isEmpty()) return 0
+        if (due.isEmpty()) return StandingOrderExecutionResult(scheduled = 0, failed = 0)
         val now = Instant.now(clock)
         var scheduled = 0
+        var failed = 0
         for (order in due) {
             try {
                 val nextDate = order.calculateNextDate(order.nextExecutionDate)
@@ -111,11 +114,14 @@ class StandingOrderService(
                 )
                 repo.saveWithExecution(updated, outboxMsg)
                 scheduled++
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
+                failed++
                 log.errorf(e, "[standing-order-scheduler] Failed to schedule order %s — skipping", order.id)
             }
         }
-        return scheduled
+        return StandingOrderExecutionResult(scheduled, failed)
     }
 
     override suspend fun confirmExecution(id: UUID): StandingOrder {
