@@ -38,12 +38,12 @@ class BranchBookReconciliationScheduler(
         }
     }
 
+    // The scheduler boundary records an escaping failure before rethrowing it.
+    @Suppress("TooGenericExceptionCaught")
     @Scheduled(
         every = "{openbank.balance.branch-reconciliation.interval:PT1M}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
-    // The scheduler boundary records an escaping failure before rethrowing it.
-    @Suppress("TooGenericExceptionCaught")
     suspend fun reconcile() {
         if (!enabled) return
         lock.tryRunExclusively("balance.branch-book-reconciliation") {
