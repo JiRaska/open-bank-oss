@@ -130,12 +130,12 @@ class ValueDateRollScheduler(
         try {
             val today = accountingClock.today()
             val matured = balanceRepo.findCreditsMaturingOn(today)
+            for (key in matured) {
+                if (announceMaturity(key, today)) published++ else missingBalances++
+            }
             if (matured.isEmpty()) {
                 log.debugf("Value-date roll %s: no credits matured", today)
             } else {
-                for (key in matured) {
-                    if (announceMaturity(key, today)) published++ else missingBalances++
-                }
                 log.infof("Value-date roll %s: announced %d matured credit(s)", today, published)
             }
         } catch (cancelled: CancellationException) {
