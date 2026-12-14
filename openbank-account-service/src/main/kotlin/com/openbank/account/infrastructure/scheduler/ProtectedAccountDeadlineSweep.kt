@@ -7,11 +7,13 @@ package com.openbank.account.infrastructure.scheduler
 import com.openbank.account.application.usecase.ProtectedAccountService
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 
@@ -34,30 +36,39 @@ class ProtectedAccountDeadlineSweep(
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     }
 
+    // The scheduler records lookup failures and isolates individual escalation failures.
+    @Suppress("TooGenericExceptionCaught")
     @Scheduled(
         cron = "\${openbank.protected-account.deadline-sweep-cron:0 */30 * * * ?}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
         identity = "protected-account-deadline-sweep",
     )
     suspend fun sweep() {
-        val ids = runCatching { service.overdueIds() }
-            .onFailure { log.error("protected-account deadline sweep could not list overdue requests", it) }
-            .getOrNull() ?: return
+        val ids = try {
+            service.overdueIds()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            log.error("protected-account deadline sweep could not list overdue requests", failure)
+            return
+        }
         var escalated = 0
         var failed = 0
-        // One bad row must not stop the rest: each request is its own transaction, failures are
-        // counted and logged, and the heartbeat records success only when every item succeeded.
+        // Each request has its own transaction, so the sweep can continue after an item fails.
         for (id in ids) {
-            runCatching { service.escalateIfOverdue(id) }
-                .onSuccess { if (it) escalated++ }
-                .onFailure {
-                    failed++
-                    registry.counter(FAILURE_METRIC).increment()
-                    log.errorf(it, "protected-account deadline escalation failed for request %s", id)
-                }
+            try {
+                if (service.escalateIfOverdue(id)) escalated++
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failed++
+                registry.counter(FAILURE_METRIC).increment()
+                log.errorf(failure, "protected-account deadline escalation failed for request %s", id)
+            }
         }
         if (escalated > 0) log.warnf("escalated %d overdue protected-account request(s)", escalated)
-        if (failed == 0) liveness?.recordSuccess()
+        liveness?.recordRun(succeeded = escalated, failedByReason = mapOf("escalation_failed" to failed))
     }
 
     private companion object {

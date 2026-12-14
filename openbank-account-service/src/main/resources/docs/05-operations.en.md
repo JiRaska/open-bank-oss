@@ -247,3 +247,7 @@ which count every request regardless of sampling. Tests always record every span
 ## Savings proposal expiry liveness
 
 The expiry sweep reports `succeeded` when it expires proposals, `nothing_to_do` when the batch is empty, and `failed` when the sweep errors. A failed sweep leaves the last-success timestamp unchanged.
+
+## Protected account deadline sweep liveness
+
+The deadline sweep counts requests it actually escalates. If some escalations fail, a run with completed escalations reports `degraded` and a run with none reports `failed`. Both leave the last-success timestamp unchanged. A completed sweep with no requests to escalate reports `nothing_to_do`.
