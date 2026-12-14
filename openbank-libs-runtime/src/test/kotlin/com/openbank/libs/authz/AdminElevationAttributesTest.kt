@@ -49,6 +49,18 @@ class AdminElevationAttributesTest {
     }
 
     @Test
+    fun `malformed elevation values remain invalid when forwarded to policy`() {
+        val nonMap = adminElevationAttributes(identity("bad"))
+        assertTrue(nonMap.containsKey("admin_elevation_id"))
+        assertEquals(null, nonMap["admin_elevation_id"])
+
+        val malformed = adminElevationAttributes(
+            identity(mapOf("id" to 123, "expires_at" to 1_900_000_000.5, "roles" to listOf(42), "access" to true)),
+        )
+        assertEquals(mapOf("admin_elevation_id" to null), malformed)
+    }
+
+    @Test
     fun `an identity that cannot answer getAttribute is treated as not elevated`() {
         val strict = io.mockk.mockk<io.quarkus.security.identity.SecurityIdentity>()
         assertEquals(emptyMap<String, Any?>(), adminElevationAttributes(strict))

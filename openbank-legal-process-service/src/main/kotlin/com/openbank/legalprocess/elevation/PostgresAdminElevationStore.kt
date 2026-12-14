@@ -109,10 +109,36 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
         }
     }
 
-    /** Appends one REQUEST row for a call made under [elevation]. Throws on failure (caller fails closed). */
-    fun recordUse(elevation: AdminElevation, method: String, path: String) {
-        transaction { db -> append(db, elevation, "REQUEST", elevation.subject, method, path.take(MAX_PATH)) }
-    }
+    /**
+     * The final admission point for a request carrying an elevation from the security augmentor.
+     * Locking the row, checking its live state and subject binding, and appending the audit row in
+     * one transaction linearizes admission against [end] and expiry. `false` means the request
+     * must be refused before its resource handler runs; audit/database errors still throw.
+     * A successful post-audit expiry check is the authorization point: an end or expiry ordered
+     * after it does not retract a request already admitted to its handler.
+     */
+    fun recordUse(elevation: AdminElevation, callerSubject: String, method: String, path: String): Boolean =
+        transaction { db ->
+            val current = byId(db, elevation.id, forUpdate = true) ?: return@transaction false
+            if (current != elevation || current.subject != callerSubject) return@transaction false
+            if (!current.liveAt(Instant.now(clock))) {
+                if (current.status == ElevationStatus.ACTIVE) {
+                    // This is an attempted use discovered expired at admission: retain the audit row,
+                    // then close the grant and refuse the request before its handler runs.
+                    append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH))
+                    close(db, current, "system:expiry")
+                }
+                return@transaction false
+            }
+            append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH))
+            // append() may wait for the chain-wide advisory lock. Recheck after it so such a wait
+            // cannot admit a grant that expired meanwhile; the request attempt remains audited.
+            if (!current.liveAt(Instant.now(clock))) {
+                close(db, current, "system:expiry")
+                return@transaction false
+            }
+            true
+        }
 
     /** Recomputes every hash; returns the seq of the first broken row, or null when intact. */
     fun verifyChain(): Long? = dataSource.connection.use { db ->

@@ -59,7 +59,8 @@ evidence of what left the bank.
 ## 2b. Protected-account court notifications (o.s.ř. §304c(1), #18099)
 
 A Kafka consumer (`court-notification-events-in`, group `openbank-legal-process-service`, mTLS
-KafkaUser with Read on `openbank.accounts.account.created` and Write only on its own DLQ) turns
+KafkaUser with Read on `openbank.accounts.account.created`, Write on its own DLQ and, for §2c only,
+on `openbank.restriction.snapshots`) turns
 `ProtectedAccountEstablished` / `ProtectedAccountDuplicateDetected` into one obligation per court.
 
 | Threat | Control |
@@ -78,7 +79,55 @@ limit — an enforcing court that never sent one through ISDS is not found (an U
 when there are none at all), and a court whose proceedings ended inside the window is still
 notified (no termination signal is modelled). The establishment notice's 7-day deadline is an engineering default awaiting counsel.
 
+## 2c. Restriction effects projected to the ledger fence and the snapshot topic (ADR-0397 D2/D5, #16324)
+
+This section changes the status line above: the service now PROJECTS a legal effect. It still
+decides nothing on its own: an officer/supervisor proposes complete terms, a DIFFERENT
+approver/supervisor confirms their digest, and only the confirming transaction writes the outbox.
+The ledger blocks nothing on a LEGAL restriction until its `legal-enforcement-enabled` flag is
+switched on with Balance-funded permits (S2b); until then the projection is staged, not enforcing.
+
+Flow: maker `POST /api/v1/legal-cases/{caseId}/restrictions` → checker
+`POST …/restrictions/{id}/confirmation` (revision + `contentSha256`) → `legal_restriction_outbox`
+(LEDGER + TOPIC rows, same transaction) → `RestrictionOutboxRelay` → `PUT
+/api/v1/ledger/restrictions/{id}` as Keycloak client `openbank-legal-process` (ROLE_API only) and
+`openbank.restriction.snapshots` (KafkaUser `legal-process-service`, shared with §2b; Write only on
+this topic; account-service is the only reader).
+
+| Threat | Control |
+|---|---|
+| **S**poofed projector (another identity enrols accounts in the fence) | `ledger_rest_ext.rego` admits `ledger.restriction.apply` for `service-account-openbank-legal-process` only, bound to its client id (`machine_named`); rego tests deny the shared client, Balance, other service accounts, staff, a human named like the account, and a token with another client id. The named oidc-client `ledger-restriction` is selected by `LedgerRestrictionClient` alone. |
+| Self-confirmation / machine confirmation | Maker ≠ checker in the confirm transaction under the restriction row lock, AND table CHECKs (`confirmed_by <> proposed_by`, `NOT LIKE 'service-account-%'`); the domain refuses a `service-account-*` maker too. OPA vetoes every machine on `legal.restriction.*`. |
+| **T**ampering between proposal and confirmation | The checker submits the digest they reviewed; every effect-driving field (scope, extent, disposition, legal kind, tipping-off class, instrument revision) is covered; a trigger freezes the terms and allows the confirmation columns to be set once. A proposal resting on an instrument revised since is refused. |
+| Replay / reordering / an old release lifting a newer hold | Revisions are monotonic per restriction; the confirm step runs the shared `RevisionGuard` against the last confirmed revision; both receivers apply only a higher revision (ledger answers STALE/DUPLICATE with 200, CONFLICT with 409). A RELEASE is a tombstone revision, and a released restriction is final. |
+| **R**epudiation | Proposal and confirmation subjects and instants are stored on the append-only revision row; `PROPOSE_RESTRICTION`, `CONFIRM_RESTRICTION` and `READ_RESTRICTIONS` land in `legal_case_audit` in the same transaction. |
+| **I**nformation disclosure (need-to-know, tipping-off) | The wire snapshot is built from the shared `Restriction` type, not the case: no reason code, case or authority reference, party name or representation ref. A restricted case forces `tippingOff = RESTRICTED`. Topic ACL: Write for legal-process, Read for account-service only. Restricted cases are invisible (404) without `legal:restricted`. **Gap:** ADR-0397 D2 says the stripped stream omits `source` and `legalKind`; the in-tree consumer (account-service schema v1) requires both, so they are carried. CRIMINAL_SEIZURE is not modelled here yet, so the kind on the wire is ENFORCEMENT or INSOLVENCY only. |
+| **D**enial of service (effect never projected) | Outbox rows survive any outage; leased in a short transaction, no JDBC connection across a call; exponential backoff to 15 min; `LegalRestrictionEffectPending` pages at 15 min, `LegalRestrictionProjectionRefused` on any terminal 4xx, `LegalRestrictionIdentityMissing` when the credential is absent. |
+| **E**levation (projection without credential falls back to another identity) | The secret ref is optional; without it `LedgerRestrictionIdentity` (`@Startup`) exports 0 and the relay does not attempt the ledger lane at all (IT asserts no token request and no ledger call). |
+
+Blast radius of a leaked `openbank-legal-process` secret: the holder can enrol or release fence
+entries for arbitrary accounts (today without effect, flag off; after S2b it would require Balance
+permits on a covered pocket, i.e. block debits). It grants no posting, permit or journal action.
+Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalSecret's
+`open-bank.tech/rotation-deadline`.
+
+## 2d. Time-limited admin elevation (ADR-0406)
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| A caller assumes another administrator's grant or gains a legal role from browser data | The server binds the database grant to the authenticated human administrator's token subject. Only the server-created identity attribute supplies elevation details to policy. | `AdminElevationHttpTest`, `AdminElevationAttributesTest` |
+| An elevated request proceeds when policy data is absent or invalid | Policy checks the required elevation configuration and validates the granted roles, scope and expiry before admitting application actions. The existing administrator lifecycle authorization covers ending a grant. | Shared and Legal Process OPA policy tests |
+| An elevated request proceeds using a stale grant after revocation or expiry | Admission confirms the current grant and records its audit event in the same transaction, serialized with revocation. A failed eligibility check refuses the request before the resource handler. | `AdminElevationStoreTest`, `AdminElevationHttpTest` |
+| An administrator keeps an elevated capability active in production | The feature defaults off. The manifest guard checks the sandbox-only enablement and the service rejects production ISDS configuration with elevation enabled. | `admin-elevation-prod-disabled`, `AdminElevationDisabledHttpTest` |
+
 ## 3. Known gaps (follow-ups)
+
+- **Restriction projection:** account ownership of an ACCOUNT/POCKET scope is not verified against
+  the instrument's subject party here (only a PARTY scope is); the checker is the control. Admin UI
+  screens for propose/confirm are slice S6. The ledger lane and the topic lane are independent, so
+  for a short window one copy can hold a newer revision than the other (ADR-0397 D2 reconciliation).
+  Whether this service should join `money_path_services` (2 approvals, ADR-0030) now that it
+  projects money-path effects is an owner decision, not taken here.
 
 - **Revocation is not checked** (no CRL/OCSP): the recorded reason is
   `VERIFIED_NO_REVOCATION_CHECK`, stated as such.

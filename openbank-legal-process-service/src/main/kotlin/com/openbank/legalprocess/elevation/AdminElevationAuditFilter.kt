@@ -14,9 +14,9 @@ import jakarta.ws.rs.ext.Provider
 import org.jboss.logging.Logger
 
 /**
- * ADR-0406 D4: every request made under an elevation is written to the hash-chained log BEFORE the
- * resource runs, and counted (`openbank_legal_admin_elevation_requests_total`, alerted on any use).
- * Fail closed: if the audit row cannot be written the request is refused, never served unaudited.
+ * ADR-0406 D4: every request carrying an elevation is checked against the current row and audited
+ * before authorization and the resource run. Admitted requests are counted. Fail closed: a stale
+ * or unbound elevation is refused, and an audit-write failure never serves the request unaudited.
  */
 /** Before authorization filters, so even a request later refused is on record as attempted. */
 private const val AUDIT_FILTER_PRIORITY = Priorities.AUTHORIZATION - 10
@@ -37,13 +37,22 @@ internal class AdminElevationAuditFilter : ContainerRequestFilter {
     override fun filter(request: ContainerRequestContext) {
         val elevation = identity.getAttribute<AdminElevation>(ELEVATION_RECORD_ATTRIBUTE) ?: return
         try {
-            store.recordUse(elevation, request.method, request.uriInfo.path)
+            val admitted = store.recordUse(
+                elevation,
+                elevationSubject(identity).orEmpty(),
+                request.method,
+                request.uriInfo.path,
+            )
+            if (!admitted) {
+                request.abortWith(Response.status(Response.Status.FORBIDDEN).build())
+                return
+            }
         } catch (e: Exception) {
             log.errorf("admin elevation audit write failed, refusing request: %s", e.javaClass.simpleName)
             request.abortWith(Response.status(Response.Status.SERVICE_UNAVAILABLE).build())
             return
         }
-        metrics.served(elevation.access)
+        metrics.admitted(elevation.access)
     }
 
     private companion object {

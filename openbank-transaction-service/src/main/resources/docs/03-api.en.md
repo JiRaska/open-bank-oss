@@ -35,8 +35,12 @@ journal's `transactionId`.
   `service-account-openbank-<producer>`; another submitter is always 422 `RECORD_ONLY_JOURNAL_NOT_OWNED`;
   no origin is accepted and counted as `journal_origin_missing` while
   `openbank.transaction.record-only.require-journal-origin` is false (default), and is 422 once it is true),
-  same `transactionId`, a line with that `subAccountId`, `side`,
+  same `journalId` and `transactionId`, and a line with that `subAccountId`, `side`,
   `amount` and `currencyCode`. Booking and value date are the journal's.
+- The verified Ledger journal supplies the synthetic classification. The transaction row and its
+  completed outbox event retain that classification. An exact replay preserves the stored value.
+  Confirm that every serving Ledger replica returns an explicit `synthetic` boolean before
+  rollout. A missing or null value returns retryable 503 and creates no transaction or outbox row.
 - Idempotency key is the composite (producer, `transactionId`) — `record-only:<producer>:<id>` — and
   the id is additionally claimed across producers (V26 `record_only_transaction_ids`). A `producer`
   field in the body is ignored.

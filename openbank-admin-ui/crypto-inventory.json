@@ -19,7 +19,7 @@
       "unknown-default": 80
     },
     "at-rest": {
-      "compliant": 97,
+      "compliant": 98,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -3595,6 +3595,17 @@
       "acknowledged": null
     },
     {
+      "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Flegal-process%2Fpostgres.yaml:legal-process%2Flegal-process-db",
+      "category": "at-rest",
+      "kind": "cnpg-backup",
+      "file": "openbank-infra/gitops/components/legal-process/postgres.yaml",
+      "subject": "legal-process/legal-process-db",
+      "algorithm": "S3 default SSE-S3 (AES-256)",
+      "cnsaStatus": "compliant",
+      "basis": "barman data/wal encryption, or S3's default object encryption (AES-256)",
+      "acknowledged": null
+    },
+    {
       "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Flending%2Fpostgres.yaml:lending%2Flending-db",
       "category": "at-rest",
       "kind": "cnpg-backup",
@@ -4491,7 +4502,7 @@
       "kind": "hash-usage",
       "file": "openbank-legal-process-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 8 file(s)",
+      "algorithm": "SHA-256 in 9 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null
@@ -4612,7 +4623,7 @@
       "kind": "hash-usage",
       "file": "openbank-product-catalog",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 7 file(s)",
+      "algorithm": "SHA-256 in 8 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

@@ -553,6 +553,24 @@ test_legal_reply_withdraw_denies_anonymous if {
 	not allow with input as legal_req({"type": "ANONYMOUS", "id": "anonymous", "service_account": false, "roles": []}, "legal.reply.withdraw")
 }
 
+test_legal_reply_requeue_allows_role_legal_supervisor if {
+	allow with input as legal_req(staff(["ROLE_LEGAL_SUPERVISOR"]), "legal.reply.requeue")
+}
+
+test_legal_reply_requeue_denies_other_legal_roles if {
+	every role in ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_INTAKE"] {
+		not allow with input as legal_req(staff([role]), "legal.reply.requeue")
+	}
+}
+
+test_legal_reply_requeue_denies_non_legal_roles if {
+	not allow with input as legal_req(staff(["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_COMPLIANCE"]), "legal.reply.requeue")
+}
+
+test_legal_reply_requeue_denies_machine_with_role if {
+	not allow with input as legal_req(legal_machine(["ROLE_LEGAL_SUPERVISOR", "ROLE_OPERATOR"]), "legal.reply.requeue")
+}
+
 case_read_actions := {"legal.case.browse", "legal.case.inspect", "legal.case.timeline.inspect"}
 case_write_actions := {"legal.case.create", "legal.case.assign", "legal.case.instrument.revise"}
 case_machine := object.union(machine, {"roles": ["ROLE_LEGAL_OFFICER", "ROLE_LEGAL_SUPERVISOR"]})
@@ -775,11 +793,93 @@ test_read_elevation_can_still_end_itself if {
 }
 
 test_excluded_tipping_off_action_denied_even_when_elevated if {
-	not allow with input as elev_req(elevated(["ROLE_LEGAL_SUPERVISOR"], "WRITE", 0), "legal.court-notification.unmatched.read", elev_attrs("WRITE", elev_now + 600))
+	attrs := object.union(elev_attrs("WRITE", elev_now + 600), {"admin_elevation_roles": ["ROLE_LEGAL_SUPERVISOR"]})
+	not allow with input as elev_req(elevated(["ROLE_LEGAL_SUPERVISOR"], "WRITE", 0), "legal.court-notification.unmatched.read", attrs)
 		with data.rules.admin_elevation as elev_rules
 }
 
 test_machine_with_elevation_attributes_is_denied if {
 	not allow with input as elev_req(admin_machine, "legal.case.inspect", elev_attrs("WRITE", elev_now + 600))
 		with data.rules.admin_elevation as elev_rules
+}
+
+# --- Restriction effects (ADR-0397 D2/D5) ---
+
+restriction_actions := {"legal.restriction.inspect", "legal.restriction.propose", "legal.restriction.confirm"}
+
+test_officer_may_propose_but_not_confirm_a_restriction if {
+	allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_OFFICER"]}), "action": "legal.restriction.propose"}
+	not allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_OFFICER"]}), "action": "legal.restriction.confirm"}
+}
+
+test_approver_may_confirm_but_not_propose_a_restriction if {
+	allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_APPROVER"]}), "action": "legal.restriction.confirm"}
+	not allow with input as {"principal": object.union(human, {"roles": ["ROLE_LEGAL_APPROVER"]}), "action": "legal.restriction.propose"}
+}
+
+test_counsel_reads_but_never_moves_a_restriction if {
+	p := object.union(human, {"roles": ["ROLE_LEGAL_COUNSEL"]})
+	allow with input as {"principal": p, "action": "legal.restriction.inspect"}
+	not allow with input as {"principal": p, "action": "legal.restriction.propose"}
+	not allow with input as {"principal": p, "action": "legal.restriction.confirm"}
+}
+
+# ADR-0397 D5: no service account may emit, release or confirm a legal restriction, whatever roles
+# its client carries. The legal-process identity itself included.
+test_no_machine_reaches_a_restriction_action if {
+	lp := {"type": "HUMAN", "id": "service-account-openbank-legal-process", "service_account": true, "client_id": "openbank-legal-process", "roles": ["ROLE_API", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_SUPERVISOR"]}
+	every p in [case_machine, lp] {
+		every action in restriction_actions {
+			not allow with input as {"principal": p, "action": action}
+		}
+	}
+}
+
+test_generic_staff_cannot_touch_restrictions if {
+	every role in ["ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR", "ROLE_LEGAL_INTAKE"] {
+		every action in restriction_actions {
+			not allow with input as legal_req(staff([role]), action)
+		}
+	}
+}
+
+test_elevation_fails_closed_for_invalid_config if {
+	request := elev_req(elevated(["ROLE_LEGAL_OFFICER"], "WRITE", 0), "legal.case.create", elev_attrs("WRITE", elev_now + 600))
+	every config in [
+		null,
+		json.remove(elev_rules, ["/excluded_actions"]),
+		object.union(elev_rules, {"excluded_actions": []}),
+		object.union(elev_rules, {"excluded_actions": ["legal.case.inspect"]}),
+		object.union(elev_rules, {"read_actions": {"legal.case.inspect": true}}),
+		object.union(elev_rules, {"read_actions": ["legal.case.inspect", " "]}),
+		object.union(elev_rules, {"elevatable_roles": ["ROLE_LEGAL_OFFICER", 42]}),
+	] {
+		not allow with input as request with data.rules.admin_elevation as config
+	}
+}
+
+test_elevation_fails_closed_for_malformed_attributes if {
+	p := elevated(["ROLE_LEGAL_OFFICER"], "WRITE", 0)
+	attrs := elev_attrs("WRITE", elev_now + 600)
+	every invalid in [
+		json.remove(attrs, ["/admin_elevation_id"]),
+		object.union(attrs, {"admin_elevation_id": ""}),
+		object.union(attrs, {"admin_elevation_id": false}),
+		object.union(attrs, {"admin_elevation_expires_at": "later"}),
+		object.union(attrs, {"admin_elevation_access": "OTHER"}),
+		json.remove(attrs, ["/admin_elevation_roles"]),
+		object.union(attrs, {"admin_elevation_roles": []}),
+		object.union(attrs, {"admin_elevation_roles": "ROLE_LEGAL_OFFICER"}),
+		object.union(attrs, {"admin_elevation_roles": ["ROLE_LEGAL_SUPERVISOR"]}),
+	] {
+		not allow with input as elev_req(p, "legal.case.inspect", invalid)
+			with data.rules.admin_elevation as elev_rules
+	}
+}
+
+test_invalid_config_preserves_staff_and_admin_end if {
+	allow with input as elev_req(staff(["ROLE_LEGAL_OFFICER"]), "legal.case.inspect", {})
+		with data.rules.admin_elevation as null
+	allow with input as elev_req(admin, "legal.admin-elevation.end", {"admin_elevation_id": false})
+		with data.rules.admin_elevation as null
 }

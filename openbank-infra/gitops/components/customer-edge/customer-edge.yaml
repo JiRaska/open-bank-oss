@@ -76,7 +76,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-customer-edge-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "c1ad5455ce6418ec"
+        openbank.tech/policy-checksum: "30f7c474905d792f"
     spec:
       # Dedicated SA so EKS Pod Identity can hand the edge (and ONLY the edge) the
       # feedback-screenshots S3 role — ADR-0192, openbank-infra/aws/envs/sandbox-platform/
@@ -108,7 +108,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: customer-edge
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-customer-edge:sandbox-8d070d85@sha256:d4af80ae2f2e66265e091496b740b8b4e762dc843eefc7986c1c0a6f7f3acce3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-customer-edge:sandbox-76c9ac4c@sha256:e9145c6a5edacbb47414380307ba0c7342aa8122a91de2c91a8dddf050ed9c3f
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -145,6 +145,14 @@ spec:
             # requires this variable to stay set while HoneyEndpointHit exists.
             - name: OPENBANK_SECURITY_HONEY_PATHS
               value: "/customer/v1/internal/debug,/customer/v1/admin/export"
+            # The sandbox diagnostics reference points at a path outside the public route prefix.
+            # Log only that exact path. Record the connection peer, never request headers.
+            - name: QUARKUS_HTTP_ACCESS_LOG_ENABLED
+              value: "true"
+            - name: QUARKUS_HTTP_ACCESS_LOG_EXCLUDE_PATTERN
+              value: '^(?!/internal/reconciliation/status$).*$'
+            - name: QUARKUS_HTTP_ACCESS_LOG_PATTERN
+              value: 'internal_decoy peer=%a status=%s'
             # ADR-0331 / ADR-0252: the only callers whose x-openbank-synthetic header this edge
             # honours. A bank-owned canary customer, never anyone else; the identity gate
             # (check-synthetic-customer-identity.py) holds this list to the declared

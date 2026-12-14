@@ -143,6 +143,10 @@ For `aml.case.created.v1` with `HIGH` or `CRITICAL` risk, the same durable outbo
 
 `PartyEventConsumer` (`@Incoming("party-events-in")`) reads `openbank.party.events`, filters `eventType == PARTY_CREATED` and `partyType == INDIVIDUAL`, and opens a `CUSTOMER_ONBOARDING` case with idempotency key `"<partyId>:CUSTOMER_ONBOARDING"` (redelivery-safe). In the **sandbox only** (`openbank.aml.auto-clear=true`, default `false`) it then auto-clears the case so the party clears the AML key of the activation gate without an analyst. Production keeps the four-eyes decision endpoint as the only path to a terminal state. The consumer is poison-pill safe: failures are logged and acked.
 
+For held payments, the case detail includes evidence fields from screening steps with a
+`DECIDED` or `UNAVAILABLE` outcome. The matched entity comes from the first evidence field
+whose name ends in `_matched_entity`; a blank value is omitted.
+
 ## Key ports
 
 | Port | Direction | Adapter |

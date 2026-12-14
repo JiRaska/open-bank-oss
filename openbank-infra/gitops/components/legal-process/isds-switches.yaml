@@ -1,0 +1,24 @@
+# Per-environment ISDS / reply switches for legal-process-service (this component is the sandbox
+# environment). Everything is OFF: intake polling, outbound replies, and the S3 Object Lock
+# evidence backend. Drafting and approval work without any of them.
+#
+# Flip ONLY after legal operations has seeded OpenBao and the ExternalSecret in isds-enablement/
+# is synced and Ready (see the order in isds-enablement/isds-externalsecret.yaml). Environment
+# variables are read at startup, so restart the Deployment after changing a value here.
+# PRODUCTION mode is a separate, deliberate change: it also needs
+# LEGAL_ISDS_PRODUCTION_ENABLED=true and LEGAL_ISDS_AUTH_MODE=CERTIFICATE (validated at startup).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: legal-process-isds-switches
+  namespace: legal-process
+  labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
+data:
+  LEGAL_ISDS_ENVIRONMENT: PUBLIC_TEST
+  LEGAL_ISDS_PRODUCTION_ENABLED: "false"
+  LEGAL_ISDS_AUTH_MODE: BASIC
+  LEGAL_ISDS_POLL_ENABLED: "false"
+  LEGAL_REPLY_SEND_ENABLED: "false"
+  # POSTGRES or S3_OBJECT_LOCK. S3_OBJECT_LOCK needs LEGAL_WORM_S3_BUCKET in the secret AND an
+  # IAM identity for the legal-process-service pod with access to that Object Lock bucket.
+  LEGAL_WORM_BACKEND: POSTGRES

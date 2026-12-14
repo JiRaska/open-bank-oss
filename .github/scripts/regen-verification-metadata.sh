@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Regenerate gradle/verification-metadata.xml for a Dependabot bump WITHOUT compiling.
+# Regenerate gradle/verification-metadata.xml for a Dependabot bump in bounded Gradle batches.
 #
 # Two phases, each its own Gradle invocation so the JVM heap is released in between and
 # every phase stays inside 8g on a 16 GB runner (a single invocation of both thrashes
@@ -10,7 +10,8 @@
 #      resolvable configuration and buildscript classpath; fails on anything unresolvable.
 #   2. quarkusDependenciesBuild + cyclonedxBom in batches of modules: they resolve the
 #      POMs / Gradle module files that phase 1 does not (Quarkus platform BOM resolution,
-#      the CycloneDX effective model). -x keeps the compilers out of the graph.
+#      the CycloneDX effective model). These tasks copy and hash project JARs, so Gradle
+#      must run their production prerequisites.
 #
 # Usage: regen-verification-metadata.sh   (from the repository root)
 set -euo pipefail
@@ -19,7 +20,6 @@ BATCH="${BATCH:-8}"
 INIT=.github/scripts/resolve-all-artifacts.init.gradle
 COMMON=(--write-verification-metadata sha256 --continue --no-daemon --max-workers=2
         -q -Dorg.gradle.jvmargs=-Xmx8g)
-EXCLUDE=(-x compileKotlin -x compileJava -x openApiGenerate -x jar)
 export GRADLE_OPTS="${GRADLE_OPTS:--Xmx1g}"
 
 echo "::group::phase 1: resolve every external artifact"
@@ -51,7 +51,7 @@ run_batch() {
     while IFS= read -r t; do tasks+=("$t"); done < <(printf '%s\n' "$targets" | grep "^:$m:")
   done
   echo "::group::phase 2: ${batch[*]}"
-  ./gradlew "${tasks[@]}" "${EXCLUDE[@]}" "${COMMON[@]}"
+  ./gradlew "${tasks[@]}" "${COMMON[@]}"
   echo "::endgroup::"
   batch=(); n=0
 }

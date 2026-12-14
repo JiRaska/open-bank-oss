@@ -152,6 +152,37 @@ tests:
         exp_alerts: []
 
   - interval: 1m
+    name: "a SEND_FAILED reply fires LegalReplySendFailed with a static summary"
+    input_series:
+      - series: 'openbank_legal_reply_send_failed_current{pod="p1"}'
+        values: "0x5 1x30"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: LegalReplySendFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: LegalReplySendFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: legal
+            exp_annotations:
+              summary: "A legal reply failed to send and will not leave without action"
+              description: "1 legal replies are SEND_FAILED. Requeue each (legal supervisor, with a reason) or draft a replacement reply before its statutory due date."
+              absence: "covered-by:LegalReplyMetricsAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysendfailed"
+
+  - interval: 1m
+    name: "no SEND_FAILED reply (gauge 0, cold pod included) does NOT fire LegalReplySendFailed"
+    input_series:
+      - series: 'openbank_legal_reply_send_failed_current{pod="p1"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalReplySendFailed
+        exp_alerts: []
+
+  - interval: 1m
     name: "a duplicate send fires LegalReplyDuplicateSend"
     input_series:
       - series: 'openbank_legal_reply_sent_total{outcome="duplicate",pod="p1"}'

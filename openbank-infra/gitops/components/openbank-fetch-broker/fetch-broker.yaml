@@ -53,7 +53,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-fetch-broker-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "6f9c249797ee76cb"
+        openbank.tech/policy-checksum: "2a97f93ee6183843"
     spec:
       serviceAccountName: openbank-fetch-broker
       automountServiceAccountToken: false
@@ -70,7 +70,7 @@ spec:
           # Pinned to the S2 commit that introduced the module. That image is not built yet:
           # auto-deploy builds it on the first merge touching openbank-fetch-broker/ and re-pins
           # this line to sandbox-<sha>@sha256; until then the pod cannot pull and stays Pending.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fetch-broker:sandbox-4d9ef15b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fetch-broker:sandbox-779d8768@sha256:3292dfd9247dc80d88c44f48ea8ff5d8b29884c08c56b33ae1db7535a301ddc7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.20.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.19.0...product-catalog-v1.20.0) (2026-12-13)
+
+
+### Features
+
+* **product-catalog:** gate publish-ir on a server-side simulation ([#18794](https://github.com/JiRaska/open-bank-oss/issues/18794)) ([b6b6fe0](https://github.com/JiRaska/open-bank-oss/commit/b6b6fe06abd412a8ccabd4de4c4349f5de8067d1))
+
+## [1.19.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.18.0...product-catalog-v1.19.0) (2026-12-13)
+
+
+### Features
+
+* **product-catalog:** explain a revision's rule trace for one account ([#18786](https://github.com/JiRaska/open-bank-oss/issues/18786)) ([8867104](https://github.com/JiRaska/open-bank-oss/commit/8867104a8f71da567e6c604060329b764ec6747a))
+
 ## [1.18.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.17.0...product-catalog-v1.18.0) (2026-12-13)
 
 

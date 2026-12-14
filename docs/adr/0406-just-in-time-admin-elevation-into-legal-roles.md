@@ -66,10 +66,10 @@ the requester ≠ approver check compares `sub` too. A Quarkus `SecurityIdentity
 record's roles to the request's identity only for a verified human ADMIN token with a live record.
 libs-runtime forwards the record as `attributes.admin_elevation_{id,expires_at,roles,access}`;
 these are set by in-process code from the service's own database, never from a header or claim.
-`rest.rego` adds five vetoes, none of which grants anything: a machine principal, an expired or
-expiry-less elevation, an excluded action, a record carrying any role outside
-`admin_elevation.elevatable_roles` (so never `legal:restricted`), and a `READ` elevation reaching a
-non-read action.
+`rest.rego` denies elevated application actions when the policy configuration or elevation
+attributes are missing or invalid. It also checks the human admin identity, expiry, role scope,
+excluded actions and read-only access. The elevation lifecycle endpoints retain their ordinary
+authorization, so an administrator can end an elevation even when its policy data is unavailable.
 
 ### D4. Audit and alert
 
@@ -77,11 +77,13 @@ Every lifecycle step (`REQUESTED`, `APPROVED`, `GRANTED`, `ENDED`) and every req
 elevation appends a row to `legal_admin_elevation_log` — actor, roles, access, reason, ticket,
 expiry, method, path — before the resource runs. The table is append-only (trigger) and SHA-256
 hash-chained (each row hashes its fields and its predecessor's hash, the ADR-0133 shape), so a
-rewritten row is detectable even by someone who can disable the trigger. If the row cannot be
-written, the request is refused (503), never served unaudited. Each elevated request increments
-`openbank_legal_admin_elevation_requests_total{access}` and `LegalAdminElevationInUse` fires on any
-increase. It is `severity: warning`, which the Alertmanager config routes to the Slack receiver
-(non-paging, but delivered to humans); critical would page on-call for routine sandbox debugging.
+rewritten row is detectable even by someone who can disable the trigger. The filter locks the
+grant row, verifies the caller and current grant, then records the audit event in the same
+transaction. It checks expiry again after the audit write, which can wait for the chain lock.
+Admission that follows revocation or expiry is refused (403), and an audit database failure
+returns 503. Requests admitted by this filter increment
+`openbank_legal_admin_elevation_requests_total{access}` before the resource authorization and
+handler run. An increase triggers `LegalAdminElevationInUse` at warning severity.
 
 ### D5. Sandbox on, production off
 

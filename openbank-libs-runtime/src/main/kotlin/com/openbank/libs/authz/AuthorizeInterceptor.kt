@@ -569,12 +569,14 @@ const val ADMIN_ELEVATION_IDENTITY_ATTRIBUTE = "openbank.admin-elevation"
 internal fun adminElevationAttributes(identity: SecurityIdentity?): Map<String, Any?> {
     // Defensive: an identity implementation (or a test double) that cannot answer getAttribute is
     // simply not elevated. Absence of the attribute grants nothing, so failing open here is safe.
-    val raw = runCatching { identity?.getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) }.getOrNull() as? Map<*, *>
+    val attribute = runCatching { identity?.getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) }.getOrNull()
         ?: return emptyMap()
+    val raw = attribute as? Map<*, *> ?: return mapOf("admin_elevation_id" to null)
     return buildMap {
-        put("admin_elevation_id", raw["id"]?.toString() ?: "malformed")
-        (raw["expires_at"] as? Number)?.let { put("admin_elevation_expires_at", it.toLong()) }
-        (raw["roles"] as? Collection<*>)?.let { roles -> put("admin_elevation_roles", roles.map { it.toString() }) }
+        put("admin_elevation_id", raw["id"] as? String)
+        (raw["expires_at"] as? Long)?.let { put("admin_elevation_expires_at", it) }
+        (raw["roles"] as? Collection<*>)?.takeIf { roles -> roles.all { it is String } }
+            ?.let { put("admin_elevation_roles", it.toList()) }
         (raw["access"] as? String)?.let { put("admin_elevation_access", it) }
     }
 }

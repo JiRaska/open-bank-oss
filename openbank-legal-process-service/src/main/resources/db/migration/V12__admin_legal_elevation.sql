@@ -27,8 +27,22 @@ CREATE TABLE legal_admin_elevation (
     ended_at TIMESTAMPTZ,
     -- Maker is never checker (same rule as legal replies).
     CHECK (approved_by IS NULL OR approved_by <> subject),
-    CHECK ((status = 'PENDING_APPROVAL') = (granted_at IS NULL)),
-    CHECK (granted_at IS NULL OR expires_at > granted_at)
+    CHECK (
+        (
+            status = 'PENDING_APPROVAL' AND approved_by IS NULL AND granted_at IS NULL
+            AND expires_at IS NULL AND ended_at IS NULL
+        )
+        OR (
+            status = 'ACTIVE' AND granted_at IS NOT NULL AND expires_at IS NOT NULL
+            AND expires_at > granted_at AND ended_at IS NULL
+        )
+        OR (
+            status = 'ENDED' AND ended_at IS NOT NULL AND (
+                (approved_by IS NULL AND granted_at IS NULL AND expires_at IS NULL)
+                OR (granted_at IS NOT NULL AND expires_at IS NOT NULL AND expires_at > granted_at)
+            )
+        )
+    )
 );
 
 -- At most one open elevation per admin.

@@ -25,6 +25,11 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicLong
+import java.util.UUID
 import javax.sql.DataSource
 
 /** Flag ON, no second-person approval (the sandbox shape). */
@@ -88,6 +93,7 @@ class AdminElevationHttpTest {
         val created = post("/admin-elevations", VALID_BODY)
         assertEquals(201, created.statusCode(), created.body())
         val record = json.readTree(created.body())
+        val elevationId = UUID.fromString(record["id"].asText())
         assertEquals("ACTIVE", record["status"].asText())
         assertEquals(listOf("ROLE_LEGAL_OFFICER"), record["roles"].map { it.asText() })
         val ttl = Duration.between(
@@ -99,10 +105,7 @@ class AdminElevationHttpTest {
         assertEquals(200, get("/legal-cases").statusCode(), "a live elevation grants the legal role")
         assertEquals(409, post("/admin-elevations", VALID_BODY).statusCode(), "one open elevation per admin")
 
-        val uses =
-            scalar(
-                "SELECT count(*) FROM legal_admin_elevation_log WHERE event = 'REQUEST' AND path LIKE '%legal-cases%'",
-            )
+        val uses = auditCount(elevationId, "REQUEST", pathPattern = "%legal-cases%")
         assertEquals(1L, uses, "the elevated legal read is audited")
         assertNull(store.verifyChain(), "hash chain intact")
 
@@ -125,6 +128,32 @@ class AdminElevationHttpTest {
         store.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(61))
         assertEquals(403, get("/legal-cases").statusCode())
         assertEquals(204, get("/admin-elevations/current").statusCode(), "reading current closes the expired record")
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `expiry between identity augmentation and final admission refuses the handler but keeps the audit`() {
+        assertEquals(201, post("/admin-elevations", VALID_BODY).statusCode())
+        val elevation = requireNotNull(store.live("admin-sub"))
+        val expiresAt = requireNotNull(elevation.expiresAt)
+        store.clock = SteppingClock(expiresAt.minusMillis(2), Duration.ofMillis(1))
+
+        assertEquals(403, get("/legal-cases").statusCode(), "the legal resource handler must not run")
+        assertEquals(
+            1L,
+            auditCount(elevation.id, "REQUEST", pathPattern = "%legal-cases%"),
+            "the final denied expiry attempt is still recorded",
+        )
+        assertEquals(
+            1L,
+            auditCount(elevation.id, "ENDED", actorSubject = "system:expiry"),
+        )
     }
 
     @Test
@@ -216,6 +245,33 @@ class AdminElevationHttpTest {
         }
     }
 
+    private fun auditCount(
+        elevationId: UUID,
+        event: String,
+        pathPattern: String? = null,
+        actorSubject: String? = null,
+    ): Long = dataSource.connection.use { db ->
+        db.prepareStatement(
+            """
+            SELECT count(*) FROM legal_admin_elevation_log
+            WHERE elevation_id = ? AND event = ?
+              AND (?::text IS NULL OR path LIKE ?)
+              AND (?::text IS NULL OR actor_subject = ?)
+            """.trimIndent(),
+        ).use { statement ->
+            statement.setObject(1, elevationId)
+            statement.setString(2, event)
+            statement.setString(3, pathPattern)
+            statement.setString(4, pathPattern)
+            statement.setString(5, actorSubject)
+            statement.setString(6, actorSubject)
+            statement.executeQuery().use { result ->
+                result.next()
+                result.getLong(1)
+            }
+        }
+    }
+
     private fun get(path: String) =
         client.send(HttpRequest.newBuilder(URI.create("$api$path")).GET().build(), HttpResponse.BodyHandlers.ofString())
 
@@ -226,4 +282,14 @@ class AdminElevationHttpTest {
             .build(),
         HttpResponse.BodyHandlers.ofString(),
     )
+
+    private class SteppingClock(private val start: Instant, private val step: Duration) : Clock() {
+        private val reads = AtomicLong()
+
+        override fun instant(): Instant = start.plus(step.multipliedBy(reads.getAndIncrement()))
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId): Clock = this
+    }
 }

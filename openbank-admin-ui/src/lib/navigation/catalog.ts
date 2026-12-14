@@ -38,7 +38,6 @@ import {
   LayoutDashboard,
   Leaf,
   Library,
-  Lock,
   Map,
   Megaphone,
   MessageSquareWarning,

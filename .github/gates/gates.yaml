@@ -4595,7 +4595,11 @@ gates:
     mode: enforced
     rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the flag is the only thing keeping that a sandbox-only debugging aid."
     review_after: "2027-06-30"
-    verified: "2026-12-13 — real tree green; YAML-parsed (all documents, embedded YAML/properties strings); self-test 20 cases incl. default true, `enabled: 1`, env value 1 and "Y", a full Deployment, a copy of the real sandbox manifest at a non-allowlisted path, over-deep nesting (fails closed), %prod profile, envFrom ConfigMap data, env with an interleaved comment, embedded application.yaml and .properties, second document, unparseable file (fails closed), missing sandbox manifest, no declaring service; negative: flipping legal-process's default to true reddens the real tree."
+    verified: >-
+      The repository and 20 self-test cases passed on 2026-12-13. Cases cover the default,
+      production profiles, direct and indirect sandbox configuration, multiple documents,
+      malformed and over-deep input, and missing declarations. Setting the service default
+      to true makes the repository check fail.
     budget_seconds: 20
     min_subjects: 1                      # application.yaml files declaring the flag, 1 at introduction (legal-process)
     run: |
@@ -5005,7 +5009,8 @@ gates:
     mode: enforced
     rationale: >-
       A second local mapper fragments the kernel-owned error contract and can race shared mapping;
-      counting named and anonymous declarations against exact identities stops new debt immediately.
+      counting named and anonymous declarations and RESTEasy Reactive @ServerExceptionMapper
+      functions against exact identities stops new debt immediately.
     review_after: 2027-05-28
     budget_seconds: 30
     min_subjects: 1000   # 3468 service Kotlin src/main files measured 2026-11-28

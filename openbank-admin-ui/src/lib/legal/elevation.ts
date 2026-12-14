@@ -94,4 +94,3 @@ export function resolveElevationPath(method: string, s: string[]): { path: strin
   if (s.length === 2 && UUID.test(s[0]) && s[1] === 'approve') return { path: `${base}/${s[0]}/approve`, body: false }
   return null
 }
-

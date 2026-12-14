@@ -8,9 +8,12 @@ import com.openbank.account.application.port.out.CatalogRevisionIrPort
 import com.openbank.account.application.port.out.ProductShadowQueuePort
 import com.openbank.account.application.port.out.RevisionIrCopyPort
 import com.openbank.account.application.port.out.ShadowLegacySourcePort
+import com.openbank.account.application.usecase.IrOpeningDecider
 import com.openbank.account.application.usecase.OpeningShadowComparator
+import com.openbank.account.application.usecase.ProductIrOpeningDecision
 import com.openbank.account.application.usecase.ProductShadowService
 import com.openbank.account.application.usecase.ProductShadowSources
+import com.openbank.account.application.usecase.registerOpeningDecisionMetrics
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.productrevision.HmacIrSigner
@@ -131,6 +134,10 @@ class ProductShadowWiring(
         }
     }
 
+    /** The verifier for `decision-mode: ir`: any misconfiguration throws instead of degrading to null. */
+    fun strictVerifier(launchMode: LaunchMode = LaunchMode.current()): IrSignatureVerifierPort? =
+        buildVerifier(launchMode)
+
     @Produces
     @Singleton
     fun productShadowService(
@@ -156,31 +163,87 @@ class ProductShadowWiring(
 }
 
 /**
- * Which path DECIDES an account opening (ADR-0352 §9: shadow, then switch). `shadow` (default, and the
- * only value accepted today): `AccountService.openAccount` decides, the product IR's `onOpen` is only
- * compared. Any other value is refused at boot until the switch is built.
+ * Which path DECIDES an account opening (ADR-0352 §9: shadow, then switch). `shadow` (default):
+ * `AccountService.openAccount` decides, the product IR's `onOpen` is only compared off the opening path.
+ * `ir`: the signature-verified `onOpen` hook decides before anything is written, refusing (never falling
+ * back) where it cannot decide ([com.openbank.account.application.usecase.IrOpeningDecider]). ADR-0352 §9
+ * permits `ir` in an environment only after the shadow shows zero divergence there; no environment sets it.
  */
 object ProductIrDecisionMode {
     const val PROPERTY = "openbank.account.product-ir.decision-mode"
     const val SHADOW = "shadow"
+    const val IR = "ir"
+    private val ALL = listOf(SHADOW, IR)
+
+    fun parse(value: String): String =
+        value.takeIf { it in ALL } ?: error("$PROPERTY must be one of $ALL, was '$value'")
+}
+
+/** Produces the opening decision path for the configured [ProductIrDecisionMode]. */
+@ApplicationScoped
+class ProductIrDecisionWiring(
+    @ConfigProperty(name = ProductIrDecisionMode.PROPERTY, defaultValue = ProductIrDecisionMode.SHADOW)
+    private val decisionMode: String,
+    private val shadow: ProductShadowWiring,
+) {
+    @Produces
+    @Singleton
+    fun productIrOpeningDecision(
+        copies: RevisionIrCopyPort,
+        catalog: CatalogRevisionIrPort,
+        meters: MeterRegistry,
+    ): ProductIrOpeningDecision = when (ProductIrDecisionMode.parse(decisionMode)) {
+        // Strict: a verifier misconfiguration fails here instead of degrading as the shadow does.
+        ProductIrDecisionMode.IR -> IrOpeningDecider(
+            copies,
+            catalog,
+            shadow.strictVerifier(),
+            OpeningShadowComparator(ProductInterpreter(FinanceProductArithmetic))::compare,
+            meters,
+        )
+        else -> ProductIrOpeningDecision.LegacyDecides
+    }
 }
 
 /**
- * Boot-time validation of the DECISION mode only (`@Startup`: an `@ApplicationScoped` bean's `init` would
- * otherwise run on first use): any value other than `shadow` fails the boot, because that would change who
- * decides an opening. A verification misconfiguration does not fail the boot; it degrades the shadow
- * ([ProductShadowWiring.verifier]).
+ * Boot-time validation (`@Startup`: an `@ApplicationScoped` bean's `init` would otherwise run on first
+ * use): an unknown decision mode fails the boot, and so does `ir` with verification disabled, HMAC in a
+ * production launch, an unknown verification mode, or a verifier that cannot be built (missing secret,
+ * unreadable CA file), mirroring billing. In `shadow` a verification
+ * misconfiguration does not fail the boot; it degrades the shadow ([ProductShadowWiring.verifier]).
  */
 @Startup
 @ApplicationScoped
 class ProductIrModeGuard(
+    @ConfigProperty(name = IrVerificationMode.PROPERTY, defaultValue = IrVerificationMode.DISABLED)
+    verification: String,
     @ConfigProperty(name = ProductIrDecisionMode.PROPERTY, defaultValue = ProductIrDecisionMode.SHADOW)
     decision: String,
+    /** Resolved here in `ir`, so a bad secret, CA file or OpenBao setting fails the boot, not the first opening. */
+    shadow: ProductShadowWiring,
 ) {
     init {
-        check(decision == ProductIrDecisionMode.SHADOW) {
-            "${ProductIrDecisionMode.PROPERTY}=$decision is not available: account decides openings on the " +
-                "legacy path until the product-IR onOpen shadow shows zero divergence (ADR-0352 §9)"
+        if (ProductIrDecisionMode.parse(decision) == ProductIrDecisionMode.IR) {
+            val parsed = IrVerificationMode.parse(verification)
+            check(IrVerificationMode.permitted(parsed, LaunchMode.current())) {
+                "${IrVerificationMode.PROPERTY}=hmac is refused in launch mode ${LaunchMode.current()} (ADR-0352 §4)"
+            }
+            // An IR that decides openings must be the signed one: with verification disabled every opening
+            // would be refused, so the misconfiguration is a boot failure, not an outage of account opening.
+            check(parsed != IrVerificationMode.DISABLED) {
+                "${ProductIrDecisionMode.PROPERTY}=ir needs ${IrVerificationMode.PROPERTY} other than disabled " +
+                    "(ADR-0352 §4)"
+            }
+            checkNotNull(shadow.strictVerifier()) { "${ProductIrDecisionMode.PROPERTY}=ir resolved no verifier" }
         }
+    }
+}
+
+/** Registers the opening-decision counters at 0 on boot, in every mode, so alerts see a first sample. */
+@Startup
+@ApplicationScoped
+class ProductIrOpeningMetricsRegistration(meters: MeterRegistry) {
+    init {
+        registerOpeningDecisionMetrics(meters)
     }
 }

@@ -9,7 +9,7 @@ import io.quarkus.runtime.Startup
 import jakarta.enterprise.context.ApplicationScoped
 
 /**
- * `openbank_legal_admin_elevation_requests_total{access}`: requests served under an elevation.
+ * `openbank_legal_admin_elevation_requests_total{access}`: requests admitted by the elevation filter before authorization and handling.
  * Registered at 0 for both access values at BOOT (`@Startup`), so the alert's increase() sees the
  * very first elevated request instead of losing it to a series that did not exist yet.
  */
@@ -23,5 +23,5 @@ internal class AdminElevationMetrics(registry: MeterRegistry) {
             .register(registry)
     }
 
-    fun served(access: ElevationAccess) = counters.getValue(access).increment()
+    fun admitted(access: ElevationAccess) = counters.getValue(access).increment()
 }

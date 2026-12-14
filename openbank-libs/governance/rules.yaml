@@ -759,8 +759,6 @@ change_requirements:
     # tracking issue (#NNN); a stale entry (the topic now has a producer, or is no longer consumed)
     # is reported, and fails under --enforce only in the first case.
     consumer_allowlist:
-      - topic: "openbank.restriction.snapshots"
-        reason: "ADR-0397 D2 consumer-first read-model intake: the authoritative restriction writer is an external legal-operations boundary, not an in-tree OpenBank producer. Account-service verifies broker source metadata and fail-closed coverage before using snapshots. The V22/transaction environment acceptance is tracked separately and is not closed by the account barrier PR. TRACKING (2026-12-10, #18547): #18547."
       - topic: "openbank.treasury.payments"
         reason: "ADR-0344 split of #13413: swift-service's TreasuryPaymentReleasedConsumer and audit-service's subscription land first (bank-own transfer rail slice); the treasury-service producer arrives with the market-and-payments slice, which MUST remove this entry in the same PR. Until then the consumer is inert, not faked. TRACKING (2026-10-23, #13698): #13698."
       - topic: "openbank.accounts.account.status-changed"
@@ -3997,6 +3995,11 @@ authz:
     # being reviewed is itself sensitive (tipping-off). Granted to ROLE_KYC_REVIEWER by the matrix
     # only; the generic operator/admin list rule must not reach it.
     - kyb.monitoring.queue.list
+    # Who holds a Czech protected account (o.s.r. 304c) and its court notice: legal data served
+    # only to the ADR-0397 legal roles, compliance and audit by account_rest_ext.rego. Without
+    # this entry operator-read-any handed it to every ROLE_OPERATOR/ROLE_ADMIN, including the
+    # shared backend service-account.
+    - account.protected.read
   role_action_matrix:
     ROLE_OPERATOR:
       grant:
@@ -5615,6 +5618,7 @@ catalog_kernel_neutrality:
     - {path: com/openbank/productcatalog/domain/ProductValidation.kt, reason: "v1 validation"}
     - {path: com/openbank/productcatalog/domain/FeeRuleEvaluator.kt, reason: "v1 fee rules"}
     - {path: com/openbank/productcatalog/infrastructure/replay/ReplayArithmeticProducer.kt, reason: "ADR-0352 §11.4 backtest: binds the production libs-finance arithmetic; the kernel sees only the ProductArithmetic port"}
+    - {path: com/openbank/productcatalog/infrastructure/replay/SyntheticPublishPortfolio.kt, reason: "ADR-0352 phase 5 publish simulation gate: generates customer movements (deposits, card payments, withdrawals); the kernel sees only the SyntheticPortfolioSource port"}
     - {path: com/openbank/productcatalog/application/ProductCatalogService.kt, reason: "v1 use cases"}
     - {path: com/openbank/productcatalog/application/port/out/ProductRepository.kt, reason: "v1 port"}
     - {path: com/openbank/productcatalog/infrastructure/ProductReflectionRegistration.kt, reason: "v1 native-image registration"}
