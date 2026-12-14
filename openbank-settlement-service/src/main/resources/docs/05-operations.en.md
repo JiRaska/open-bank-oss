@@ -25,3 +25,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts deleted approval rows after each transaction commits.
 If a later batch fails, it reports the earlier deletes and leaves workflow
 liveness unchanged.
+
+## Audit backlog age refresh
+
+The scheduler counts a published age observation, including an empty backlog.
+A failed query preserves the last published value and the timestamp of the
+last successful refresh.

@@ -90,7 +90,6 @@ openbank-sanctions-service/src/main/kotlin/com/openbank/sanctions/application/us
 openbank-sanctions-service/src/main/kotlin/com/openbank/sanctions/infrastructure/scheduler/SanctionsMonitoringScheduler.kt|deltaLiveness|1
 openbank-sanctions-service/src/main/kotlin/com/openbank/sanctions/infrastructure/scheduler/SanctionsMonitoringScheduler.kt|sweepLiveness|1
 openbank-security-scanner/src/main/kotlin/com/openbank/securityscanner/infrastructure/rest/SecurityScannerResource.kt|liveness|1
-openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/observability/SettlementAuditBacklogGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/observability/SettlementStrandedGauge.kt|liveness|1
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/metrics/CloseLastRunGauge.kt|liveness|1
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/scheduler/PeriodCloseScheduler.kt|liveness|1

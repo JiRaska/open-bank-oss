@@ -5,12 +5,14 @@
 package com.openbank.settlement.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.settlement.application.port.out.SettlementOutboxRepository
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
@@ -35,11 +37,21 @@ class SettlementAuditBacklogGauge(
             .strongReference(true).register(registry)
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record a failed refresh before rethrowing it.
     @Scheduled(every = "30s", delayed = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     suspend fun refresh() {
-        val oldest = repository.oldestUnsentAt()
-        age.set(oldest?.let { maxOf(0, Duration.between(it, clock.instant()).seconds) } ?: 0)
-        liveness.recordSuccess()
+        val refreshedAge = try {
+            val oldest = repository.oldestUnsentAt()
+            oldest?.let { maxOf(0, Duration.between(it, clock.instant()).seconds) } ?: 0
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        age.set(refreshedAge)
+        // A known-empty backlog still produces one age observation.
+        liveness.recordRun(succeeded = 1)
     }
 
     companion object {
