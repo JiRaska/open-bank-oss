@@ -53,13 +53,14 @@ internal fun Connection.resolveCaseReceiptEvidence(
         receiptId,
         createArrayOf("text", actor.mailboxNamespaces.toTypedArray()),
     ) { next() }
-    val restricted = visibleReceipt && query(
-        "SELECT EXISTS (SELECT 1 FROM legal_receipt_classification WHERE receipt_id = ? AND restricted)",
-        receiptId,
-    ) {
-        check(next())
-        getBoolean(1)
-    }
+    val restricted = visibleReceipt &&
+        query(
+            "SELECT EXISTS (SELECT 1 FROM legal_receipt_classification WHERE receipt_id = ? AND restricted)",
+            receiptId,
+        ) {
+            check(next())
+            getBoolean(1)
+        }
     if (!visibleReceipt || (restricted && !actor.restrictedClearance)) throw LegalCaseMissing()
     if (restricted && !restrictedCase) throw RestrictedReceiptRequiresRestrictedCase()
     val digest = query(
