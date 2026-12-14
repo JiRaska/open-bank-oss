@@ -76,6 +76,19 @@ raise SystemExit(int(os.environ.get('FAKE_EXIT', '0')))
         rows = json.loads((self.root / 'run.json').read_text())['specializedEvidence']
         self.assertEqual(next(row['state'] for row in rows if row['kind'] == 'performance'), 'failed')
 
+    def test_money_path_manual_trigger_cannot_select_the_read_token_destinations(self):
+        workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+        self.assertIn('workflow_dispatch', workflow['on'])
+        self.assertFalse(workflow['on']['workflow_dispatch'])
+
+        job = workflow['jobs']['k6']
+        targets = {'LEDGER_URL': '${{ vars.PERF_LEDGER_URL }}', 'TXN_URL': '${{ vars.PERF_TXN_URL }}'}
+        for name, binding in targets.items():
+            self.assertEqual(job['env'][name], binding)
+            for step in job['steps']:
+                self.assertNotIn(name, step.get('env', {}), step.get('name'))
+                self.assertNotIn(f'{name}=', step.get('run', ''), step.get('name'))
+
     def test_money_path_breach_fails_and_retains_summary(self):
         threshold = {'ledger_journals_ms': {'thresholds': {'p(95)<800': True}}}
         self.env.update(FAKE_EXIT='99', FAKE_SUMMARY=json.dumps({'metrics': threshold}))
