@@ -4,15 +4,18 @@
 
 package com.openbank.ledger.infrastructure.schedule
 
+import com.openbank.ledger.application.port.`in`.FxRevaluationRun
 import com.openbank.ledger.application.port.`in`.FxRevaluationUseCase
 import com.openbank.ledger.application.port.`in`.RevalueFxCommand
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.libs.persistence.lock.ClusterLock
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 import java.time.LocalDate
@@ -21,16 +24,9 @@ import java.time.ZoneId
 /**
  * Daily job that marks foreign FX positions to the ČNB fixing (ADR-0046) at 15:00 Europe/Prague —
  * after fx-service has ingested the day's fixing (~14:40). The revaluation is idempotent per
- * business day (`fx-reval-{date}` idempotency key), so a concurrent-revalue race loser gets the
- * winner's *posting* back safely — but it still separately publishes a second, non-outboxed
- * `openbank.ledger.fx.revalued` event and logs "posted" (#1201, L-12). `concurrentExecution =
- * SKIP` only stops in-JVM overlap; an Argo Rollouts canary window runs the old and new pod
- * simultaneously for the whole rollout, and the 15:00 run landing inside a deploy window is not
- * hypothetical — deploys happen during business hours. [ClusterLock.tryRunExclusively] wraps the
- * run in a transaction-scoped advisory lock so only one pod actually revalues and publishes per
- * day; the losing pod's tick is a no-op. A missed or repeated run is still harmless independent
- * of this — the manual `POST /api/v1/ledger/fx-revaluation` covers backfill — this only removes
- * the double-publish.
+ * business day and fixing. The journal and revaluation event share the transaction. Cluster locking
+ * keeps concurrent rollout pods from revaluing together; the losing pod records no outcome.
+ * The manual revaluation endpoint remains available for backfill.
  */
 @ApplicationScoped
 class FxRevaluationScheduler(
@@ -62,10 +58,9 @@ class FxRevaluationScheduler(
     // `suspend`, never `runBlocking` (#2187, the fleet sweep of #2148). Quarkus invokes a plain
     // @Scheduled method on a bare `executor-thread`, which carries no Vert.x context, so
     // `runBlocking { clusterLock.tryRunExclusively(…) }` ran [PostgresClusterLock]'s
-    // `Panache.withTransaction` — the FIRST reactive call, and it sits *outside* the inner
-    // try/catch below — off the event loop and threw `HR000068: This method should exclusively be
-    // invoked from a Vert.x EventLoop thread`. Every tick aborted before `revalue` was ever
-    // reached, so no FX position was ever marked to the fixing. A suspending @Scheduled method is
+    // `Panache.withTransaction` off the event loop and threw
+    // `HR000068: This method should exclusively be invoked from a Vert.x EventLoop thread`.
+    // No tick reached the revaluation, so no FX position was marked to the fixing. A suspending @Scheduled method is
     // dispatched by Quarkus on a proper (duplicated) Vert.x context instead.
     //
     // The cron is a config expression (same default as before) purely so an IT can shrink it and
@@ -77,25 +72,49 @@ class FxRevaluationScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun revalueDaily() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
-                val result = useCase.revalue(RevalueFxCommand(LocalDate.now(zone)))
-                if (result.posted) {
-                    log.infof("Daily FX revaluation posted for %s: %s", result.date, result.movements)
-                } else {
-                    log.infof("Daily FX revaluation for %s: no movement", result.date)
-                }
-                // Success path only: the catch below is a failed run, and recording it as a
-                // success is how a liveness gauge becomes a gauge of the scheduler's heartbeat
-                // rather than of the workflow.
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                log.errorf(ex, "Daily FX revaluation failed: %s", ex.message)
-            }
+        @Suppress("TooGenericExceptionCaught")
+        val run = try {
+            clusterLock.tryRunExclusively(JOB_NAME, ::attemptRevaluation)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
-        if (ran == null) {
+        if (run == null) {
             log.infof("Daily FX revaluation: another pod already holds this tick's lock — skipping")
+            return
         }
+        // Journal and outbox changes count only after the lock transaction returns.
+        run.fold(
+            onSuccess = ::recordOutcome,
+            onFailure = { failure ->
+                liveness?.recordRun(WorkflowOutcome.Failed)
+                log.errorf(failure, "Daily FX revaluation failed: %s", failure.message)
+            },
+        )
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun attemptRevaluation(): Result<FxRevaluationRun> = try {
+        Result.success(useCase.revalueWithOutcome(RevalueFxCommand(LocalDate.now(zone))))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
+    }
+
+    private fun recordOutcome(run: FxRevaluationRun) {
+        val result = run.result
+        when {
+            run.newlyPosted -> log.infof("Daily FX revaluation posted for %s: %s", result.date, result.movements)
+            result.posted -> log.infof("Daily FX revaluation for %s: journal already posted", result.date)
+            else -> log.infof("Daily FX revaluation for %s: no movement posted", result.date)
+        }
+        liveness?.recordRun(
+            succeeded = if (run.newlyPosted) 1 else 0,
+            failedByReason = mapOf("missing_fixing" to run.missingFixings),
+        )
     }
 
     internal companion object {

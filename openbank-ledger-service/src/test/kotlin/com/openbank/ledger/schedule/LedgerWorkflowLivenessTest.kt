@@ -5,6 +5,7 @@
 package com.openbank.ledger.schedule
 
 import com.openbank.ledger.application.port.`in`.FxRevaluationResult
+import com.openbank.ledger.application.port.`in`.FxRevaluationRun
 import com.openbank.ledger.application.port.`in`.FxRevaluationUseCase
 import com.openbank.ledger.application.port.`in`.RevalueFxCommand
 import com.openbank.ledger.infrastructure.schedule.FxRevaluationScheduler
@@ -71,10 +72,7 @@ class LedgerWorkflowLivenessTest {
     fun `fx revaluation registers a liveness gauge at startup and collapses its age on a successful run`(): Unit =
         runBlocking {
             val registry = SimpleMeterRegistry()
-            val useCase = object : FxRevaluationUseCase {
-                override suspend fun revalue(command: RevalueFxCommand) =
-                    FxRevaluationResult(command.date, posted = true, journalId = null, movements = emptyMap())
-            }
+            val useCase = outcomeUseCase(newlyPosted = true, missingFixings = 0)
             val job = scheduler(metricsOver(registry), useCase)
 
             job.onStart(StartupEvent())
@@ -107,7 +105,7 @@ class LedgerWorkflowLivenessTest {
     fun `a failed run records no success, so the gauge keeps ageing`(): Unit = runBlocking {
         val registry = SimpleMeterRegistry()
         val useCase = object : FxRevaluationUseCase {
-            override suspend fun revalue(command: RevalueFxCommand): FxRevaluationResult =
+            override suspend fun revalueWithOutcome(command: RevalueFxCommand): FxRevaluationRun =
                 error("revaluation blew up on ${LocalDate.now()}")
         }
         val job = scheduler(metricsOver(registry), useCase)
@@ -121,6 +119,68 @@ class LedgerWorkflowLivenessTest {
             .describedAs("a failed run must not record a success")
             .isEqualTo(NOT_YET_SUCCEEDED)
     }
+
+    @Test
+    fun `a newly posted journal with a missing required fixing degrades the run`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val job = scheduler(metricsOver(registry), outcomeUseCase(newlyPosted = true, missingFixings = 1))
+        job.onStart(StartupEvent())
+
+        job.revalueDaily()
+
+        assertThat(outcomeCount(registry, "degraded")).isEqualTo(1.0)
+        assertThat(successRecordedOf(registry, WORKFLOW)).isEqualTo(NOT_YET_SUCCEEDED)
+    }
+
+    @Test
+    fun `an existing journal without missing fixings is a healthy no-op`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val job = scheduler(metricsOver(registry), outcomeUseCase(newlyPosted = false, missingFixings = 0))
+        job.onStart(StartupEvent())
+
+        job.revalueDaily()
+
+        assertThat(outcomeCount(registry, "nothing_to_do")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a successful posting is not counted if the lock transaction fails`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val failure = IllegalStateException("lock transaction failed")
+        val lock = object : ClusterLock {
+            override suspend fun <T> tryRunExclusively(jobName: String, block: suspend () -> T): T? {
+                block()
+                assertThat(outcomeCount(registry, "succeeded")).isZero()
+                throw failure
+            }
+        }
+        val job = FxRevaluationScheduler(
+            outcomeUseCase(newlyPosted = true, missingFixings = 0),
+            lock,
+            metricsOver(registry),
+        )
+        job.onStart(StartupEvent())
+
+        assertThat(runCatching { job.revalueDaily() }.exceptionOrNull()).isSameAs(failure)
+
+        assertThat(outcomeCount(registry, "failed")).isEqualTo(1.0)
+        assertThat(successRecordedOf(registry, WORKFLOW)).isEqualTo(NOT_YET_SUCCEEDED)
+    }
+
+    private fun outcomeUseCase(newlyPosted: Boolean, missingFixings: Int) = object : FxRevaluationUseCase {
+        override suspend fun revalue(command: RevalueFxCommand) = revalueWithOutcome(command).result
+        override suspend fun revalueWithOutcome(command: RevalueFxCommand) =
+            FxRevaluationRun(
+                FxRevaluationResult(command.date, posted = true, journalId = null, movements = emptyMap()),
+                newlyPosted,
+                missingFixings,
+            )
+    }
+
+    private fun outcomeCount(registry: MeterRegistry, outcome: String) = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, WORKFLOW)
+        .tag(WorkflowLivenessMetrics.OUTCOME_TAG, outcome)
+        .counter()?.count() ?: 0.0
 
     private companion object {
         const val WORKFLOW = "ledger-fx-revaluation"

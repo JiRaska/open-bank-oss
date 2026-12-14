@@ -23,7 +23,16 @@ data class FxRevaluationResult(
     val movements: Map<String, BigDecimal>,
 )
 
+/** Scheduler evidence kept separate from the public revaluation response. */
+data class FxRevaluationRun(
+    val result: FxRevaluationResult,
+    val newlyPosted: Boolean,
+    val missingFixings: Int,
+)
+
 /** Inbound port for the daily mark-to-ČNB revaluation of foreign FX positions (ADR-0046). */
 interface FxRevaluationUseCase {
-    suspend fun revalue(command: RevalueFxCommand): FxRevaluationResult
+    suspend fun revalue(command: RevalueFxCommand): FxRevaluationResult = revalueWithOutcome(command).result
+
+    suspend fun revalueWithOutcome(command: RevalueFxCommand): FxRevaluationRun
 }

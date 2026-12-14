@@ -10,6 +10,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.openbank.ledger.application.port.`in`.GetTrialBalanceQuery
 import com.openbank.ledger.application.port.`in`.LedgerUseCase
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
+import com.openbank.ledger.application.port.`in`.PostJournalOutcome
 import com.openbank.ledger.application.port.`in`.RevalueFxCommand
 import com.openbank.ledger.application.port.out.CnbFixing
 import com.openbank.ledger.application.port.out.CnbRateProvider
@@ -181,7 +182,7 @@ class FxRevaluationServiceTest {
         coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
         val cmd = slot<PostJournalCommand>()
         val entry = stubEntry()
-        coEvery { ledger.postJournal(capture(cmd)) } returns entry
+        coEvery { ledger.postJournalWithOutcome(capture(cmd)) } returns PostJournalOutcome(entry, replayed = false)
 
         val result = service.revalue(RevalueFxCommand(date))
 
@@ -251,7 +252,45 @@ class FxRevaluationServiceTest {
 
         assertThat(result.posted).isFalse()
         assertThat(result.movements).isEmpty()
-        coVerify(exactly = 0) { ledger.postJournal(any()) }
+        coVerify(exactly = 0) { ledger.postJournalWithOutcome(any()) }
+    }
+
+    @Test
+    fun `a replay keeps the existing response but records no newly posted journal`(): Unit = runBlocking {
+        coEvery { ledger.getTrialBalance(GetTrialBalanceQuery(date)) } returns TrialBalance(
+            asOf = date,
+            lines = listOf(position("1991", debit = "0", credit = "100")),
+        )
+        coEvery { cnbRates.cnbRate("EUR", date) } returns fixing("25.145")
+        coEvery { cnbRates.cnbRate("USD", date) } returns null
+        coEvery { cnbRates.cnbRate("GBP", date) } returns null
+        coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
+        coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
+        val existing = stubEntry()
+        coEvery { ledger.postJournalWithOutcome(any()) } returns PostJournalOutcome(existing, replayed = true)
+
+        val run = service.revalueWithOutcome(RevalueFxCommand(date))
+
+        assertThat(run.result.posted).isTrue()
+        assertThat(run.result.journalId).isEqualTo(existing.id)
+        assertThat(run.newlyPosted).isFalse()
+        assertThat(run.missingFixings).isZero()
+    }
+
+    @Test
+    fun `only missing fixings needed by the book make the run incomplete`(): Unit = runBlocking {
+        coEvery { ledger.getTrialBalance(GetTrialBalanceQuery(date)) } returns TrialBalance(
+            asOf = date,
+            lines = listOf(position("1991", debit = "0", credit = "100")),
+        )
+        coEvery { cnbRates.cnbRate(any(), date) } returns null
+
+        val run = service.revalueWithOutcome(RevalueFxCommand(date))
+
+        assertThat(run.result.posted).isFalse()
+        assertThat(run.newlyPosted).isFalse()
+        assertThat(run.missingFixings).isEqualTo(1)
+        coVerify(exactly = 0) { ledger.postJournalWithOutcome(any()) }
     }
 
     // ── #3921: the fixing's age is observable, and the entry says which fixing it used ────────
@@ -271,7 +310,7 @@ class FxRevaluationServiceTest {
         coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
         coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
         val cmd = slot<PostJournalCommand>()
-        coEvery { ledger.postJournal(capture(cmd)) } returns stubEntry()
+        coEvery { ledger.postJournalWithOutcome(capture(cmd)) } returns PostJournalOutcome(stubEntry(), replayed = false)
 
         val result = service.revalue(RevalueFxCommand(date))
 
@@ -297,7 +336,7 @@ class FxRevaluationServiceTest {
         coEvery { cnbRates.cnbRate("GBP", date) } returns null
         coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
         coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
-        coEvery { ledger.postJournal(any()) } returns stubEntry()
+        coEvery { ledger.postJournalWithOutcome(any()) } returns PostJournalOutcome(stubEntry(), replayed = false)
 
         service.revalue(RevalueFxCommand(date))
 
@@ -336,7 +375,7 @@ class FxRevaluationServiceTest {
         coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
         coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
         val commands = mutableListOf<PostJournalCommand>()
-        coEvery { ledger.postJournal(capture(commands)) } returns stubEntry()
+        coEvery { ledger.postJournalWithOutcome(capture(commands)) } returns PostJournalOutcome(stubEntry(), replayed = false)
 
         // ── Run 1: the original fixing, marked from a zero carry.
         coEvery { ledger.getTrialBalance(GetTrialBalanceQuery(date)) } returns longEurWithCarry("0")
@@ -406,7 +445,7 @@ class FxRevaluationServiceTest {
         coEvery { cnbRates.cnbRate("GBP", backfillDate) } returns null
         coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
         coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
-        coEvery { ledger.postJournal(any()) } returns stubEntry()
+        coEvery { ledger.postJournalWithOutcome(any()) } returns PostJournalOutcome(stubEntry(), replayed = false)
 
         val result = service.revalue(RevalueFxCommand(backfillDate))
 
@@ -429,7 +468,7 @@ class FxRevaluationServiceTest {
             coEvery { glAccounts.findByCode("1995") } returns gl(eurCvId, "1995")
             coEvery { glAccounts.findByCode("5900") } returns gl(pnlId, "5900")
             val cmd = slot<PostJournalCommand>()
-            coEvery { ledger.postJournal(capture(cmd)) } returns stubEntry()
+            coEvery { ledger.postJournalWithOutcome(capture(cmd)) } returns PostJournalOutcome(stubEntry(), replayed = false)
 
             service.revalue(RevalueFxCommand(date))
 

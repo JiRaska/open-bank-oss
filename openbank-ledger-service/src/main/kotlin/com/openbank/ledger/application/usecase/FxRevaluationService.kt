@@ -6,6 +6,7 @@ package com.openbank.ledger.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.ledger.application.port.`in`.FxRevaluationResult
+import com.openbank.ledger.application.port.`in`.FxRevaluationRun
 import com.openbank.ledger.application.port.`in`.FxRevaluationUseCase
 import com.openbank.ledger.application.port.`in`.GetTrialBalanceQuery
 import com.openbank.ledger.application.port.`in`.JournalLineRequest
@@ -106,16 +107,21 @@ class FxRevaluationService(
 
     private val log: Logger = Logger.getLogger(FxRevaluationService::class.java)
 
-    override suspend fun revalue(command: RevalueFxCommand): FxRevaluationResult {
+    override suspend fun revalue(command: RevalueFxCommand): FxRevaluationResult = revalueWithOutcome(command).result
+
+    override suspend fun revalueWithOutcome(command: RevalueFxCommand): FxRevaluationRun {
         val trialBalance = ledger.getTrialBalance(GetTrialBalanceQuery(command.date))
         val byCode = trialBalance.lines.associateBy { it.code }
 
         val inputs = mutableListOf<FxRevaluationInput>()
         val movements = mutableMapOf<String, BigDecimal>()
         val fixings = linkedMapOf<String, Instant>()
+        var missingFixings = 0
 
         for ((currency, codes) in CURRENCIES) {
-            val leg = resolveLeg(currency, codes, byCode, command.date) ?: continue
+            val resolution = resolveLeg(currency, codes, byCode, command.date)
+            if (resolution.missingFixing) missingFixings++
+            val leg = resolution.leg ?: continue
             inputs += leg.input
             movements[currency] = leg.movement
             leg.validFrom?.let { fixings[currency] = it }
@@ -123,7 +129,11 @@ class FxRevaluationService(
 
         if (inputs.isEmpty()) {
             log.infof("FX revaluation %s: nothing to revalue (no positions moved)", command.date)
-            return FxRevaluationResult(command.date, posted = false, journalId = null, movements = emptyMap())
+            return FxRevaluationRun(
+                FxRevaluationResult(command.date, posted = false, journalId = null, movements = emptyMap()),
+                newlyPosted = false,
+                missingFixings = missingFixings,
+            )
         }
 
         val exchangeDiff = glAccounts.findByCode(EXCHANGE_DIFF_CODE)
@@ -133,7 +143,7 @@ class FxRevaluationService(
         val lines = FxRevaluationPosting.build(journalId, exchangeDiff.id, inputs)
 
         val idempotencyKey = idempotencyKey(command.date, fixings)
-        val entry = ledger.postJournal(
+        val posting = ledger.postJournalWithOutcome(
             PostJournalCommand(
                 idempotencyKey = idempotencyKey,
                 transactionId = UUID.nameUUIDFromBytes(idempotencyKey.toByteArray()),
@@ -146,6 +156,7 @@ class FxRevaluationService(
             ),
         )
 
+        val entry = posting.entry
         log.infof(
             "FX revaluation %s posted as %s under key %s: %s (fixings %s)",
             command.date,
@@ -155,14 +166,18 @@ class FxRevaluationService(
             fixings,
         )
 
-        return FxRevaluationResult(command.date, posted = true, journalId = entry.id, movements = movements)
+        return FxRevaluationRun(
+            FxRevaluationResult(command.date, posted = true, journalId = entry.id, movements = movements),
+            newlyPosted = !posting.replayed,
+            missingFixings = missingFixings,
+        )
     }
 
     /**
-     * One currency's revaluation leg, or `null` when there is nothing to post for it — either no
-     * ČNB fixing was available, or the position has not moved since the last mark.
+     * Resolve one currency's leg. A missing fixing makes an exposure incomplete when the foreign
+     * position or the carried mark is nonzero.
      *
-     * The freshness report happens here, unconditionally, **before** either null return. Reporting
+     * The freshness report happens here, unconditionally, even when there is no leg. Reporting
      * only the resolved legs would publish an age exclusively for the currencies that are working,
      * which is the inverse of what the signal is for.
      */
@@ -171,29 +186,28 @@ class FxRevaluationService(
         codes: AccountCodes,
         byCode: Map<String, TrialBalanceLine>,
         date: LocalDate,
-    ): RevaluationLeg? {
+    ): LegResolution {
         // The BUSINESS DAY being marked, not "now": a belated or manual run for an older date used
         // to be marked at today's fixing, because the port had no date to ask with (#3921 item 3).
         val fixing = cnbRates.cnbRate(currency, date)
         // Report EVERY attempt, resolved or not — a null here deliberately leaves the currency's
         // published age climbing instead of blanking the series (#3921).
         fixingFreshness.fixingObserved(currency, fixing?.validFrom)
-        if (fixing == null) {
-            log.warnf("No ČNB rate for %s/CZK on %s — skipping its revaluation leg", currency, date)
-            return null
-        }
-        val counterValue = glAccounts.findByCode(codes.counterValueCode)
-            ?: error("Counter-value GL account ${codes.counterValueCode} missing — is migration V6 applied?")
-
         // 199x is credited when the bank acquires the currency, so credit − debit is the long position.
         val positionLine = byCode[codes.positionCode]
         val positionForeign = positionLine?.let { it.totalCredit.subtract(it.totalDebit) } ?: BigDecimal.ZERO
         // Counter-value is a normal ASSET: its net (debit − credit) is the CZK already marked.
         val carryCzk = byCode[codes.counterValueCode]?.net ?: BigDecimal.ZERO
-
+        if (fixing == null) {
+            log.warnf("No ČNB rate for %s/CZK on %s — skipping its revaluation leg", currency, date)
+            return LegResolution(leg = null, missingFixing = positionForeign.signum() != 0 || carryCzk.signum() != 0)
+        }
+        val counterValue = glAccounts.findByCode(codes.counterValueCode)
+            ?: error("Counter-value GL account ${codes.counterValueCode} missing — is migration V6 applied?")
         val input = FxRevaluationInput(currency, counterValue.id, positionForeign, fixing.rate, carryCzk)
         val movement = FxRevaluationPosting.movement(input)
-        return if (movement.signum() == 0) null else RevaluationLeg(input, movement, fixing.validFrom)
+        val leg = if (movement.signum() == 0) null else RevaluationLeg(input, movement, fixing.validFrom)
+        return LegResolution(leg, missingFixing = false)
     }
 
     /**
@@ -260,6 +274,8 @@ class FxRevaluationService(
     private data class AccountCodes(val positionCode: String, val counterValueCode: String)
 
     /** A leg that will contribute to the posting, with the fixing instant it was valued at. */
+    private data class LegResolution(val leg: RevaluationLeg?, val missingFixing: Boolean)
+
     private data class RevaluationLeg(val input: FxRevaluationInput, val movement: BigDecimal, val validFrom: Instant?)
 
     private companion object {

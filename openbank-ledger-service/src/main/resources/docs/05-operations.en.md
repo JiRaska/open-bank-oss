@@ -213,3 +213,9 @@ failed persistence leave workflow liveness unchanged.
 The scheduler counts committed maintenance actions, audit records and
 removed snapshots. A read or transaction failure records a failed outcome
 and leaves workflow liveness unchanged.
+
+## FX revaluation outcomes
+
+The scheduler counts newly posted revaluation journals after the lock
+transaction commits. Replaying a journal requires no new posting. A missing
+fixing for an exposure leaves the last successful run timestamp unchanged.

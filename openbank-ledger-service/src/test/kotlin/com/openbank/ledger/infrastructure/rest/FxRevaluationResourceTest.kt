@@ -5,6 +5,7 @@
 package com.openbank.ledger.infrastructure.rest
 
 import com.openbank.ledger.application.port.`in`.FxRevaluationResult
+import com.openbank.ledger.application.port.`in`.FxRevaluationRun
 import com.openbank.ledger.application.port.`in`.FxRevaluationUseCase
 import com.openbank.ledger.application.port.`in`.RevalueFxCommand
 import kotlinx.coroutines.runBlocking
@@ -24,9 +25,13 @@ class FxRevaluationResourceTest {
     private class FakeUseCase : FxRevaluationUseCase {
         var seenDate: LocalDate? = null
 
-        override suspend fun revalue(command: RevalueFxCommand): FxRevaluationResult {
+        override suspend fun revalueWithOutcome(command: RevalueFxCommand): FxRevaluationRun {
             seenDate = command.date
-            return FxRevaluationResult(command.date, posted = false, journalId = null, movements = emptyMap())
+            return FxRevaluationRun(
+                FxRevaluationResult(command.date, posted = false, journalId = null, movements = emptyMap()),
+                newlyPosted = false,
+                missingFixings = 0,
+            )
         }
     }
 

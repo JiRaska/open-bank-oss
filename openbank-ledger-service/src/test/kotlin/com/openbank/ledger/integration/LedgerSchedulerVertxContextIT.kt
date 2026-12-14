@@ -4,6 +4,7 @@
 package com.openbank.ledger.integration
 
 import com.openbank.ledger.application.port.`in`.FxRevaluationResult
+import com.openbank.ledger.application.port.`in`.FxRevaluationRun
 import com.openbank.ledger.application.port.`in`.FxRevaluationUseCase
 import com.openbank.ledger.application.port.`in`.RevalueFxCommand
 import com.openbank.ledger.application.port.out.AccountingDayRepository
@@ -81,9 +82,13 @@ class LedgerSchedulerVertxContextIT {
     @Alternative
     @ApplicationScoped
     class RecordingFxRevaluationUseCase : FxRevaluationUseCase {
-        override suspend fun revalue(command: RevalueFxCommand): FxRevaluationResult {
+        override suspend fun revalueWithOutcome(command: RevalueFxCommand): FxRevaluationRun {
             invocations.incrementAndGet()
-            return FxRevaluationResult(command.date, posted = false, journalId = null, movements = emptyMap())
+            return FxRevaluationRun(
+                FxRevaluationResult(command.date, posted = false, journalId = null, movements = emptyMap()),
+                newlyPosted = false,
+                missingFixings = 0,
+            )
         }
 
         companion object {
