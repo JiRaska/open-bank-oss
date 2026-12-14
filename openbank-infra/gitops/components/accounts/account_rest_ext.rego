@@ -75,6 +75,21 @@ protected_account_grants := {
 	# declined by an approver — a second identity (the service refuses the same person).
 	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
 	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
+	# The paged work list is for legal, compliance and audit staff. Front-line detail access
+	# stays request-ID based and does not disclose which debtors are in enforcement.
+	# Deliberately NOT named `*.list`/`*.read`: rest.rego's operator-read-any grants every such
+	# action to ROLE_OPERATOR/ROLE_ADMIN, and which debtors are in enforcement is itself
+	# sensitive (the same tipping-off reasoning as rules.yaml's kyb.monitoring.queue.list).
+	"account.protected.queue": {
+		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+	},
+	# §304c(4) re-designation of the enforced account: a legal officer records the bank's call on
+	# the debtor, intake or an officer records the debtor's signed designation, and an approver
+	# confirms or rejects it — the service refuses a confirmer who called or recorded.
+	"account.protected.redesignationRequest": {"ROLE_LEGAL_OFFICER"},
+	"account.protected.redesignate": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+	"account.protected.redesignationDecide": {"ROLE_LEGAL_APPROVER"},
 }
 
 allowed_reasons contains "legal-protected-account" if {
