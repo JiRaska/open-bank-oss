@@ -82,9 +82,18 @@ esac
                 "bao": """#!/usr/bin/env bash
 printf 'bao %s\n' "$*" >>"$CALLS"
 case "$*" in
-  'kv get '*) printf '%s\n' "$REALM_ENTRY_JSON" ;;
-  'kv put -cas='*) cat >"$REALM_WRITE"; exit "$KV_WRITE_STATUS" ;;
-  'kv put '*) cat >/dev/null ;;
+  'login '*) echo mock-login-token ;;
+  'kv get '*|'kv put '*)
+    [[ "${BAO_TOKEN:-}" == "$EXPECTED_BAO_TOKEN" ]] || exit 96
+    case "$*" in
+      'kv get '*)
+        if IFS= read -r line || [[ -n "$line" ]]; then exit 95; fi
+        printf '%s\n' "$REALM_ENTRY_JSON"
+        ;;
+      'kv put -cas='*) cat >"$REALM_WRITE"; exit "$KV_WRITE_STATUS" ;;
+      'kv put '*) [[ "$(cat)" == mock-client-secret ]] || exit 94 ;;
+    esac
+    ;;
   *) exit 98 ;;
 esac
 """,
@@ -112,6 +121,7 @@ esac
                 "KC_ADMIN_USER": "mock-admin",
                 "KC_ADMIN_PASSWORD": "mock-password",
                 "VAULT_TOKEN": "mock-vault-token",
+                "EXPECTED_BAO_TOKEN": "mock-vault-token",
                 "TRANSFER_USER_JSON": json.dumps({"enabled": False, "attributes": {"party_id": ["other-party"]}}),
                 "TRANSFER_MAPPERS_JSON": json.dumps(transfer["protocolMappers"]),
                 "TRANSFER_CLIENT_JSON": json.dumps(transfer),
@@ -203,6 +213,18 @@ esac
         user, = [u for u in realm["users"] if u.get("serviceAccountClientId") == TRANSFER]
         self.assertIs(transfer["enabled"], True)
         self.assertEqual(user["attributes"]["party_id"], [PARTY_ID])
+
+    def test_local_openbao_uses_login_token_for_auth_and_preserves_stdin(self):
+        result, calls = self.run_provision(self.approved(
+            VAULT_TOKEN="", EXPECTED_BAO_TOKEN="mock-login-token",
+        ))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("bao login -method=oidc -token-only", calls)
+        self.assertNotIn("mock-login-token", calls + result.stdout + result.stderr)
+        self.assertNotIn("mock-client-secret", calls + result.stdout + result.stderr)
+        realm = json.loads(json.loads(self.realm_write)["openbank-customers-realm.json"])
+        transfer, = [c for c in realm["clients"] if c["clientId"] == TRANSFER]
+        self.assertEqual(transfer["secret"], "mock-client-secret")
 
     def test_repeat_for_same_enabled_fixture_preserves_live_state(self):
         transfer, = json.loads(PERSONA_TEMPLATE.read_text())["clients"]
