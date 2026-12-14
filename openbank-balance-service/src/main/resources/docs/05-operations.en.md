@@ -127,3 +127,9 @@ The `branch-book-reconciliation` workflow counts completed reconciliation report
 no banks to reconcile refreshes liveness as `nothing_to_do`. An interrupted run with some reports
 completed is `degraded`, and a failure before any report completes is `failed`. Neither refreshes
 liveness. Disabled runs and runs that did not acquire the cluster lock emit no outcome.
+
+## Reconciliation freshness watchdog
+
+The watchdog records a completed freshness check after the lock transaction
+finishes. Stale or missing reports still raise their operational alerts. Read
+or lock failures record a failed outcome and leave workflow liveness unchanged.
