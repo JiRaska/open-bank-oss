@@ -47,5 +47,9 @@ uses the visible legs and the same daily keys. If the bank date changes or the r
 proven, the run fails and identifies the earlier bank date and the outbound transaction when known.
 Unexpected prior balances or ambiguous evidence fail the run.
 
+The sandbox Argo application syncs the fixture as a suspended CronJob. This stages the runner
+without creating a Job. Verify both scoped accounts, all service versions and the fixture Secret
+before authorizing the pilot run.
+
 Render with `kubectl kustomize openbank-infra/sandbox/synthetic-transfer`. Run the local
 loopback fixture with `python3 -m unittest discover -s openbank-infra/sandbox/synthetic-transfer`.
