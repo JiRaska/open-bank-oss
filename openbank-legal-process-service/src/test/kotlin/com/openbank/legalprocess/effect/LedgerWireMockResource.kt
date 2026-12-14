@@ -36,6 +36,8 @@ open class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
         val base = "http://localhost:${wiremock.port()}"
         return buildMap {
             put("quarkus.rest-client.ledger-service.url", base)
+            // The Deployment sets this root property without a default client ID.
+            put("quarkus.oidc-client.auth-server-url", base)
             put("quarkus.oidc-client.ledger-restriction.auth-server-url", base)
             put("quarkus.oidc-client.ledger-restriction.discovery-enabled", "false")
             put("quarkus.oidc-client.ledger-restriction.token-path", "/token")
