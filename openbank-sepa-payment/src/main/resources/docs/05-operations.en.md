@@ -220,3 +220,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts a published age snapshot, including a confirmed empty
 queue. A read failure preserves the previous snapshot and leaves workflow
 liveness unchanged.
+
+## Booking age refresh
+
+The scheduler counts a successfully published booking-age snapshot, including
+a snapshot of an empty queue. A read failure preserves the previous snapshot
+and leaves workflow liveness unchanged.

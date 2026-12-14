@@ -99,7 +99,6 @@ openbank-sanctions-service/src/main/kotlin/com/openbank/sanctions/infrastructure
 openbank-sca-service/src/main/kotlin/com/openbank/sca/infrastructure/scheduler/DecisionEvidencePurgeScheduler.kt|liveness|1
 openbank-sca-service/src/main/kotlin/com/openbank/sca/infrastructure/scheduler/OperatorApprovalPurgeScheduler.kt|liveness|1
 openbank-security-scanner/src/main/kotlin/com/openbank/securityscanner/infrastructure/rest/SecurityScannerResource.kt|liveness|1
-openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/infrastructure/observability/SepaBookingAgeGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/observability/SettlementAuditBacklogGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/observability/SettlementStrandedGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/scheduler/OperatorApprovalPurgeScheduler.kt|liveness|1

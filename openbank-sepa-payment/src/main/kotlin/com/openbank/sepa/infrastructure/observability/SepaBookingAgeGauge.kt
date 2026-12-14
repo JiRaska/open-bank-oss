@@ -4,6 +4,7 @@ package com.openbank.sepa.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.sepa.application.port.out.SepaBookingAgeSnapshot
 import com.openbank.sepa.application.port.out.SepaBookingQuery
 import io.micrometer.core.instrument.Gauge
@@ -16,6 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -54,11 +56,20 @@ class SepaBookingAgeGauge(
         liveness = domainMetrics.registerWorkflowLiveness("sepa-booking-age", Duration.ofSeconds(REFRESH_SECONDS))
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record a failed refresh before rethrowing it.
     @Scheduled(every = "30s", delayed = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     suspend fun refresh() {
-        val current = query.bookingAgeSnapshot()
+        val current = try {
+            query.bookingAgeSnapshot()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
         snapshot.set(current)
-        liveness?.recordSuccess()
+        // The workflow publishes one observation, including a snapshot of an empty queue.
+        liveness?.recordRun(succeeded = 1)
     }
 
     private fun ageSeconds(): Double {
