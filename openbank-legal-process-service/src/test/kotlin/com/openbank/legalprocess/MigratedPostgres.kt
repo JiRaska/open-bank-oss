@@ -51,6 +51,7 @@ class MigratedPostgres : AutoCloseable {
             "V8__legal_case_core.sql",
             "V9__court_notification_obligation.sql",
             "V10__legal_restriction_effects.sql",
+            "V11__legal_reply_send_failed.sql",
         )
     }
 }

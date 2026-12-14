@@ -35,6 +35,10 @@ posts; the only effect it projects is a **four-eyes confirmed restriction** (ADR
 - **Never send blind after an unknown outcome.** If any `STARTED` attempt exists for a reply, the
   worker searches ISDS sent messages for `dmSenderIdent = OB-<replyId>` before sending again.
   Do not "fix" a stuck reply by inserting outbox rows or clearing attempts.
+- **`SEND_FAILED` only after a final reconciliation (#18747).** `ReplySendWorker.settleParked`
+  moves APPROVED -> SEND_FAILED only when the outbox row is FAILED and ISDS holds no copy; the
+  trigger also refuses it unless the outbox row is FAILED, and refuses SEND_FAILED -> APPROVED
+  unless the row is PENDING again (the supervisor requeue resets it in the same transaction).
 - **The approver approves a digest.** `content_sha256` covers recipient, basis, fields, envelope
   text and every attachment digest; draft content is immutable (trigger `legal_reply_guard`).
 - **Maker ≠ checker and no machine approver** in `ReplyRules.approver` AND as table CHECKs.
