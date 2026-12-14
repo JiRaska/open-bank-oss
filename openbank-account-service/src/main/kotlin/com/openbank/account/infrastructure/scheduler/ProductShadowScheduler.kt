@@ -5,6 +5,7 @@
 package com.openbank.account.infrastructure.scheduler
 
 import com.openbank.account.application.usecase.ProductShadowService
+import com.openbank.account.application.usecase.ProductShadowWork
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.quarkus.runtime.Startup
@@ -85,26 +86,45 @@ class ProductShadowScheduler(
         runOnce()
     }
 
-    /** One run: purge, enqueue, then drain up to [maxBatches] batches. Split from [tick] so tests drive it directly. */
+    /** One run: purge, enqueue, then drain up to [maxBatches] batches. Returns the number of inputs claimed. */
+    @Suppress("TooGenericExceptionCaught") // Record completed work before propagating a failed drain.
     suspend fun runOnce(): Int {
         if (!enabled) return 0
+        purge()
+        var completed = 0
+        val failures = mutableMapOf<String, Int>()
+        val claimed = try {
+            service.intake(lookbackDays, batchSize * maxBatches)
+            drain { work ->
+                completed += work.comparisons
+                work.failureReason?.let { failures.merge(it, 1) { count, increment -> count + increment } }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(succeeded = completed, failedByReason = failures + ("run_failed" to 1))
+            throw failure
+        }
+        liveness?.recordRun(succeeded = completed, failedByReason = failures)
+        return claimed
+    }
+
+    private suspend fun purge() {
         // Housekeeping must never stop the comparison or its liveness.
         runCatching { service.purge(effectiveRetentionDays) }.onFailure { e ->
             if (e is CancellationException || e is Error) throw e
             log.warnf("product shadow: purge failed (%s); continuing", e.javaClass.simpleName)
         }
-        service.intake(lookbackDays, batchSize * maxBatches)
+    }
+
+    private suspend fun drain(onSettled: (ProductShadowWork) -> Unit): Int {
         var total = 0
         repeat(maxBatches) {
-            val n = service.runOnce(batchSize)
+            val n = service.runOnce(batchSize, onSettled)
             total += n
-            if (n < batchSize) {
-                liveness?.recordSuccess()
-                return total
-            }
+            if (n < batchSize) return total
         }
         log.infof("product shadow: backlog larger than %d inputs per run; continuing next tick", batchSize * maxBatches)
-        liveness?.recordSuccess()
         return total
     }
 

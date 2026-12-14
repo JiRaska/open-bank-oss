@@ -5,6 +5,7 @@
 package com.openbank.account.shadow
 
 import com.openbank.account.application.usecase.ProductShadowService
+import com.openbank.account.application.usecase.ProductShadowWork
 import com.openbank.account.infrastructure.scheduler.ProductShadowScheduler
 import com.openbank.account.infrastructure.shadow.ProductIrModeGuard
 import com.openbank.account.infrastructure.shadow.ProductShadowWiring
@@ -18,6 +19,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.runtime.LaunchMode
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -37,7 +39,7 @@ class ProductShadowSchedulerTest {
     }
     private val service = mockk<ProductShadowService>().also {
         coEvery { it.intake(any(), any()) } returns 0
-        coEvery { it.runOnce(any()) } returns 0
+        coEvery { it.runOnce(any(), any()) } returns 0
         coEvery { it.purge(any()) } returns 0
     }
 
@@ -70,7 +72,7 @@ class ProductShadowSchedulerTest {
 
     @Test
     fun `a failing run records no success`() {
-        coEvery { service.runOnce(any()) } throws IllegalStateException("db down")
+        coEvery { service.runOnce(any(), any()) } throws IllegalStateException("db down")
         val scheduler = ProductShadowScheduler(service, metrics, true, 10, 2, 35, FIVE_MIN, 90)
         assertThatThrownBy { runBlocking { scheduler.runOnce() } }.isInstanceOf(IllegalStateException::class.java)
         assertThat(successRecorded()).isEqualTo(0.0)
@@ -86,6 +88,60 @@ class ProductShadowSchedulerTest {
         coVerify { service.intake(35, 20) }
         coVerify { service.purge(90) }
     }
+
+    @Test
+    fun `claimed inputs do not all count when some are retried or lost`(): Unit = runBlocking {
+        coEvery { service.runOnce(any(), any()) } coAnswers {
+            val onSettled = secondArg<(ProductShadowWork) -> Unit>()
+            onSettled(ProductShadowWork(comparisons = 2))
+            onSettled(ProductShadowWork(failureReason = "retry"))
+            3
+        }
+        val scheduler = ProductShadowScheduler(service, metrics, true, 10, 2, 35, FIVE_MIN, 90)
+
+        assertThat(scheduler.runOnce()).isEqualTo(3)
+
+        assertThat(outcomeCount("degraded")).isEqualTo(1.0)
+        assertThat(unitCount("succeeded")).isEqualTo(2.0)
+        assertThat(unitCount("failed")).isEqualTo(1.0)
+        assertThat(successRecorded()).isZero()
+    }
+
+    @Test
+    fun `a later batch failure retains completed inputs`(): Unit = runBlocking {
+        val failure = IllegalStateException("db down")
+        var batches = 0
+        coEvery { service.runOnce(any(), any()) } coAnswers {
+            if (batches++ > 0) throw failure
+            secondArg<(ProductShadowWork) -> Unit>()(ProductShadowWork(comparisons = 1))
+            1
+        }
+        val scheduler = ProductShadowScheduler(service, metrics, true, 1, 2, 35, FIVE_MIN, 90)
+
+        assertThat(runCatching { scheduler.runOnce() }.exceptionOrNull()).isSameAs(failure)
+
+        assertThat(outcomeCount("degraded")).isEqualTo(1.0)
+        assertThat(unitCount("succeeded")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `cancellation propagates without recording an outcome`(): Unit = runBlocking {
+        val cancelled = CancellationException("shadow stopped")
+        coEvery { service.runOnce(any(), any()) } throws cancelled
+        val scheduler = ProductShadowScheduler(service, metrics, true, 10, 2, 35, FIVE_MIN, 90)
+
+        assertThat(runCatching { scheduler.runOnce() }.exceptionOrNull()).isSameAs(cancelled)
+
+        assertThat(registry.find(WorkflowLivenessMetrics.OUTCOMES).counters()).isEmpty()
+    }
+
+    private fun outcomeCount(outcome: String) = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, ProductShadowScheduler.WORKFLOW_NAME)
+        .tag(WorkflowLivenessMetrics.OUTCOME_TAG, outcome).counter()?.count()
+
+    private fun unitCount(outcome: String) = registry.find(WorkflowLivenessMetrics.UNITS)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, ProductShadowScheduler.WORKFLOW_NAME)
+        .tag(WorkflowLivenessMetrics.OUTCOME_TAG, outcome).counter()?.count()
 
     @Test
     fun `ir without verification, or an unknown decision mode, fails the boot`() {

@@ -15,6 +15,7 @@ import com.openbank.account.application.port.out.ShadowLegacySourcePort
 import com.openbank.account.application.port.out.StoredRevisionIr
 import com.openbank.account.application.usecase.OpeningShadowComparator
 import com.openbank.account.application.usecase.ProductShadowService
+import com.openbank.account.application.usecase.ProductShadowWork
 import com.openbank.account.application.usecase.ProductShadowSources
 import com.openbank.account.domain.model.ShadowLegacyOpening
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
@@ -142,7 +143,14 @@ class ProductShadowServiceTest {
     @Test
     fun `verification disabled compares nothing and is counted as its own reason, never agreement`() {
         val world = World(ShadowFixtures.opening(), ShadowFixtures.opening())
-        drain(service(world, verifier = null))
+        val outcomes = mutableListOf<ProductShadowWork>()
+        val shadow = service(world, verifier = null)
+        runBlocking {
+            shadow.intake(lookbackDays = 35, limit = 100)
+            shadow.runOnce(100) { outcomes += it }
+        }
+
+        assertThat(outcomes).isEmpty()
 
         assertThat(count(ProductShadowRecorder.INPUTS, "consumer", "account")).isEqualTo(2.0)
         assertThat(registry.find(ProductShadowRecorder.COMPARED).counter()).isNull()
@@ -177,8 +185,17 @@ class ProductShadowServiceTest {
         val world = World(first, second)
         var calls = 0
         world.completeHook = { if (calls++ == 0) error("value too long for rule_id") }
-        drain(service(world))
+        val outcomes = mutableListOf<ProductShadowWork>()
+        val shadow = service(world)
+        runBlocking {
+            shadow.intake(lookbackDays = 35, limit = 100)
+            shadow.runOnce(100) { outcomes += it }
+        }
 
+        assertThat(outcomes).containsExactly(
+            ProductShadowWork(failureReason = "persist"),
+            ProductShadowWork(comparisons = 2),
+        )
         assertThat(world.completed.values.map { it.outcome }).containsExactly("AGREED")
         // Only the written row is counted: each onOpen rule once, not twice.
         assertThat(count(ProductShadowRecorder.COMPARED, "rule_id", "open.welcome")).isEqualTo(1.0)
@@ -344,7 +361,14 @@ class ProductShadowServiceTest {
     fun `an unmappable construct is counted not-comparable, never agreement`() {
         // The IR is a EUR product; an account opened in CZK under it cannot be re-decided faithfully.
         val world = World(ShadowFixtures.opening(currency = "CZK"))
-        drain(service(world))
+        val outcomes = mutableListOf<ProductShadowWork>()
+        val shadow = service(world)
+        runBlocking {
+            shadow.intake(lookbackDays = 35, limit = 100)
+            shadow.runOnce(100) { outcomes += it }
+        }
+
+        assertThat(outcomes).containsExactly(ProductShadowWork(failureReason = "rule_unmapped"))
         assertThat(world.completed.values.single().outcome).isEqualTo("RULE_UNMAPPED")
         assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "rule_unmapped")).isEqualTo(1.0)
         assertThat(registry.find(ProductShadowRecorder.COMPARED).counter()).isNull()

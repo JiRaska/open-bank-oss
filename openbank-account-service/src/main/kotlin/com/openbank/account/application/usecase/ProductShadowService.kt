@@ -40,6 +40,9 @@ data class ProductShadowSources(
     val catalog: CatalogRevisionIrPort,
 )
 
+/** Observable comparison work after the queue accepts this claim's outcome. */
+data class ProductShadowWork(val comparisons: Int = 0, val failureReason: String? = null)
+
 /**
  * The account opening shadow (ADR-0352 §6, §9): enqueues committed, pinned account openings,
  * re-decides each with the `onOpen` hook of the revision the account was pinned to at opening, and
@@ -79,13 +82,13 @@ class ProductShadowService(
     /** Deletes completed queue rows older than [retentionDays]. */
     suspend fun purge(retentionDays: Long): Int = sources.queue.purgeDone(retentionDays)
 
-    /** Processes one batch; returns how many inputs were claimed. One item's failure never stops the batch. */
-    suspend fun runOnce(limit: Int): Int {
+    /** Processes one batch and returns how many inputs were claimed, independent of comparison progress. */
+    suspend fun runOnce(limit: Int, onSettled: (ProductShadowWork) -> Unit = {}): Int {
         val batch = sources.queue.claim(limit)
         for (item in batch) {
             val outcome = if (item.attempts >= MAX_ATTEMPTS) {
                 // Reclaimed after its lease expired too often: it keeps killing its claimer. Terminal.
-                Outcome.Done(ShadowCompletion(CLAIM_EXHAUSTED))
+                Outcome.Done(ShadowCompletion(CLAIM_EXHAUSTED), work = ProductShadowWork(failureReason = "exhausted"))
             } else {
                 when (renew(item)) {
                     // Another claimer holds the row now: process nothing, write nothing, emit nothing.
@@ -94,7 +97,7 @@ class ProductShadowService(
                     null -> Outcome.Retry(TRANSIENT_FAILURE)
                 }
             }
-            settle(item, outcome)
+            settle(item, outcome)?.let(onSettled)
         }
         return batch.size
     }
@@ -120,7 +123,11 @@ class ProductShadowService(
     private sealed interface Outcome {
         val emit: List<() -> Unit>
 
-        data class Done(val completion: ShadowCompletion, override val emit: List<() -> Unit> = emptyList()) : Outcome
+        data class Done(
+            val completion: ShadowCompletion,
+            override val emit: List<() -> Unit> = emptyList(),
+            val work: ProductShadowWork? = null,
+        ) : Outcome
         data class Retry(val label: String, override val emit: List<() -> Unit> = emptyList()) : Outcome
     }
 
@@ -128,25 +135,36 @@ class ProductShadowService(
      * Writes the row, then (only then) emits the item's metrics. A write the claim token no longer permits
      * emits nothing and is counted [LOST_LEASE]; a failed write is logged and counted, not thrown.
      */
-    private suspend fun settle(item: QueuedShadowInput, outcome: Outcome) {
-        runCatching {
-            when (outcome) {
-                is Outcome.Done -> complete(item, outcome.completion)
-                is Outcome.Retry -> if (item.attempts + 1 >= MAX_ATTEMPTS) {
-                    complete(item, ShadowCompletion("${outcome.label}$EXHAUSTED_SUFFIX"))
-                } else {
-                    sources.queue.retryLater(item, outcome.label)
-                }
+    private suspend fun settle(item: QueuedShadowInput, outcome: Outcome): ProductShadowWork? = runCatching {
+        when (outcome) {
+            is Outcome.Done -> complete(item, outcome.completion)
+            is Outcome.Retry -> if (item.attempts + 1 >= MAX_ATTEMPTS) {
+                complete(item, ShadowCompletion("${outcome.label}$EXHAUSTED_SUFFIX"))
+            } else {
+                sources.queue.retryLater(item, outcome.label)
             }
-        }.onSuccess { written ->
-            if (written) outcome.emit.forEach { it() } else meters.countShadow(LOST_LEASE)
-        }.onFailure { e ->
+        }
+    }.fold(
+        onSuccess = { written ->
+            if (written) {
+                outcome.emit.forEach { it() }
+                when (outcome) {
+                    is Outcome.Done -> outcome.work
+                    is Outcome.Retry -> ProductShadowWork(failureReason = "retry")
+                }
+            } else {
+                meters.countShadow(LOST_LEASE)
+                null
+            }
+        },
+        onFailure = { e ->
             if (e is CancellationException || e is Error) throw e
             // The row stays CLAIMED; the lease reclaims it with attempts + 1, so it cannot return forever.
             log.warnf("product shadow: queue row %s not written (%s)", item.id, e.javaClass.simpleName)
             meters.countShadow(PERSIST_FAILED)
-        }
-    }
+            ProductShadowWork(failureReason = "persist")
+        },
+    )
 
     private suspend fun complete(item: QueuedShadowInput, completion: ShadowCompletion): Boolean {
         val written = sources.queue.complete(item, completion)
@@ -213,8 +231,8 @@ class ProductShadowService(
         }
         // Verified: only now may the immutable local copy be written (or must it equal what is there).
         if (sources.copies.store(stored) != stored) return notComparable(ShadowNotComparable.VERIFICATION_FAILED)
-        val (completion, emit) = record(recorder, revision.productCode, results)
-        return Outcome.Done(completion, emit)
+        val (completion, emit, work) = record(recorder, revision.productCode, results)
+        return Outcome.Done(completion, emit, work)
     }
 
     private suspend fun localCopy(revisionId: String): StoredRevisionIr? = sources.copies.find(revisionId) ?: try {
@@ -230,7 +248,15 @@ class ProductShadowService(
         label: String = reason.name,
     ): Outcome {
         val emit = listOf { recorder.notComparable(reason) }
-        return if (retry) Outcome.Retry(label, emit) else Outcome.Done(ShadowCompletion(label), emit)
+        if (retry) return Outcome.Retry(label, emit)
+        val work = when (reason) {
+            ShadowNotComparable.NO_IR,
+            ShadowNotComparable.VERIFICATION_DISABLED,
+            ShadowNotComparable.INPUT_UNKNOWN,
+            -> null
+            else -> ProductShadowWork(failureReason = "comparison_unavailable")
+        }
+        return Outcome.Done(ShadowCompletion(label), emit, work)
     }
 
     companion object {
@@ -296,12 +322,18 @@ internal suspend fun loadVerified(
     }
 }
 
+private data class RecordedComparison(
+    val completion: ShadowCompletion,
+    val emit: List<() -> Unit>,
+    val work: ProductShadowWork?,
+)
+
 /** The item's terminal completion and the per-rule metrics to emit once it is written. */
 private fun ProductShadowService.Companion.record(
     recorder: ProductShadowRecorder,
     productCode: String,
     results: List<OpeningShadowResult>,
-): Pair<ShadowCompletion, List<() -> Unit>> {
+): RecordedComparison {
     val compared = results.filterIsInstance<OpeningShadowResult.Compared>()
     val unmapped = results.count { it is OpeningShadowResult.Unmapped }
     val emit = compared.map { c -> { recorder.compared(productCode, c.ruleId, c.diverged) } } +
@@ -314,7 +346,12 @@ private fun ProductShadowService.Companion.record(
         compared.isEmpty() -> ShadowCompletion(NOTHING_COMPARED)
         else -> ShadowCompletion("AGREED", compared.first().ruleId)
     }
-    return completion to emit
+    val work = if (compared.isEmpty() && unmapped == 0) {
+        null
+    } else {
+        ProductShadowWork(compared.size, failureReason = if (unmapped > 0) "rule_unmapped" else null)
+    }
+    return RecordedComparison(completion, emit, work)
 }
 
 private fun MeterRegistry?.countShadow(name: String) {
