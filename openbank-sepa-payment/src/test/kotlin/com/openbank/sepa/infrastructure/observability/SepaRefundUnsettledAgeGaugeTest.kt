@@ -6,13 +6,16 @@ package com.openbank.sepa.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.sepa.application.port.out.SepaRefundQuery
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.quarkus.runtime.StartupEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -47,7 +50,7 @@ class SepaRefundUnsettledAgeGaugeTest {
         coEvery { repository.oldestUnresolvedReturnAt() } returns null
         gauge.refresh()
         assertThat(value()).isZero()
-        verify(exactly = 1) { liveness.recordSuccess() }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 1) }
         assertThat(registry.meters.single().id.tags.map { it.key })
             .containsExactlyInAnyOrder("rail", "operation")
     }
@@ -58,7 +61,8 @@ class SepaRefundUnsettledAgeGaugeTest {
         coEvery { repository.oldestUnresolvedReturnAt() } throws IllegalStateException("synthetic query failure")
         assertThatThrownBy { runBlocking { gauge.refresh() } }.isInstanceOf(IllegalStateException::class.java)
         assertThat(value()).isNaN()
-        verify(exactly = 0) { liveness.recordSuccess() }
+        verify(exactly = 0) { liveness.recordRun(succeeded = any()) }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
     }
 
     @Test
@@ -71,7 +75,8 @@ class SepaRefundUnsettledAgeGaugeTest {
         assertThatThrownBy { runBlocking { gauge.refresh() } }.isInstanceOf(IllegalStateException::class.java)
         now = now.plusSeconds(60)
         assertThat(value()).isEqualTo(150.0)
-        verify(exactly = 1) { liveness.recordSuccess() }
+        verify(exactly = 1) { liveness.recordRun(succeeded = 1) }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
     }
 
     @Test
@@ -86,7 +91,21 @@ class SepaRefundUnsettledAgeGaugeTest {
         assertThatThrownBy { runBlocking { gauge.refresh() } }.isInstanceOf(IllegalStateException::class.java)
         now = now.plusSeconds(60)
         assertThat(value()).isZero()
-        verify(exactly = 2) { liveness.recordSuccess() }
+        verify(exactly = 2) { liveness.recordRun(succeeded = 1) }
+        verify(exactly = 1) { liveness.recordRun(WorkflowOutcome.Failed) }
+    }
+
+    @Test
+    fun `cancellation leaves the observation unknown and records no outcome`(): Unit = runBlocking {
+        val gauge = gauge()
+        val cancelled = CancellationException("refresh cancelled")
+        coEvery { repository.oldestUnresolvedReturnAt() } throws cancelled
+
+        val observed = runCatching { gauge.refresh() }.exceptionOrNull()
+
+        assertThat(observed).isSameAs(cancelled)
+        assertThat(value()).isNaN()
+        verify { liveness wasNot Called }
     }
 
     @Test

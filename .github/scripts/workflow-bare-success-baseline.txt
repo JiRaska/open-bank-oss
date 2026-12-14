@@ -58,7 +58,6 @@ openbank-kyc-service/src/main/kotlin/com/openbank/kyc/infrastructure/trigger/Scr
 openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/partition/JournalPartitionMaintainer.kt|liveness|1
 openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/AccountingDayScheduler.kt|liveness|1
 openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/FxRevaluationScheduler.kt|liveness|1
-openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/TieOutFreshnessWatchdog.kt|liveness|1
 openbank-ledger-service/src/main/kotlin/com/openbank/ledger/infrastructure/schedule/TieOutScheduler.kt|liveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/courtnotification/CourtNotificationScheduler.kt|liveness|1
 openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/effect/RestrictionOutboxRelay.kt|liveness|1
@@ -101,7 +100,6 @@ openbank-sca-service/src/main/kotlin/com/openbank/sca/infrastructure/scheduler/D
 openbank-sca-service/src/main/kotlin/com/openbank/sca/infrastructure/scheduler/OperatorApprovalPurgeScheduler.kt|liveness|1
 openbank-security-scanner/src/main/kotlin/com/openbank/securityscanner/infrastructure/rest/SecurityScannerResource.kt|liveness|1
 openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/infrastructure/observability/SepaBookingAgeGauge.kt|liveness|1
-openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/infrastructure/observability/SepaRefundUnsettledAgeGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/observability/SettlementAuditBacklogGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/observability/SettlementStrandedGauge.kt|liveness|1
 openbank-settlement-service/src/main/kotlin/com/openbank/settlement/infrastructure/scheduler/OperatorApprovalPurgeScheduler.kt|liveness|1

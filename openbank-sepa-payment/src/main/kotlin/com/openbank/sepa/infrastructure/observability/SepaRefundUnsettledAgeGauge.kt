@@ -6,6 +6,7 @@ package com.openbank.sepa.infrastructure.observability
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.sepa.application.port.out.SepaRefundQuery
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
@@ -17,6 +18,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -67,12 +69,21 @@ class SepaRefundUnsettledAgeGauge(
         )
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record a failed refresh before rethrowing it.
     @Scheduled(every = "30s", delayed = "15s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     suspend fun refresh() {
         // Query failure propagates: do not overwrite a known oldest timestamp with fabricated zero.
-        val oldest = repository.oldestUnresolvedReturnAt()
+        val oldest = try {
+            repository.oldestUnresolvedReturnAt()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
         snapshot.set(Snapshot(oldest))
-        liveness?.recordSuccess()
+        // A known-empty snapshot still publishes one observation.
+        liveness?.recordRun(succeeded = 1)
     }
 
     private fun ageSeconds(): Double {
