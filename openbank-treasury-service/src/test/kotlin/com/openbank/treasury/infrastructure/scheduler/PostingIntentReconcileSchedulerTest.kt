@@ -16,8 +16,10 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
@@ -93,4 +95,16 @@ class PostingIntentReconcileSchedulerTest {
         assertThat(gauge("openbank.treasury.posting_intents.open")).isEqualTo(-1.0)
         assertThat(gauge("openbank.treasury.posting_intents.oldest_age_seconds")).isEqualTo(-1.0)
     }
+    @Test
+    fun `cancelling observation preserves the last readable open intent gauge`() {
+        val cancellation = CancellationException("observation cancelled")
+        val reconciler = scheduler(enabled = false)
+        coEvery { intents.summary() } returns OpenIntentSummary(1, now)
+        runBlocking { reconciler.observe() }
+        coEvery { intents.summary() } throws cancellation
+
+        assertThatThrownBy { runBlocking { reconciler.observe() } }.isSameAs(cancellation)
+        assertThat(gauge("openbank.treasury.posting_intents.open")).isEqualTo(1.0)
+    }
+
 }
