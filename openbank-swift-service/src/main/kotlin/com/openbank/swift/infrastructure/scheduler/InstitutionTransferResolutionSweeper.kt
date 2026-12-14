@@ -58,6 +58,8 @@ class InstitutionTransferResolutionSweeper(
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     }
 
+    // Record a failed lookup before propagating it to the scheduler.
+    @Suppress("TooGenericExceptionCaught")
     @Scheduled(
         every = "\${openbank.swift.institution-transfer.resolution.every:60s}",
         delayed = "\${openbank.swift.institution-transfer.resolution.initial-delay:30s}",
@@ -66,7 +68,14 @@ class InstitutionTransferResolutionSweeper(
     )
     suspend fun sweep() {
         if (!enabled) return
-        val due = repo.findDueForResolution(Instant.now(clock).minus(minAge), batchSize)
+        val due = try {
+            repo.findDueForResolution(Instant.now(clock).minus(minAge), batchSize)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
         var failed = 0
         for (transfer in due) {
             val outcome = resolveOne(transfer)
