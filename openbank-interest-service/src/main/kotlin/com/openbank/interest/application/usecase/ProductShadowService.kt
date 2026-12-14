@@ -46,22 +46,61 @@ class ProductShadowService(
 
     /** Processes one batch; returns how many inputs were claimed. */
     suspend fun runOnce(limit: Int): Int {
-        val batch = sources.queue.claim(limit)
-        for (item in batch) {
-            when (val outcome = processGuarded(item)) {
-                is Outcome.Done -> sources.queue.complete(item.id, outcome.completion)
-                is Outcome.Retry -> if (item.attempts + 1 >= MAX_ATTEMPTS) {
-                    sources.queue.complete(item.id, ShadowCompletion("${outcome.label}_EXHAUSTED"))
-                } else {
-                    sources.queue.retryLater(item.id, outcome.label)
-                }
-            }
-        }
-        return batch.size
+        val result = runBatch(limit)
+        result.queueFailure?.let { throw it }
+        return result.claimed
     }
 
+    internal data class BatchResult(
+        val claimed: Int,
+        val compared: Int,
+        val incomplete: Int,
+        val queueFailure: Exception? = null,
+    )
+
+    @Suppress("TooGenericExceptionCaught") // Preserve completed outcomes before propagating a queue failure.
+    internal suspend fun runBatch(limit: Int): BatchResult {
+        val batch = sources.queue.claim(limit)
+        var compared = 0
+        var incomplete = 0
+        for (item in batch) {
+            try {
+                when (persistOutcome(item, processGuarded(item))) {
+                    Comparison.COMPLETE -> compared++
+                    Comparison.INCOMPLETE -> incomplete++
+                    Comparison.NO_WORK -> Unit
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                return BatchResult(batch.size, compared, incomplete, failure)
+            }
+        }
+        return BatchResult(batch.size, compared, incomplete)
+    }
+
+    private suspend fun persistOutcome(item: QueuedShadowInput, outcome: Outcome): Comparison = when (outcome) {
+        is Outcome.Done -> {
+            sources.queue.complete(item.id, outcome.completion)
+            outcome.comparison
+        }
+        is Outcome.Retry -> {
+            if (item.attempts + 1 >= MAX_ATTEMPTS) {
+                sources.queue.complete(item.id, ShadowCompletion("${outcome.label}_EXHAUSTED"))
+            } else {
+                sources.queue.retryLater(item.id, outcome.label)
+            }
+            Comparison.INCOMPLETE
+        }
+    }
+
+    private enum class Comparison { COMPLETE, INCOMPLETE, NO_WORK }
+
     private sealed interface Outcome {
-        data class Done(val completion: ShadowCompletion) : Outcome
+        data class Done(
+            val completion: ShadowCompletion,
+            val comparison: Comparison = Comparison.INCOMPLETE,
+        ) : Outcome
         data class Retry(val label: String) : Outcome
     }
 
@@ -82,7 +121,7 @@ class ProductShadowService(
             ?: return Outcome.Done(ShadowCompletion("SOURCE_MISSING"))
         // No pin: an operator-managed rate no revision governs, so there is no IR to compare with.
         val revisionId = legacy.productRevisionId
-            ?: return notComparable(ShadowNotComparable.NO_IR, label = "NO_PIN")
+            ?: return notComparable(ShadowNotComparable.NO_IR, label = "NO_PIN", comparison = Comparison.NO_WORK)
         val revision = when (val resolved = resolver.resolve(revisionId, legacy.pinnedContentHash)) {
             is VerifiedRevisionResolver.Resolution.Refused ->
                 return notComparable(resolved.reason, resolved.retry, resolved.label)
@@ -94,7 +133,12 @@ class ProductShadowService(
             log.warnf("product shadow: IR of %s not evaluable: %s", revision.productCode, e.message)
             return notComparable(ShadowNotComparable.IR_EVALUATION_FAILED)
         }
-        return Outcome.Done(record(revision.productCode, results))
+        val comparison = if (results.isNotEmpty() && results.all { it is InterestShadowResult.Compared }) {
+            Comparison.COMPLETE
+        } else {
+            Comparison.INCOMPLETE
+        }
+        return Outcome.Done(record(revision.productCode, results), comparison)
     }
 
     /** Counts every result; the queue row keeps the compared amounts (the first divergence, if any). */
@@ -118,9 +162,10 @@ class ProductShadowService(
         reason: ShadowNotComparable,
         retry: Boolean = false,
         label: String = reason.name,
+        comparison: Comparison = Comparison.INCOMPLETE,
     ): Outcome {
         recorder.notComparable(reason)
-        return if (retry) Outcome.Retry(label) else Outcome.Done(ShadowCompletion(label))
+        return if (retry) Outcome.Retry(label) else Outcome.Done(ShadowCompletion(label), comparison)
     }
 
     companion object {

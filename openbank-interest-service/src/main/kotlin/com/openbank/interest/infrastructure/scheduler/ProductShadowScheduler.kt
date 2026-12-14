@@ -96,21 +96,40 @@ class ProductShadowScheduler(
     }
 
     /** One run: enqueue, then drain up to [maxBatches] batches. Split from [tick] so tests drive it directly. */
+    @Suppress("TooGenericExceptionCaught") // Keep observed progress before propagating a failed intake or drain.
     suspend fun runOnce(): Int {
         if (!enabled) return 0
-        service.intake(lookbackDays, batchSize * maxBatches)
-        var total = 0
-        repeat(maxBatches) {
-            val n = service.runOnce(batchSize)
-            total += n
-            if (n < batchSize) {
-                liveness?.recordSuccess()
-                return total
+        var claimed = 0
+        var compared = 0
+        var incomplete = 0
+        var queueFailure: Exception? = null
+        try {
+            service.intake(lookbackDays, batchSize * maxBatches)
+            for (batchIndex in 0 until maxBatches) {
+                val batch = service.runBatch(batchSize)
+                claimed += batch.claimed
+                compared += batch.compared
+                incomplete += batch.incomplete
+                queueFailure = batch.queueFailure
+                if (queueFailure != null || batch.claimed < batchSize) break
+                if (batchIndex == maxBatches - 1) {
+                    log.infof(
+                        "product shadow: backlog larger than %d inputs per run; continuing next tick",
+                        batchSize * maxBatches,
+                    )
+                }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            queueFailure = failure
         }
-        log.infof("product shadow: backlog larger than %d inputs per run; continuing next tick", batchSize * maxBatches)
-        liveness?.recordSuccess()
-        return total
+        liveness?.recordRun(
+            succeeded = compared,
+            failedByReason = mapOf("incomplete" to incomplete, "queue" to if (queueFailure == null) 0 else 1),
+        )
+        queueFailure?.let { throw it }
+        return claimed
     }
 
     companion object {

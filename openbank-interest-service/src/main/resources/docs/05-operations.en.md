@@ -265,3 +265,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts newly applied revisions. A replay or a revision already
 applied needs no new work and preserves the stored receipt and cursor rules.
 A rejected or failed synchronization leaves workflow liveness unchanged.
+
+## Interest product shadow comparisons
+
+The scheduler counts fully completed comparisons. Inputs with no pinned
+revision need no comparison. Unavailable or incomplete comparisons leave
+workflow liveness unchanged.

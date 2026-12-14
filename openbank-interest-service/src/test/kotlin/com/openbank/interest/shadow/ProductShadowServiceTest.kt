@@ -156,14 +156,19 @@ class ProductShadowServiceTest {
         val noIr = ShadowFixtures.accrual("1000.00", "0.082192")
         val forged = ShadowFixtures.accrual("1000.00", "0.082192")
         val world = World(unpinned, noIr, forged)
-        drain(
-            service(world, { id ->
-                when (id) {
-                    noIr.productRevisionId -> StoredRevisionIr(id, false, null, null, null)
-                    else -> signed(id).let { it.copy(signature = it.signature!!.copy(signature = "AAAA")) }
-                }
-            }),
-        )
+        val worker = service(world, { id ->
+            when (id) {
+                noIr.productRevisionId -> StoredRevisionIr(id, false, null, null, null)
+                else -> signed(id).let { it.copy(signature = it.signature!!.copy(signature = "AAAA")) }
+            }
+        })
+        val result = runBlocking {
+            worker.intake(lookbackDays = 35, limit = 100)
+            worker.runBatch(100)
+        }
+        assertThat(result.claimed).isEqualTo(3)
+        assertThat(result.compared).isZero()
+        assertThat(result.incomplete).isEqualTo(2)
         assertThat(world.completed.values.map { it.outcome })
             .containsExactlyInAnyOrder("NO_PIN", "NO_IR", "VERIFICATION_FAILED")
         assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "no_ir")).isEqualTo(2.0)
