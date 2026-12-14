@@ -7,10 +7,12 @@ package com.openbank.account.infrastructure.scheduler
 import com.openbank.account.application.usecase.SavingsProposalService
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 
@@ -27,14 +29,8 @@ import java.time.Duration
  *
  * ## Liveness heartbeat (ADR-0237)
  *
- * `runCatching` swallows a failed tick so one bad run cannot kill the schedule — which means a
- * permanently broken sweep looks exactly like a healthy quiet one from the outside: no exception
- * escapes, no metric moves, and "0 proposals expired" is the normal case. [registerWorkflowLiveness]
- * publishes the last-success age so the ADR-0160 staleness rule and
- * `openbank-control-liveness-sentinel` can see a schedule that stopped succeeding.
- * [WorkflowLivenessRecorder.recordSuccess] is called only where `expireStale` actually returned,
- * never on the failure branch — a heartbeat on the failure path asserts the very thing it exists to
- * disprove.
+ * Record the number of proposals expired on a completed sweep. An empty sweep is a healthy
+ * run with no work. A failed sweep records failure without advancing the success timestamp.
  *
  * Registration hangs off [StartupEvent], not `@PostConstruct`: `@ApplicationScoped` is LAZY, so a
  * `@PostConstruct` here would first run when the cron first fires, leaving the gauge absent until
@@ -54,16 +50,24 @@ class SavingsProposalExpiryScheduler(
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     }
 
+    // The scheduler boundary logs and records failures so subsequent ticks can proceed.
+    @Suppress("TooGenericExceptionCaught")
     @Scheduled(
         cron = "\${openbank.savings.proposal-expiry-cron:0 */10 * * * ?}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
         identity = "savings-proposal-expiry",
     )
     suspend fun sweep() {
-        val expired = runCatching { proposalService.expireStale() }
-            .onSuccess { liveness?.recordSuccess() }
-            .onFailure { log.error("savings withdrawal proposal expiry sweep failed", it) }
-            .getOrDefault(0)
+        val expired = try {
+            proposalService.expireStale()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            log.error("savings withdrawal proposal expiry sweep failed", failure)
+            return
+        }
+        liveness?.recordRun(succeeded = expired)
         if (expired > 0) log.infof("expired %d stale savings withdrawal proposal(s)", expired)
     }
 

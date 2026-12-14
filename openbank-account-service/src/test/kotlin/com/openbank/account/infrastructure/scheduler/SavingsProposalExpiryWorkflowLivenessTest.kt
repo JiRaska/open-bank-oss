@@ -22,11 +22,7 @@ import java.time.Duration
  * ADR-0237: the expiry sweep must publish a liveness heartbeat, and the heartbeat must move ONLY
  * when a sweep actually succeeded.
  *
- * The failure case is the load-bearing one. [SavingsProposalExpiryScheduler] swallows its own
- * exception on purpose (`runCatching` + `getOrDefault(0)`) so one bad tick cannot kill the schedule
- * — which means a permanently broken sweep is externally indistinguishable from a healthy quiet
- * one: nothing throws, nothing logs at INFO, and "0 proposals expired" is the normal case. A
- * heartbeat recorded outside the success path would assert exactly the thing it exists to disprove.
+ * Failed and empty sweeps publish separate outcomes. Only a completed sweep advances liveness.
  */
 class SavingsProposalExpiryWorkflowLivenessTest {
 
@@ -85,8 +81,6 @@ class SavingsProposalExpiryWorkflowLivenessTest {
         val scheduler = SavingsProposalExpiryScheduler(service, metricsOver(registry))
         scheduler.registerLiveness(StartupEvent())
 
-        // The scheduler catches this itself — no exception escapes, which is why the heartbeat is
-        // the only externally visible difference between a broken sweep and a healthy one.
         scheduler.sweep()
 
         // Asserted on the success FLAG, not on the age. Under the boot seed a failed run and a
@@ -95,6 +89,7 @@ class SavingsProposalExpiryWorkflowLivenessTest {
         assertThat(successRecordedOf(registry))
             .describedAs("a swallowed failure must not record a success")
             .isEqualTo(NOT_YET_SUCCEEDED)
+        assertOutcome(registry, "failed")
     }
 
     @Test
@@ -116,6 +111,16 @@ class SavingsProposalExpiryWorkflowLivenessTest {
             .describedAs("a quiet run still records a success")
             .isEqualTo(SUCCEEDED)
         assertThat(ageOf(registry)).isLessThan(TOLERANCE_SECONDS)
+        assertOutcome(registry, "nothing_to_do")
+    }
+
+    private fun assertOutcome(registry: MeterRegistry, outcome: String) {
+        val counter = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, WORKFLOW)
+            .counters()
+            .single()
+        assertThat(counter.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(outcome)
+        assertThat(counter.count()).isEqualTo(1.0)
     }
 
     private companion object {

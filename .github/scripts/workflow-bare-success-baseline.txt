@@ -6,7 +6,6 @@ openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/sch
 openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/scheduler/PassportOpeningRecovery.kt|liveness|1
 openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/scheduler/ProductShadowScheduler.kt|liveness|2
 openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/scheduler/ProtectedAccountDeadlineSweep.kt|liveness|1
-openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/scheduler/SavingsProposalExpiryScheduler.kt|liveness|1
 openbank-agent-service/src/main/kotlin/com/openbank/agent/application/OversightService.kt|liveness|1
 openbank-agent-service/src/main/kotlin/com/openbank/agent/infrastructure/audit/JdbcAgentAuditOutbox.kt|liveness|1
 openbank-agent-service/src/main/kotlin/com/openbank/agent/infrastructure/observability/AgentMetricsAdapter.kt|liveness|1
