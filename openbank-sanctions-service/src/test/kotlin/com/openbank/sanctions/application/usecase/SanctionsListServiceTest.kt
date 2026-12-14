@@ -4,6 +4,8 @@
 
 package com.openbank.sanctions.application.usecase
 
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.sanctions.application.port.out.ListImportResult
 import com.openbank.sanctions.application.port.out.SanctionsChangePublisher
 import com.openbank.sanctions.application.port.out.SanctionsPublicationOutcome
@@ -13,10 +15,14 @@ import com.openbank.sanctions.domain.model.SanctionsListType
 import com.openbank.sanctions.domain.model.UpdateSanctionsListRequest
 import com.openbank.sanctions.infrastructure.persistence.repository.SanctionsImportPublicationFence
 import com.openbank.sanctions.infrastructure.persistence.repository.SanctionsListRepositoryImpl
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import jakarta.ws.rs.NotFoundException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -441,6 +447,104 @@ class SanctionsListServiceTest {
 
         coVerify(exactly = 1) { publisher.publishPending(list.id, SanctionsListType.OFAC_SDN) }
         coVerify(exactly = 0) { importer.importList(any(), any()) }
+    }
+
+    @Test
+    fun `refresh failure stays unhealthy during idle ticks and clears after confirmed refresh`(): Unit = runBlocking {
+        val liveness = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val due = sampleList(cronHour = 12)
+        val idle = due.copy(cronHour = 6)
+        coEvery { repo.listSanctionsLists() } returnsMany listOf(listOf(due), listOf(idle), listOf(due))
+        coEvery { repo.findByListType(due.listType) } returns due
+        coEvery { importer.importList(any(), any()) } returnsMany listOf(
+            ListImportResult.failedKeptExisting("source unavailable"),
+            ListImportResult.imported(5),
+        )
+        coEvery { repo.markUpdated(due.listType, any()) } returns due
+        val scheduler = serviceWithLiveness(liveness)
+
+        repeat(3) { scheduler.scheduledRefresh() }
+
+        verify(exactly = 2) {
+            liveness.recordRun(succeeded = 0, failedByReason = mapOf("refresh" to 1, "publication" to 0))
+        }
+        verify(exactly = 1) {
+            liveness.recordRun(succeeded = 1, failedByReason = mapOf("refresh" to 0, "publication" to 0))
+        }
+    }
+
+    @Test
+    fun `withheld and deferred publications have no completed work until publication succeeds`(): Unit = runBlocking {
+        val liveness = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val idle = sampleList(cronHour = 6)
+        coEvery { repo.listSanctionsLists() } returns listOf(idle)
+        coEvery { publisher.publishPending(idle.id, any()) } returnsMany listOf(
+            SanctionsPublicationOutcome.WITHHELD,
+            SanctionsPublicationOutcome.DEFERRED,
+            SanctionsPublicationOutcome.PUBLISHED,
+            SanctionsPublicationOutcome.NO_CHANGES,
+        )
+        val scheduler = serviceWithLiveness(liveness)
+
+        repeat(4) { scheduler.scheduledRefresh() }
+
+        verify(exactly = 2) {
+            liveness.recordRun(succeeded = 0, failedByReason = mapOf("refresh" to 0, "publication" to 1))
+        }
+        verify(exactly = 1) {
+            liveness.recordRun(succeeded = 1, failedByReason = mapOf("refresh" to 0, "publication" to 0))
+        }
+        verify(exactly = 1) {
+            liveness.recordRun(succeeded = 0, failedByReason = mapOf("refresh" to 0, "publication" to 0))
+        }
+    }
+
+    @Test
+    fun `committed publication clears its debt even when refresh metadata fails`(): Unit = runBlocking {
+        val liveness = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val due = sampleList(cronHour = 12)
+        val idle = due.copy(cronHour = 6)
+        coEvery { repo.listSanctionsLists() } returnsMany listOf(listOf(idle), listOf(due), listOf(idle))
+        coEvery { repo.findByListType(due.listType) } returns due
+        coEvery { importer.importList(any(), any()) } returns ListImportResult.imported(5)
+        coEvery { publisher.publishPending(due.id, any()) } returnsMany listOf(
+            SanctionsPublicationOutcome.WITHHELD,
+            SanctionsPublicationOutcome.PUBLISHED,
+            SanctionsPublicationOutcome.NO_CHANGES,
+        )
+        coEvery { repo.markUpdated(due.listType, 5) } throws IllegalStateException("metadata unavailable")
+        val scheduler = serviceWithLiveness(liveness)
+
+        repeat(3) { scheduler.scheduledRefresh() }
+
+        verify(exactly = 1) {
+            liveness.recordRun(succeeded = 0, failedByReason = mapOf("refresh" to 0, "publication" to 1))
+        }
+        verify(exactly = 1) {
+            liveness.recordRun(succeeded = 1, failedByReason = mapOf("refresh" to 1, "publication" to 0))
+        }
+        verify(exactly = 1) {
+            liveness.recordRun(succeeded = 0, failedByReason = mapOf("refresh" to 1, "publication" to 0))
+        }
+    }
+
+    @Test
+    fun `scheduled cancellation propagates without recording an outcome`(): Unit = runBlocking {
+        val liveness = mockk<WorkflowLivenessRecorder>(relaxed = true)
+        val idle = sampleList(cronHour = 6)
+        val cancelled = CancellationException("sweep cancelled")
+        coEvery { repo.listSanctionsLists() } returns listOf(idle)
+        coEvery { publisher.publishPending(idle.id, any()) } throws cancelled
+        val scheduler = serviceWithLiveness(liveness)
+
+        assertThat(runCatching { scheduler.scheduledRefresh() }.exceptionOrNull()).isSameAs(cancelled)
+
+        verify { liveness wasNot Called }
+    }
+
+    private fun serviceWithLiveness(liveness: WorkflowLivenessRecorder): SanctionsListService {
+        val metrics = mockk<DomainMetrics> { every { registerWorkflowLiveness(any(), any()) } returns liveness }
+        return SanctionsListService(repo, importer, clock, publisher, metrics = metrics)
     }
 
     @Test

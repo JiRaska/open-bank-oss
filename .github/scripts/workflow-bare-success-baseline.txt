@@ -60,7 +60,6 @@ openbank-regulatory-obligations-watcher/src/main/kotlin/com/openbank/regwatcher/
 openbank-release-steward/src/main/kotlin/com/openbank/releasesteward/infrastructure/schedule/ReleaseStewardCheckScheduler.kt|liveness|1
 openbank-risk-engine/src/main/kotlin/com/openbank/risk/infrastructure/schedule/EodSnapshotScheduler.kt|liveness|1
 openbank-risk-engine/src/main/kotlin/com/openbank/risk/infrastructure/schedule/ReferenceCurveSetScheduler.kt|liveness|1
-openbank-sanctions-service/src/main/kotlin/com/openbank/sanctions/application/usecase/SanctionsListService.kt|liveness|1
 openbank-security-scanner/src/main/kotlin/com/openbank/securityscanner/infrastructure/rest/SecurityScannerResource.kt|liveness|1
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/metrics/CloseLastRunGauge.kt|liveness|1
 openbank-statement-service/src/main/kotlin/com/openbank/statement/infrastructure/scheduler/PeriodCloseScheduler.kt|liveness|1

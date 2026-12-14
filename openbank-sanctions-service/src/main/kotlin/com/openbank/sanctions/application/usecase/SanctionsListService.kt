@@ -8,6 +8,7 @@ import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sanctions.application.port.out.ListImportOutcome
 import com.openbank.sanctions.application.port.out.ListImportResult
 import com.openbank.sanctions.application.port.out.SanctionsChangePublisher
+import com.openbank.sanctions.application.port.out.SanctionsPublicationOutcome
 import com.openbank.sanctions.application.port.out.SanctionsPublicationPermit
 import com.openbank.sanctions.domain.model.SanctionsList
 import com.openbank.sanctions.domain.model.SanctionsListType
@@ -20,6 +21,7 @@ import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.NotFoundException
+import kotlinx.coroutines.CancellationException
 import java.time.Clock
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -92,7 +94,15 @@ class SanctionsListService(
      * EMPTY_FEED / an inherited incomplete import). Such a refresh returns normally, so without
      * the callback a caller cannot tell it from success.
      */
-    suspend fun refresh(listType: String, waitForOwner: Boolean = true, onDeferred: () -> Unit = {}): SanctionsList {
+    suspend fun refresh(listType: String, waitForOwner: Boolean = true, onDeferred: () -> Unit = {}): SanctionsList =
+        refresh(listType, waitForOwner, onDeferred, progress = null)
+
+    private suspend fun refresh(
+        listType: String,
+        waitForOwner: Boolean,
+        onDeferred: () -> Unit,
+        progress: RefreshProgress?,
+    ): SanctionsList {
         Log.info("Manual refresh triggered for list: $listType")
         val list = repo.requireList(listType)
         val enumType = runCatching { SanctionsListType.valueOf(listType) }.getOrNull()
@@ -114,8 +124,10 @@ class SanctionsListService(
             } else {
                 repo.markUpdatedFenced(listType, count, permit)
             }
-            return marked
+            val completed = marked
                 ?: throw IllegalStateException("Failed to persist sanctions list refresh for $listType")
+            progress?.imported = result.outcome == ListImportOutcome.IMPORTED
+            return completed
         }
         if (enumType == null) {
             return repo.markUpdated(listType, list.lastEntryCount ?: 0)
@@ -141,7 +153,8 @@ class SanctionsListService(
                     onDeferred()
                     return@duringRefresh deferred
                 }
-                publisher.publishFenced(currentList.id, enumType, permit)
+                val publication = publisher.publishFenced(currentList.id, enumType, permit)
+                progress?.onPublication?.invoke(publication)
                 markCompleted(result, currentList, permit)
             }
         }
@@ -150,7 +163,8 @@ class SanctionsListService(
         if (result.outcome in INCOMPLETE_IMPORTS) {
             onDeferred()
         } else {
-            publisher.publishPending(list.id, enumType)
+            val publication = publisher.publishPending(list.id, enumType)
+            progress?.onPublication?.invoke(publication)
         }
         return markCompleted(result, list)
     }
@@ -225,9 +239,12 @@ class SanctionsListService(
     // failure here is logged and the list is simply retried on its next due tick.
     suspend fun scheduledRefresh() {
         val now = ZonedDateTime.now(clock).withSecond(0).withNano(0)
-        for (list in repo.listSanctionsLists()) {
+        var completed = 0
+        for (list in discoverLists()) {
             try {
-                refreshOrDrain(list, now)
+                refreshOrDrain(list, now) { completed++ }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (ex: Exception) {
                 // Remember WHICH attempt failed: the cron minute passes, so the next tick finds
                 // nothing due and would otherwise read as healthy a minute after the failure.
@@ -245,19 +262,35 @@ class SanctionsListService(
                 )
             }
         }
-        // Success means every list's LAST attempt succeeded, not merely that nothing was due this
-        // tick: a daily feed that failed at its cron minute stays stale until it actually refreshes.
-        if (refreshUnhealthy.isEmpty() && publishUnhealthy.isEmpty()) liveness?.recordSuccess()
+        // A daily refresh failure remains visible on subsequent idle ticks until that list recovers.
+        liveness?.recordRun(
+            succeeded = completed,
+            failedByReason = mapOf("refresh" to refreshUnhealthy.size, "publication" to publishUnhealthy.size),
+        )
     }
 
-    private suspend fun refreshOrDrain(list: SanctionsList, now: ZonedDateTime) {
+    @Suppress("TooGenericExceptionCaught") // Discovery failure aborts the tick before any work.
+    private suspend fun discoverLists(): List<SanctionsList> = try {
+        repo.listSanctionsLists()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        liveness?.recordRun(succeeded = 0, failedByReason = mapOf("discovery" to 1))
+        throw failure
+    }
+
+    private suspend fun refreshOrDrain(list: SanctionsList, now: ZonedDateTime, onCompleted: () -> Unit) {
         if (list.enabled && list.isDueForScheduledRefresh(now)) {
             Log.infof("Scheduled refresh for %s", list.listType)
             // A deferred refresh returns normally, so it is reported through the callback.
             var deferred = false
-            refresh(list.listType) { deferred = true }
+            val progress = RefreshProgress { publication ->
+                if (publication == SanctionsPublicationOutcome.PUBLISHED) onCompleted()
+                recordPublicationHealth(list.listType, publication)
+            }
+            refresh(list.listType, waitForOwner = true, onDeferred = { deferred = true }, progress = progress)
             if (deferred) refreshUnhealthy.add(list.listType) else refreshUnhealthy.remove(list.listType)
-            publishUnhealthy.remove(list.listType)
+            if (progress.imported) onCompleted()
             return
         }
         // A disabled feed owes no refresh, so it cannot hold the heartbeat stale.
@@ -265,8 +298,22 @@ class SanctionsListService(
         // A disabled feed can still have committed changes from a previous import.
         // Drain its journal without importing or waiting for the feed to be enabled.
         val type = LIST_TYPES[list.listType] ?: return
-        publisher.publishPending(list.id, type)
-        publishUnhealthy.remove(list.listType)
+        val publication = publisher.publishPending(list.id, type)
+        if (publication == SanctionsPublicationOutcome.PUBLISHED) onCompleted()
+        recordPublicationHealth(list.listType, publication)
+    }
+
+    private fun recordPublicationHealth(listType: String, publication: SanctionsPublicationOutcome) {
+        when (publication) {
+            SanctionsPublicationOutcome.NO_CHANGES,
+            SanctionsPublicationOutcome.PUBLISHED,
+            -> publishUnhealthy.remove(listType)
+            SanctionsPublicationOutcome.WITHHELD, SanctionsPublicationOutcome.DEFERRED -> publishUnhealthy.add(listType)
+        }
+    }
+
+    private class RefreshProgress(val onPublication: (SanctionsPublicationOutcome) -> Unit) {
+        var imported = false
     }
 
     private fun normalizeCronDays(raw: String?): String? {
