@@ -1598,66 +1598,64 @@ class LendingService @Inject constructor(
         limit: Int,
         deadline: java.time.Instant?,
         onCommitted: () -> Unit,
-    ): Uni<AccrualOutcome> =
-        installments.findAccruable(asOf, limit + 1).flatMap { found ->
-            val due = found.take(limit)
-            Multi.createFrom().iterable(due)
-                // Checked per installment: past the deadline the rest of the batch is left for the
-                // next pass (null = skipped), and the outcome says the pass was cut short.
-                .onItem().transformToUniAndConcatenate { installment ->
-                    if (deadline != null && !clock.instant().isBefore(deadline)) {
-                        Uni.createFrom().nullItem<LoanInstallment>()
-                    } else {
-                        accrueOne(installment, asOf, onCommitted).map<LoanInstallment?> { it }
-                    }
+    ): Uni<AccrualOutcome> = installments.findAccruable(asOf, limit + 1).flatMap { found ->
+        val due = found.take(limit)
+        Multi.createFrom().iterable(due)
+            // Checked per installment: past the deadline the rest of the batch is left for the
+            // next pass (null = skipped), and the outcome says the pass was cut short.
+            .onItem().transformToUniAndConcatenate { installment ->
+                if (deadline != null && !clock.instant().isBefore(deadline)) {
+                    Uni.createFrom().nullItem<LoanInstallment>()
+                } else {
+                    accrueOne(installment, asOf, onCommitted).map<LoanInstallment?> { it }
                 }
-                .collect().asList()
-                .map { results ->
-                    val accrued = results.filterNotNull()
-                    AccrualOutcome(
-                        asOf = asOf,
-                        installmentsAccrued = accrued.size,
-                        journalsPosted = accrued.count { it.interest.isPositive() },
-                        truncated = found.size > limit || accrued.size < due.size,
-                    )
-                }
-        }
+            }
+            .collect().asList()
+            .map { results ->
+                val accrued = results.filterNotNull()
+                AccrualOutcome(
+                    asOf = asOf,
+                    installmentsAccrued = accrued.size,
+                    journalsPosted = accrued.count { it.interest.isPositive() },
+                    truncated = found.size > limit || accrued.size < due.size,
+                )
+            }
+    }
 
     private fun accrueOne(
         installment: LoanInstallment,
         asOf: LocalDate,
         onCommitted: () -> Unit,
-    ): Uni<LoanInstallment> =
-        accrualProgress.begin(installment, asOf) {
-            if (!installment.interest.isPositive()) {
-                null
-            } else {
-                ledger.prepareAccrual(
-                    LedgerPosting(
-                        "loan:${installment.loanId.value}:inst:${installment.number}:accrual",
-                        installment.loanId.value,
-                        installment.interest,
-                        PostingKind.INTEREST_ACCRUAL,
-                        accountingDate = AccountingClock.bank(clock).today(),
-                    ),
-                )
-            }
-        }.flatMap { intent ->
-            if (intent.completed) {
-                Uni.createFrom().item(installment)
-            } else {
-                val posting = intent.posting
-                val completion = if (posting == null) {
-                    accrualProgress.complete(intent, null, OffsetDateTime.now(clock))
-                } else {
-                    ledger.postPreparedAccrual(posting).flatMap { receipt ->
-                        accrualProgress.complete(intent, receipt, OffsetDateTime.now(clock))
-                    }
-                }
-                completion.invoke { committed -> if (committed) onCommitted() }
-                    .replaceWith(installment)
-            }
+    ): Uni<LoanInstallment> = accrualProgress.begin(installment, asOf) {
+        if (!installment.interest.isPositive()) {
+            null
+        } else {
+            ledger.prepareAccrual(
+                LedgerPosting(
+                    "loan:${installment.loanId.value}:inst:${installment.number}:accrual",
+                    installment.loanId.value,
+                    installment.interest,
+                    PostingKind.INTEREST_ACCRUAL,
+                    accountingDate = AccountingClock.bank(clock).today(),
+                ),
+            )
         }
+    }.flatMap { intent ->
+        if (intent.completed) {
+            Uni.createFrom().item(installment)
+        } else {
+            val posting = intent.posting
+            val completion = if (posting == null) {
+                accrualProgress.complete(intent, null, OffsetDateTime.now(clock))
+            } else {
+                ledger.postPreparedAccrual(posting).flatMap { receipt ->
+                    accrualProgress.complete(intent, receipt, OffsetDateTime.now(clock))
+                }
+            }
+            completion.invoke { committed -> if (committed) onCommitted() }
+                .replaceWith(installment)
+        }
+    }
 
     // --- Write-off (collections terminal step, IFRS 9 Stage 3 → derecognition) -----------------------
 

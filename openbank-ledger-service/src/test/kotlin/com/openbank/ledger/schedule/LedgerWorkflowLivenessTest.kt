@@ -169,12 +169,11 @@ class LedgerWorkflowLivenessTest {
 
     private fun outcomeUseCase(newlyPosted: Boolean, missingFixings: Int) = object : FxRevaluationUseCase {
         override suspend fun revalue(command: RevalueFxCommand) = revalueWithOutcome(command).result
-        override suspend fun revalueWithOutcome(command: RevalueFxCommand) =
-            FxRevaluationRun(
-                FxRevaluationResult(command.date, posted = true, journalId = null, movements = emptyMap()),
-                newlyPosted,
-                missingFixings,
-            )
+        override suspend fun revalueWithOutcome(command: RevalueFxCommand) = FxRevaluationRun(
+            FxRevaluationResult(command.date, posted = true, journalId = null, movements = emptyMap()),
+            newlyPosted,
+            missingFixings,
+        )
     }
 
     private fun outcomeCount(registry: MeterRegistry, outcome: String) = registry.find(WorkflowLivenessMetrics.OUTCOMES)

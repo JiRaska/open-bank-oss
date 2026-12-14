@@ -184,21 +184,20 @@ class InterestAccrualScheduler @Inject constructor(
         sum: AccrualOutcome,
         round: Int,
         onCommitted: () -> Unit,
-    ): Uni<AccrualOutcome> =
-        accrual.accrueDueInterest(asOf, batchSize, deadline, onCommitted).flatMap { batch ->
-            val total = AccrualOutcome(
-                asOf = asOf,
-                installmentsAccrued = sum.installmentsAccrued + batch.installmentsAccrued,
-                journalsPosted = sum.journalsPosted + batch.journalsPosted,
-                truncated = batch.truncated,
-            )
-            // A truncated batch that accrued nothing cannot make progress: stop rather than spin.
-            val canContinue = batch.truncated &&
-                batch.installmentsAccrued > 0 &&
-                round < maxDrainRounds &&
-                clock.instant().isBefore(deadline)
-            if (canContinue) drain(asOf, deadline, total, round + 1, onCommitted) else Uni.createFrom().item(total)
-        }
+    ): Uni<AccrualOutcome> = accrual.accrueDueInterest(asOf, batchSize, deadline, onCommitted).flatMap { batch ->
+        val total = AccrualOutcome(
+            asOf = asOf,
+            installmentsAccrued = sum.installmentsAccrued + batch.installmentsAccrued,
+            journalsPosted = sum.journalsPosted + batch.journalsPosted,
+            truncated = batch.truncated,
+        )
+        // A truncated batch that accrued nothing cannot make progress: stop rather than spin.
+        val canContinue = batch.truncated &&
+            batch.installmentsAccrued > 0 &&
+            round < maxDrainRounds &&
+            clock.instant().isBefore(deadline)
+        if (canContinue) drain(asOf, deadline, total, round + 1, onCommitted) else Uni.createFrom().item(total)
+    }
 
     /**
      * Re-drains every earlier day in the lookback that an accrual pass left unfinished, as of that
