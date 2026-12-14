@@ -5,6 +5,7 @@
 package com.openbank.treasury.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.treasury.application.port.`in`.AccrualRun
 import com.openbank.treasury.application.port.`in`.TreasuryDealUseCase
 import com.openbank.treasury.application.port.out.AccountingDayClosedException
@@ -14,9 +15,13 @@ import com.openbank.treasury.domain.model.DayStepRecord
 import com.openbank.treasury.domain.model.DayStepStatus
 import com.openbank.treasury.infrastructure.close.RecordingCloseEvidence
 import com.openbank.treasury.infrastructure.close.TreasuryCloseJobs
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import jakarta.enterprise.inject.Instance
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
@@ -36,6 +41,30 @@ class InterestAccrualSchedulerTest {
 
     private fun scheduler(clock: Clock) =
         InterestAccrualScheduler(deals, DomainMetrics(), clock, true, evidence, budget, 3)
+
+    @Test
+    fun `an assessed deal and an exhausted budget produce degraded liveness`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val metrics = DomainMetrics().apply {
+            registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+                every { instance.isResolvable } returns true
+                every { instance.get() } returns registry
+            }
+        }
+        val job = InterestAccrualScheduler(deals, metrics, CLOCK, true, evidence, budget, 3)
+        job.registerLiveness(mockk())
+        coEvery { deals.accrueInterest(any(), any()) } returns AccrualRun(0, emptyList(), deals = 1, unassessed = 2)
+
+        job.run()
+
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .tag(WorkflowLivenessMetrics.OUTCOME_TAG, "degraded")
+                .counter()?.count(),
+        ).isEqualTo(1.0)
+        assertThat(evidence.runs.getValue(DAY to TreasuryCloseJobs.ACCRUAL).refused).isEqualTo(2)
+    }
 
     private fun accruesThrough(at: String, expected: String): Unit = runBlocking {
         coEvery { deals.accrueInterest(any(), any()) } returns AccrualRun(0, emptyList())
