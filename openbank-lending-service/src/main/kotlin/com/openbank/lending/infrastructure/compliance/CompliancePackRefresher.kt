@@ -13,11 +13,13 @@ import com.openbank.libs.lending.compliance.CompliancePackCompiler
 import com.openbank.libs.lending.compliance.CompliancePackRegistry
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Duration
 
@@ -75,25 +77,43 @@ class CompliancePackRefresher(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun refresh() {
-        val rows = activations.findActivated().awaitSuspending()
-        val proposals = rows.mapNotNull { row ->
-            // One unparseable row must not stop the others from converging. The boot loader fails
-            // LOUDLY on the same input, and that asymmetry is intended: at boot, refusing to start is
-            // the safe answer, while here the pod is already serving and dropping every other pack
-            // would turn one bad row into a fleet-wide origination outage.
-            runCatching { row.toProposal() }
-                .onFailure { log.errorf(it, "compliance pack activation %s is unreadable — skipped", row.id) }
-                .getOrNull()
+        @Suppress("TooGenericExceptionCaught")
+        val result = try {
+            applyActivations()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
         }
+        liveness?.recordRun(
+            succeeded = result.added,
+            failedByReason = mapOf("unreadable_activation" to result.unreadable),
+        )
+    }
+
+    private suspend fun applyActivations(): RefreshResult {
+        val rows = activations.findActivated().awaitSuspending()
+        val proposals = rows.mapNotNull(::decodeActivation)
         val added = registry.syncFrom(proposals)
         if (added > 0) {
-            // The only signal that this replica WAS behind. Silence here is the healthy state.
             log.infof("compliance packs converged from the activation table: %d pack(s) newly enforceable", added)
         }
-        // ADR-0160 mechanism 3: record after the pass completes, whether or not it found anything to
-        // converge — an empty pass IS success (this replica was already caught up).
-        liveness?.recordSuccess()
+        return RefreshResult(added, unreadable = rows.size - proposals.size)
     }
+
+    // One unreadable row must not stop other approved activations from converging on this replica.
+    @Suppress("TooGenericExceptionCaught")
+    private fun decodeActivation(row: CompliancePackActivationEntity): Proposal<CompiledCompliancePack>? = try {
+        row.toProposal()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        log.errorf(failure, "compliance pack activation %s is unreadable — skipped", row.id)
+        null
+    }
+
+    private data class RefreshResult(val added: Int, val unreadable: Int)
 
     private companion object {
         /** ADR-0160 mechanism 3 workflow tag — stable, low-cardinality. */

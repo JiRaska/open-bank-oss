@@ -225,3 +225,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The `lending-signature-recovery` workflow counts the results of signature and FOS recovery
 attempts. An empty queue and an entirely successful batch refresh liveness. A partially
 completed or failed batch does not. Failures still use the existing retry behavior.
+
+## Compliance pack refresh
+
+The scheduler counts activated packs. An unreadable activation record counts
+as a failed item and does not prevent other valid records from being applied.
+An unchanged valid refresh needs no new work.
