@@ -4,6 +4,7 @@ package com.openbank.swift.infrastructure.scheduler
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import com.openbank.libs.observability.WorkflowOutcome
 import com.openbank.swift.application.usecase.SwiftSettlementRedriveService
 import com.openbank.swift.application.usecase.SwiftSettlementRedriveService.Result
 import com.openbank.swift.infrastructure.observability.SwiftSettlementMetrics
@@ -15,14 +16,14 @@ import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
+import java.util.UUID
 
 /**
  * #13686: sweeps accepted MT103s whose settlement booking is unproven and re-drives each one.
  *
  * A `suspend` @Scheduled method, so Quarkus supplies the Vert.x context the reactive repositories need;
- * there is no blocking bridge. Nothing is caught here: a failing database ends the tick with an exception
- * and the liveness heartbeat is not recorded, so `WorkflowLivenessStale` (`swift-settlement-redrive`) sees
- * a stopped sweep. A per-message settlement failure is counted durably by the service
+ * there is no blocking bridge. Candidate discovery failure aborts the tick. Message failures are isolated
+ * and recorded separately from confirmed bookings. A per-message settlement failure is counted durably by the service
  * (attempts + backoff), and an exhausted message increments `openbank_payment_unsettled_total
  * {outcome="redrive-exhausted"}` while its open clock keeps `SwiftBookingUnsettled` firing.
  */
@@ -56,24 +57,47 @@ class SwiftSettlementRedriveScheduler(
     )
     suspend fun sweep() {
         if (!enabled) return
-        service.due(batchSize).forEach { id ->
-            try {
-                when (service.redrive(id)) {
-                    Result.EXHAUSTED -> metrics.unsettled(SwiftSettlementMetrics.SwiftOutcome.REDRIVE_EXHAUSTED)
-                    Result.LATE_COMPLETION -> metrics.unsettled(SwiftSettlementMetrics.SwiftOutcome.LATE_COMPLETION)
-                    else -> Unit
+        val candidates = try {
+            service.due(batchSize)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            liveness?.recordRun(WorkflowOutcome.Failed)
+            throw failure
+        }
+        var settled = 0
+        val failures = mutableMapOf<String, Int>()
+        for (id in candidates) {
+            val reason = when (attempt(id)) {
+                Result.SETTLED, Result.LATE_COMPLETION -> {
+                    settled++
+                    null
                 }
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (ex: Exception) {
-                // observed-by: openbank_payment_unsettled_total{outcome="redrive-error"} and the open booking
-                // clock (SwiftBookingUnsettled). One message's database error must not abort the batch; its
-                // claim lapses with the lease and the next tick retries it.
-                metrics.unsettled(SwiftSettlementMetrics.SwiftOutcome.REDRIVE_ERROR)
-                log.errorf(ex, "Settlement re-drive of SWIFT message %s failed; continuing the sweep", id)
+                Result.RESCHEDULED -> "rescheduled"
+                Result.EXHAUSTED -> "exhausted"
+                Result.NOT_CLAIMED -> null
+                null -> "redrive_error"
+            }
+            if (reason != null) failures.merge(reason, 1, Int::plus)
+        }
+        liveness?.recordRun(succeeded = settled, failedByReason = failures)
+    }
+
+    @Suppress("TooGenericExceptionCaught") // One message's error is isolated so the claim can lapse and be retried.
+    private suspend fun attempt(id: UUID): Result? = try {
+        service.redrive(id).also { result ->
+            when (result) {
+                Result.EXHAUSTED -> metrics.unsettled(SwiftSettlementMetrics.SwiftOutcome.REDRIVE_EXHAUSTED)
+                Result.LATE_COMPLETION -> metrics.unsettled(SwiftSettlementMetrics.SwiftOutcome.LATE_COMPLETION)
+                else -> Unit
             }
         }
-        liveness?.recordSuccess()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        metrics.unsettled(SwiftSettlementMetrics.SwiftOutcome.REDRIVE_ERROR)
+        log.errorf(failure, "Settlement re-drive of SWIFT message %s failed; continuing the sweep", id)
+        null
     }
 
     private companion object {
