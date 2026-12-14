@@ -143,7 +143,7 @@ class LegalFundsService(
     private suspend fun reserveWithRetry(cmd: LegalDebitCommand, posting: LegalPosting): ReserveResult? {
         repeat(MAX_ATTEMPTS) {
             val pocket = balances.getBalance(GetBalanceQuery(cmd.accountId, cmd.currency))
-            val selection = selectionFor(cmd)
+            val selection = selectionFor(cmd, proceedings, balances)
             val today = accountingClock.today()
             val decide = { state: PocketLegalState ->
                 LegalDebitPolicy.decide(cmd, posting, pocket.effectiveAvailable(), state, today)
@@ -164,16 +164,6 @@ class LegalFundsService(
             if (result !is ReserveResult.Stale) return result
         }
         return null
-    }
-
-    /** s.304b(1) sentence 2: candidates for the allowance account, only while none is chosen. */
-    private suspend fun selectionFor(cmd: LegalDebitCommand): Map<UUID, BigDecimal> {
-        val candidates = proceedings.allowanceFor(cmd.accountId, cmd.currency) ?: return emptyMap()
-        if (candidates.allowance.accountId != null) return emptyMap()
-        return candidates.accounts.associateWith { account ->
-            runCatching { balances.getBalance(GetBalanceQuery(account, cmd.currency)).effectiveBooked() }
-                .getOrDefault(BigDecimal.ZERO)
-        }
     }
 
     /** Null on success; the refusal reason otherwise. */
@@ -247,5 +237,19 @@ class LegalFundsService(
         const val HOLD_REMITTANCE = "LEGAL_REMITTANCE"
         val LEGAL_HOLD_REASONS = setOf(HOLD_DEBTOR, HOLD_REMITTANCE)
         private const val MAX_ATTEMPTS = 3
+    }
+}
+
+/** s.304b(1) sentence 2: candidates for the allowance account, only while none is chosen. */
+private suspend fun selectionFor(
+    cmd: LegalDebitCommand,
+    proceedings: LegalProceedingsRepository,
+    balances: BalanceUseCase,
+): Map<UUID, BigDecimal> {
+    val candidates = proceedings.allowanceFor(cmd.accountId, cmd.currency) ?: return emptyMap()
+    if (candidates.allowance.accountId != null) return emptyMap()
+    return candidates.accounts.associateWith { account ->
+        runCatching { balances.getBalance(GetBalanceQuery(account, cmd.currency)).effectiveBooked() }
+            .getOrDefault(BigDecimal.ZERO)
     }
 }
