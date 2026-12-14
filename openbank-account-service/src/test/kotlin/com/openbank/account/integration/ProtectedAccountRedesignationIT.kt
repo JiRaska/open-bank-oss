@@ -161,6 +161,10 @@ class ProtectedAccountRedesignationIT {
         db.sql("UPDATE protected_account_requests SET redesignation_designated_by = 'i' WHERE id = ?", id)
         val beforeEvents = db.outboxTypes(id)
 
+        json().body("""{"expectedVersion":${replacementVersion}.5}""")
+            .post("$PATH/$id/redesignation/confirm").then().statusCode(400)
+        json().body("""{"expectedVersion":"$replacementVersion","reason":"invalid version"}""")
+            .post("$PATH/$id/redesignation/reject").then().statusCode(400)
         confirmation(-1).post("$PATH/$id/redesignation/confirm").then().statusCode(400)
         rejection(replacementVersion, "x".repeat(501)).post("$PATH/$id/redesignation/reject").then().statusCode(400)
         confirmation(originalVersion).post("$PATH/$id/redesignation/confirm").then().statusCode(409)

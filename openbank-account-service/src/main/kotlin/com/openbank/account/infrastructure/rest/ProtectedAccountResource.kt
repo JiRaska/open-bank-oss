@@ -4,6 +4,7 @@
 
 package com.openbank.account.infrastructure.rest
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.overdueOn
 import com.openbank.account.application.usecase.CourtNoticeInput
@@ -175,8 +176,7 @@ class ProtectedAccountResource(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): Response {
         val req = requireNotNull(body) { "request body is required" }
-        val expectedVersion = requireNotNull(req.expectedVersion) { "expectedVersion is required" }
-        require(expectedVersion >= 0) { "expectedVersion must be nonnegative" }
+        val expectedVersion = req.requireExpectedVersion()
         return mutate(idempotencyKey, "$ROOT/$id/redesignation/confirm", body = req) { actor ->
             redesignations.decideDesignation(
                 id,
@@ -200,8 +200,7 @@ class ProtectedAccountResource(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): Response {
         val req = requireNotNull(body) { "request body is required" }
-        val expectedVersion = requireNotNull(req.expectedVersion) { "expectedVersion is required" }
-        require(expectedVersion >= 0) { "expectedVersion must be nonnegative" }
+        val expectedVersion = req.requireExpectedVersion()
         val reason = requireNotNull(req.reason) { "reason is required" }
         return mutate(idempotencyKey, "$ROOT/$id/redesignation/reject", body = req) { actor ->
             redesignations.decideDesignation(
@@ -428,7 +427,15 @@ data class RedesignationRequestDto(val letterReference: String? = null, val requ
 
 data class DesignationDto(val accountId: UUID? = null, val documentReference: String? = null)
 
-data class RedesignationDecisionDto(val expectedVersion: Long? = null, val reason: String? = null)
+data class RedesignationDecisionDto(val expectedVersion: JsonNode? = null, val reason: String? = null) {
+    fun requireExpectedVersion(): Long {
+        val node = requireNotNull(expectedVersion) { "expectedVersion is required" }
+        require(node.isIntegralNumber && node.canConvertToLong() && node.longValue() >= 0) {
+            "expectedVersion must be a nonnegative 64-bit integer"
+        }
+        return node.longValue()
+    }
+}
 
 data class RedesignationResponse(
     val reviewVersion: Long,

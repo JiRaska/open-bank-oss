@@ -285,7 +285,9 @@ data class ProtectedAccountRequest(
     fun rejectDesignation(by: String, reason: String, at: Instant): ProtectedAccountRequest {
         val cycle = openRedesignation(RedesignationStatus.DESIGNATED)
         require(reason.isNotBlank()) { "rejection reason is required" }
-        require(reason.codePointCount(0, reason.length) <= 500) { "rejection reason exceeds 500 characters" }
+        require(reason.codePointCount(0, reason.length) <= MAX_REDESIGNATION_REJECTION_REASON) {
+            "rejection reason exceeds $MAX_REDESIGNATION_REJECTION_REASON characters"
+        }
         redesignationConflict(by, cycle)?.let { throw SameMakerCheckerException(id, it) }
         return copy(
             redesignation = cycle.copy(
@@ -334,6 +336,8 @@ data class ProtectedAccountRequest(
 
         /** §304c(1): courts are notified of another protected account within seven days. */
         const val COURT_NOTIFICATION_DAYS = 7L
+
+        private const val MAX_REDESIGNATION_REJECTION_REASON = 500
 
         private val WITHDRAWABLE = setOf(
             ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE,
