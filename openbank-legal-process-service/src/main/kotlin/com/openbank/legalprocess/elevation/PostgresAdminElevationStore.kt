@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.elevation
 
+import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import java.security.MessageDigest
 import java.sql.Connection
@@ -32,7 +33,7 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
         transaction { db ->
             if (open(db, subject) != null) throw ElevationConflictException("an elevation is already open")
             val now = Instant.now(clock)
-            val id = UUID.randomUUID()
+            val id = Ids.newId()
             val granted = if (requireApproval) null else now
             db.prepareStatement(
                 """
