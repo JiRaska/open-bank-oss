@@ -6,7 +6,13 @@ package com.openbank.lending.infrastructure.servicing
 
 import com.openbank.lending.application.port.`in`.AccrueInterestUseCase
 import com.openbank.lending.application.port.`in`.RunProvisioningCycleUseCase
+import com.openbank.lending.application.port.out.FosCommand
+import com.openbank.lending.application.port.out.FosLoanOperations
+import com.openbank.lending.application.port.out.FosOperation
 import com.openbank.lending.application.port.out.ProvisioningCycleRunRepository
+import com.openbank.lending.application.port.out.SignatureIntent
+import com.openbank.lending.application.port.out.SignatureIntents
+import com.openbank.lending.application.usecase.LendingService
 import com.openbank.lending.domain.model.AccrualOutcome
 import com.openbank.lending.domain.model.ProvisioningRunOutcome
 import com.openbank.libs.observability.DomainMetrics
@@ -17,10 +23,12 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verifyOrder
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -352,6 +360,44 @@ class LendingWorkflowLivenessTest {
         assertThat(successRecordedOf(registry, "lending-provisioning-cycle"))
             .describedAs("a failed run must not record a success")
             .isEqualTo(NOT_YET_SUCCEEDED)
+    }
+
+    @Test
+    fun `FOS recovery continues after a signature failure and counts one degraded run`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val signature = mockk<SignatureIntent> {
+            every { id } returns UUID.randomUUID()
+            every { synthetic } returns false
+        }
+        val operation = mockk<FosOperation> {
+            every { command } returns FosCommand(actor = "test", synthetic = false)
+        }
+        val intents = mockk<SignatureIntents> {
+            every { claimDue(any()) } returns Uni.createFrom().item(listOf(signature))
+        }
+        val fos = mockk<FosLoanOperations> {
+            every { claimDue(any()) } returns Uni.createFrom().item(listOf(operation))
+        }
+        val lending = mockk<LendingService> {
+            every { finishSignatureIntent(signature) } returns
+                Uni.createFrom().failure(IllegalStateException("signature unavailable"))
+            every { resumeFosOperation(operation) } returns Uni.createFrom().item(Unit)
+        }
+        val scheduler = SignatureRecoveryScheduler(intents, fos, lending, metricsOver(registry))
+
+        scheduler.recover()
+
+        verifyOrder {
+            lending.finishSignatureIntent(signature)
+            lending.resumeFosOperation(operation)
+        }
+        val outcomes = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "lending-signature-recovery")
+            .counters()
+        assertThat(outcomes.sumOf { it.count() }).isEqualTo(1.0)
+        assertThat(outcomes.single { it.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG) == "degraded" }.count())
+            .isEqualTo(1.0)
+        assertThat(successRecordedOf(registry, "lending-signature-recovery")).isEqualTo(NOT_YET_SUCCEEDED)
     }
 
     private companion object {
