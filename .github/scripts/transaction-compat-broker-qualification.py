@@ -51,7 +51,10 @@ def api(path):
 
 
 def validate_control(env, stage='preflight'):
-    workflow = VERIFY_WORKFLOW_PATH if stage == 'verify' else WORKFLOW_PATH
+    return validate_workflow(env, VERIFY_WORKFLOW_PATH if stage == 'verify' else WORKFLOW_PATH)
+
+
+def validate_workflow(env, workflow):
     control = env.get('GITHUB_SHA')
     require(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_REF') == 'refs/heads/main'
             and env.get('GITHUB_REPOSITORY') == REPO and env.get('GITHUB_SERVER_URL') == 'https://github.com'
@@ -64,7 +67,11 @@ def validate_control(env, stage='preflight'):
 
 
 def reviewed_read_environment(control, fetch=api):
-    pin = json_object(git('show', f'{control}:{READ_POLICY}'))
+    return reviewed_environment(control, READ_ENVIRONMENT, READ_POLICY, fetch)
+
+
+def reviewed_environment(control, environment, policy, fetch=api):
+    pin = json_object(git('show', f'{control}:{policy}'))
     require(set(pin) == {'environment_id', 'reviewers', 'username_sha256'}
             and positive_number(pin['environment_id'])
             and isinstance(pin['reviewers'], list) and 1 <= len(pin['reviewers']) <= 6
@@ -76,9 +83,9 @@ def reviewed_read_environment(control, fetch=api):
                 and positive_number(reviewer['id']), 'invalid reviewed Broker environment reviewer')
         expected_reviewers.add((reviewer['type'], reviewer['id']))
     require(len(expected_reviewers) == len(pin['reviewers']), 'duplicate reviewed Broker environment reviewer')
-    path = f'environments/{READ_ENVIRONMENT}'
+    path = f'environments/{environment}'
     live = json_object(fetch(path))
-    require(live.get('name') == READ_ENVIRONMENT and live.get('id') == pin['environment_id']
+    require(live.get('name') == environment and live.get('id') == pin['environment_id']
             and live.get('deployment_branch_policy') == {'protected_branches': False, 'custom_branch_policies': True},
             'Broker verify environment identity or branch policy changed')
     rules = [rule for rule in live['protection_rules'] if rule.get('type') == 'required_reviewers']
@@ -243,7 +250,7 @@ def matrix_url(broker, source, pins):
     return f'{base}/matrix?{urllib.parse.urlencode(query)}'
 
 
-def broker_request(url, env, *, body=None, allow_missing=False):
+def broker_request(url, env, *, body=None, allow_missing=False, creation_receipt=False):
     username, password = env.get('PACT_BROKER_USERNAME'), env.get('PACT_BROKER_PASSWORD')
     require(username and password, 'approved Broker credentials unavailable')
     token = base64.b64encode(f'{username}:{password}'.encode()).decode()
@@ -255,6 +262,9 @@ def broker_request(url, env, *, body=None, allow_missing=False):
     try:
         with opener.open(request, timeout=30) as response:
             data = response.read(LIMIT + 1)
+            location = response.headers.get('Location') if creation_receipt else None
+            if creation_receipt:
+                require(response.status == 201 and location, 'Broker result creation did not return a receipt')
     except urllib.error.HTTPError as error:
         if allow_missing and error.code == 404:
             return None
@@ -262,7 +272,7 @@ def broker_request(url, env, *, body=None, allow_missing=False):
     except (TimeoutError, urllib.error.URLError):
         raise ValueError('Broker transport failed; reconcile exact versions before retrying') from None
     require(len(data) <= LIMIT, 'Broker response exceeds size limit')
-    return data
+    return (location, data) if creation_receipt else data
 
 
 def require_writer_exclusion(control, verified):
