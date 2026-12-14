@@ -24,6 +24,20 @@ for the verifier credential. Before an approved sandbox run, the fixture owner p
 dedicated customer identity and enables the dedicated verifier in the sandbox issuer with its own
 credential delivered through the fixture Secret.
 
+The standalone `customer-persona.json` declares an unbound, disabled transfer client without a
+secret. The shared customer realm has no transfer-customer secret dependency. After the fixture owner approves
+sandbox provisioning, use
+`openbank-infra/scripts/provision-synthetic-customer.sh` with `PERSONA=transfer`,
+`ENABLE_TRANSFER_PERSONA=1`, the existing dedicated `SYNTHETIC_PARTY_ID`, and the approved
+`PARTY_ADMIN_TOKEN`. The party must be an active SYNTHETIC individual named
+`OpenBank Synthetic Customer transfer`. The script verifies that party before provisioning and
+refuses to rebind an existing client. The sandbox client becomes persistent only after its
+exact token scope and identity have been verified. Store its generated credential in the dedicated
+sandbox OpenBao entry. A subsequent sandbox realm import refresh must preserve the owner-approved
+transfer entry (run the provisioner again against the refreshed import before restarting Keycloak).
+The fixture owner supplies the party, both accounts, and
+the separately scoped verifier before the CronJob is enabled.
+
 The Edge provides the Europe/Prague booking date through the authenticated fixture endpoint.
 The outbound and return legs each have one server-derived key per booking date. New outbound
 bookings close 305 seconds before bank midnight. The journey observes
