@@ -13,11 +13,14 @@ import com.openbank.account.application.port.out.PartyDirectoryPort
 import com.openbank.account.domain.model.Account
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.AccountType
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -32,12 +35,17 @@ class BusinessAccountCatchUpTest {
     private val useCase = mockk<AccountUseCase>(relaxed = true)
     private val registry = SimpleMeterRegistry()
 
+    private val liveness = mockk<WorkflowLivenessRecorder>(relaxed = true)
+    private val metrics = mockk<DomainMetrics> {
+        every { registerWorkflowLiveness("account-business-catch-up", any()) } returns liveness
+    }
+
     private fun job(openBusiness: Boolean = true, catchUp: Boolean = true, maxPages: Int = 20) = BusinessAccountCatchUp(
         parties = parties,
         accountRepository = repository,
         accountUseCase = useCase,
         registry = registry,
-        domainMetrics = mockk(relaxed = true),
+        domainMetrics = metrics,
         openBusinessAccounts = openBusiness,
         catchUpEnabled = catchUp,
         pageSize = 100,
@@ -141,6 +149,25 @@ class BusinessAccountCatchUpTest {
     fun `party-service unreachable fails the tick instead of reading as nothing to do`() {
         coEvery { parties.listActive(any(), any()) } throws IllegalStateException("refused")
         assertThrows<IllegalStateException> { runBlocking { job().catchUpOnce() } }
+    }
+
+    @Test
+    fun `a handled party remains counted if the next page fails`(): Unit = runBlocking {
+        val party = party()
+        val failure = IllegalStateException("directory page unavailable")
+        coEvery { parties.listActive(0, any()) } returns DirectoryPage(listOf(party), hasMore = true)
+        coEvery { parties.listActive(1, any()) } throws failure
+        coEvery { repository.findByPartyId(party.partyId, any(), any()) } returns
+            listOf(account(AccountType.CURRENT, AccountStatus.ACTIVE))
+
+        assertThat(runCatching { job().tick() }.exceptionOrNull()).isSameAs(failure)
+
+        verify(exactly = 1) {
+            liveness.recordRun(
+                succeeded = 1,
+                failedByReason = mapOf("party_failed" to 0, "page_limit" to 0, "scan_failed" to 1),
+            )
+        }
     }
 
     private companion object {

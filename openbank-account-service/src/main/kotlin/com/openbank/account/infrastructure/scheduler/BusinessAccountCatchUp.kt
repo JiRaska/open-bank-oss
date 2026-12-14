@@ -18,6 +18,7 @@ import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -109,51 +110,86 @@ class BusinessAccountCatchUp(
     )
     suspend fun tick() {
         if (!enabled) return
-        catchUpOnce()
-        liveness?.recordSuccess()
+        val progress = CatchUpProgress()
+        @Suppress("TooGenericExceptionCaught")
+        try {
+            catchUp(progress)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            recordOutcome(progress, scanFailed = 1)
+            throw failure
+        }
+        recordOutcome(progress)
+    }
+
+    private fun recordOutcome(progress: CatchUpProgress, scanFailed: Int = 0) {
+        liveness?.recordRun(
+            succeeded = progress.handledParties,
+            failedByReason = mapOf(
+                "party_failed" to progress.failedParties,
+                "page_limit" to if (progress.truncated) 1 else 0,
+                "scan_failed" to scanFailed,
+            ),
+        )
     }
 
     /** One full pass; returns how many accounts it opened. party-service unreachable throws. */
-    suspend fun catchUpOnce(): Int {
-        var openedNow = 0
+    suspend fun catchUpOnce(): Int = CatchUpProgress().also { catchUp(it) }.opened
+
+    private class CatchUpProgress {
+        var opened = 0
+        var handledParties = 0
+        var failedParties = 0
+        var truncated = false
+    }
+
+    private suspend fun catchUp(progress: CatchUpProgress) {
         var page = 0
         while (page < maxPages) {
             val batch = parties.listActive(page, pageSize)
             batch.items
                 .filter { it.status == ACTIVE && it.partyType in BusinessOnboardingAccount.BUSINESS_PARTY_TYPES }
-                .forEach { if (handle(it.partyId, it.partyType, it.legalName)) openedNow++ }
+                .forEach { handle(it.partyId, it.partyType, it.legalName, progress) }
             if (!batch.hasMore) break
             page++
         }
-        if (page >= maxPages) log.warnf("[business-catch-up] stopped at max-pages=%d", maxPages)
-        return openedNow
+        if (page >= maxPages) {
+            progress.truncated = true
+            log.warnf("[business-catch-up] stopped at max-pages=%d", maxPages)
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun handle(partyId: UUID, partyType: String, legalName: String): Boolean = try {
-        val openedHere = opener.openIfMissing(partyId, legalName)
-        if (openedHere) {
-            opened.increment()
-            log.infof("[business-catch-up] opened business CURRENT account for ACTIVE %s party %s", partyType, partyId)
+    private suspend fun handle(partyId: UUID, partyType: String, legalName: String, progress: CatchUpProgress) {
+        try {
+            val openedHere = opener.openIfMissing(partyId, legalName)
+            if (openedHere) {
+                opened.increment()
+                log.infof("[business-catch-up] opened business CURRENT account for ACTIVE %s party %s", partyType, partyId)
+            }
+            val product = UUID.fromString(businessProductId)
+            accountRepository.findByPartyId(partyId, BusinessOnboardingAccount.PAGE, null)
+                .filter {
+                    it.status == AccountStatus.PENDING_ACTIVATION &&
+                        it.accountType == AccountType.CURRENT &&
+                        it.productId == product
+                }
+                .forEach {
+                    accountUseCase.activateAccount(it.id)
+                    log.infof("[business-catch-up] activated business account %s for party %s", it.id, partyId)
+                }
+            if (openedHere) progress.opened++
+            progress.handledParties++
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            // observed-by: the business_catch_up_failures counter. Nothing is acked away: the input is
+            // re-read from party-service every tick, so the same party is retried on the next one.
+            failed.increment()
+            log.warnf(e, "[business-catch-up] could not handle party %s; retried next tick", partyId)
+            progress.failedParties++
         }
-        val product = UUID.fromString(businessProductId)
-        accountRepository.findByPartyId(partyId, BusinessOnboardingAccount.PAGE, null)
-            .filter {
-                it.status == AccountStatus.PENDING_ACTIVATION &&
-                    it.accountType == AccountType.CURRENT &&
-                    it.productId == product
-            }
-            .forEach {
-                accountUseCase.activateAccount(it.id)
-                log.infof("[business-catch-up] activated business account %s for party %s", it.id, partyId)
-            }
-        openedHere
-    } catch (e: Exception) {
-        // observed-by: the business_catch_up_failures counter. Nothing is acked away: the input is
-        // re-read from party-service every tick, so the same party is retried on the next one.
-        failed.increment()
-        log.warnf(e, "[business-catch-up] could not handle party %s; retried next tick", partyId)
-        false
     }
 
     private companion object {

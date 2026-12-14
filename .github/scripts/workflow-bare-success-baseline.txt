@@ -1,6 +1,5 @@
 # Existing bare workflow recordSuccess uses (#17840). Decrease counts as callers migrate.
 # Format: production Kotlin path|receiver|count
-openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/scheduler/BusinessAccountCatchUp.kt|liveness|1
 openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/scheduler/PassportOpeningRecovery.kt|liveness|1
 openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/scheduler/ProductShadowScheduler.kt|liveness|2
 openbank-agent-service/src/main/kotlin/com/openbank/agent/application/OversightService.kt|liveness|1
