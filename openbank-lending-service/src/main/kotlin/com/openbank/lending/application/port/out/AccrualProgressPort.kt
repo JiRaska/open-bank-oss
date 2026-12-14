@@ -41,6 +41,7 @@ interface AccrualProgressPort {
      * One actual local transaction: confirm receipt once, mark the installment accrued, write its
      * existing outbox event, and increment work-day items / receipt-day journals. Any failure rolls
      * all four back, leaving the previously committed intent visible and unresolved.
+     * Returns true for a new completion and false for an exact replay.
      */
-    fun complete(intent: AccrualIntent, receipt: AccrualPostingReceipt?, at: OffsetDateTime): Uni<Unit>
+    fun complete(intent: AccrualIntent, receipt: AccrualPostingReceipt?, at: OffsetDateTime): Uni<Boolean>
 }

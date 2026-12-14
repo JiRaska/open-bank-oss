@@ -283,7 +283,7 @@ class LendingCloseParticipationSchedulerTest {
         val pragueDay = LocalDate.of(2026, 10, 3)
         val asked = mutableListOf<LocalDate>()
         val accrual = mockk<AccrueInterestUseCase> {
-            every { accrueDueInterest(any(), any(), any()) } answers {
+            every { accrueDueInterest(any(), any(), any(), any()) } answers {
                 asked += firstArg<LocalDate>()
                 Uni.createFrom().item(AccrualOutcome(firstArg(), installmentsAccrued = 1, journalsPosted = 1))
             }
@@ -408,7 +408,7 @@ class LendingCloseParticipationSchedulerTest {
     @Test
     fun `a pass marks itself in flight before accruing`() {
         val accrual = mockk<AccrueInterestUseCase>()
-        every { accrual.accrueDueInterest(any(), any(), any()) } answers {
+        every { accrual.accrueDueInterest(any(), any(), any(), any()) } answers {
             assertThat(runs.inFlight.keys).contains(today to LendingCloseJobs.ACCRUAL)
             Uni.createFrom().item(AccrualOutcome(today, 0))
         }
@@ -422,7 +422,7 @@ class LendingCloseParticipationSchedulerTest {
     @Test
     fun `a truncated batch is drained within the pass and the day records RAN`() {
         val accrual = mockk<AccrueInterestUseCase>()
-        every { accrual.accrueDueInterest(today, 2, any()) } returnsMany listOf(
+        every { accrual.accrueDueInterest(today, 2, any(), any()) } returnsMany listOf(
             Uni.createFrom().item(AccrualOutcome(today, 2, 2, truncated = true)),
             Uni.createFrom().item(AccrualOutcome(today, 1, 1, truncated = false)),
         )
@@ -448,7 +448,7 @@ class LendingCloseParticipationSchedulerTest {
         )
         val asked = mutableListOf<LocalDate>()
         val accrual = mockk<AccrueInterestUseCase>()
-        every { accrual.accrueDueInterest(any(), any(), any()) } answers {
+        every { accrual.accrueDueInterest(any(), any(), any(), any()) } answers {
             asked += firstArg<LocalDate>()
             Uni.createFrom().item(AccrualOutcome(firstArg(), 7, 7))
         }
@@ -469,7 +469,7 @@ class LendingCloseParticipationSchedulerTest {
         runs.markStarted(dayD, LendingCloseJobs.ACCRUAL, clock.instant().minusSeconds(3 * 3600)).await().indefinitely()
         val asked = mutableListOf<LocalDate>()
         val accrual = mockk<AccrueInterestUseCase>()
-        every { accrual.accrueDueInterest(any(), any(), any()) } answers {
+        every { accrual.accrueDueInterest(any(), any(), any(), any()) } answers {
             asked += firstArg<LocalDate>()
             Uni.createFrom().item(AccrualOutcome(firstArg(), 2, 2))
         }
@@ -507,12 +507,12 @@ class LendingCloseParticipationSchedulerTest {
             reason = LendingCloseJobs.REASON_ACCRUAL_TRUNCATED,
         )
         val accrual = mockk<AccrueInterestUseCase>()
-        every { accrual.accrueDueInterest(dayD, any(), any()) } returns
+        every { accrual.accrueDueInterest(dayD, any(), any(), any()) } returns
             Uni.createFrom().item(AccrualOutcome(dayD, 3, 3)).invoke { _ ->
                 // Model authoritative completion, not the scheduler's transient outcome count.
                 runs.addJournals(today, LendingCloseJobs.ACCRUAL, 3)
             }
-        every { accrual.accrueDueInterest(today, any(), any()) } returns
+        every { accrual.accrueDueInterest(today, any(), any(), any()) } returns
             Uni.createFrom().item(AccrualOutcome(today, 1, 1))
         // Today's own pass dies before writing its result: only the catch-up touches today's row.
         runs.crashOnRecord = today to LendingCloseJobs.ACCRUAL
@@ -562,7 +562,7 @@ class LendingCloseParticipationSchedulerTest {
         runs.markStarted(dayD, LendingCloseJobs.ACCRUAL, clock.instant().minusSeconds(60 * 60)).await().indefinitely()
         val asked = mutableListOf<LocalDate>()
         val accrual = mockk<AccrueInterestUseCase>()
-        every { accrual.accrueDueInterest(any(), any(), any()) } answers {
+        every { accrual.accrueDueInterest(any(), any(), any(), any()) } answers {
             asked += firstArg<LocalDate>()
             Uni.createFrom().item(AccrualOutcome(firstArg(), 0))
         }
@@ -590,7 +590,9 @@ class LendingCloseParticipationSchedulerTest {
     )
 
     private fun accrualScheduler(result: Uni<AccrualOutcome>): InterestAccrualScheduler {
-        val accrual = mockk<AccrueInterestUseCase> { every { accrueDueInterest(any(), any(), any()) } returns result }
+        val accrual = mockk<AccrueInterestUseCase> {
+            every { accrueDueInterest(any(), any(), any(), any()) } returns result
+        }
         return InterestAccrualScheduler(
             accrual,
             batchSize = 500,

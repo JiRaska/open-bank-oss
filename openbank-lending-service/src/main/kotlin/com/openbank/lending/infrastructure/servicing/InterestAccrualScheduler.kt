@@ -24,6 +24,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The servicing posting loop (ADR-0028 Phase 2). On each tick it recognizes interest income for every
@@ -105,29 +106,47 @@ class InterestAccrualScheduler @Inject constructor(
         delayed = "30s",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
-    fun runAccrualPass(): Uni<Void> = Panache.withSession {
-        // The Prague accounting day (ADR-0207), not the UTC date: the pass accrues what is due on the
-        // day it reports for, and the evidence is recorded under that same date.
-        val today = AccountingClock.bank(clock).today()
-        catchUpUnfinishedDays(today)
-            .flatMap { passFor(today) }
-            .invoke { outcome ->
-                if (outcome.installmentsAccrued > 0) {
-                    log.infof(
-                        "interest accrual pass: %d installments accrued as of %s",
-                        outcome.installmentsAccrued,
-                        outcome.asOf,
-                    )
-                } else {
-                    log.debugf("interest accrual pass: nothing due as of %s", outcome.asOf)
-                }
-                // ADR-0160 mechanism 3: a completed pass is a success even with zero work; a pass the
-                // budget left truncated is not, and the failure path below never records one.
-                if (!outcome.truncated) liveness?.recordSuccess()
+    fun runAccrualPass(): Uni<Void> = Uni.createFrom().deferred {
+        val progress = RunProgress()
+        Panache.withSession {
+            // Use the Prague accounting day for both accrual and evidence (ADR-0207).
+            val today = AccountingClock.bank(clock).today()
+            catchUpUnfinishedDays(today, progress)
+                .flatMap { passFor(today, progress) }
+                .invoke { outcome -> logToday(outcome) }
+                .replaceWithVoid()
+        }
+            .onItem().invoke { _ -> recordOutcome(progress) }
+            .onFailure(::isOperationalFailure).invoke { e ->
+                progress.failed++
+                recordOutcome(progress)
+                log.error("interest accrual pass failed", e)
             }
-            .onFailure().invoke { e -> log.error("interest accrual pass failed", e) }
-            .replaceWithVoid()
     }
+
+    private class RunProgress(var committed: Int = 0, var truncated: Int = 0, var failed: Int = 0)
+
+    private fun recordOutcome(progress: RunProgress) {
+        liveness?.recordRun(
+            succeeded = progress.committed,
+            failedByReason = mapOf("truncated" to progress.truncated, "pass_failed" to progress.failed),
+        )
+    }
+
+    private fun logToday(outcome: AccrualOutcome) {
+        if (outcome.installmentsAccrued > 0) {
+            log.infof(
+                "interest accrual pass: %d installments accrued as of %s",
+                outcome.installmentsAccrued,
+                outcome.asOf,
+            )
+        } else {
+            log.debugf("interest accrual pass: nothing due as of %s", outcome.asOf)
+        }
+    }
+
+    private fun isOperationalFailure(failure: Throwable): Boolean =
+        failure is Exception && failure !is CancellationException
 
     /**
      * Mark in flight, drain as of [asOf], record the evidence under [asOf]; a failure is REFUSED.
@@ -135,11 +154,11 @@ class InterestAccrualScheduler @Inject constructor(
      * Each persisted ledger receipt carries its actual dated request. Atomic completion increments
      * work-day items and receipt-day journals; neither midnight nor a failed later batch loses them.
      */
-    private fun passFor(asOf: LocalDate): Uni<AccrualOutcome> =
+    private fun passFor(asOf: LocalDate, progress: RunProgress): Uni<AccrualOutcome> =
         LendingCloseJobs.markStarted(closeJobRuns, clock, asOf, LendingCloseJobs.ACCRUAL)
             .flatMap {
                 val deadline = clock.instant().plus(drainBudget)
-                drain(asOf, deadline, AccrualOutcome(asOf, 0), 1)
+                drain(asOf, deadline, AccrualOutcome(asOf, 0), 1) { progress.committed++ }
             }
             .call { outcome ->
                 // Counts come from the atomic persisted receipt, including committed prefixes of
@@ -155,11 +174,18 @@ class InterestAccrualScheduler @Inject constructor(
                     reason = if (outcome.truncated) LendingCloseJobs.REASON_ACCRUAL_TRUNCATED else null,
                 )
             }
-            .onFailure().call { e -> recordRefusal(asOf, e) }
+            .invoke { outcome -> if (outcome.truncated) progress.truncated++ }
+            .onFailure(::isOperationalFailure).call { e -> recordRefusal(asOf, e) }
 
     /** Runs batches as of [asOf] while they come back truncated, within the time and round budget. */
-    private fun drain(asOf: LocalDate, deadline: Instant, sum: AccrualOutcome, round: Int): Uni<AccrualOutcome> =
-        accrual.accrueDueInterest(asOf, batchSize, deadline).flatMap { batch ->
+    private fun drain(
+        asOf: LocalDate,
+        deadline: Instant,
+        sum: AccrualOutcome,
+        round: Int,
+        onCommitted: () -> Unit,
+    ): Uni<AccrualOutcome> =
+        accrual.accrueDueInterest(asOf, batchSize, deadline, onCommitted).flatMap { batch ->
             val total = AccrualOutcome(
                 asOf = asOf,
                 installmentsAccrued = sum.installmentsAccrued + batch.installmentsAccrued,
@@ -171,7 +197,7 @@ class InterestAccrualScheduler @Inject constructor(
                 batch.installmentsAccrued > 0 &&
                 round < maxDrainRounds &&
                 clock.instant().isBefore(deadline)
-            if (canContinue) drain(asOf, deadline, total, round + 1) else Uni.createFrom().item(total)
+            if (canContinue) drain(asOf, deadline, total, round + 1, onCommitted) else Uni.createFrom().item(total)
         }
 
     /**
@@ -180,7 +206,7 @@ class InterestAccrualScheduler @Inject constructor(
      * an in-flight marker older than [LendingCloseJobs.staleAfter] — a pass that crashed mid-way and
      * would otherwise stay REFUSED `pass started and never completed` forever. Never fails today's pass.
      */
-    private fun catchUpUnfinishedDays(today: LocalDate): Uni<Unit> {
+    private fun catchUpUnfinishedDays(today: LocalDate, progress: RunProgress): Uni<Unit> {
         val from = today.minusDays(lookbackDays)
         val to = today.minusDays(1)
         val staleBefore = clock.instant().minus(LendingCloseJobs.staleAfter(drainBudget, lookbackDays))
@@ -204,13 +230,17 @@ class InterestAccrualScheduler @Inject constructor(
                     log.infof("interest accrual: catching up %d unfinished day(s): %s", days.size, days)
                     Multi.createFrom().iterable(days)
                         .onItem().transformToUniAndConcatenate { day ->
-                            passFor(day).onFailure().recoverWithNull()
+                            passFor(day, progress).onFailure(::isOperationalFailure).recoverWithItem { _ ->
+                                progress.failed++
+                                null
+                            }
                         }
                         .collect().asList()
                         .replaceWith(Unit)
                 }
             }
-            .onFailure().recoverWithItem { e ->
+            .onFailure(::isOperationalFailure).recoverWithItem { e ->
+                progress.failed++
                 log.warnf("interest accrual catch-up skipped (%s)", e.javaClass.simpleName)
                 Unit
             }

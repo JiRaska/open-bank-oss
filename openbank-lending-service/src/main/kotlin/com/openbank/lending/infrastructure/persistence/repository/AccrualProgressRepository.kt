@@ -64,7 +64,7 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         }
     }
 
-    override fun complete(intent: AccrualIntent, receipt: AccrualPostingReceipt?, at: OffsetDateTime): Uni<Unit> =
+    override fun complete(intent: AccrualIntent, receipt: AccrualPostingReceipt?, at: OffsetDateTime): Uni<Boolean> =
         sf.withTransaction { s ->
             // Same parent-before-child order as FK cascade erasure. Never accept caller economic facts.
             lockInstallment(s, intent.installmentId).flatMap { source ->
@@ -77,9 +77,9 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
                     validateReceipt(stored, receipt)
                     if (stored.completedAt != null) {
                         require(stored.journalId == receipt?.journalId && stored.bookedDate == receipt?.accountingDate)
-                        Uni.createFrom().item(Unit)
+                        Uni.createFrom().item(false)
                     } else {
-                        finish(s, intent.installmentId, stored, receipt, at)
+                        finish(s, intent.installmentId, stored, receipt, at).replaceWith(true)
                     }
                 }
             }

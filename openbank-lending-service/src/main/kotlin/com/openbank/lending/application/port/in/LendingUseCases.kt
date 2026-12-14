@@ -26,6 +26,7 @@ import com.openbank.libs.domain.identifiers.CollateralId
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import io.smallrye.mutiny.Uni
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -130,7 +131,11 @@ interface AccrueInterestUseCase {
      *   and reports [AccrualOutcome.truncated]: a single batch can be long, so the budget is checked
      *   inside it, not only between batches.
      */
-    fun accrueDueInterest(asOf: LocalDate, limit: Int, deadline: java.time.Instant? = null): Uni<AccrualOutcome>
+    fun accrueDueInterest(asOf: LocalDate, limit: Int, deadline: Instant? = null): Uni<AccrualOutcome> =
+        accrueDueInterest(asOf, limit, deadline) {}
+
+    /** Reports each newly committed installment, even if a later item aborts the batch. */
+    fun accrueDueInterest(asOf: LocalDate, limit: Int, deadline: Instant?, onCommitted: () -> Unit): Uni<AccrualOutcome>
 }
 
 /** Collections terminal step: write off an uncollectible loan's remaining exposure (IFRS 9 Stage 3). */

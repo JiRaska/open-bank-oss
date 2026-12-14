@@ -1593,7 +1593,12 @@ class LendingService @Inject constructor(
      * Reads `limit + 1` rows and accrues at most [limit]: the extra row is only a probe, so a pass the
      * batch cap cut short reports [AccrualOutcome.truncated] instead of looking complete (ADR-0342).
      */
-    override fun accrueDueInterest(asOf: LocalDate, limit: Int, deadline: java.time.Instant?): Uni<AccrualOutcome> =
+    override fun accrueDueInterest(
+        asOf: LocalDate,
+        limit: Int,
+        deadline: java.time.Instant?,
+        onCommitted: () -> Unit,
+    ): Uni<AccrualOutcome> =
         installments.findAccruable(asOf, limit + 1).flatMap { found ->
             val due = found.take(limit)
             Multi.createFrom().iterable(due)
@@ -1603,7 +1608,7 @@ class LendingService @Inject constructor(
                     if (deadline != null && !clock.instant().isBefore(deadline)) {
                         Uni.createFrom().nullItem<LoanInstallment>()
                     } else {
-                        accrueOne(installment, asOf).map<LoanInstallment?> { it }
+                        accrueOne(installment, asOf, onCommitted).map<LoanInstallment?> { it }
                     }
                 }
                 .collect().asList()
@@ -1618,7 +1623,11 @@ class LendingService @Inject constructor(
                 }
         }
 
-    private fun accrueOne(installment: LoanInstallment, asOf: LocalDate): Uni<LoanInstallment> =
+    private fun accrueOne(
+        installment: LoanInstallment,
+        asOf: LocalDate,
+        onCommitted: () -> Unit,
+    ): Uni<LoanInstallment> =
         accrualProgress.begin(installment, asOf) {
             if (!installment.interest.isPositive()) {
                 null
@@ -1636,12 +1645,17 @@ class LendingService @Inject constructor(
         }.flatMap { intent ->
             if (intent.completed) {
                 Uni.createFrom().item(installment)
-            } else if (intent.posting == null) {
-                accrualProgress.complete(intent, null, OffsetDateTime.now(clock)).replaceWith(installment)
             } else {
-                ledger.postPreparedAccrual(intent.posting).flatMap { receipt ->
-                    accrualProgress.complete(intent, receipt, OffsetDateTime.now(clock))
-                }.replaceWith(installment)
+                val posting = intent.posting
+                val completion = if (posting == null) {
+                    accrualProgress.complete(intent, null, OffsetDateTime.now(clock))
+                } else {
+                    ledger.postPreparedAccrual(posting).flatMap { receipt ->
+                        accrualProgress.complete(intent, receipt, OffsetDateTime.now(clock))
+                    }
+                }
+                completion.invoke { committed -> if (committed) onCommitted() }
+                    .replaceWith(installment)
             }
         }
 

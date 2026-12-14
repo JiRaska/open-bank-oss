@@ -134,8 +134,8 @@ class LendingServiceTest {
                 i: com.openbank.lending.application.port.out.AccrualIntent,
                 receipt: com.openbank.lending.application.port.out.AccrualPostingReceipt?,
                 at: OffsetDateTime,
-            ): Uni<Unit> {
-                if (intents.getValue(i.installmentId).completed) return Uni.createFrom().item(Unit)
+            ): Uni<Boolean> {
+                if (intents.getValue(i.installmentId).completed) return Uni.createFrom().item(false)
                 val source = intentSources.getValue(i.installmentId)
                 return installments.markAccrued(i.installmentId, at).flatMap {
                     if (receipt == null) {
@@ -160,7 +160,7 @@ class LendingServiceTest {
                         runs.pendingItems[key] = (runs.pendingItems[key] ?: 0) + 1
                         if (receipt != null) runs.addJournals(receipt.accountingDate, key.second, 1)
                     }
-                }
+                }.replaceWith(true)
             }
         }
 
