@@ -6,9 +6,11 @@ package com.openbank.domestic.infrastructure.observability
 
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
 import com.openbank.domestic.application.workflow.DomesticPaymentWorkflow
+import com.openbank.domestic.application.workflow.domesticPaymentWorkflowId
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.infrastructure.scheduler.ScreeningRedriveScheduler
+import com.openbank.domestic.infrastructure.temporal.WorkflowClientTestProducer.NoOpDomesticPaymentWorkflow
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -19,7 +21,9 @@ import io.mockk.mockk
 import io.quarkus.runtime.StartupEvent
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowOptions
+import io.temporal.testing.TestWorkflowEnvironment
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -176,6 +180,8 @@ class DomesticPaymentWorkflowLivenessTest {
         scheduler.sweep()
 
         assertThat(ageOf(registry, "domestic-payment-screening-redrive")!!).isLessThan(TOLERANCE_SECONDS)
+        assertThat(successRecordedOf(registry, "domestic-payment-screening-redrive")).isEqualTo(1.0)
+        assertRedriveOutcome(registry, "nothing_to_do")
     }
 
     @Test
@@ -200,7 +206,91 @@ class DomesticPaymentWorkflowLivenessTest {
         assertThat(successRecordedOf(registry, "domestic-payment-screening-redrive"))
             .describedAs("a failed run must not record a success")
             .isEqualTo(NOT_YET_SUCCEEDED)
+        assertRedriveOutcome(registry, "failed")
     }
+
+    @Test
+    fun `one started redrive and one failed offer produce a single degraded run`(): Unit = runBlocking {
+        TestWorkflowEnvironment.newInstance().use { env ->
+            env.newWorker("openbank-domestic-payments")
+                .registerWorkflowImplementationTypes(NoOpDomesticPaymentWorkflow::class.java)
+            env.start()
+            val registry = SimpleMeterRegistry()
+            val rejected = UUID.randomUUID()
+            val accepted = UUID.randomUUID()
+            val client = mockk<WorkflowClient>()
+            every { client.newWorkflowStub(DomesticPaymentWorkflow::class.java, any<WorkflowOptions>()) } answers {
+                val options = secondArg<WorkflowOptions>()
+                if (options.workflowId == domesticPaymentWorkflowId(rejected)) error("offer failed")
+                env.workflowClient.newWorkflowStub(DomesticPaymentWorkflow::class.java, options)
+            }
+            val scheduler = ScreeningRedriveScheduler().apply {
+                paymentRepository = StubRepository(redrivable = listOf(rejected, accepted))
+                workflowClient = client
+                clock = Clock.systemUTC()
+                domainMetrics = metricsOver(registry)
+                enabled = true
+                temporalTaskQueue = "openbank-domestic-payments"
+                onStart(StartupEvent())
+            }
+
+            scheduler.sweep()
+
+            assertRedriveOutcome(registry, "degraded")
+            assertThat(successRecordedOf(registry, "domestic-payment-screening-redrive")).isEqualTo(NOT_YET_SUCCEEDED)
+        }
+    }
+
+    @Test
+    fun `a failed redrive scan records failure and propagates the repository error`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val scheduler = ScreeningRedriveScheduler().apply {
+            paymentRepository = StubRepository(failFindRedrivable = true)
+            workflowClient = mockk()
+            clock = Clock.systemUTC()
+            domainMetrics = metricsOver(registry)
+            enabled = true
+            temporalTaskQueue = "openbank-domestic-payments"
+            onStart(StartupEvent())
+        }
+
+        val observed = runCatching { scheduler.sweep() }.exceptionOrNull()
+
+        assertThat(observed).isInstanceOf(IllegalStateException::class.java).hasMessage("find failed")
+        assertRedriveOutcome(registry, "failed")
+    }
+
+    @Test
+    fun `a cancelled redrive offer propagates without recording an outcome`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+        val cancelled = CancellationException("redrive cancelled")
+        val client = mockk<WorkflowClient>()
+        every { client.newWorkflowStub(DomesticPaymentWorkflow::class.java, any<WorkflowOptions>()) } throws cancelled
+        val scheduler = ScreeningRedriveScheduler().apply {
+            paymentRepository = StubRepository(redrivable = listOf(UUID.randomUUID()))
+            workflowClient = client
+            clock = Clock.systemUTC()
+            domainMetrics = metricsOver(registry)
+            enabled = true
+            temporalTaskQueue = "openbank-domestic-payments"
+            onStart(StartupEvent())
+        }
+
+        val observed = runCatching { scheduler.sweep() }.exceptionOrNull()
+
+        assertThat(observed).isInstanceOf(CancellationException::class.java).hasMessage("redrive cancelled")
+        assertThat(redriveOutcomes(registry)).isEmpty()
+    }
+
+    private fun assertRedriveOutcome(registry: MeterRegistry, expected: String) {
+        val outcome = redriveOutcomes(registry).single()
+        assertThat(outcome.id.getTag(WorkflowLivenessMetrics.OUTCOME_TAG)).isEqualTo(expected)
+        assertThat(outcome.count()).isEqualTo(1.0)
+    }
+
+    private fun redriveOutcomes(registry: MeterRegistry) = registry.find(WorkflowLivenessMetrics.OUTCOMES)
+        .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "domestic-payment-screening-redrive")
+        .counters()
 
     private companion object {
         const val TOLERANCE_SECONDS = 5.0

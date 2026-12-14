@@ -238,3 +238,9 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 The scheduler counts reservations finalized in the same transaction as their
 outbox events. An empty batch refreshes liveness. A failed transaction records
 a failed outcome and leaves liveness unchanged.
+
+## Screening retries
+
+The scheduler counts started workflow runs. A payment with an already open run
+requires no new work. A failed submission or an interrupted sweep leaves
+workflow liveness unchanged.

@@ -17,6 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -108,6 +109,7 @@ class ScreeningRedriveScheduler {
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, Duration.ofMinutes(SWEEP_INTERVAL_MINUTES))
     }
 
+    @Suppress("TooGenericExceptionCaught") // Record an aborted sweep before propagating it.
     @Scheduled(
         every = "{openbank.domestic.screening-redrive.interval:15m}",
         delayed = "{openbank.domestic.screening-redrive.initial-delay:2m}",
@@ -124,7 +126,25 @@ class ScreeningRedriveScheduler {
         // The one boundary: with the chain off, re-driving RECEIVED payments reads, writes and counts
         // exactly as main does. Only the chain-on path and HELD payments use `run_checked_at`.
         val chainOn = admission.enabled
-        var hadFailure = if (chainOn) redriveChainOn(runs, minAge) else redriveAsMain(runs, minAge)
+        val progress = SweepProgress()
+        try {
+            if (chainOn) redriveChainOn(runs, minAge, progress) else redriveAsMain(runs, minAge, progress)
+            recoverHeld(runs, minAge, progress)
+        } catch (failure: Exception) {
+            if (failure !is CancellationException) recordOutcome(progress, aborted = true)
+            throw failure
+        }
+        recordOutcome(progress, aborted = false)
+    }
+
+    private fun recordOutcome(progress: SweepProgress, aborted: Boolean) {
+        liveness?.recordRun(
+            succeeded = progress.started,
+            failedByReason = mapOf("offer" to progress.failedOffers, "sweep" to if (aborted) 1 else 0),
+        )
+    }
+
+    private suspend fun recoverHeld(runs: DomesticPaymentRuns, minAge: Instant, progress: SweepProgress) {
         val held = paymentRepository.findHeldToReconcile(minAge, HELD_BATCH_LIMIT)
         // ADR-0374: a HELD payment lives only as long as its workflow run does. The run is what
         // re-evaluates it, applies its case's decision and expires it, so a HELD payment whose run
@@ -134,15 +154,13 @@ class ScreeningRedriveScheduler {
         for (ref in held) {
             when (offerRun(ref.paymentId) { runs.recoverHeld(ref.paymentId) }) {
                 true -> {
+                    progress.started++
                     recoveredHolds?.increment()
                     log.warnf("[screening-redrive] HELD payment %s had no open run; started one", ref.paymentId)
                 }
                 false -> Unit
-                null -> hadFailure = true
+                null -> progress.failedOffers++
             }
-        }
-        if (!hadFailure) {
-            liveness?.recordSuccess()
         }
     }
 
@@ -151,49 +169,48 @@ class ScreeningRedriveScheduler {
      * re-drive keeps failing (Temporal unreachable, a run stuck open) spends its budget and becomes
      * visible as exhausted (`countRedriveExhausted`) instead of being retried forever.
      */
-    private suspend fun redriveAsMain(runs: DomesticPaymentRuns, minAge: Instant): Boolean {
+    private suspend fun redriveAsMain(runs: DomesticPaymentRuns, minAge: Instant, progress: SweepProgress) {
         val stuck = paymentRepository.findRedrivable(maxAttempts, minAge, batchLimit)
         if (stuck.isNotEmpty()) {
             log.infof("[screening-redrive] re-screening %d payment(s) held in RECEIVED", stuck.size)
         }
-        var hadFailure = false
         for (paymentId in stuck) {
             paymentRepository.recordRedriveAttempt(paymentId)
             try {
                 val started = withContext(Dispatchers.IO) { runs.redrive(paymentId, chainOn = false) }
                 if (started) {
+                    progress.started++
                     log.infof("[screening-redrive] re-drove payment %s", paymentId)
                 } else {
                     log.infof("[screening-redrive] payment %s still has an open run; not re-driven", paymentId)
                 }
             } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
-                hadFailure = true
+                if (ex is CancellationException) throw ex
+                progress.failedOffers++
                 log.warnf(ex, "[screening-redrive] could not re-drive payment %s", paymentId)
             }
         }
-        return hadFailure
     }
 
     /** The chain-on re-drive: payments least recently offered a run first; only a started run counts. */
-    private suspend fun redriveChainOn(runs: DomesticPaymentRuns, minAge: Instant): Boolean {
+    private suspend fun redriveChainOn(runs: DomesticPaymentRuns, minAge: Instant, progress: SweepProgress) {
         val stuck = paymentRepository.findRedrivableLeastRecentlyChecked(maxAttempts, minAge, batchLimit)
         if (stuck.isNotEmpty()) {
             log.infof("[screening-redrive] re-screening %d payment(s) held in RECEIVED", stuck.size)
         }
-        var hadFailure = false
         for (paymentId in stuck) {
             when (offerRun(paymentId) { runs.redrive(paymentId, chainOn = true) }) {
                 // The budget counts re-drives, and a re-drive is a run that was started. An offer
                 // Temporal refused because a run is still open spends nothing.
                 true -> {
+                    progress.started++
                     paymentRepository.recordRedriveAttempt(paymentId)
                     log.infof("[screening-redrive] re-drove payment %s", paymentId)
                 }
                 false -> log.infof("[screening-redrive] payment %s still has an open run; not re-driven", paymentId)
-                null -> hadFailure = true
+                null -> progress.failedOffers++
             }
         }
-        return hadFailure
     }
 
     /**
@@ -210,11 +227,14 @@ class ScreeningRedriveScheduler {
             // Measured: the sweep re-drove exactly one payment and then never ran again.
             withContext(Dispatchers.IO) { start() }
         } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
+            if (ex is CancellationException) throw ex
             // One payment must not abort the sweep for the rest — the #846 shape.
             log.warnf(ex, "[screening-redrive] could not offer payment %s a run", paymentId)
             null
         }
     }
+
+    private class SweepProgress(var started: Int = 0, var failedOffers: Int = 0)
 
     private companion object {
         const val DEFAULT_MAX_ATTEMPTS = 5
