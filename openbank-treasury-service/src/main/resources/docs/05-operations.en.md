@@ -259,3 +259,10 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 ## Posting intent reconciliation liveness
 
 Failed or escalated intents leave the run degraded when other intents complete, and failed when none complete. These outcomes leave the last-success timestamp unchanged. The scheduler continues to refresh the open-intent gauges after ordinary reconciliation failures.
+
+## Daily fixing outcomes
+
+The scheduler counts flows after their fixing transactions commit. A later
+deal failure or a failure to write completion evidence preserves the prior
+count. Fixings blocked by input quality leave the last successful run
+timestamp unchanged.

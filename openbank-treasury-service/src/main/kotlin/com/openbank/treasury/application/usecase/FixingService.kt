@@ -118,7 +118,10 @@ class FixingService(
      * transaction: a failure on one deal leaves the earlier deals FIXED and reports the index as
      * failed, and the next pass (idempotent: a fixed flow is no longer due) finishes it.
      */
-    suspend fun run(date: LocalDate): FixingRunResult {
+    suspend fun run(date: LocalDate): FixingRunResult = runWithProgress(date) {}
+
+    /** Reports each deal only after its fixing transaction returns successfully. */
+    internal suspend fun runWithProgress(date: LocalDate, onFlowsFixed: (Int) -> Unit): FixingRunResult {
         val byIndex = groupByIndex(flows.dueOn(date))
         var fixedFlows = 0
         val fixedIndices = mutableListOf<String>()
@@ -131,7 +134,7 @@ class FixingService(
                     val case = openCase(verdict)
                     blocked += view(index, date, FixingStatus.BLOCKED, due, case)
                 } else {
-                    fixedFlows += fix(index, date, verdict, due)
+                    fixedFlows += fix(index, date, verdict, due, onFlowsFixed)
                     fixedIndices += index
                     resolveCase(index, date)
                 }
@@ -184,7 +187,13 @@ class FixingService(
         )
     }
 
-    private suspend fun fix(index: String, date: LocalDate, verdict: QualityVerdict, due: List<CashFlow>): Int {
+    private suspend fun fix(
+        index: String,
+        date: LocalDate,
+        verdict: QualityVerdict,
+        due: List<CashFlow>,
+        onFlowsFixed: (Int) -> Unit,
+    ): Int {
         val value = checkNotNull(verdict.value)
         val observation = checkNotNull(verdict.observation)
         var count = 0
@@ -211,6 +220,7 @@ class FixingService(
             try {
                 flows.applyFixing(dealId, fixed, event(deal, index, date, observation, fixed))
                 count += fixed.size
+                onFlowsFixed(fixed.size)
             } catch (_: DealNotLiveForFixingException) {
                 // Terminated since dueOn read it: refused under the deal lock (and counted there).
                 // Not a failure — a dead deal has nothing left to fix.

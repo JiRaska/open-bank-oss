@@ -13,6 +13,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -51,15 +52,23 @@ class FixingScheduler(
     suspend fun run() {
         if (!enabled) return
         val today = AccountingClock.bank(clock).today()
-        runCatching { fixings.run(today) }
+        var fixedFlows = 0
+        runCatching { fixings.runWithProgress(today) { fixedFlows += it } }
             .onSuccess { r ->
                 meterRegistry.counter(METRIC, "outcome", "fixed").increment(r.fixedFlows.toDouble())
                 meterRegistry.counter(METRIC, "outcome", "blocked").increment(r.blocked.size.toDouble())
                 r.failures.forEach { log.error("fixing run could not fix an index", it) }
                 r.blocked.forEach { log.warnf("fixing %s@%s BLOCKED: %s", it.index, it.fixingDate, it.blockReason) }
-                if (r.failures.isEmpty()) liveness?.recordSuccess()
+                liveness?.recordRun(
+                    succeeded = fixedFlows,
+                    failedByReason = mapOf("quality_blocked" to r.blocked.size, "index_failed" to r.failures.size),
+                )
             }
-            .onFailure { log.error("fixing run failed", it) }
+            .onFailure {
+                if (it is CancellationException) throw it
+                liveness?.recordRun(succeeded = fixedFlows, failedByReason = mapOf("run_failed" to 1))
+                log.error("fixing run failed", it)
+            }
     }
 
     private companion object {
