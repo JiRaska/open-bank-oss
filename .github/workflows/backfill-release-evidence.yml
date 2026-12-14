@@ -6,10 +6,8 @@ name: Backfill release evidence
 # cut. This workflow does the same for a tag that was cut WITHOUT a bundle — releases made
 # before the pipeline existed, or ones missed by a release-please run race. Same generation +
 # AWS-KMS cosign signing + REST upload as release-please.yml; the only difference is the tag
-# comes from the dispatch input (and the source is checked out AT that tag).
-#
-# Manual, read-mostly (only attaches release assets). Idempotent: re-attaches with HTTP 422
-# tolerated.
+# comes from the dispatch input. The trusted preparation script builds from the resolved tag.
+# Existing release assets are protected from overwrite.
 
 on:
   workflow_dispatch:
@@ -32,13 +30,15 @@ jobs:
       contents: write   # upload release assets
       id-token: write   # OIDC → assume the build-runner role for KMS cosign
     timeout-minutes: 30
+    outputs:
+      sbom_subject: ${{ steps.publish.outputs.sbom_subject }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }}   # build the SBOM from the released source
+          ref: ${{ github.sha }}   # use the workflow revision for trusted preparation and verification
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -56,6 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           api() { curl -sS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$@"; }
+          [[ "$TAG" =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "::error::invalid release tag"; exit 1; }
           # tag = "<component>-v<version>" → component, version.
           comp="${TAG%-v*}"; ver="${TAG##*-v}"
           # Reverse-map component → package path via release-please-config.json.
@@ -70,9 +71,6 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Backfilling $TAG → component=$comp version=$ver path=$path"
 
-      - name: Build SBOM
-        run: ./gradlew :${{ steps.map.outputs.path }}:cyclonedxBom --console=plain --no-daemon || true
-
       # trivy is NOT preinstalled on hosted runners — without it the non-Gradle SBOM
       # fallback below silently falls through (`command -v trivy` guard) and the
       # backfill hard-fails for any module without the cyclonedx plugin (admin-ui).
@@ -82,23 +80,32 @@ jobs:
         with:
           version: v0.72.0
 
-      - name: Build, sign and attach the evidence bundle
+      - name: Prepare evidence from the release commit
+        id: prepare
         env:
           COMP: ${{ steps.map.outputs.comp }}
           VER: ${{ steps.map.outputs.ver }}
           MOD: ${{ steps.map.outputs.path }}
+        run: |
+          set -euo pipefail
+          commit="$(python3 .github/scripts/prepare-release-evidence.py "$MOD" "$COMP" "$VER" "$TAG")"
+          python3 .github/scripts/verify-release-evidence-manifest.py "$TAG" \
+            --expected-component "$COMP" --expected-version "$VER" --expected-commit "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
+          aws-region: eu-north-1   # KMS cosign key lives in eu-north-1
+
+      - name: Sign and attach the verified evidence bundle
+        id: publish
+        env:
+          SOURCE_COMMIT: ${{ steps.prepare.outputs.commit }}
           UPURL: ${{ steps.map.outputs.upurl }}
         run: |
-          set -uo pipefail
-          sbom_out="${TAG}.cdx.json"
-          bom="${MOD}/build/reports/bom.json"
-          if [ -f "$bom" ]; then
-            cp "$bom" "$sbom_out"
-          elif command -v trivy >/dev/null 2>&1 && trivy fs --format cyclonedx --output "$sbom_out" "$MOD" 2>/dev/null && [ -s "$sbom_out" ]; then
-            echo "::notice::${MOD} has no gradle SBOM — generated via trivy fs"
-          else
-            echo "::error::no SBOM for ${MOD} (no gradle plugin and trivy fs produced none) — cannot backfill ${TAG}"; exit 1
-          fi
+          set -euo pipefail
           # cosign v2 + KMS (same as release-please.yml).
           COSIGN_KEY="awskms:///alias/openbank-cosign-signing"; COSIGN_VERSION="v2.4.3"
           arch="$(uname -m)"; case "$arch" in aarch64) arch=arm64 ;; x86_64) arch=amd64 ;; esac
@@ -130,30 +137,39 @@ jobs:
               --data-binary @"$1" "${UPURL}?name=$(basename "$1")")"
             case "$code" in
               201) echo "  uploaded $1" ;;
-              422) echo "::notice::$1 already present (HTTP 422)" ;;
+              422) echo "::error::$1 already exists or could not be uploaded (HTTP 422)"; return 1 ;;
               *)   echo "::warning::upload of $1 failed (HTTP $code)"; return 1 ;;
             esac
           }
 
-          sign "$sbom_out" || { echo "::error::cosign sign-blob failed for $sbom_out"; exit 1; }
-          # The workspace is checked out AT THE TAG, where build-release-evidence.sh may not
-          # exist yet (older releases predate the pipeline). Source the script from main so the
-          # full bundle (SLSA+VEX+manifest) is always assembled; the SBOM itself stays tag-sourced.
-          EV_SCRIPT=".github/scripts/build-release-evidence.sh"
-          if [ ! -f "$EV_SCRIPT" ]; then
-            git fetch --depth=1 origin main 2>/dev/null || true
-            EV_SCRIPT="${RUNNER_TEMP}/build-release-evidence.sh"
-            git show origin/main:.github/scripts/build-release-evidence.sh > "$EV_SCRIPT" 2>/dev/null || true
-          fi
-          bash "$EV_SCRIPT" "$COMP" "$VER" "$TAG" "$MOD" "$sbom_out" \
-            || echo "::warning::evidence assembly had issues for $TAG"
-
-          assets="$sbom_out ${sbom_out}.sig"
-          for doc in "${TAG}.slsa.json" "${TAG}.vex.json" "${TAG}.evidence.json"; do
-            [ -f "$doc" ] || continue
-            sign "$doc" && assets="$assets $doc ${doc}.sig" || echo "::warning::sign failed for $doc"
+          assets=()
+          for suffix in cdx.json slsa.json vex.json evidence.json; do
+            doc="${TAG}.${suffix}"
+            sign "$doc"
+            assets+=("$doc" "$doc.sig")
           done
-          rc=0
-          for f in $assets; do upload_asset "$f" || rc=1; done
-          echo "Backfilled $TAG: $assets"
-          [ "$rc" -eq 0 ] || echo "::warning::some assets failed to upload for $TAG"
+          python3 .github/scripts/prepare-release-evidence.py --check-remote "$TAG" "$SOURCE_COMMIT"
+          release="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets)"
+          for asset in "${assets[@]}"; do
+            if jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' <<< "$release" >/dev/null; then
+              echo "::error::existing asset $asset requires explicit recovery"
+              exit 1
+            fi
+          done
+          for asset in "${assets[@]}"; do upload_asset "$asset"; done
+          hash="$(sha256sum "${TAG}.cdx.json" | base64 -w0)"
+          echo "sbom_subject=$hash" >> "$GITHUB_OUTPUT"
+
+  provenance:
+    name: Generate SLSA provenance for the rebuilt SBOM
+    needs: backfill
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+    # The generator validates its own versioned workflow identity. Match release-please.yml.
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    with:
+      base64-subjects: ${{ needs.backfill.outputs.sbom_subject }}
+      upload-assets: true
+      upload-tag-name: ${{ inputs.tag }}
