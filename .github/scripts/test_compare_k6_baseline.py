@@ -2,12 +2,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """Contract test for compare-k6-baseline.py (no k6 runtime required)."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent / "compare-k6-baseline.py"
+SCRIPT = Path(os.environ.get(
+    "COMPARE_K6_BASELINE_SCRIPT",
+    Path(__file__).resolve().parent / "compare-k6-baseline.py",
+))
+DEFINITION = "svc/src/test/k6/svc-read-baseline.js"
 
 
 def run(script_args):
@@ -21,14 +26,14 @@ def write(directory, name, document):
     return str(path)
 
 
-def baseline_doc():
+def baseline_doc(measured=None):
     return {
         "baseline_version": 1,
-        "status": "no-measured-history-yet",
+        "status": "no-measured-history-yet" if measured is None else "measured-history",
         "scenarios": {
-            "svc/src/test/k6/svc-read-baseline.js": {
+            DEFINITION: {
                 "declared_intent_p95_ms": {"svc_list_ms": 800.0, "svc_detail_ms": 300.0},
-                "measured_p95_ms": None,
+                "measured_p95_ms": measured,
             },
         },
     }
@@ -45,25 +50,66 @@ def main():
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         baseline = write(tmp, "baseline.json", baseline_doc())
+        measured_baseline = write(tmp, "measured-baseline.json", baseline_doc({
+            "svc_list_ms": 800.0,
+            "svc_detail_ms": 300.0,
+        }))
 
-        def case(name, summary, expected_code, must_contain):
+        def case(name, summary, expected_code, must_contain=(), must_not_contain=(),
+                 baseline_path=baseline, extra_args=(), fail_on_breach=True):
             summary_path = write(tmp, "summary.json", summary)
-            result = run(["--summary", summary_path, "--definition",
-                          "svc/src/test/k6/svc-read-baseline.js",
-                          "--baseline", baseline, "--fail-on-breach"])
+            args = ["--summary", summary_path, "--definition", DEFINITION,
+                    "--baseline", baseline_path, *extra_args]
+            if fail_on_breach:
+                args.append("--fail-on-breach")
+            result = run(args)
             if result.returncode != expected_code:
-                failures.append(f"{name}: exit {result.returncode}, want {expected_code}")
+                failures.append(f"{name}: exit {result.returncode}, want {expected_code}; "
+                                f"stdout={result.stdout!r}; stderr={result.stderr!r}")
             for needle in must_contain:
                 if needle not in result.stdout:
                     failures.append(f"{name}: stdout missing {needle!r}")
+            for needle in must_not_contain:
+                if needle in result.stdout:
+                    failures.append(f"{name}: stdout unexpectedly contains {needle!r}")
 
-        case("within declared intent", summary_doc(700.0, 300.0), 0, ["ok (vs declared-intent)"])
-        case("threshold breach fails", summary_doc(900.0, 300.0), 1,
-             ["threshold-breach (vs declared-intent)", "svc_list_ms"])
-        case("missing metric reported", {"metrics": {"svc_list_ms": {"values": {"p(95):": 1}}}}, 0,
-             ["not-measured"])
-        case("not-measured metric", {"metrics": {"svc_list_ms": {"values": {"p(95)": 700.0}}}}, 0,
-             ["not-measured"])
+        case("within declared intent", summary_doc(700.0, 299.0), 0,
+             ["ok (vs declared-intent)"])
+        case("threshold breach fails", summary_doc(900.0, 299.0), 1,
+             ["threshold-breach (vs declared-intent)", "no measured history exists yet"])
+        case("declared intent rejects equality", summary_doc(800.0, 299.0), 1,
+             ["threshold-breach (vs declared-intent)"])
+        case("declared intent rejects just above threshold", summary_doc(800.01, 299.0), 1,
+             ["threshold-breach (vs declared-intent)"])
+        case("measured history allows exact regression tolerance",
+             summary_doc(880.0, 300.0), 0, ["ok (vs measured-history)"],
+             baseline_path=measured_baseline, extra_args=["--regression-percent", "10"])
+        case("measured history rejects just above regression tolerance",
+             summary_doc(880.01, 300.0), 1, ["regression (vs measured-history)"],
+             must_not_contain=["no measured history exists yet"],
+             baseline_path=measured_baseline, extra_args=["--regression-percent", "10"])
+
+        case("empty export fails closed", {"metrics": {}}, 2,
+             ["::error::", "svc_list_ms", "svc_detail_ms"])
+        case("partially missing export fails closed",
+             {"metrics": {"svc_list_ms": {"values": {"p(95)": 700.0}}}}, 2,
+             ["::error::", "svc_detail_ms"])
+        case("missing p95 key fails closed",
+             {"metrics": {"svc_list_ms": {"values": {"p(95):": 1}}}}, 2,
+             ["::error::", "svc_list_ms", "svc_detail_ms"])
+        for label, invalid in (
+            ("null", None),
+            ("string", "700"),
+            ("boolean", True),
+            ("negative", -1.0),
+            ("NaN", float("nan")),
+            ("infinity", float("inf")),
+        ):
+            case(f"invalid p95 {label} fails closed", summary_doc(700.0, invalid), 2,
+                 ["::error::", "svc_detail_ms"])
+
+        case("report-only mode still reports missing metrics", {"metrics": {}}, 0,
+             ["not-measured"], fail_on_breach=False)
 
         unknown = run(["--summary", write(tmp, "s.json", summary_doc(1.0, 1.0)),
                        "--definition", "nope.js", "--baseline", baseline])

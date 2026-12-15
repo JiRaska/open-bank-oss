@@ -165,19 +165,6 @@ gates:
     run: |
       python3 .github/scripts/check-capacity-profile.py --root .
 
-  - id: k6-baseline-comparison-contract
-    name: "k6 p95 baseline comparison stays falsifiable (#3348)"
-    group: registry
-    mode: enforced
-    rationale: "perf/baselines/k6-read-baseline.json carries declared p95 intent with no measured history yet, so compare-k6-baseline.py is the only thing that will notice the day a fresh k6 run breaches a threshold or a regression against measured history goes unreported. The contract test feeds it synthetic summaries for each verdict class (ok, threshold-breach vs declared intent, not-measured, unknown definition) and must keep failing closed."
-    review_after: "2027-12-15"
-    budget_seconds: 30
-    # One subject per verdict class exercised by the contract test.
-    min_subjects: 4
-    selftest_exempt: "is-a-test-suite - the run: IS the comparison script's contract test over synthetic k6 summaries, which fails when any verdict class stops being distinguished"
-    run: |
-      python3 .github/scripts/test_compare_k6_baseline.py
-
   - id: gh-call-counter-passthrough
     name: "gh call counter shim is transparent and logs no values (#15483)"
     group: lint
@@ -2579,6 +2566,7 @@ gates:
       python3 .github/scripts/test-updater-global-run.py
       python3 .github/scripts/test-updater-global-slot.py
       python3 .github/scripts/test-k6-advisory-baseline.py
+      COMPARE_K6_BASELINE_SCRIPT=.github/scripts/compare-k6-baseline.py python3 .github/scripts/test_compare_k6_baseline.py
       python3 .github/scripts/test-ui-required-build.py
       python3 .github/scripts/test-dr-network-policy-generation.py
       python3 .github/scripts/test-historical-admin-ui-pact.py

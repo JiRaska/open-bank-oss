@@ -18,6 +18,7 @@ with --fail-on-breach, 2 = usage/contract error.
 """
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -57,11 +58,13 @@ def main():
     measured_history = entry.get("measured_p95_ms") or {}
 
     rows = []
+    invalid = []
     for name, threshold in declared.items():
         metric = metrics.get(name)
         values = (metric or {}).get("values") or {}
         p95 = values.get("p(95)")
-        if p95 is None:
+        if isinstance(p95, bool) or not isinstance(p95, (int, float)) or not math.isfinite(p95) or p95 < 0:
+            invalid.append(name)
             rows.append((name, threshold, None, None, None, "not-measured"))
             continue
         reference = measured_history.get(name)
@@ -71,11 +74,16 @@ def main():
             reference_kind = "declared-intent"
         delta = p95 - reference
         percent = (delta / reference * 100.0) if reference else 0.0
-        status = "ok" if percent <= args.regression_percent else ("regression" if reference_kind == "measured-history" else "threshold-breach")
+        if reference_kind == "measured-history":
+            status = "ok" if percent <= args.regression_percent else "regression"
+        else:
+            status = "ok" if p95 < threshold else "threshold-breach"
         rows.append((name, reference, p95, delta, percent, f"{status} (vs {reference_kind})"))
 
     if not rows:
         return fail(f"baseline entry {args.definition} declares no p95 thresholds")
+    if invalid and args.fail_on_breach:
+        return fail(f"missing or invalid numeric p(95) for declared metric(s): {', '.join(invalid)}")
 
     print(f"definition: {args.definition}")
     print(f"baseline:   {args.baseline} (status={baseline.get('status')})")
@@ -95,7 +103,10 @@ def main():
     unmeasured = sum(1 for r in rows if r[5] == "not-measured")
     print(f"\n{len(rows)} metric(s), {breached} over range, {unmeasured} not measured in this run.")
     if breached:
-        print("::warning::no measured history exists yet; breaches are against declared intent only.")
+        if any("threshold-breach" in r[5] for r in rows):
+            print("::warning::no measured history exists yet; breaches are against declared intent only.")
+        if any("regression" in r[5] for r in rows):
+            print("::warning::measured p95 regression exceeds the allowed regression tolerance.")
         if args.fail_on_breach:
             return 1
     return 0
