@@ -62,6 +62,26 @@ describe('legal-process BFF', () => {
     expect(JSON.parse(String(init.body))).toEqual(body)
     expect(init.cache).toBe('no-store')
   })
+  it('relays a failed-send requeue with its reviewed version and reason only for a supervisor', async () => {
+    const fetchMock = ok()
+    vi.stubGlobal('fetch', fetchMock)
+    const { POST } = await import('@/app/api/legal-process/[[...segments]]/route')
+    const body = { expectedVersion: 4, reason: 'Delivery failure reviewed' }
+    const route = `/api/legal-process/replies/${ID}/requeue`
+    const context = ctx(['replies', ID, 'requeue'])
+    for (const role of ['ROLE_LEGAL_INTAKE', 'ROLE_LEGAL_OFFICER', 'ROLE_LEGAL_APPROVER', 'ROLE_LEGAL_COUNSEL']) {
+      as([role])
+      expect((await POST(post(route, body), context)).status, role).toBe(403)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    as(['ROLE_LEGAL_SUPERVISOR'])
+    expect((await POST(post(route, body), context)).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `http://legal.test/api/v1/legal-replies/${ID}/requeue`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(body) }),
+    )
+  })
   it('maps the case list and timeline onto the service paths', async () => {
     const fetchMock = ok('{"items":[],"hasMore":false}'); vi.stubGlobal('fetch', fetchMock)
     as(['ROLE_LEGAL_COUNSEL'])
@@ -71,6 +91,42 @@ describe('legal-process BFF', () => {
     expect(fetchMock.mock.calls.map(c => (c as unknown as [string])[0])).toEqual([
       'http://legal.test/api/v1/legal-cases?offset=50', `http://legal.test/api/v1/legal-cases/${ID}/timeline`])
   })
+  it('relays case creation and versioned instrument revisions only for case writers', async () => {
+    const fetchMock = ok()
+    vi.stubGlobal('fetch', fetchMock)
+    const { POST } = await import('@/app/api/legal-process/[[...segments]]/route')
+    const instrument = {
+      kind: 'INSOLVENCY', jurisdiction: 'CZ', subjectPartyId: ID,
+      issuedAt: '2026-12-10T00:00:00Z', publishedAt: '2026-12-11T00:00:00Z',
+      triggerAt: '2026-12-11T00:00:00Z', knownAt: '2026-12-12T00:00:00Z',
+      authorityReference: 'CASE-REFERENCE', evidenceReference: 'evidence-reference',
+      evidenceDigest: 'a'.repeat(64), packRevision: 'example-1', reviewData: { result: 'review' },
+    }
+    const operations = [
+      { segments: ['cases'], suffix: '', body: { reference: 'CASE-REFERENCE', restricted: false, instrument } },
+      {
+        segments: ['cases', ID, 'instruments', KEY, 'revisions'],
+        suffix: `/${ID}/instruments/${KEY}/revisions`,
+        body: { expectedRevision: 7, instrument },
+      },
+    ]
+    as(['ROLE_LEGAL_COUNSEL'])
+    for (const { segments, body } of operations) {
+      expect((await POST(post(`/api/legal-process/${segments.join('/')}`, body), ctx(segments))).status).toBe(403)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    as(['ROLE_LEGAL_OFFICER'])
+    for (const { segments, suffix, body } of operations) {
+      expect((await POST(post(`/api/legal-process/${segments.join('/')}`, body), ctx(segments))).status).toBe(200)
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        `http://legal.test/api/v1/legal-cases${suffix}`,
+        expect.objectContaining({ method: 'POST', body: JSON.stringify(body) }),
+      )
+    }
+    expect((await POST(post('/api/legal-process/cases', {}), ctx(['cases', ID, 'instruments', 'invalid', 'revisions']))).status).toBe(404)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
   it('refuses a cross-site write and unknown paths', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
     as(['ROLE_LEGAL_OFFICER'])
@@ -79,6 +135,25 @@ describe('legal-process BFF', () => {
     expect((await GET(new NextRequest('http://localhost/api/legal-process/cases/not-a-uuid'), ctx(['cases', 'not-a-uuid']))).status).toBe(404)
     expect((await GET(new NextRequest('http://localhost/api/legal-process/admin'), ctx(['admin']))).status).toBe(404)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('keeps only safe server filenames for reply downloads', async () => {
+    as(['ROLE_LEGAL_OFFICER'])
+    const { GET } = await import('@/app/api/legal-process/[[...segments]]/route')
+    const req = new NextRequest(`http://localhost/api/legal-process/replies/${ID}/attachments/0`)
+    const cases = [
+      ['attachment; filename="reply-0.pdf"', 'attachment; filename="reply-0.pdf"'],
+      ['attachment; filename="reply-0.zfo"', 'attachment; filename="reply-0.zfo"'],
+      ['attachment; filename="reply-0.txt"', 'attachment; filename="reply-attachment-0"'],
+    ]
+    for (const [disposition, expected] of cases) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(Uint8Array.from([1, 2, 3]), {
+        headers: { 'Content-Disposition': disposition },
+      })))
+      const res = await GET(req, ctx(['replies', ID, 'attachments', '0']))
+      expect(res.headers.get('Content-Disposition')).toBe(expected)
+      expect(res.headers.get('Content-Type')).toBe('application/octet-stream')
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(Uint8Array.from([1, 2, 3]))
+    }
   })
   it('relays a closed-enum refusal but no other upstream body', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"refusal":"MAKER_IS_CHECKER","detail":"secret"}', { status: 403 })))
@@ -117,6 +192,20 @@ describe('protected-account BFF', () => {
 })
 
 describe('legal funds BFF', () => {
+  it('uses the canonical UUID for the balance-service idempotency key on both steps', async () => {
+    const fetchMock = ok()
+    vi.stubGlobal('fetch', fetchMock)
+    const { POST } = await import('@/app/api/legal-funds/[[...segments]]/route')
+    const uppercaseId = ID.toUpperCase()
+    for (const [role, op] of [['ROLE_LEGAL_SUPERVISOR', 'void-requests'], ['ROLE_LEGAL_APPROVER', 'void-approvals']]) {
+      as([role])
+      expect((await POST(post(`/api/legal-funds/disbursements/${uppercaseId}/${op}`), ctx(['disbursements', uppercaseId, op]))).status).toBe(200)
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        `http://balance.test/api/v1/balances/legal/disbursements/${ID}/${op}`,
+        expect.objectContaining({ headers: expect.objectContaining({ 'Idempotency-Key': ID }) }),
+      )
+    }
+  })
   it('splits request (supervisor) from approval (approver) and pins the key to the transaction', async () => {
     const fetchMock = ok('{"outcome":"REQUESTED"}'); vi.stubGlobal('fetch', fetchMock)
     const { POST } = await import('@/app/api/legal-funds/[[...segments]]/route')
