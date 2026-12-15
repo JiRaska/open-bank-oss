@@ -169,10 +169,10 @@ python3 .github/scripts/verify-audit-anchors.py --self-test
 ```
 
 Thirteen offline cases cover clean acceptance, seven distinct tamperings and four distinct
-`UNVERIFIABLE` outcomes. The same enforced gate also runs thirteen live-path regression tests for
+`UNVERIFIABLE` outcomes. The same enforced gate also runs fourteen live-path regression tests for
 unexpected wrapper exits, rotation boundaries, malformed and dual anchors, independent KMS trust,
-step-local secret scope, mTLS, the runner NetworkPolicy and the explicit close-issue condition
-(`min_subjects: 26`).
+step-local client/mTLS/AWS credential scope, mTLS, the runner NetworkPolicy and the explicit
+close-issue condition (`min_subjects: 27`).
 
 ## 8. CI attestation — the verifier against a LIVE export
 

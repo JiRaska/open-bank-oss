@@ -104,10 +104,15 @@ jobs:
           echo "::notice::non-sensitive attestation configuration present (TLS URLs and KMS OIDC)"
 
       - name: Configure read-only KMS credentials (GitHub OIDC)
+        id: kms
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ env.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN }}
           aws-region: ${{ env.AUDIT_ANCHOR_ATTESTATION_AWS_REGION }}
+          # Never write session credentials to GITHUB_ENV: only the KMS shell step below
+          # receives these outputs, so later external actions cannot inherit them.
+          output-env-credentials: false
+          output-credentials: true
 
       # The verifier needs python 'cryptography', which the runner image does not bake in.
       # Hashed pins only (repo convention, --require-hashes); the venv probe falls back to a
@@ -231,6 +236,10 @@ jobs:
           echo "OUT_DIR=${OUT_DIR}" >> "$GITHUB_ENV"
 
       - name: Fetch every trust anchor directly from AWS KMS
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.kms.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.kms.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.kms.outputs.aws-session-token }}
         # No verification-key endpoint is used: the service under test cannot supply its own
         # trusted public key. This separate OIDC role is read-only and needs kms:GetPublicKey only.
         run: |

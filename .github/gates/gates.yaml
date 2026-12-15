@@ -2769,7 +2769,7 @@ gates:
     name: "offline audit-anchor verifier self-test (ADR-0031 D5)"
     group: security
     mode: enforced
-    min_subjects: 26   # 13 verifier cases + 13 live-wrapper/deployment regression tests
+    min_subjects: 27   # 13 verifier cases + 14 live-wrapper/deployment regression tests
     rationale: "The offline anchor verifier is the only D5 control an auditor can run without trusting the bank, and nothing in CI can exercise it against production data; its rejection paths would otherwise be code that has never run, so a tool whose only observed behaviour is VERIFIED would read as tamper-evidence while being decoration — and the party it misleads is a regulator rather than a developer."
     review_after: "2027-02-21"
     run: |

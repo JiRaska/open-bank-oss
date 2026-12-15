@@ -222,6 +222,40 @@ class DeploymentRegressionTest(unittest.TestCase):
             if name not in expected:
                 self.assertTrue(sensitive.isdisjoint(step.get("env", {})), name)
 
+    def test_aws_session_credentials_are_scoped_only_to_kms_shell_step(self):
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        aws_credentials = {
+            "AWS_ACCESS_KEY_ID": "aws-access-key-id",
+            "AWS_SECRET_ACCESS_KEY": "aws-secret-access-key",
+            "AWS_SESSION_TOKEN": "aws-session-token",
+        }
+        self.assertTrue(aws_credentials.keys().isdisjoint(workflow.get("env", {})))
+        attest_steps = workflow["jobs"]["attest"]["steps"]
+        steps = {step.get("name"): step for step in attest_steps}
+        configure = steps["Configure read-only KMS credentials (GitHub OIDC)"]
+        self.assertEqual("kms", configure.get("id"))
+        self.assertIs(False, configure["with"].get("output-env-credentials"))
+        self.assertIs(True, configure["with"].get("output-credentials"))
+        fetch = steps["Fetch every trust anchor directly from AWS KMS"]
+        self.assertIn("run", fetch)
+        self.assertEqual(
+            {
+                name: f"${{{{ steps.kms.outputs.{output} }}}}"
+                for name, output in aws_credentials.items()
+            },
+            {name: fetch.get("env", {}).get(name) for name in aws_credentials},
+        )
+        for job in workflow["jobs"].values():
+            self.assertTrue(aws_credentials.keys().isdisjoint(job.get("env", {})))
+            for step in job.get("steps", []):
+                if step is not fetch:
+                    self.assertTrue(
+                        aws_credentials.keys().isdisjoint(step.get("env", {})),
+                        f"AWS credentials leak into {step.get('name', step.get('uses'))}",
+                    )
+                if "uses" in step:
+                    self.assertTrue(aws_credentials.keys().isdisjoint(step.get("env", {})))
+
     def test_workflow_uses_kms_trust_anchor_and_no_plaintext_examples(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("aws kms get-public-key", text)
