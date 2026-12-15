@@ -90,6 +90,25 @@ describe('legal-process BFF', () => {
 })
 
 describe('protected-account BFF', () => {
+  it('lets a front-line operator read through legalForward without legal:view', async () => {
+    const fetchMock = ok('{"id":"' + ID + '"}'); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_OPERATOR'])
+    const { GET } = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+
+    expect((await GET(new NextRequest(`http://localhost/api/legal-protected-accounts/${ID}`), ctx([ID]))).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledWith(`http://account.test/api/v1/protected-account-requests/${ID}`, expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer operator-token' }),
+    }))
+  })
+  it('still requires the exact action permission after admitting front-line read', async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_SUPERVISOR'])
+    const { POST } = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+    const h = { origin: 'http://localhost', 'idempotency-key': KEY }
+
+    expect((await POST(post(`/api/legal-protected-accounts/${ID}/proposal`, undefined, h), ctx([ID, 'proposal']))).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
   it('forwards the client idempotency key and refuses a write without one', async () => {
     const fetchMock = ok(); vi.stubGlobal('fetch', fetchMock)
     as(['ROLE_LEGAL_APPROVER'])

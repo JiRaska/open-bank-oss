@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Shared BFF plumbing for the legal area (ADR-0397 D4/D5). Each route supplies an allow-list
-// resolver; everything else — the operator's bearer, legal:view plus the exact action permission,
+// resolver; everything else — the operator's bearer, area access plus the exact action permission,
 // same-origin CSRF check against the public origin, body cap, no-store, and an opaque error
 // envelope — lives here once. Nothing request-specific is ever logged: these bodies carry party
 // identifiers and court references.
@@ -47,12 +47,13 @@ export async function legalForward(
   segments: string[],
   upstream: LegalUpstream,
   resolve: (method: string, segments: string[], search: URLSearchParams) => LegalRoute | null,
+  areaPermissions: Permission[] = ['legal:view'],
 ): Promise<NextResponse> {
   const session = await auth()
   const token = session?.user?.error === 'RefreshAccessTokenError' ? undefined : session?.user?.accessToken
   if (!token) return json('unauthorized', 401)
   const roles = session?.user?.roles ?? []
-  if (!hasPermission(roles, 'legal:view')) return json('forbidden', 403)
+  if (!areaPermissions.some(permission => hasPermission(roles, permission))) return json('forbidden', 403)
 
   const route = resolve(req.method, segments, req.nextUrl.searchParams)
   if (!route) return json('not_found', 404)

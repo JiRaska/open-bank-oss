@@ -2,10 +2,11 @@
 
 'use client'
 
-// Protected-account requests (o.s.ř. §304c; account-service ProtectedAccountResource). account-service
-// offers no list endpoint, so a request is opened by its id or recorded here. Each action is shown
-// only to the role the endpoint admits and hidden from the identity the service would refuse as
-// maker (proposer, court-notice recorder, withdrawal recorder) — a hint; the service enforces it.
+// Protected-account requests (o.s.ř. §304c; account-service ProtectedAccountResource). Front-line
+// staff intentionally open a request by its id or record it here rather than browse the legal queue.
+// Each action is shown only to the role the endpoint admits and hidden from the identity the service
+// would refuse as maker (proposer, court-notice recorder, withdrawal recorder) — a hint; the service
+// enforces it.
 
 import { useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
