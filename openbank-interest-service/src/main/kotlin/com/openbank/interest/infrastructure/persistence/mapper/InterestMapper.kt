@@ -62,6 +62,7 @@ class InterestMapper {
             it.claimedExemptCode = p.exemptCode
         }
         it.claimedGrossAmount = a.claimedGrossAmount
+        it.claimedSynthetic = a.claimedSynthetic
         it.capitalizedAt = a.capitalizedAt
         it.createdAt = a.createdAt
     }
@@ -82,6 +83,7 @@ class InterestMapper {
             )
         },
         claimedGrossAmount = e.claimedGrossAmount,
+        claimedSynthetic = e.claimedSynthetic,
         capitalizedAt = e.capitalizedAt, createdAt = e.createdAt,
     )
     fun toEntity(c: InterestCapitalization) = InterestCapitalizationEntity().also {

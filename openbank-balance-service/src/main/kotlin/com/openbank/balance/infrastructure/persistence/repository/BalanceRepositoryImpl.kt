@@ -239,7 +239,7 @@ class HoldRepositoryImpl(
         Panache.withTransaction {
             applyBalance(balance)
                 .flatMap { repo.persist(hold.toEntity()) }
-                .flatMap { outboxRepo.persistInTransaction(event.toOutboxMessage(mapper)) }
+                .flatMap { outboxRepo.persistInTransaction(event.toOutboxMessage(mapper, hold.synthetic)) }
                 .replaceWith(hold)
         }.awaitSuspending()
 
@@ -262,7 +262,7 @@ class HoldRepositoryImpl(
                         } else {
                             applyBalance(balance).flatMap {
                                 current.releasedAt = hold.releasedAt
-                                outboxRepo.persistInTransaction(event.toOutboxMessage(mapper))
+                                outboxRepo.persistInTransaction(event.toOutboxMessage(mapper, hold.synthetic))
                             }.replaceWith(hold)
                         }
                     }
@@ -298,6 +298,7 @@ class HoldRepositoryImpl(
         expiresAt = expiresAt,
         createdAt = createdAt,
         releasedAt = releasedAt,
+        synthetic = synthetic,
     )
 
     private fun BalanceHold.toEntity() = BalanceHoldEntity().apply {
@@ -310,5 +311,6 @@ class HoldRepositoryImpl(
         expiresAt = this@toEntity.expiresAt
         createdAt = this@toEntity.createdAt
         releasedAt = this@toEntity.releasedAt
+        synthetic = this@toEntity.synthetic
     }
 }

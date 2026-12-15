@@ -1330,7 +1330,9 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
     Also judge (review of #16885, which found the subject rule fail-open): a directory after `cd`, `-C`,
     `-p`, `--prefix` or `--project-dir` (a bare single segment too: `./gradlew -p build-logic`), the
     directory `node dir/` runs, the root a `find dir ... -exec` walks, a directory on an `xargs` line, and
-    each package prefix of `-m a.b.c` that `is_dir` (default os.path.isdir, the checkout) says exists. A
+    each package prefix of `-m a.b.c` (single segment `-m tool` included, #16894) that `is_dir` says
+    exists — the production call passes a checker rooted at the trusted checkout; the bare default is
+    os.path.isdir against the process cwd, which is $RUNNER_TEMP, not the checkout. A
     program token without an extension (`bash tools/gate/run`, a line's first word) is an executed file.
     A gate whose run/selftest contains `bash -c`, `sh -c` or `eval` makes every directory it names judge."""
     is_dir = is_dir or os.path.isdir
@@ -1355,6 +1357,26 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
             return None
         return p, as_dir or not re.search(r"\.[A-Za-z0-9]+$", p.rsplit("/", 1)[-1])
 
+
+    def xargs_expanded_dir(tok: str) -> str | None:
+        """The literal containing directory of any non-plain xargs operand. Anything outside the plain
+        path alphabet may be a glob, extglob or shell expansion; do not enumerate shell syntaxes. Read
+        the complete operand before ordinary tokenisation and use only the literal prefix before its
+        first non-plain character. A bare expansion without a literal slash names no repository directory."""
+        expanded = re.search(r"[^A-Za-z0-9_./@-]", tok)
+        if expanded is None:
+            return None
+        head = tok[:expanded.start()]
+        slash = head.rfind("/")
+        if slash < 0 or head.startswith(("$", "-", "/", "#")):
+            return None
+        p = posixpath.normpath(head[:slash])
+        if p == "." or p.startswith(".."):
+            return None
+        if not PATH_TOKEN_RE.match(p) and not DIR_SEGMENT_RE.match(p):
+            return None
+        return p + "/"
+
     for ln in text.splitlines():
         m = GATE_ID_RE.match(ln)
         if m:
@@ -1378,13 +1400,26 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
         if OPAQUE_SHELL_RE.search(rest):
             opaque.add(gid)
         toks = re.split(r"[\s\"'|;&()<>=,:\[\]`]+", rest)
+        xargs = "xargs" in toks
+        if xargs:
+            # Preserve every complete operand until its literal containing directory is recorded. Any
+            # non-plain operand is masked before ordinary tokenisation, so shell syntax fragments cannot
+            # turn into pseudo-directories. Plain paths continue through the ordinary rules below.
+            raw_operands = re.findall(r"[^\s\"']+", rest)
+            non_plain = re.compile(r"[^A-Za-z0-9_./@-]")
+            for operand in raw_operands:
+                gd = xargs_expanded_dir(operand)
+                if gd:
+                    named_dirs.setdefault(gid, set()).add(gd)
+                    roots.setdefault(gid, set()).add(gd)
+            rest = " ".join("" if non_plain.search(operand) else operand for operand in raw_operands)
+            toks = re.split(r"[\s\"'|;&()<>=,:\[\]`]+", rest)
         discover = "discover" in toks
         find_exec = "find" in toks and ("-exec" in toks or "-execdir" in toks)
-        xargs = "xargs" in toks
         first = next((j for j, t in enumerate(toks) if t), None)
         for i, tok in enumerate(toks):
             prev = toks[i - 1] if i > 0 else ""
-            if prev == "-m" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+", tok):
+            if prev == "-m" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*", tok):
                 parts = tok.split(".")
                 for k in range(1, len(parts) + 1):
                     d = "/".join(parts[:k]) + "/"
@@ -1401,11 +1436,20 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
                 continue
             p, is_d = pt
             if is_d and not tok.endswith("/") and (prev in EXEC_PROGRAMS or i == first):
+                if is_dir(p + "/"):
+                    # #16894: `python3 tools/gate` — an extensionless token after an interpreter that IS a
+                    # directory runs the code under it (`tools/gate/__main__.py`), so the directory is
+                    # judge; the entry file itself is still the executed file.
+                    named_dirs.setdefault(gid, set()).add(p + "/")
+                    roots.setdefault(gid, set()).add(p + "/")
+                    files.add(p)
+                    continue
                 is_d = False                       # an extensionless program: `bash tools/gate/run`
                 exec_files.setdefault(gid, set()).add(p)
             if is_d:
                 named_dirs.setdefault(gid, set()).add(p + "/")
-                if ((discover and prev == "-s") or prev in DIR_EXEC_FLAGS or (prev == "node" and tok.endswith("/"))
+                if ((discover and prev == "-s") or prev in DIR_EXEC_FLAGS
+                        or ((prev == "node" or prev in EXEC_PROGRAMS) and tok.endswith("/"))
                         or (find_exec and prev == "find") or xargs):
                     roots.setdefault(gid, set()).add(p + "/")
             else:
@@ -1733,7 +1777,14 @@ def main_red_reason(ctxs, main_red: dict[str, str]) -> str:
 def main_red_contexts(gh, git, required: list[str], base: str, cache: dict | None = None) -> dict[str, str]:
     """Required contexts (merge-train aside) that are FAILURE in main's latest completed CI at `base`:
     context -> the main commit carrying that verdict. A still-running main run reads as its nearest
-    first-parent ancestor's verdict, so a fix that just merged keeps main red until its own push run reports."""
+    first-parent ancestor's verdict, so a fix that just merged keeps main red until its own push run reports.
+    A required context with NO completed verdict anywhere in the walk never started in main's CI
+    (2026-11-19, #16858/#16872: the account-service contract job absent inside all-green over the
+    #16852 main-side pact defect, so settle reported main_red: [] while every fast carrier inherited
+    the red): absence is not green evidence — the verdict is inconclusive and the context counts as
+    red at `base` itself (#16886), so a carrier red only there closes as inherited and the fix lane
+    can engage. MUST-FAIL: against the pre-#16886 function every absent case in
+    selftest_absent_main_red returns {} or drops the context."""
     # checks(sha) already returns every context. Share each commit's complete result within this
     # evaluation, including when build/publish omit cache; otherwise the history is fetched again
     # for every context. Never retain this implicit cache across evaluations: CI results can change.
@@ -1741,9 +1792,14 @@ def main_red_contexts(gh, git, required: list[str], base: str, cache: dict | Non
         cache = {}
     out: dict[str, str] = {}
     # Extra gates count too: a scan red on main itself makes PRs wait and never makes anyone a culprit.
-    for ctx in sorted({c for c in required if c != STATUS_CONTEXT} | set(train_extra_gates(git, base) or {})):
+    for ctx in sorted(({c for c in required if c != STATUS_CONTEXT}
+                       | set(train_extra_gates(git, base) or {})) - TREE_INDEPENDENT_CONTEXTS):
         res = main_ci_result(gh, git, ctx, base, cache)
-        if res and res[1] == "failure":
+        if res is None:
+            # Absent/never-started within the whole walk: no completed verdict exists, so fail closed
+            # as main-red at `base` rather than reading main as green for a context it never ran.
+            out[ctx] = base
+        elif res[1] == "failure":
             out[ctx] = res[0]
     return out
 
@@ -4782,7 +4838,8 @@ def build_main_health(gh, git, required, base):
     """Filter ancestor reads only for a single unresolved context in build planning."""
     if not hasattr(gh, "history_check") or _DECIDING[0] or not _MEMO_SCOPE[0]:
         return main_red_contexts(gh, git, required, base)
-    contexts = sorted({c for c in required if c != STATUS_CONTEXT} | set(train_extra_gates(git, base) or {}))
+    contexts = sorted(({c for c in required if c != STATUS_CONTEXT}
+                       | set(train_extra_gates(git, base) or {})) - TREE_INDEPENDENT_CONTEXTS)
     if not contexts:
         return {}
     history = git("rev-list", "--first-parent", f"--max-count={STALE_RED_WALK}", base, check=False).stdout.split()
@@ -4801,6 +4858,10 @@ def build_main_health(gh, git, required, base):
             if verdict == "failure":
                 red[context] = sha
             break
+    else:
+        # Same rule as main_red_contexts (#16886): never a completed verdict in the whole walk means
+        # the job never started — inconclusive, fail closed as red at `base`.
+        red[context] = base
     return red
 
 
@@ -6346,6 +6407,111 @@ def selftest_deploy_fix(check) -> None:
           w is not None and "deploy fix" not in w, str(w))
 
 
+def selftest_absent_main_red(check) -> None:
+    """#16886: an absent required job in main's all-green is main-red evidence. Real shape
+    (2026-11-19): carriers #16858/#16872 both failed `build (openbank-account-service)` over the
+    #16852 main-side pact defect (analytics-sink -> account-service); on main the defect showed up
+    only as an absent `... (contract)` job inside all-green, never as a red main run, so settle
+    reported main_red: [] — every fast carrier inherited the red, and neither the fix lane nor fix
+    pre-emption engaged. MUST-FAIL: against the pre-#16886 main_red_contexts every absent case below
+    returns {} (or drops the absent context), so these checks fail."""
+    AG = "all-green"
+    CJ = "build (openbank-account-service) / openbank-account-service (contract)"
+    GK = "Gitleaks"
+    TV = "Trivy"   # the extra gate the fixture's rules.yaml declares, green on main throughout
+    RULES = "merge_train:\n  extra_gates:\n    - {workflow: .github/workflows/security.yml, check: Trivy}\n"
+    base = "b" * 40
+    ancestors = [f"{i:040x}" for i in range(1, STALE_RED_WALK + 1)]
+    walk = [base] + ancestors
+    required = [AG, CJ, GK]
+
+    def git(*args, **kwargs):
+        out = "\n".join(walk) if args and args[0] == "rev-list" else RULES
+        return subprocess.CompletedProcess(list(args), 0, stdout=out, stderr="")
+
+    class AbsentGh:
+        """checks() only; no Actions reads beyond the check-runs pages budget_get-style fakes need."""
+        def __init__(self, by_sha):
+            self.by_sha = by_sha
+        def checks(self, sha):
+            return dict(self.by_sha.get(sha, {}))
+
+    green_main = {AG: "success", GK: "success", TV: "success"}
+    # The real #16858/#16872 shape: all-green green on main at base AND at every first-parent
+    # ancestor in the walk; the contract job never reported anywhere. That absence must read as
+    # red at base — the carrier red only on CJ then closes as inherited (settle's existing
+    # `red only on contexts main itself is red on` path), never blaming its members.
+    gh = AbsentGh({base: green_main})
+    got = main_red_contexts(gh, git, required, base)
+    check("absent main red: the #16858/#16872 shape (contract job never reported) is red at base",
+          got == {CJ: base}, str(got))
+    # The walk must cover ancestors: an explicit historical failure still carries its own commit.
+    gh = AbsentGh({base: green_main, ancestors[2]: {**green_main, CJ: "failure"}})
+    check("absent main red: an explicit ancestor failure still carries that ancestor, not base",
+          main_red_contexts(gh, git, required, base) == {CJ: ancestors[2]})
+    # A present-and-green context is untouched: main is genuinely green there.
+    gh = AbsentGh({base: {**green_main, CJ: "success"}})
+    check("absent main red: a completed green contract job at base leaves main green",
+          main_red_contexts(gh, git, required, base) == {})
+    # A pending result at base is the existing walk-through rule (nearest completed ancestor
+    # decides), NOT absence: it must not be reported red at base while an ancestor has a verdict.
+    gh = AbsentGh({base: {**green_main, CJ: None}, ancestors[4]: {CJ: "failure"}})
+    check("absent main red: pending at base still walks to the nearest completed ancestor verdict",
+          main_red_contexts(gh, git, required, base) == {CJ: ancestors[4]})
+    # Cancelled is inconclusive for a single run too, but a completed verdict deeper in the walk
+    # still decides; only NO completed verdict anywhere in the walk is absence.
+    gh = AbsentGh({base: {**green_main, CJ: None}, ancestors[1]: {CJ: "cancelled"},
+                   ancestors[3]: {CJ: "success"}})
+    check("absent main red: cancelled runs say nothing, a deeper completed green clears the context",
+          main_red_contexts(gh, git, required, base) == {})
+    # Pending at every walked commit is still no completed verdict anywhere: never-started, red at base.
+    gh = AbsentGh({sha: {**green_main, CJ: None} for sha in walk})
+    check("absent main red: pending everywhere in the walk is never-started, red at base",
+          main_red_contexts(gh, git, required, base) == {CJ: base})
+    # The verdict commit is base itself, so the settle summary and `waiting for main` text can name it.
+    got = main_red_contexts(AbsentGh({base: green_main}), git, required, base)
+    check("absent main red: the red verdict names the base commit (settle can cite it)",
+          got.get(CJ) == base and f"red on main {base[:12]}" in main_red_reason([CJ], got))
+    # The shared cache must not change the absent verdict, and the walk stays one rev-list per
+    # context with every commit's checks read once (the budget test counts the reads).
+    calls: list[tuple] = []
+    def counting_git(*args, **kwargs):
+        calls.append(args)
+        return git(*args, **kwargs)
+    supplied: dict = {}
+    gh = AbsentGh({base: green_main})
+    got = main_red_contexts(gh, git, required, base, supplied)
+    check("absent main red: the caller's cache is populated and a re-read verdict is identical",
+          got == {CJ: base} and len(supplied) == len(walk)
+          and main_red_contexts(gh, git, required, base, supplied) == got)
+    check("absent main red: one first-parent walk per context, shared reads across contexts",
+          main_red_contexts(gh, counting_git, required, base) == {CJ: base}
+          and sum(1 for c in calls if c[0] == "rev-list") == len(required) + 1, str(calls))
+    # build_main_health (the build-planning filter) must agree with main_red_contexts: the single
+    # unresolved context never reporting anywhere reads red at base as well.
+    class HistoryGh(AbsentGh):
+        def history_check(self, sha, context):
+            return None   # no completed verdict for the unresolved context at any ancestor
+    with planning_reads():
+        got = build_main_health(HistoryGh({base: green_main}), git, required, base)
+    check("absent main red: build_main_health agrees — never-started unresolved context is red at base",
+          got == {CJ: base}, str(got))
+    # Required PR-only contexts have no main-push verdict by design. Their absence must never
+    # put the train into red-main mode; a tree change cannot make issue-hygiene appear on main.
+    IH = "issue-hygiene"
+    pr_required = [AG, IH]
+    def pr_git(*args, **kwargs):
+        out = "\n".join(walk) if args and args[0] == "rev-list" else RULES
+        return subprocess.CompletedProcess(list(args), 0, stdout=out, stderr="")
+    pr_gh = HistoryGh({base: {AG: "success", TV: "success"}})
+    check("absent main red: PR-only required issue-hygiene is not main-red in settle",
+          main_red_contexts(pr_gh, pr_git, pr_required, base) == {})
+    with planning_reads():
+        got = build_main_health(pr_gh, pr_git, pr_required, base)
+    check("absent main red: PR-only required issue-hygiene is not main-red in build planning",
+          got == {}, str(got))
+
+
 def selftest_skip_fix_self_test(check) -> None:
     """A head green on a gate shard whose red on main is a SELF-TEST (unfalsified) is a fix only if its
     own run executed that self-test (2026-11-17: #16627/#16644 served as fixes of
@@ -6731,6 +6897,63 @@ def gate_level_fix_self_test(check) -> None:
                               is_dir=lambda d: False)
     check("named paths (#16885 review): `-m` prefixes that are not directories, and a diffed directory, are still not judge",
           ds == set(), f"{fs} {ds}")
+    # #16894: three judge gaps from the review follow-up; each shape below is must-FAIL against the rule
+    # as it stood. real_dirs (above) stands in for the checkout, plus the directory the interpreter
+    # cases run; the last case exercises the checkout-rooted resolution the production call wires
+    # (a package at a path that is not the cwd).
+    dirs94 = real_dirs | {"tools/gate/"}
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls tools/gate/*.sh | xargs bash\n", {"q"},
+                              is_dir=lambda d: d in real_dirs)
+    check("named paths (#16894): a globbed xargs operand (`ls dir/*.sh | xargs bash`) makes its directory judge",
+          ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls tools/gate/run*.sh | xargs bash\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 review): a basename glob makes its containing directory judge",
+          ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    for operand in ("tools/gate/run?.sh", "tools/gate/run[12].sh", "tools/gate/run{run1,run2}.sh"):
+        fs, ds = gate_named_paths(f"gates:\n  - id: q\n    run: ls {operand} | xargs bash\n", {"q"},
+                                  is_dir=lambda d: d in dirs94)
+        check(f"named paths (#18937 re-review): globbed operand `{operand}` makes its containing directory judge",
+              ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    expanded = (
+        "tools/gate/run@(1|2).sh", "tools/gate/run+(1|2).sh", "tools/gate/run*(1|2).sh",
+        "tools/gate/run?(1|2).sh", "tools/gate/!(other).sh", "tools/gate/$RUN.sh",
+        "tools/gate/${RUN}.sh", "tools/gate/$(choose).sh",
+    )
+    for operand in expanded:
+        fs, ds = gate_named_paths(
+            f"gates:\n  - id: q\n    run: printf '%s\\n' {operand} | xargs bash -O extglob -n\n", {"q"},
+            is_dir=lambda d: d in dirs94)
+        check(f"named paths (#18937 extglob review): expanded operand `{operand}` makes its containing directory judge",
+              ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths(
+        "gates:\n  - id: q\n    run: printf '%s\\n' tools/gate/run1.sh | xargs bash -O extglob -n\n", {"q"},
+        is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 extglob review): a plain xargs script path keeps its ordinary file handling",
+          ds == set() and fs == {"tools/gate/run1.sh"}, f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls *.sh | xargs bash\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 review): a bare glob still names no judge directory",
+          ds == set() and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 tools/gate --strict\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#16894): `python3 dir` (extensionless interpreter operand that is a directory) makes "
+          "the directory judge, the entry file still the executed file",
+          ds == {"tools/gate/"} and fs == {"tools/gate"}, f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 tools/gate/\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#16894): `python3 dir/` names the directory itself; it is judge",
+          ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 -m tool; python3 -m nopkg.mod\n", {"q"},
+                              is_dir=lambda d: d == "tool/")
+    check("named paths (#16894): a single-segment `-m tool` is matched; non-existent packages are still not judge",
+          ds == {"tool/"}, f"{fs} {ds}")
+    with tempfile.TemporaryDirectory() as td:
+        pathlib.Path(td, "pkg", "sub").mkdir(parents=True)
+        fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 -m pkg.sub.mod\n", {"q"},
+                                  is_dir=lambda d: os.path.isdir(os.path.join(td, d)))
+        check("named paths (#16894): `-m` package prefixes resolve against the given checkout root, not the cwd",
+              ds == {"pkg/", "pkg/sub/"} and fs == set(), f"{fs} {ds}")
     # REAL text: this checkout's own gates.yaml (synthetic fixtures once hid 355/355 UNKNOWN, #16832). The
     # subject directories of the review finding must not be judge; the code roots and named scripts must be.
     real_gates = pathlib.Path(GATES_YAML)
@@ -8574,9 +8797,13 @@ def fix_evidence(gh, git, base: str, ctx: str, main_commit: str, head: str, cach
     red_ids = {str(r.get("id")) for recs in (main_records or {}).values() if isinstance(recs, list)
                for r in recs if isinstance(r, dict) and r.get("status") in RED_GATE_STATES}
     named_files, named_dirs = set(), set()
+    def checkout_is_dir(d: str) -> bool:
+        # #16894: `-m` package prefixes resolve against the trusted checkout (git.workdir), never the
+        # process cwd — the train runs alone from $RUNNER_TEMP.
+        return os.path.isdir(os.path.join(git.workdir, d))
     for text in (cached_text(git, base, GATES_YAML, cache), gates_text):
         if text:
-            fs, ds = gate_named_paths(text, red_ids)
+            fs, ds = gate_named_paths(text, red_ids, is_dir=checkout_is_dir)
             named_files |= fs
             named_dirs |= ds
     hit = sorted(f for f in head_files if f in named_files or f.startswith(tuple(named_dirs)))
@@ -9587,6 +9814,15 @@ SYN_GENERATOR_SRC = (
 SYN_RULES = ("merge_train:\n  extra_gates:\n    - {workflow: .github/workflows/security.yml, check: Trivy}\n"
              "money_path_services:\n  - paysvc\n")
 SYN_REQUIRED = ["gates (data)", "Validate manifests", "derived", "issue-hygiene", STATUS_CONTEXT]
+SYN_BODY = ("## Security checklist\n"
+            "- [x] No secrets, tokens, passwords, or PII in code, config, tests, logs.\n"
+            "- [x] No new `@SuppressWarnings`, `as Any`, `@Suppress(\"...\")` without\n"
+            "      justification (state it in this PR).\n"
+            "- [x] No new third-party dependency, OR: dependency review attached\n"
+            "      (license, CVE, source).\n"
+            "- [x] Auth / crypto / payment code changed? → tag `security-review-required`.\n"
+            "- [x] PII path changed? → tag `gdpr-review-required`.\n"
+            "- [x] Cardholder data path changed? → tag `pci-review-required`.\n")
 # The GENERATORS fragments make docs/, services/, count.txt and bad.txt protected, so PRs touching
 # them ride trains (as real inventory sources do) instead of the fast lane; svc/ stays fast-lane.
 SYN_INVENTORY = ('GENERATORS=(\n  "syn|python3 x|services/ docs/ count.txt bad.txt"\n)\n'
@@ -9653,7 +9889,7 @@ class FakeGitHub:
         return sh(["git", "-c", "core.hooksPath=/dev/null", *a], cwd=self.origin, check=check, env=base_env())
 
     def add_pr(self, n: int, branch: str, created: str):
-        self.prs[n] = {"number": n, "state": "open", "draft": False, "auto_merge": {"x": 1}, "title": branch, "body": "",
+        self.prs[n] = {"number": n, "state": "open", "draft": False, "auto_merge": {"x": 1}, "title": branch, "body": SYN_BODY,
                        "created_at": created, "user": {"login": "someone"},
                        "head": {"ref": branch, "sha": self.g("rev-parse", branch).stdout.strip(), "repo": {"full_name": "o/r"}},
                        "base": {"ref": self.branch, "repo": {"full_name": self.repo}}}
@@ -9698,7 +9934,8 @@ class FakeGitHub:
                 r = subprocess.run([sys.executable, "ci.py"], cwd=wt, text=True, capture_output=True)
                 failing = [c for c in r.stdout.strip().split(",") if c]
                 self.g("worktree", "remove", "--force", wt)
-                self._ci[sha] = {**{c: ("failure" if c in failing else "success") for c in SYN_REQUIRED[:3]}, "issue-hygiene": "success"}
+                self._ci[sha] = {**{c: ("failure" if c in failing else "success") for c in SYN_REQUIRED[:3]},
+                                 "issue-hygiene": "success", "Trivy": "success"}
             # carrier_override models a carrier's CI and main_override main's tip, which is read too
             # (main_red_contexts, #13517): one shared override made every red-carrier fixture "red on main".
             override = self.main_override if sha == self.main_sha() else self.carrier_override
@@ -11438,6 +11675,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
               and SPECULATIVE_STACK_ON_NOTICE.startswith("::notice::"))
         selftest_skip_fix_self_test(check)
         selftest_deploy_fix(check)
+        selftest_absent_main_red(check)
         lane_cap_self_test(check)
         knobs_self_test(check)
         gate_level_fix_self_test(check)
@@ -12027,11 +12265,15 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             globals()["get"] = budget_get
             budget_gh = GitHub("o/r", "main", "")
             got = main_red_contexts(budget_gh, budget_git, budget_required, history[0])
-            check("main history: nine absent contexts fetch each commit once, including every check page",
-                  got == {} and len(budget_reads) == 3 * STALE_RED_WALK
+            # #16886: a context with no completed verdict anywhere in the walk never started — each of
+            # the nine reads as red at the base commit, never as a green main.
+            all_absent = {c: history[0] for c in budget_required + ["Trivy"]}
+            check("main history: nine absent contexts read each commit once and fail closed red at base, including every check page",
+                  got == all_absent and len(budget_reads) == 3 * STALE_RED_WALK
                   and len(set(budget_reads)) == len(budget_reads), str(len(budget_reads)))
             # Pending/cancelled results do not hide a nearest completed failure. A later historical
-            # failure must not override a nearer success, and the extra gate participates too.
+            # failure must not override a nearer success, and the extra gate participates too. Contexts
+            # with no verdict at all in the walk stay absent-red at base (#16886), never green.
             history_results.update({history[0]: {"required-0": None, "Trivy": "cancelled"},
                                     history[3]: {"required-0": "failure", "Trivy": "failure"},
                                     history[4]: {"required-1": "success"},
@@ -12039,8 +12281,9 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             budget_reads.clear()
             supplied_cache: dict = {}
             got = main_red_contexts(budget_gh, budget_git, budget_required, history[0], supplied_cache)
-            check("main history: shared reads preserve nearest completed failures and extra gates",
-                  got == {"required-0": history[3], "Trivy": history[3]}
+            absent_tail = {c: history[0] for c in budget_required if c not in ("required-0", "required-1")}
+            check("main history: shared reads preserve nearest completed failures, extra gates and absent-red contexts",
+                  got == {**absent_tail, "required-0": history[3], "Trivy": history[3]}
                   and len(budget_reads) == 3 * STALE_RED_WALK, str(got))
             check("main history: caller's initially empty cache is populated and reused",
                   len(supplied_cache) == STALE_RED_WALK
@@ -12049,7 +12292,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             history_results[history[0]] = {"required-0": "success", "Trivy": "success"}
             budget_reads.clear()
             check("main history: a new evaluation rereads mutable checks, never reuses a prior verdict",
-                  main_red_contexts(budget_gh, budget_git, budget_required, history[0]) == {}
+                  main_red_contexts(budget_gh, budget_git, budget_required, history[0]) == absent_tail
                   and len(budget_reads) == 3 * STALE_RED_WALK)
 
             def denied_get(path):

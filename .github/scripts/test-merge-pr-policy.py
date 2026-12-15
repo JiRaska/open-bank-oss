@@ -228,6 +228,18 @@ class PolicyEvidenceTests(unittest.TestCase):
             proof.app_authorization(copy.deepcopy(github.pull), old.REPO, github)
 
 
+    def test_reviewed_224db40b_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('224db40b23651f5b3c9404b28e9fabdc6c40b85b')
+
+    def test_reviewed_18e6b255_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('18e6b2552fb0b63e1143f4f3f717ff96542cc27e')
+
+    def test_reviewed_f909be76_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('f909be76e200fb763ddb3dce0f7a4cdf84d5b04a')
+
+    def test_reviewed_f9f20377_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('f9f20377727e571c24f9c50b1c8c3ac49facbc78')
+
     def test_reviewed_aa03a3ca_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('aa03a3ca048fe282375857cd6edcadc5ec2f8a53')
 
@@ -365,6 +377,9 @@ class PolicyEvidenceTests(unittest.TestCase):
 
     def test_reviewed_cacd90ba_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('cacd90ba1f9b6c58cacc851a9cfb4f964451a572')
+
+    def test_reviewed_be4cda2c_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('be4cda2ca559c40791558e0ce452169ddef29087')
 
     def test_current_policy_source_is_within_bounds(self):
         # #16187: the controller outgrew the size bound and nothing noticed until merge records

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Transaction worker compatibility exact Broker verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      handoff_run:
+        description: Successful two-lane Pact evidence run ID from the same protected-main SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: transaction-worker-compatibility-broker-read
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: github.repository == 'JiRaska/open-bank-oss' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: transaction-compat-broker-read
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact positive Broker matrix using the approved read-only account
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_RUN_ID: ${{ inputs.handoff_run }}
+          TRANSACTION_COMPAT_BROKER_READ_URL: ${{ vars.TRANSACTION_COMPAT_BROKER_READ_URL }}
+          TRANSACTION_COMPAT_BROKER_READ_USERNAME: ${{ vars.TRANSACTION_COMPAT_BROKER_READ_USERNAME }}
+          TRANSACTION_COMPAT_BROKER_READ_PASSWORD: ${{ secrets.TRANSACTION_COMPAT_BROKER_READ_PASSWORD }}
+        run: |
+          python3 .github/scripts/transaction-compat-broker-qualification.py verify "$HANDOFF_RUN_ID" \
+            > "$RUNNER_TEMP/transaction-compat-broker-evidence.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.0
+        with:
+          name: transaction-compat-broker-verify-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transaction-compat-broker-evidence.json
+          if-no-files-found: error

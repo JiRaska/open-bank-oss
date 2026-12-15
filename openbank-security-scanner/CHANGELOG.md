@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/JiRaska/open-bank-oss/compare/security-scanner-v0.10.2...security-scanner-v0.10.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **build:** cap test heap at 2g for five modules ([#18936](https://github.com/JiRaska/open-bank-oss/issues/18936)) ([34ee5d3](https://github.com/JiRaska/open-bank-oss/commit/34ee5d3a522e7634f01dc620f4e58a97c0901d05))
+
 ## [0.10.2](https://github.com/JiRaska/open-bank-oss/compare/security-scanner-v0.10.1...security-scanner-v0.10.2) (2026-10-30)
 
 

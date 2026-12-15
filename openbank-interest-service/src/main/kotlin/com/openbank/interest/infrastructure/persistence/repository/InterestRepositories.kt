@@ -250,14 +250,16 @@ class InterestAccrualRepositoryImpl @Inject constructor(
         periodTo: LocalDate,
         profile: TaxProfile,
         gross: BigDecimal,
+        synthetic: Boolean,
     ): Uni<Unit> = sf.withTransaction { s ->
         s.createMutationQuery(
             "UPDATE InterestAccrualEntity SET status = 'CAPITALIZING', claimedPeriodTo = :t, " +
                 "claimedTaxpayerType = :tt, claimedResidency = :res, claimedTreatyRate = :tr, " +
-                "claimedNonCooperatingState = :ncs, claimedExemptCode = :ec, claimedGrossAmount = :g " +
-                "WHERE id IN :ids AND status = 'ACCRUING'",
+                "claimedNonCooperatingState = :ncs, claimedExemptCode = :ec, claimedGrossAmount = :g, " +
+                "claimedSynthetic = :synthetic WHERE id IN :ids AND status = 'ACCRUING'",
         ).setParameter("t", periodTo)
             .setParameter("g", gross)
+            .setParameter("synthetic", synthetic)
             .setParameter("tt", profile.taxpayerType)
             .setParameter("res", profile.residency)
             .setParameter("tr", profile.treatyRate)
