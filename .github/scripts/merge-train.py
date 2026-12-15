@@ -1838,9 +1838,9 @@ def urgent_prs(gh, repo: str, strict: list, cap: int, now: float | None = None,
 
 
 def urgent_na_grants(strict: list, cands: list, apps: dict, grants: dict | None) -> set[int]:
-    """Grants proven N/A by the App's own fast-lane success on the SAME head AT OR BEFORE the label event.
+    """Grants proven N/A by the App's own fast-lane success on the SAME head BEFORE the label event.
     Today's lane membership and a newly posted N/A marker prove nothing about an earlier strict grant.
-    Missing/malformed timestamps, a later fast status and unreadable grants all fail closed: count the grant."""
+    Missing/malformed timestamps, an equal-or-later fast status and unreadable grants all fail closed: count the grant."""
     strict_nums = {v["number"] for _st, v in strict}
     out: set[int] = set()
     for m in cands:
@@ -1851,7 +1851,7 @@ def urgent_na_grants(strict: list, cands: list, apps: dict, grants: dict | None)
         fast_at = iso_epoch(getattr(fast, "at", None) or "")
         grant_at = iso_epoch((grants or {}).get(n) or "")
         if (fast is not None and fast[0] == "success" and fast[1].startswith("fast lane:")
-                and fast_at is not None and grant_at is not None and fast_at <= grant_at):
+                and fast_at is not None and grant_at is not None and fast_at < grant_at):
             out.add(n)
     return out
 
@@ -7460,6 +7460,15 @@ def urgent_na_self_test(check) -> None:
                                                         f"{day}T08:30:00Z")}})
     check("urgent_na: a fast-lane grant does not spend the daily cap (both strict grants admitted)",
           got == {1, 3}, str(got))
+
+    # GitHub timestamps have one-second resolution: equality cannot prove that the fast status
+    # preceded the grant, so the grant must still spend the cap.
+    got = urgent_prs(ghr, "JiRaska/r", strict3, 2, now=now,
+                     cands=[Member(2, "", "", "cur-2", "", "", labels=[URGENT_LABEL])],
+                     apps={2: {STATUS_CONTEXT: AppStatus("success", "fast lane: disjoint from main and the batch",
+                                                        f"{day}T09:00:00Z")}})
+    check("urgent_na: equal fast-status and grant timestamps do not refund the grant",
+          got == {1}, str(got))
 
     # A merged/closed strict PR is absent from today's strict list, but its immutable grant event
     # still spent the cap. With #1 merged, #2 is admitted and #3 is the third strict grant.
