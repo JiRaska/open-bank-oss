@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Run a scheduled read-only plan and publish an allowlisted resource diff."""
+"""Run a read-only plan and publish an allowlisted resource diff."""
+import argparse
 import base64
 import json
 import os
@@ -69,6 +70,10 @@ def sanitize_plan(raw):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fail-on-drift", action="store_true",
+                        help="return exit 2 after saving the sanitized preview artifact")
+    args = parser.parse_args()
     child_env = dict(os.environ)
     for name in ("GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"):
         child_env.pop(name, None)
@@ -127,9 +132,9 @@ def main():
         except OSError:
             print("::error::Could not write the fixed platform drift summary.")
             return 72
-    # A non-empty scheduled plan is the signal this lane exists to record. Actual
-    # command failures stay red; neither path can apply or alter infrastructure.
-    return 0
+    # Scheduled drift records the signal and stays green; PR/push preview uses
+    # --fail-on-drift to retain its red gate after writing the same safe evidence.
+    return 2 if args.fail_on_drift and code == 2 else 0
 
 
 if __name__ == "__main__":
