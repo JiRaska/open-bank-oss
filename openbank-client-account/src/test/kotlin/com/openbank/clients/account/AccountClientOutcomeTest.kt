@@ -175,7 +175,7 @@ class AccountClientOutcomeTest {
         body =
             """{"data":[{"id":"${UUID.randomUUID()}","productId":"p-1",""" +
                 """"accountType":"CURRENT","currencyCode":"CZK"}],""" +
-                """"pagination":{"hasMore":true,"nextCursor":"c-2"}}"""
+                """"pagination":{"hasNextPage":true,"nextCursor":"c-2"}}"""
 
         val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
 
