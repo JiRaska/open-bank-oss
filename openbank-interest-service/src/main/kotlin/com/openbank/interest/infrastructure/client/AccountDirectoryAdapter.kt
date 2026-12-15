@@ -53,10 +53,10 @@ class AccountDirectoryAdapter : AccountDirectoryPort {
                 nextCursor = page.pagination?.nextCursor?.takeIf { page.pagination?.hasMore == true },
             )
         }
-            // NOT fail-open: an empty page is only a valid answer to a SUCCESSFUL call. Swallowing the
-            // error here shortened the account list silently, and a run over a truncated list (or an
-            // empty one) is indistinguishable from a run with nothing to do - it was reported as RAN.
-            // The caller turns the failure into an "unavailable" outcome.
+            // NOT fail-open: an empty page is only a valid answer to a SUCCESSFUL call. Swallowing
+            // the error here shortened the account list silently, and a run over a truncated list
+            // (or an empty one) is indistinguishable from a run with nothing to do - it was
+            // reported as RAN. The caller turns the failure into an "unavailable" outcome.
             .onFailure().invoke { e ->
                 log.warnf("account-service /active unavailable (cursor=%s): %s", cursor, e.message)
             }

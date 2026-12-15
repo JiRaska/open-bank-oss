@@ -63,7 +63,7 @@ class AccountClient private constructor(
     constructor(api: AccountsApi) : this(
         api::getAccount,
         api::getAccountByIban,
-        { partyId -> api.listAccounts(partyId, PARTY_PAGE_LIMIT, null) },
+        { partyId -> api.listAccounts(partyId, DEFAULT_PARTY_LIST_LIMIT, null) },
         api::listActiveAccounts,
         { accountId -> api.getAccountBalance(accountId, null) },
     )
@@ -98,10 +98,12 @@ class AccountClient private constructor(
     )
 
     internal companion object {
+        // The generated operation declares the spec-defaulted `limit` as non-null, so the wire
+        // default (20) is passed explicitly; naming it keeps the magic number out of the ctor.
+        private const val DEFAULT_PARTY_LIST_LIMIT = 20
         private const val HTTP_OK = 200
         private const val HTTP_MULTIPLE_CHOICES = 300
         private const val HTTP_NOT_FOUND = 404
-        private const val PARTY_PAGE_LIMIT = 20
 
         private val log = System.getLogger(AccountClient::class.java.name)
 
