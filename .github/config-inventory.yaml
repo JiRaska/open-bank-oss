@@ -95,6 +95,26 @@ github:
       reason: "short-lived sandbox service token must be supplied to the approved protected environment for an authorized run"
       issue: 7284
       review_by: 2027-01-15
+    - kind: variable
+      names: [TRANSACTION_COMPAT_BROKER_READ_URL, TRANSACTION_COMPAT_BROKER_READ_USERNAME]
+      reason: "the Broker owner must pin the reviewed HTTPS origin and dedicated read-only principal in the protected transaction-compat-broker-read environment before exact verification"
+      issue: 13888
+      review_by: 2027-01-08
+    - kind: secret
+      names: [TRANSACTION_COMPAT_BROKER_READ_PASSWORD]
+      reason: "the Broker owner provisions the dedicated read-only principal's password only in the independently reviewed transaction-compat-broker-read environment"
+      issue: 13888
+      review_by: 2027-01-08
+    - kind: variable
+      names: [TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_URL, TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_USERNAME]
+      reason: "the Broker owner must pin the reviewed HTTPS origin and approved provider-result writer principal in the protected transaction-compat-provider-result-write environment"
+      issue: 18418
+      review_by: 2027-01-08
+    - kind: secret
+      names: [TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_PASSWORD]
+      reason: "the Broker owner provisions the exclusive provider-result writer's password only in the independently reviewed transaction-compat-provider-result-write environment after authorizing the exact subjects"
+      issue: 18418
+      review_by: 2027-01-08
     - kind: secret
       names: [BREAK_GLASS_APP_ID, BREAK_GLASS_APP_PRIVATE_KEY]
       reason: "environment-scoped merge-train break-glass credential awaits owner setup; the workflow fails closed until then"

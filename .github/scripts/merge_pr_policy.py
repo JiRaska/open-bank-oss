@@ -22,6 +22,8 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    # merge-train.py of #18938 after merging #18937, reviewed with #18938.
+    '224db40b23651f5b3c9404b28e9fabdc6c40b85b',
     # merge-train.py of #18937 (every non-plain xargs operand names its literal containing directory), reviewed with #18937.
     '18e6b2552fb0b63e1143f4f3f717ff96542cc27e',
     # merge-train.py of #18937 (all xargs glob forms name their containing judge directory), reviewed with #18937.
@@ -196,6 +198,8 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'fceebbed33078141050882f402e7418a974bf5e5',
     # Combined controller with candidate-scoped planner prefetch.
     'cacd90ba1f9b6c58cacc851a9cfb4f964451a572',
+    # Absent required jobs remain main-red except PR-only issue-hygiene; reviewed with #18938.
+    'be4cda2ca559c40791558e0ce452169ddef29087',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
