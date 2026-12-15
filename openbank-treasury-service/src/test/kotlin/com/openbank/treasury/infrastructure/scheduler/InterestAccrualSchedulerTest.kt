@@ -27,6 +27,7 @@ import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
@@ -257,6 +258,29 @@ class InterestAccrualSchedulerTest {
         scheduler(CLOCK).run()
         assertThat(evidence.runs.getValue(DAY to TreasuryCloseJobs.ACCRUAL).refusalReason)
             .isEqualTo(TreasuryCloseJobs.REASON_PASS_FAILED)
+    }
+
+    @Test
+    fun `a fatal pass error escapes without failed outcome or close evidence`() {
+        val registry = SimpleMeterRegistry()
+        val metrics = DomainMetrics().apply {
+            registryInstance = mockk<Instance<MeterRegistry>>().also { instance ->
+                every { instance.isResolvable } returns true
+                every { instance.get() } returns registry
+            }
+        }
+        val job = InterestAccrualScheduler(deals, metrics, CLOCK, true, evidence, budget, 3)
+        job.registerLiveness(mockk())
+        val fatal = AssertionError("fatal pass failure")
+        coEvery { deals.accrueInterest(any(), any()) } throws fatal
+
+        assertThatThrownBy { runBlocking { job.run() } }.isSameAs(fatal)
+        assertThat(evidence.runs).isEmpty()
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.OUTCOMES)
+                .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "treasury-interest-accrual")
+                .counters(),
+        ).isEmpty()
     }
 
     @Test

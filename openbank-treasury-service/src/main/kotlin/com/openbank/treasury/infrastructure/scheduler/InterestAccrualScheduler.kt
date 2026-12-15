@@ -102,7 +102,7 @@ class InterestAccrualScheduler @Inject constructor(
                 if (r.failures.isEmpty() && r.unassessed == 0 && closeEvidenceFailed == 0) healEarlierDays(asOf)
             }
             .onFailure {
-                if (it is CancellationException) throw it
+                if (it is CancellationException || it is Error) throw it
                 liveness?.recordRun(WorkflowOutcome.Failed)
                 log.error("interest accrual pass failed", it)
                 TreasuryCloseJobs.record(

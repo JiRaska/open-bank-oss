@@ -693,7 +693,7 @@ class TreasuryDealService(
                     if (progress.deferred) deferred++
                 }
                 .onFailure {
-                    if (it is kotlin.coroutines.cancellation.CancellationException) throw it
+                    if (it is kotlin.coroutines.cancellation.CancellationException || it is Error) throw it
                     failures += it
                 }
         }
