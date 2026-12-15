@@ -147,21 +147,37 @@ flag MUST NOT be treated as an anomaly.
 ### 5.2 Parameter exchange (GATT characteristic `uwb`, `…QP04`)
 
 When both sides are UWB-capable, they exchange ranging configuration over the
-`uwb` characteristic (§1) before the GATT link closes (§7). The exchange order
-is normative:
+`uwb` characteristic (§1) before the GATT link closes (§7). Both sides MUST
+support the ATT procedures below for this characteristic. The exchange order is
+normative:
 
-1. The payer writes its complete token with a GATT Write Request. The GATT
-   write response carries no application token payload; it only acknowledges
-   the write.
-2. After a successful write response, the payer reads the same characteristic.
-   The read value is the payee's complete token. The payee MUST keep that token
-   readable until the link closes.
-3. Each side validates the peer token under §5.3 and only then attempts to start
-   a ranging session with it under its own platform stack.
+1. The payer writes its complete token. If the token length is at most
+   `ATT_MTU - 3`, it uses one Write Request. Otherwise it uses an ATT long
+   write: Prepare Write Requests with consecutive offsets and matching Prepare
+   Write Responses, followed by an Execute Write Request with the write-all
+   flag. The write response carries no application token payload; the Execute
+   Write Response likewise carries none. Both only acknowledge ATT operations.
+2. After the complete payer token has been committed, the payer reads the same
+   characteristic to obtain the payee's complete token. It starts with a Read
+   Request. If the response contains exactly `ATT_MTU - 1` bytes, it issues a
+   Read Blob Request with the accumulated byte offset and repeats until a
+   response is shorter than `ATT_MTU - 1` or empty. The payee MUST honour each
+   read offset: an offset equal to the token length returns an empty success
+   value and a greater offset returns Invalid Offset. The payee MUST keep its
+   token readable until the link closes.
+3. Each side validates the assembled peer token under §5.3 and only then
+   attempts to start a ranging session with it under its own platform stack.
 
-A write error, read error, missing token, malformed token or timeout MUST enter
-the §5.3 downgrade path. Each side MUST bound its wait and MUST NOT treat a GATT
-write acknowledgement as the peer's token.
+For a long write, the payee MUST validate every prepared offset and value,
+MUST NOT expose or consume a partial token, and MUST atomically commit the
+complete payer token only after a successful Execute Write Request. A failed or
+cancelled sequence discards the prepared value. The stored payer token is
+separate from the payee's readable token: a write MUST NOT replace the value
+returned in step 2.
+
+A write, prepare, execute, read or read-blob error, a missing or malformed
+token, or a timeout MUST enter the §5.3 downgrade path. Each side MUST bound
+its wait and MUST NOT treat an ATT acknowledgement as the peer's token.
 
 A token has a three-byte header followed by a kind-specific payload:
 
@@ -184,10 +200,12 @@ FiRa controller payload is exactly 8 bytes (11 bytes including the header):
 | 4 | `sessionId` | 4 B | unsigned big-endian |
 
 A FiRa controlee payload is exactly 2 bytes (5 bytes including the header) and
-contains only `address`. An **opaque** payload is at least 1 byte and is
-handed back to Nearby Interaction without interpreting its contents; no UTF-8
-or embedded-NUL restriction applies to any payload. Any other payload length
-for the selected kind MUST be rejected.
+contains only `address`. An **opaque** payload is 1–509 bytes and is handed back
+to Nearby Interaction without interpreting its contents; no UTF-8 or
+embedded-NUL restriction applies to any payload.
+The complete token MUST NOT exceed 512 bytes, the ATT maximum attribute-value
+length. Any other payload length for the selected kind MUST be rejected; an
+overlong token MUST downgrade before any GATT transfer is attempted.
 
 FiRa roles are fixed by payment role so every pair is complementary:
 the payee MUST act as the FiRa **controller** and supply kind `0x01`;
