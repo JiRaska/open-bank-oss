@@ -48,6 +48,10 @@ import java.util.UUID
  * while account-service and party-service stand in for their fleet contracts at the REST-client
  * boundary (the HTTP layer those clients speak is covered by the Pact consumer contract).
  *
+ * The account mock answers at the GENERATED client's boundary (ADR-0319): `getAccount` returns
+ * the raw JAX-RS `Response` the generated `AccountsApi` declares, classified by the module
+ * facade before the provider sees it.
+ *
  * This is the test that would have caught the dormant half of #1355: the moment resolution
  * stops being constant, the profile the policy sees must come from party-owned facts — CZ-only
  * residencies withheld at 15 %, a non-resident withheld at the §36 statutory default, a legal
@@ -193,18 +197,6 @@ class TaxProfileResolutionIT {
 
     // --- Helpers ---------------------------------------------------------------------------------
 
-    private fun stubAccount(accountId: UUID) {
-        every { accounts.getAccount(accountId) } returns Uni.createFrom().item(
-            mockk<Response>(relaxed = true) {
-                every { status } returns 200
-                every { hasEntity() } returns true
-                every { readEntity(InputStream::class.java) } returns ByteArrayInputStream(
-                    """{"id":"$accountId","partyId":"$partyId"}""".toByteArray(),
-                )
-            },
-        )
-    }
-
     private fun stubIndividual(accountId: UUID, residencies: List<String>) {
         stubAccount(accountId)
         every { parties.getParty(partyId) } returns Uni.createFrom().item(
@@ -213,6 +205,17 @@ class TaxProfileResolutionIT {
         every { parties.getAmlProfile(partyId) } returns Uni.createFrom().item(
             PartyAmlProfileClientResponse(taxResidencies = residencies, usPerson = false),
         )
+    }
+
+    /** The generated `getAccount` answers with the raw `Response` the ADR-0319 facade classifies. */
+    private fun stubAccount(accountId: UUID) {
+        val body = """{"id":"$accountId","partyId":"$partyId","status":"ACTIVE"}"""
+        val response = mockk<Response>()
+        every { response.status } returns 200
+        every { response.hasEntity() } returns true
+        every { response.readEntity(InputStream::class.java) } returns ByteArrayInputStream(body.toByteArray())
+        every { response.close() } returns Unit
+        every { accounts.getAccount(accountId) } returns Uni.createFrom().item(response)
     }
 
     /** The profile the claim froze, rebuilt from the entity's claimed_* columns (V13, #1355). */

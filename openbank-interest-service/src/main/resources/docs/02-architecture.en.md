@@ -83,10 +83,6 @@ com.openbank.interest/
 
 **Dependency rule:** `domain` ← `application` ← `infrastructure`. The two tax policies (`WithholdingTaxPolicy`, `WithholdingRemittancePolicy`) are pure objects with no infrastructure imports, so the statutory rules and their rounding live in one tested place and cannot drift across call sites.
 
-## Generated account-service client (ADR-0319)
-
-`AccountServiceClient` extends the generated `AccountsApi` from `openbank-client-account`; only the consumer-specific configuration and filters remain local. `AccountDirectoryAdapter` and `PartyTaxProfileProvider` call the `AccountClient` facade, which converts raw JAX-RS responses into typed results and classifies HTTP and body failures. Active-account listing failures still propagate, balance failures still degrade to `null`, and an unknown account during tax-profile resolution still follows the existing fail-safe default.
-
 ## Capitalization + withholding flow
 
 ```mermaid
@@ -160,3 +156,13 @@ sequenceDiagram
 3. **Net credit, recorded liability** — capitalization credits the net amount and records the withholding decision (even zero-tax treatments) for the audit trail.
 4. **No remote calls in the write TX** — the event lands with the aggregate change via the outbox; downstream propagation is async via Kafka.
 5. **Idempotent remittance** — one batch per `(year, month)`; re-running returns the assembled batch and re-marks nothing.
+
+
+## Account reads ride the generated account client (ADR-0319)
+
+The account lookups (`AccountServiceClient` — the accrual run's ACTIVE listing and balance
+reads, and the ADR-0339 B tax profile's account→partyId hop) are GENERATED from
+account-service's own `openapi.yaml` (`openbank-client-account`). This interface attaches only
+what is consumer-specific (config key, synthetic-taint filter, the NAMED oidc-client `ledger`),
+and every call goes through the `AccountClient` facade, the one place that classifies
+account-service's raw `Response`s; consumers never interpret HTTP themselves.
