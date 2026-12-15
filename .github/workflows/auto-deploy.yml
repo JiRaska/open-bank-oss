@@ -49,6 +49,7 @@ on:
       - "openbank-libs/governance/agents.yaml"
       - "openbank-libs/governance/prompts/**"
       - "openbank-libs/governance/regulatory-obligations.yaml"
+      - "openbank-libs/governance/legal-process/*.json"
       # The fast-jar build copies this canonical recipe for every Gradle service,
       # including services with no per-module Dockerfile.
       - ".github/workflows/Dockerfile.deploy"

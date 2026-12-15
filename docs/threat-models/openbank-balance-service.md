@@ -72,6 +72,25 @@ Domain layer has zero framework imports (ADR-0002); overdraft + reconciliation m
 - Four-eyes approval-decide endpoint: same role set as the gated actions (`OPERATOR`/`ADMIN`),
   plus a domain-level segregation-of-duties check (checker id != maker id) — see §4a.
 
+### Sandbox synthetic payment reservations (ADR-0355)
+
+The dedicated synthetic hold route requires an authenticated Transaction service account with
+`ROLE_API`, the Balance hold OPA decision, and an exact match to one of the configured CZK
+fixture accounts. Placement is disabled by default. Configuration permits one outbound account
+and at most one distinct return account. The sandbox rollout must bind both accounts to the
+same verified synthetic party before enabling placement.
+
+Balance stores the synthetic origin on the hold and rejects a conflicting origin or amount
+for an existing transaction reference. A release uses the stored origin and requires the same
+verified Transaction identity and account scope. Turning off placement preserves cleanup for
+existing scoped reservations. Drain those reservations before removing or replacing the account scope.
+
+Ledger projection consumes the origin from the authorized Ledger event stream and records the
+first projection's origin with its event identity. A conflicting replay is dead-lettered.
+An ordinary journal cannot consume a synthetic reservation, and a synthetic journal cannot
+consume an ordinary reservation. Alert on projection conflicts and reconcile the Ledger,
+Balance and released-cover evidence before resuming the fixture.
+
 ### Customer MCP balance reads (ADR-0383 D4)
 
 The dedicated internal GET route accepts a customers-realm balance token with one audience,

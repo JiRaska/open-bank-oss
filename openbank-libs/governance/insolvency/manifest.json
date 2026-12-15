@@ -7,6 +7,6 @@
   "schema": {
     "id": "urn:openbank:schema:jurisdiction-pack:1",
     "path": "openbank-libs/governance/schemas/jurisdiction-pack-v1.schema.json",
-    "sha256": "3ef5b72434b8b25786503a4cf8fdf7a2f335d2315a0e7ffbe83dc60bc020ca7f"
+    "sha256": "2d651c382aa99da9b9cdc9ef0f0217da03849a455c590af0cfd3ef4c126e9bd2"
   }
 }

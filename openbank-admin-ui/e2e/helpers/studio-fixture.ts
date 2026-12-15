@@ -33,6 +33,9 @@ export async function mockStudioCatalog(page: Page) {
     if (url.pathname.endsWith('/api/v2/product-types')) return json([])
     if (url.pathname.endsWith('/api/v2/specifications')) return json([SPEC])
     if (url.pathname.endsWith('/api/v2/offerings')) return json([OFFERING])
+    if (method === 'GET' && url.pathname.endsWith(`/offerings/${OFFERING.id}/legal-terms`)) {
+      return json({ offeringId: OFFERING.id, bound: false, requiredRequirement: null, priceRules: [], jurisdictions: [] })
+    }
     if (url.pathname.endsWith(`/offerings/${OFFERING.id}/revisions`)) return json([current])
     if (method === 'PUT' && url.pathname.endsWith(`/revisions/${REVISION.id}`)) {
       current = {

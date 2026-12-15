@@ -30,6 +30,7 @@ import {
 } from '@/lib/product-catalog-v2'
 import { ProductIrEditor } from '@/components/product-studio/ProductIrEditor'
 import { BehaviouralDiffPanel } from '@/components/product-studio/BehaviouralDiffPanel'
+import { LegalTermsPanel } from '@/components/product-studio/LegalTermsPanel'
 import styles from './page.module.css'
 
 function seed(schema: unknown): unknown {
@@ -568,6 +569,7 @@ export default function ProductStudioPage() {
           <div className={styles.revisionList}>{revisions.length === 0 && <div className={styles.schemaHint}>{t('Vyberte nabídku a otevřete její rozhodovací historii.', 'Select an offer to open its decision history.')}</div>}{revisions.map(item => <button key={item.id} onClick={() => { setRevisionId(item.id); setReview(null) }} className={`${styles.revision} ${revisionId === item.id ? styles.revisionSelected : ''}`}>
             <span><strong>#{item.number}</strong> <span style={{ color: 'var(--text-tertiary)', fontSize: 11 }}>· schema {item.schemaRef.version}</span></span><Badge state={item.state} />
           </button>)}</div>
+          <LegalTermsPanel offeringId={offeringId} t={t} />
         </div>
       </section>
 
