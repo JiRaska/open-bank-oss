@@ -8,6 +8,7 @@
 // unchanged POST /api/v1/risk/curve-sets contract.
 
 import { CURVE_INDICES, type CurveIndexName } from './model'
+import { bi, type Bilingual, pick } from '@/lib/i18n/bilingual'
 
 export interface IndexInfo {
   id: CurveIndexName
@@ -140,7 +141,12 @@ export type Provenance = 'synthetic' | 'production'
 
 export interface SourceOption { id: string; cs: string; en: string; wire: string; indices?: CurveIndexName[]; sandboxOnly?: boolean }
 
-/** `wire` is what risk-engine stores in `source` (free text, ≤256 chars). */
+/**
+ * `wire` is what risk-engine stores in `source` (free text, ≤256 chars). The wire label is a
+ * Czech-only artefact by design — it is persisted verbatim in the curve-set payload and never
+ * rendered through the language switch, so it cannot be bilingual.
+ * @czech-artefact wire label persisted verbatim in the risk-engine curve-set payload
+ */
 export const SOURCE_OPTIONS: readonly SourceOption[] = [
   { id: 'cnb-czeonia', wire: 'ČNB – fixing CZEONIA', indices: ['CZEONIA'], cs: 'Oficiální denní fixing CZEONIA zveřejněný ČNB (www.cnb.cz).', en: 'Official daily CZEONIA fixing published by the CNB.' },
   { id: 'cba-pribor', wire: 'ČBA – fixing PRIBOR', indices: ['PRIBOR_1M', 'PRIBOR_3M', 'PRIBOR_6M'], cs: 'Denní fixing PRIBOR (administrátor Česká bankovní asociace).', en: 'Daily PRIBOR fixing (administered by the Czech Banking Association).' },
@@ -237,21 +243,21 @@ export function summary(s: FormState): { curves: number; points: number } {
 /** risk-engine's 400 texts (CurveSetResource, Tenor.parse, CurveBootstrap) rendered for a person. */
 export function explainServerError(message: string | null, lang: 'cs' | 'en'): string {
   const m = message ?? ''
-  const rules: [RegExp, (x: RegExpExecArray) => [string, string]][] = [
-    [/tenor '([^']+)'.*exceeds one year/, x => [`Splatnost ${x[1]} je delší než 1 rok — risk-engine zatím přijímá jen peněžní trh do 1Y.`, `Tenor ${x[1]} is longer than one year — risk-engine accepts money-market tenors up to 1Y only.`]],
-    [/tenor '([^']+)' is not ON/, x => [`Splatnost „${x[1]}“ není platná (ON, 1W, 3M, 1Y…).`, `Tenor "${x[1]}" is not valid (ON, 1W, 3M, 1Y…).`]],
-    [/tenor '([^']+)': use W\/M/, x => [`Splatnost ${x[1]}: delší než týden zadejte v týdnech nebo měsících.`, `Tenor ${x[1]}: use weeks or months beyond a week.`]],
-    [/curve (\w+): two quotes end on (\S+)/, x => [`Křivka ${x[1]}: dvě splatnosti končí stejný den (${x[2]}), např. 1Y a 12M. Ponechte jen jednu.`, `Curve ${x[1]}: two tenors end on ${x[2]} (e.g. 1Y and 12M). Keep one.`]],
-    [/rate (\S+) is not a fraction/, () => ['Sazba je mimo rozsah — zadávejte v procentech, např. 3,5.', 'Rate out of range — enter percent, e.g. 3.5.']],
-    [/implies a negative DF/, () => ['Sazba je tak záporná, že z ní nelze spočítat diskontní faktor.', 'A rate is so negative no discount factor exists.']],
-    [/unknown curve index '([^']+)'/, x => [`Index ${x[1]} risk-engine nezná.`, `risk-engine does not know index ${x[1]}.`]],
-    [/'asOf'/, () => ['Datum „K datu“ chybí nebo není platné.', 'The as-of date is missing or invalid.']],
-    [/'source'/, () => ['Zdroj kotací chybí nebo je delší než 256 znaků.', 'The quote source is missing or longer than 256 characters.']],
-    [/'provenance'/, () => ['Vyberte původ dat.', 'Choose a provenance.']],
+  const rules: [RegExp, (x: RegExpExecArray) => Bilingual][] = [
+    [/tenor '([^']+)'.*exceeds one year/, x => bi(`Splatnost ${x[1]} je delší než 1 rok — risk-engine zatím přijímá jen peněžní trh do 1Y.`, `Tenor ${x[1]} is longer than one year — risk-engine accepts money-market tenors up to 1Y only.`)],
+    [/tenor '([^']+)' is not ON/, x => bi(`Splatnost „${x[1]}“ není platná (ON, 1W, 3M, 1Y…).`, `Tenor "${x[1]}" is not valid (ON, 1W, 3M, 1Y…).`)],
+    [/tenor '([^']+)': use W\/M/, x => bi(`Splatnost ${x[1]}: delší než týden zadejte v týdnech nebo měsících.`, `Tenor ${x[1]}: use weeks or months beyond a week.`)],
+    [/curve (\w+): two quotes end on (\S+)/, x => bi(`Křivka ${x[1]}: dvě splatnosti končí stejný den (${x[2]}), např. 1Y a 12M. Ponechte jen jednu.`, `Curve ${x[1]}: two tenors end on ${x[2]} (e.g. 1Y and 12M). Keep one.`)],
+    [/rate (\S+) is not a fraction/, () => bi('Sazba je mimo rozsah — zadávejte v procentech, např. 3,5.', 'Rate out of range — enter percent, e.g. 3.5.')],
+    [/implies a negative DF/, () => bi('Sazba je tak záporná, že z ní nelze spočítat diskontní faktor.', 'A rate is so negative no discount factor exists.')],
+    [/unknown curve index '([^']+)'/, x => bi(`Index ${x[1]} risk-engine nezná.`, `risk-engine does not know index ${x[1]}.`)],
+    [/'asOf'/, () => bi('Datum „K datu“ chybí nebo není platné.', 'The as-of date is missing or invalid.')],
+    [/'source'/, () => bi('Zdroj kotací chybí nebo je delší než 256 znaků.', 'The quote source is missing or longer than 256 characters.')],
+    [/'provenance'/, () => bi('Vyberte původ dat.', 'Choose a provenance.')],
   ]
   for (const [re, f] of rules) {
     const x = re.exec(m)
-    if (x) return f(x)[lang === 'cs' ? 0 : 1]
+    if (x) return pick(f(x), lang)
   }
   return lang === 'cs' ? `risk-engine sadu odmítl${m ? `: ${m}` : '.'}` : `risk-engine refused the set${m ? `: ${m}` : '.'}`
 }

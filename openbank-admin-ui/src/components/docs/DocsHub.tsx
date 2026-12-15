@@ -6,13 +6,14 @@
 import Link from 'next/link'
 import { GitBranch, BookOpen, Network, FileCode, Shield, ShieldAlert, Cloud, ScrollText, ShieldCheck, LayoutGrid, Smartphone, Bluetooth, Fingerprint, FileSignature, Radar, Scale, QrCode, Bot } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { DocsPageHeader } from '@/components/docs/DocsPageHeader'
 
 interface HubSection {
   href: string
   icon: React.ReactNode
-  title: [string, string]
-  desc: [string, string]
+  title: Bilingual
+  desc: Bilingual
   badge: string
   color: string
   solid: string
@@ -26,11 +27,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/identity-dedup',
     icon: <Fingerprint size={22} />,
-    title: ['Identita a deduplikace', 'Identity & Deduplication'],
-    desc: [
-      'Jak je moderně postavená jednotná identita klienta: principy, privacy-preserving blind index, tříúrovňový resolver a konkrétní ukázka deduplikace (ADR-0072, ADR-0094)',
-      'How unified customer identity is built the modern way: principles, privacy-preserving blind index, a three-tier resolver and a worked deduplication example (ADR-0072, ADR-0094)',
-    ],
+    title: bi('Identita a deduplikace', 'Identity & Deduplication'),
+    desc: bi('Jak je moderně postavená jednotná identita klienta: principy, privacy-preserving blind index, tříúrovňový resolver a konkrétní ukázka deduplikace (ADR-0072, ADR-0094)',
+      'How unified customer identity is built the modern way: principles, privacy-preserving blind index, a three-tier resolver and a worked deduplication example (ADR-0072, ADR-0094)'),
     badge: 'ADR-0072 · 0094',
     color: 'var(--accent-text)',
     solid: 'var(--accent)',
@@ -38,11 +37,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/customer-app',
     icon: <Smartphone size={22} />,
-    title: ['Aplikace / Customer App', 'Customer App'],
-    desc: [
-      'Zákaznická aplikace (KMP/Compose): jak je tvořena, integrována a zabezpečena — plán vs realita pohledem governance, technologií a bezpečnosti (ADR-0074)',
-      'Customer application (KMP/Compose): how it is built, integrated and secured — plan vs reality through the lens of governance, technology and security (ADR-0074)',
-    ],
+    title: bi('Aplikace / Customer App', 'Customer App'),
+    desc: bi('Zákaznická aplikace (KMP/Compose): jak je tvořena, integrována a zabezpečena — plán vs realita pohledem governance, technologií a bezpečnosti (ADR-0074)',
+      'Customer application (KMP/Compose): how it is built, integrated and secured — plan vs reality through the lens of governance, technology and security (ADR-0074)'),
     badge: 'ADR-0074',
     color: 'var(--accent-text)',
     solid: 'var(--accent)',
@@ -50,11 +47,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/sensors',
     icon: <Radar size={22} />,
-    title: ['Senzory', 'Sensors'],
-    desc: [
-      'Které signály zařízení zákaznická aplikace čte a k čemu: pohyb a gesta, blízkost, prostředí, soukromí a zkratky — u každého use-case, vyvolání, místo v aplikaci a nastavení (ADR-0074)',
-      'Which device signals the customer app reads and what for: motion and gestures, proximity, environment, privacy and shortcuts — each with its use case, invocation, place in the app and setting (ADR-0074)',
-    ],
+    title: bi('Senzory', 'Sensors'),
+    desc: bi('Které signály zařízení zákaznická aplikace čte a k čemu: pohyb a gesta, blízkost, prostředí, soukromí a zkratky — u každého use-case, vyvolání, místo v aplikaci a nastavení (ADR-0074)',
+      'Which device signals the customer app reads and what for: motion and gestures, proximity, environment, privacy and shortcuts — each with its use case, invocation, place in the app and setting (ADR-0074)'),
     badge: 'ADR-0074 · 0095',
     color: 'var(--info-text)',
     solid: 'var(--info)',
@@ -62,11 +57,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/qrlesspay',
     icon: <Bluetooth size={22} />,
-    title: ['QRlessPay', 'QRlessPay'],
-    desc: [
-      'Otevřený BLE standard pro platbu poblíž bez QR: sekvence iOS→Android / banka A→B, bezpečnostní vrstvy a srovnání s QR (ADR-0095)',
-      'Open BLE proximity-pay standard without QR: iOS→Android / Bank A→B sequence, security layers and a comparison vs QR (ADR-0095)',
-    ],
+    title: bi('QRlessPay', 'QRlessPay'),
+    desc: bi('Otevřený BLE standard pro platbu poblíž bez QR: sekvence iOS→Android / banka A→B, bezpečnostní vrstvy a srovnání s QR (ADR-0095)',
+      'Open BLE proximity-pay standard without QR: iOS→Android / Bank A→B sequence, security layers and a comparison vs QR (ADR-0095)'),
     badge: 'ADR-0095',
     color: 'var(--accent-text)',
     solid: 'var(--accent)',
@@ -74,11 +67,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/spayd-uri',
     icon: <QrCode size={22} />,
-    title: ['QR fotoaparátem', 'Camera QR'],
-    desc: [
-      'SPAYD čitelný fotoaparátem telefonu a výběr z nainstalovaných bankovních aplikací: formát spayd://, tok na Androidu a iOS a nerozbíjející zavedení ve třech fázích',
-      'A SPAYD the phone camera can read, with a choice among installed banking apps: the spayd:// format, the Android and iOS flow, and a non-breaking three-phase rollout',
-    ],
+    title: bi('QR fotoaparátem', 'Camera QR'),
+    desc: bi('SPAYD čitelný fotoaparátem telefonu a výběr z nainstalovaných bankovních aplikací: formát spayd://, tok na Androidu a iOS a nerozbíjející zavedení ve třech fázích',
+      'A SPAYD the phone camera can read, with a choice among installed banking apps: the spayd:// format, the Android and iOS flow, and a non-breaking three-phase rollout'),
     badge: 'SDK v0.2.0',
     color: 'var(--accent-text)',
     solid: 'var(--accent)',
@@ -86,11 +77,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/mcp-channel',
     icon: <Bot size={22} />,
-    title: ['Kanál MCP pro zákazníky', 'Customer MCP channel'],
-    desc: [
-      'AI asistent zákazníka čte a navrhuje, zákazník schvaluje v aplikaci se SCA: tok krok za krokem, vrstvy obrany, galerie útoků a stav každé kontroly odvozený z repozitáře (ADR-0383)',
-      'The customer\'s AI assistant reads and proposes, the customer approves in the app with SCA: the step-by-step flow, defence layers, attack gallery and each control\'s status derived from the repository (ADR-0383)',
-    ],
+    title: bi('Kanál MCP pro zákazníky', 'Customer MCP channel'),
+    desc: bi('AI asistent zákazníka čte a navrhuje, zákazník schvaluje v aplikaci se SCA: tok krok za krokem, vrstvy obrany, galerie útoků a stav každé kontroly odvozený z repozitáře (ADR-0383)',
+      'The customer\'s AI assistant reads and proposes, the customer approves in the app with SCA: the step-by-step flow, defence layers, attack gallery and each control\'s status derived from the repository (ADR-0383)'),
     badge: 'ADR-0383',
     color: 'var(--accent-text)',
     solid: 'var(--accent)',
@@ -98,11 +87,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/document-management',
     icon: <FileSignature size={22} />,
-    title: ['Správa dokumentů', 'Document Management'],
-    desc: [
-      'Šablony, generování PDF a e-podpisová ceremonie: proč je to vlastní ohraničená doména a jak tok jede od editoru po podepsanou událost (ADR-0161, ADR-0162)',
-      'Templating, PDF generation and the e-signature ceremony: why it is its own bounded context and how the flow runs from the editor to the signed event (ADR-0161, ADR-0162)',
-    ],
+    title: bi('Správa dokumentů', 'Document Management'),
+    desc: bi('Šablony, generování PDF a e-podpisová ceremonie: proč je to vlastní ohraničená doména a jak tok jede od editoru po podepsanou událost (ADR-0161, ADR-0162)',
+      'Templating, PDF generation and the e-signature ceremony: why it is its own bounded context and how the flow runs from the editor to the signed event (ADR-0161, ADR-0162)'),
     badge: 'ADR-0161 · 0162',
     color: 'var(--accent-text)',
     solid: 'var(--accent)',
@@ -110,11 +97,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/cloud-architecture',
     icon: <Cloud size={22} />,
-    title: ['Cloud Architecture', 'Cloud Architecture'],
-    desc: [
-      'AWS architektura dle ADR-0027 (EKS, substrát, OSS stack) se status overlay: co je live / partial / planned',
-      'AWS architecture per ADR-0027 (EKS, substrate, OSS stack) with status overlay: what is live / partial / planned',
-    ],
+    title: bi('Cloud Architecture', 'Cloud Architecture'),
+    desc: bi('AWS architektura dle ADR-0027 (EKS, substrát, OSS stack) se status overlay: co je live / partial / planned',
+      'AWS architecture per ADR-0027 (EKS, substrate, OSS stack) with status overlay: what is live / partial / planned'),
     badge: 'ADR-0027',
     color: 'var(--info-text)',
     solid: 'var(--info)',
@@ -122,11 +107,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/service-map',
     icon: <Network size={22} />,
-    title: ['Service Map', 'Service Map'],
-    desc: [
-      'Interaktivní mapa všech microservices, jejich závislostí a komunikačních kanálů',
-      'Interactive map of all microservices, their dependencies and communication channels',
-    ],
+    title: bi('Service Map', 'Service Map'),
+    desc: bi('Interaktivní mapa všech microservices, jejich závislostí a komunikačních kanálů',
+      'Interactive map of all microservices, their dependencies and communication channels'),
     badge: 'Live',
     color: 'var(--info-text)',
     solid: 'var(--info)',
@@ -134,11 +117,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/bpmn',
     icon: <GitBranch size={22} />,
-    title: ['Business Processes (BPMN)', 'Business Processes (BPMN)'],
-    desc: [
-      `BPMN 2.0 diagramy klíčových procesů: Account Opening, SEPA, KYC, AML Screening + ${bpmnMore} dalších`,
-      `BPMN 2.0 diagrams of key processes: Account Opening, SEPA, KYC, AML Screening + ${bpmnMore} more`,
-    ],
+    title: bi('Business Processes (BPMN)', 'Business Processes (BPMN)'),
+    desc: bi(`BPMN 2.0 diagramy klíčových procesů: Account Opening, SEPA, KYC, AML Screening + ${bpmnMore} dalších`,
+      `BPMN 2.0 diagrams of key processes: Account Opening, SEPA, KYC, AML Screening + ${bpmnMore} more`),
     badge: `${bpmnCount} BPMN`,
     color: 'var(--accent-text)',
     solid: 'var(--accent)',
@@ -146,11 +127,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/api',
     icon: <FileCode size={22} />,
-    title: ['API Katalog', 'API Catalog'],
-    desc: [
-      'Swagger/OpenAPI dokumentace služeb registrovaných v živém katalogu s proklikem na Swagger UI',
-      'Swagger/OpenAPI documentation for services registered in the live catalog, with click-through to Swagger UI',
-    ],
+    title: bi('API Katalog', 'API Catalog'),
+    desc: bi('Swagger/OpenAPI dokumentace služeb registrovaných v živém katalogu s proklikem na Swagger UI',
+      'Swagger/OpenAPI documentation for services registered in the live catalog, with click-through to Swagger UI'),
     badge: 'Live catalog',
     color: 'var(--success-text)',
     solid: 'var(--success)',
@@ -158,11 +137,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/compliance',
     icon: <Shield size={22} />,
-    title: ['Compliance Report', 'Compliance Report'],
-    desc: [
-      'EBA/CNB/PSD2/GDPR compliance status, audit trail, data retention přehled',
-      'EBA/CNB/PSD2/GDPR compliance status, audit trail, data retention overview',
-    ],
+    title: bi('Compliance Report', 'Compliance Report'),
+    desc: bi('EBA/CNB/PSD2/GDPR compliance status, audit trail, data retention přehled',
+      'EBA/CNB/PSD2/GDPR compliance status, audit trail, data retention overview'),
     badge: 'EBA + CNB',
     color: 'var(--danger-text)',
     solid: 'var(--danger)',
@@ -170,11 +147,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/bcp',
     icon: <ShieldAlert size={22} />,
-    title: ['Business Continuity Plan', 'Business Continuity Plan'],
-    desc: [
-      'Prioritizovaný plán obnovy, startup tiers, compliance gate, RTO/RPO — DORA Art. 11-12',
-      'Prioritised recovery plan, startup tiers, compliance gate, RTO/RPO — DORA Art. 11-12',
-    ],
+    title: bi('Business Continuity Plan', 'Business Continuity Plan'),
+    desc: bi('Prioritizovaný plán obnovy, startup tiers, compliance gate, RTO/RPO — DORA Art. 11-12',
+      'Prioritised recovery plan, startup tiers, compliance gate, RTO/RPO — DORA Art. 11-12'),
     badge: 'DORA + CNB',
     color: 'var(--accent-text)',
     solid: 'var(--accent)',
@@ -182,11 +157,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/adr',
     icon: <ScrollText size={22} />,
-    title: ['Architecture Decisions (ADR)', 'Architecture Decisions (ADR)'],
-    desc: [
-      'Registr všech architektonických rozhodnutí — kontext, rozhodnutí a důsledky, seskupené podle stavu',
-      'Registry of all architecture decisions — context, decision and consequences, grouped by status',
-    ],
+    title: bi('Architecture Decisions (ADR)', 'Architecture Decisions (ADR)'),
+    desc: bi('Registr všech architektonických rozhodnutí — kontext, rozhodnutí a důsledky, seskupené podle stavu',
+      'Registry of all architecture decisions — context, decision and consequences, grouped by status'),
     badge: 'Governance',
     color: 'var(--info-text)',
     solid: 'var(--info)',
@@ -194,11 +167,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/threat-models',
     icon: <ShieldAlert size={22} />,
-    title: ['Threat Models', 'Threat Models'],
-    desc: [
-      'STRIDE threat modely služeb na peněžní cestě (ADR-0030) + přehled chybějícího pokrytí money-path',
-      'STRIDE threat models of money-path services (ADR-0030) + overview of missing money-path coverage',
-    ],
+    title: bi('Threat Models', 'Threat Models'),
+    desc: bi('STRIDE threat modely služeb na peněžní cestě (ADR-0030) + přehled chybějícího pokrytí money-path',
+      'STRIDE threat models of money-path services (ADR-0030) + overview of missing money-path coverage'),
     badge: 'ADR-0030',
     color: 'var(--danger-text)',
     solid: 'var(--danger)',
@@ -206,11 +177,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/zero-trust',
     icon: <ShieldCheck size={22} />,
-    title: ['Zero-Trust Security Map', 'Zero-Trust Security Map'],
-    desc: [
-      'Obrana do hloubky odvozená z reálných manifestů: mTLS, NetworkPolicy default-deny, JWT, L7 authz a supply-chain admission',
-      'Defense in depth derived from real manifests: mTLS, NetworkPolicy default-deny, JWT, L7 authz and supply-chain admission',
-    ],
+    title: bi('Zero-Trust Security Map', 'Zero-Trust Security Map'),
+    desc: bi('Obrana do hloubky odvozená z reálných manifestů: mTLS, NetworkPolicy default-deny, JWT, L7 authz a supply-chain admission',
+      'Defense in depth derived from real manifests: mTLS, NetworkPolicy default-deny, JWT, L7 authz and supply-chain admission'),
     badge: 'NIS2 + DORA',
     color: 'var(--success-text)',
     solid: 'var(--success)',
@@ -218,11 +187,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/docs/control-tower',
     icon: <LayoutGrid size={22} />,
-    title: ['Compliance Control Tower', 'Compliance Control Tower'],
-    desc: [
-      'Matice regulace → kontrola → důkaz (DORA/NIS2/PSD2/GDPR/AMLD/EBA). Kontroly s odznakem LIVE čtou stav z reálných manifestů',
-      'Regulation → control → evidence matrix (DORA/NIS2/PSD2/GDPR/AMLD/EBA). Controls with the LIVE badge read state from real manifests',
-    ],
+    title: bi('Compliance Control Tower', 'Compliance Control Tower'),
+    desc: bi('Matice regulace → kontrola → důkaz (DORA/NIS2/PSD2/GDPR/AMLD/EBA). Kontroly s odznakem LIVE čtou stav z reálných manifestů',
+      'Regulation → control → evidence matrix (DORA/NIS2/PSD2/GDPR/AMLD/EBA). Controls with the LIVE badge read state from real manifests'),
     badge: 'Governance',
     color: 'var(--info-text)',
     solid: 'var(--info)',
@@ -230,11 +197,9 @@ function buildSections(bpmnCount: number): HubSection[] {
   {
     href: '/security/excellence',
     icon: <Scale size={22} />,
-    title: ['Security Excellence', 'Security Excellence'],
-    desc: [
-      'Jediný souhrnný pohled na bezpečnost ekosystému: skóre excelence nad 8 doménami (posture, DORA incidenty, fraud, AML, sankce, maker-checker, audit, identita) — runbook docs/runbooks/0016',
-      'A single ecosystem-wide security view: excellence score over 8 domains (posture, DORA incidents, fraud, AML, sanctions, maker-checker, audit, identity) — runbook docs/runbooks/0016',
-    ],
+    title: bi('Security Excellence', 'Security Excellence'),
+    desc: bi('Jediný souhrnný pohled na bezpečnost ekosystému: skóre excelence nad 8 doménami (posture, DORA incidenty, fraud, AML, sankce, maker-checker, audit, identita) — runbook docs/runbooks/0016',
+      'A single ecosystem-wide security view: excellence score over 8 domains (posture, DORA incidents, fraud, AML, sanctions, maker-checker, audit, identity) — runbook docs/runbooks/0016'),
     badge: 'LIVE',
     color: 'var(--success-text)',
     solid: 'var(--success)',
@@ -284,8 +249,8 @@ export function DocsHub({ bpmnCount }: { bpmnCount: number }) {
                   borderRadius: '20px', border: `1px solid color-mix(in srgb, ${s.solid} 35%, var(--border))`,
                 }}>{s.badge}</span>
               </div>
-              <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>{t(...s.title)}</div>
-              <div style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{t(...s.desc)}</div>
+              <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>{t(s.title.cs, s.title.en)}</div>
+              <div style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{t(s.desc.cs, s.desc.en)}</div>
             </div>
           </Link>
         ))}
