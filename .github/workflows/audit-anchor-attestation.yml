@@ -4,9 +4,9 @@
 # bank — but until now CI only ever ran its --self-test against synthetic fixtures. A tool
 # whose only observed behaviour is against data it wrote itself is decoration, not a control
 # (same lesson as verify-release-evidence.yml's zero-dispatch years, #4026). This workflow
-# closes that gap: once a week it exports the anchors (and the recorded KMS verification
-# keys) from the LIVE sandbox audit-service and runs the offline verifier against them for
-# real.
+# closes that gap: once a week it exports the anchors from the LIVE sandbox audit-service,
+# fetches every named public key directly from AWS KMS through a separate read-only OIDC role,
+# and runs the offline verifier against the real export.
 #
 # ACCESS PATTERN (reused, not invented): audit-service has no public ingress; it is reached
 # from the in-cluster ARC runner over cluster DNS — exactly the lane schema-registry-apply.yml
@@ -23,10 +23,11 @@
 # lesson in gates.yaml).
 #
 # WHAT A GREEN RUN PROVES — AND WHAT IT CANNOT (runbook 0014 §6 still applies):
-#   * Every KMS-signed anchor in the export recomputes to its stored digest, verifies under
-#     the public key recorded on it, and the sequence is sound (per key generation).
-#   * Pre-cutover HMAC anchors (keyId=local-hmac-sha256) are EXCLUDED from the claim: a shared
-#     secret is not third-party verifiable, and mixing them in would make every run
+#   * Every included KMS anchor recomputes to its stored digest, verifies under the public key
+#     fetched directly from AWS KMS, and the global sequence is sound across key rotations.
+#   * Unsigned and dual/ML-DSA anchors are never VERIFIED. Pre-cutover HMAC anchors
+#     (keyId=local-hmac-sha256) are EXCLUDED from the claim: a shared secret is not third-party
+#     verifiable, and mixing them in would make every run
 #     UNVERIFIABLE. The attested window starts at the KMS cutover.
 #   * It does NOT prove an anchor exists for every hour (absence of an anchor cannot be
 #     rejected — check capture cadence separately, runbook §6.1), nor prove WHEN an anchor
@@ -49,16 +50,25 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Cluster-DNS base URL of the sandbox audit-service, e.g.
-  # http://audit-service.audit.svc:8113 (Service audit/audit-service, port http).
+  # Cluster-DNS mTLS base URL of the sandbox audit-service, e.g.
+  # https://audit-service.audit.svc:8443 (Service audit/audit-service, port https).
   AUDIT_SERVICE_BASE_URL: ${{ vars.AUDIT_SERVICE_BASE_URL }}
-  # OIDC issuer of the sandbox realm, e.g. http://keycloak.iam.svc:8080/realms/openbank —
-  # the standard /protocol/openid-connect/token path is appended by the mint step.
+  # Public TLS OIDC issuer of the sandbox realm, e.g.
+  # https://kc.open-bank.tech/realms/openbank — the token path is appended by the mint step.
   AUDIT_ANCHOR_ATTESTATION_ISSUER: ${{ vars.AUDIT_ANCHOR_ATTESTATION_ISSUER }}
-  # CI-only client_credentials pair; the client carries an audit-reading role (ROLE_AUDITOR
-  # or ROLE_COMPLIANCE). Referenced by conventional name; ABSENT MUST FAIL CLOSED, never skip.
+  # Dedicated read-only AWS OIDC role allowed only kms:GetPublicKey on audit anchor keys.
+  AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN: ${{ vars.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN }}
+  AUDIT_ANCHOR_ATTESTATION_AWS_REGION: ${{ vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION }}
+  # Independent copy of AUDIT_ANCHOR_DUAL_REQUIRED_KEY_IDS as a JSON array ([] before cutover).
+  AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS: ${{ vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS }}
+  # CI-only client_credentials pair; the exact OPA-bound client carries only ROLE_AUDITOR.
+  # Referenced by conventional name; ABSENT MUST FAIL CLOSED, never skip.
   AUDIT_ANCHOR_ATTESTATION_CLIENT_ID: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_ID }}
   AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET }}
+  # CI-only private-CA client identity and its CA chain; kept outside the uploaded artifact.
+  AUDIT_ANCHOR_ATTESTATION_MTLS_CERT: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CERT }}
+  AUDIT_ANCHOR_ATTESTATION_MTLS_KEY: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_KEY }}
+  AUDIT_ANCHOR_ATTESTATION_MTLS_CA: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CA }}
 
 jobs:
   attest:
@@ -67,6 +77,9 @@ jobs:
     # publish: only the in-cluster ARC runner resolves the audit-service cluster-DNS name.
     runs-on: openbank-build
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC -> dedicated read-only AWS KMS GetPublicKey role
     outputs:
       # VERIFIED | TAMPERED | UNVERIFIABLE | INPUT_ERROR | "" (job died before a verdict —
       # the raise-issue body distinguishes "could not verify" from "verified tamper-free").
@@ -85,11 +98,29 @@ jobs:
           [ -n "${AUDIT_ANCHOR_ATTESTATION_ISSUER:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_ISSUER")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_CLIENT_ID:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_ID")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_CERT:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CERT")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_KEY:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_KEY")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_CA:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CA")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_AWS_REGION:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS")
           if ((${#missing[@]})); then
-            echo "::error::Audit anchor attestation is UNCONFIGURED — missing: ${missing[*]}. This control cannot run and its absence must NOT read as a pass. Provision the sandbox CI client (client_credentials, audit-reading role) and set the vars above; see docs/runbooks/0014-independent-audit-anchor-verification.md §8."
+            echo "::error::Audit anchor attestation is UNCONFIGURED — missing: ${missing[*]}. This control cannot run and its absence must NOT read as a pass. Provision the dedicated CI client, mTLS identity and read-only KMS OIDC role; see docs/runbooks/0014-independent-audit-anchor-verification.md §8."
             exit 1
           fi
-          echo "::notice::attestation configuration present (URLs + client credentials)"
+          [ "$AUDIT_ANCHOR_ATTESTATION_CLIENT_ID" = "github-audit-anchor-attestation" ] \
+            || { echo "::error::client_id must equal the sole OPA-bound CI identity github-audit-anchor-attestation"; exit 1; }
+          [[ "$AUDIT_SERVICE_BASE_URL" == https://* ]] \
+            || { echo "::error::AUDIT_SERVICE_BASE_URL must use the mTLS https://...:8443 listener"; exit 1; }
+          [[ "$AUDIT_ANCHOR_ATTESTATION_ISSUER" == https://* ]] \
+            || { echo "::error::token issuer must use HTTPS; refusing to send client credentials over plaintext"; exit 1; }
+          echo "::notice::attestation configuration present (TLS URLs, client credentials, mTLS and KMS OIDC)"
+
+      - name: Configure read-only KMS credentials (GitHub OIDC)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ env.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN }}
+          aws-region: ${{ env.AUDIT_ANCHOR_ATTESTATION_AWS_REGION }}
 
       # The verifier needs python 'cryptography', which the runner image does not bake in.
       # Hashed pins only (repo convention, --require-hashes); the venv probe falls back to a
@@ -117,142 +148,106 @@ jobs:
         run: |
           set -euo pipefail
           "$PY" .github/scripts/verify-audit-anchors.py --self-test
+          python3 .github/scripts/test-audit-anchor-attestation.py
+
+      - name: Materialize the CI-only mTLS identity
+        env:
+          TLS_DIR: ${{ runner.temp }}/anchor-mtls
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$TLS_DIR"
+          printf '%s\n' "$AUDIT_ANCHOR_ATTESTATION_MTLS_CERT" > "$TLS_DIR/client.crt"
+          printf '%s\n' "$AUDIT_ANCHOR_ATTESTATION_MTLS_KEY" > "$TLS_DIR/client.key"
+          printf '%s\n' "$AUDIT_ANCHOR_ATTESTATION_MTLS_CA" > "$TLS_DIR/ca.crt"
+          openssl x509 -in "$TLS_DIR/client.crt" -noout -checkend 3600 >/dev/null
+          openssl pkey -in "$TLS_DIR/client.key" -noout >/dev/null
+          openssl x509 -in "$TLS_DIR/ca.crt" -noout >/dev/null
 
       - name: Mint OIDC token (client_credentials)
         env:
           TOKEN_FILE: ${{ runner.temp }}/anchor-oidc-token
-        # The token lands in a 0600 header file under the runner temp dir and is passed via
-        # --header @file, so it never appears in the log or a process argv. A non-2xx from
-        # the token endpoint fails the step: an attestation that cannot authenticate must
-        # read as an infrastructure failure, not silently skip.
+        # Both client credentials and bearer token stay in 0600 files. curl reads the credentials
+        # from config, never expanded argv; HTTPS is mandatory at the process level as well.
         run: |
           set -euo pipefail
-          tmp="$(mktemp)"
-          trap 'rm -f "$tmp"' EXIT
-          curl -sf --retry 3 --retry-delay 2 --max-time 15 \
-            -u "${AUDIT_ANCHOR_ATTESTATION_CLIENT_ID}:${AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET}" \
-            -d grant_type=client_credentials \
-            "${AUDIT_ANCHOR_ATTESTATION_ISSUER}/protocol/openid-connect/token" -o "$tmp" \
-            || { echo "::error::token endpoint did not return 2xx — refusing to read an unauthenticated run as any verdict"; exit 1; }
-          tok="$(jq -r '.access_token // empty' "$tmp")"
-          [ -n "$tok" ] || { echo "::error::token response carried no access_token"; exit 1; }
           umask 077
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          printf 'user = "%s:%s"\n' \
+            "$AUDIT_ANCHOR_ATTESTATION_CLIENT_ID" "$AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET" \
+            > "$tmp/curl-credentials.conf"
+          curl -sf --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --max-time 15 \
+            --config "$tmp/curl-credentials.conf" \
+            -d grant_type=client_credentials \
+            "${AUDIT_ANCHOR_ATTESTATION_ISSUER}/protocol/openid-connect/token" -o "$tmp/response.json" \
+            || { echo "::error::token endpoint did not return 2xx — refusing to read an unauthenticated run as any verdict"; exit 1; }
+          tok="$(jq -r '.access_token // empty' "$tmp/response.json")"
+          [ -n "$tok" ] || { echo "::error::token response carried no access_token"; exit 1; }
           printf 'Authorization: Bearer %s' "$tok" > "$TOKEN_FILE"
 
-      - name: Export anchors and the recorded verification keys
+      - name: Export anchors over mTLS
         env:
           OUT_DIR: ${{ runner.temp }}/anchor-attestation
           TOKEN_FILE: ${{ runner.temp }}/anchor-oidc-token
-        # Runbook 0014 §3: the anchor export is the evidence under test; the verification key
-        # endpoint serves the KMS-held PEM for the key id RECORDED ON an anchor. Anchors are
-        # most-recent-first, clamped at limit=200 (~8 days of hourly captures). The raw
-        # export is kept in the artifact untouched — the thing that failed verification, if
-        # it fails, is preserved exactly as served.
+        # The raw export is evidence under test. Only the bearer crosses this connection, inside
+        # the existing private-CA mTLS listener; the client key never enters OUT_DIR/artifacts.
         run: |
           set -euo pipefail
           mkdir -p "$OUT_DIR"
+          printf '%s' "$AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS" \
+            > "$OUT_DIR/dual-required-key-ids.json"
+          jq -e 'type == "array" and all(.[]; type == "string" and length > 0)' \
+            "$OUT_DIR/dual-required-key-ids.json" >/dev/null \
+            || { echo "::error::dual-required key ids must be a JSON array ([] before cutover)"; exit 1; }
+          TLS_DIR="${RUNNER_TEMP}/anchor-mtls"
           auth=(--header "@${TOKEN_FILE}")
+          tls=(--proto '=https' --tlsv1.3 --cacert "$TLS_DIR/ca.crt" --cert "$TLS_DIR/client.crt" --key "$TLS_DIR/client.key")
           curl -sf --retry 3 --retry-delay 2 --max-time 30 \
-            "${auth[@]}" "${AUDIT_SERVICE_BASE_URL}/api/v1/audit/anchors?limit=200" \
+            "${tls[@]}" "${auth[@]}" "${AUDIT_SERVICE_BASE_URL}/api/v1/audit/anchors?limit=200" \
             -o "$OUT_DIR/anchors-export.json" \
             || { echo "::error::anchor export failed — the audit service was unreachable or refused the caller; UNVERIFIABLE, not green"; exit 1; }
           jq -e 'type == "array"' "$OUT_DIR/anchors-export.json" >/dev/null \
             || { echo "::error::anchor export was not a JSON array — refusing to verify a malformed export"; exit 1; }
           total="$(jq length "$OUT_DIR/anchors-export.json")"
           hmac_count="$(jq '[.[] | select(.keyId == "local-hmac-sha256")] | length' "$OUT_DIR/anchors-export.json")"
-          unsigned_count="$(jq '[.[] | select(.signature == null)] | length' "$OUT_DIR/anchors-export.json")"
-          echo "exported ${total} anchors (${hmac_count} pre-cutover HMAC, not third-party verifiable; ${unsigned_count} unsigned)"
-          if [ "$unsigned_count" -gt 0 ]; then
-            echo "::warning::the export contains ${unsigned_count} UNSIGNED anchor(s); they are excluded from attestation — AUDIT_ANCHOR_SIGNING_REQUIRED=true should make these impossible, investigate the capture path"
-          fi
-          # One PEM per distinct KMS key generation recorded in the export. Ids are URL-
-          # encoded with jq @uri (they are KMS ARNs, full of ':' and '/'), and sanitized for
-          # the artifact filename.
-          jq -r '[.[] | select(.keyId != "local-hmac-sha256" and .signature != null) | .keyId] | unique | .[]' \
+          unsigned_count="$(jq '[.[] | select(.keyId != "local-hmac-sha256" and (.signature == null or .signature == ""))] | length' "$OUT_DIR/anchors-export.json")"
+          echo "exported ${total} anchors (${hmac_count} pre-cutover HMAC excluded; ${unsigned_count} unsigned KMS anchors included as UNVERIFIABLE)"
+          # HMAC history is outside third-party verification. Every other row, especially an
+          # unsigned or dual row, stays in this file and can therefore prevent VERIFIED.
+          jq '[.[] | select(.keyId != "local-hmac-sha256")]' \
+            "$OUT_DIR/anchors-export.json" > "$OUT_DIR/anchors-attestation.json"
+          jq -r '[.[] | select(.keyId != "local-hmac-sha256" and .signature != null and .signature != "") | .keyId] | unique | .[]' \
             "$OUT_DIR/anchors-export.json" > "$OUT_DIR/kms-key-ids.txt"
-          while IFS= read -r key_id; do
-            [ -n "$key_id" ] || continue
-            enc="$(jq -rn --arg k "$key_id" '$k | @uri')"
-            safe="$(printf '%s' "$key_id" | tr -c 'A-Za-z0-9._-' '_')"
-            curl -sf --retry 3 --retry-delay 2 --max-time 30 \
-              "${auth[@]}" "${AUDIT_SERVICE_BASE_URL}/api/v1/audit/anchors/verification-key?keyId=${enc}" \
-              -o "$OUT_DIR/verification-key-${safe}.json" \
-              || { echo "::error::verification-key fetch failed for ${key_id} — UNVERIFIABLE, not green"; exit 1; }
-            jq -r '.publicKeyPem // empty' "$OUT_DIR/verification-key-${safe}.json" | grep -q . \
-              || { echo "::error::verification-key response for ${key_id} carried no publicKeyPem"; exit 1; }
-            jq -r '.publicKeyPem' "$OUT_DIR/verification-key-${safe}.json" > "$OUT_DIR/verification-key-${safe}.pem"
-            echo "fetched verification key for generation ${key_id}"
-          done < "$OUT_DIR/kms-key-ids.txt"
           echo "OUT_DIR=${OUT_DIR}" >> "$GITHUB_ENV"
 
-      # The verifier's own exit codes are preserved end-to-end: 0 VERIFIED / 2 TAMPERED /
-      # 3 UNVERIFIABLE / 4 INPUT_ERROR. Multiple KMS generations (post-rotation overlap)
-      # are each verified against their own key; the overall verdict is the WORST of the
-      # per-generation verdicts — one tampered generation is a tampered run even if every
-      # other generation verifies. An export with NO KMS anchors at all is run through the
-      # verifier as an empty set, which it must reject with NO ANCHORS / UNVERIFIABLE: an
-      # anchor-less export is never a pass.
-      - name: Verify the live export
-        id: verify
+      - name: Fetch every trust anchor directly from AWS KMS
+        # No verification-key endpoint is used: the service under test cannot supply its own
+        # trusted public key. This separate OIDC role is read-only and needs kms:GetPublicKey only.
         run: |
-          set -uo pipefail
-          : > "${OUT_DIR}/verify.log"
-          rank() { case "$1" in 2) echo 3 ;; 3) echo 2 ;; 4) echo 1 ;; *) echo 0 ;; esac; }
-          worst=0
-          ran=0
+          set -euo pipefail
+          manifest='{}'
+          generation=0
           while IFS= read -r key_id; do
             [ -n "$key_id" ] || continue
-            safe="$(printf '%s' "$key_id" | tr -c 'A-Za-z0-9._-' '_')"
-            jq --arg k "$key_id" '[.[] | select(.keyId == $k)]' \
-              "${OUT_DIR}/anchors-export.json" > "${OUT_DIR}/anchors-${safe}.json"
-            n="$(jq length "${OUT_DIR}/anchors-${safe}.json")"
-            {
-              echo "== generation ${key_id}: ${n} anchors =="
-            } >> "${OUT_DIR}/verify.log"
-            set +e
-            "$PY" .github/scripts/verify-audit-anchors.py \
-              --anchors "${OUT_DIR}/anchors-${safe}.json" \
-              --public-key "${OUT_DIR}/verification-key-${safe}.pem" \
-              --public-key-id "$key_id" >> "${OUT_DIR}/verify.log" 2>&1
-            code=$?
-            set -e
-            ran=$((ran + 1))
-            echo "verifier exit ${code} for generation ${key_id}" >> "${OUT_DIR}/verify.log"
-            if [ "$(rank "$code")" -gt "$(rank "$worst")" ]; then worst=$code; fi
-          done < "${OUT_DIR}/kms-key-ids.txt"
-          if [ "$ran" -eq 0 ]; then
-            echo "no KMS-signed anchors in the export — verifying the empty set explicitly" >> "${OUT_DIR}/verify.log"
-            set +e
-            "$PY" .github/scripts/verify-audit-anchors.py \
-              --anchors /dev/stdin --public-key /dev/null <<<'[]' >> "${OUT_DIR}/verify.log" 2>&1
-            code=$?
-            set -e
-            echo "verifier exit ${code} on the empty export" >> "${OUT_DIR}/verify.log"
-            worst=$code
-          fi
-          verdict="$(jq -rn --argjson c "$worst" \
-            '{"0":"VERIFIED","2":"TAMPERED","3":"UNVERIFIABLE","4":"INPUT_ERROR"}[$c | tostring] // "INPUT_ERROR"')"
-          jq -n --arg verdict "$verdict" --argjson code "$worst" --argjson ran "$ran" \
-            --arg url "$AUDIT_SERVICE_BASE_URL" --arg fetched_at "$(date -u +%FT%TZ)" \
-            '{verdict: $verdict, verifier_exit: $code, generations_verified: $ran,
-              export_url: ($url + "/api/v1/audit/anchors?limit=200"), fetched_at: $fetched_at,
-              claim: "every KMS-signed anchor in the export recomputes, verifies under its recorded key, and the sequence is sound",
-              not_claimed: ["anchors missing for a period are not detectable (runbook 0014 §6.1)",
-                            "signedAt is the producer claim, not externally timestamped (§6.2)",
-                            "the log itself was not checked against the attested heads (no --entries, §6.3)"]}' \
-            > "${OUT_DIR}/verdict.json"
-          cat "${OUT_DIR}/verify.log"
-          {
-            echo "## Audit anchor live attestation"
-            echo
-            echo "**Verdict: ${verdict}** (verifier exit ${worst}; ${ran} KMS generation(s) checked)"
-            echo
-            echo '```'
-            tail -60 "${OUT_DIR}/verify.log"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "verdict=${verdict}" >> "$GITHUB_OUTPUT"
-          exit "$worst"
+            generation=$((generation + 1))
+            der="$OUT_DIR/verification-key-${generation}.der"
+            pem="$OUT_DIR/verification-key-${generation}.pem"
+            aws kms get-public-key --key-id "$key_id" --query PublicKey --output text \
+              | base64 --decode > "$der" \
+              || { echo "::error::independent KMS GetPublicKey failed for ${key_id} — UNVERIFIABLE, not green"; exit 1; }
+            openssl pkey -pubin -inform DER -in "$der" -out "$pem" >/dev/null 2>&1 \
+              || { echo "::error::KMS returned an unusable public key for ${key_id}"; exit 1; }
+            manifest="$(jq --arg k "$key_id" --arg p "$pem" '. + {($k): $p}' <<< "$manifest")"
+            echo "fetched independent AWS KMS verification key for generation ${key_id}"
+          done < "$OUT_DIR/kms-key-ids.txt"
+          jq -n --argjson manifest "$manifest" '$manifest' > "$OUT_DIR/public-key-manifest.json"
+
+      # One invocation covers all generations, so chainedCount and signedAt ordering are checked
+      # across rotation. The standalone wrapper maps every unexpected exit fail-closed to 4.
+      - name: Verify the live export
+        id: verify
+        run: bash .github/scripts/run-audit-anchor-verification.sh
 
       - name: Upload attestation bundle
         if: always()
@@ -316,7 +311,7 @@ jobs:
           export).
 
           Run: ${RUN_URL} — the \`audit-anchor-attestation\` artifact holds the exact export,
-          the KMS public keys, the per-generation verifier output and \`verdict.json\`.
+          the independently fetched KMS public keys, the global verifier output and \`verdict.json\`.
 
           Triage: re-run the workflow; if it recurs, follow runbook 0014 §5 and check the
           anchor-capture cadence (\`audit-anchor-capture\` workflow liveness) before
@@ -334,7 +329,7 @@ jobs:
   close-issue:
     name: Close the tracking issue on a clean run
     needs: attest
-    if: ${{ success() && github.event_name == 'schedule' }}
+    if: ${{ success() && needs.attest.outputs.verdict == 'VERIFIED' && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

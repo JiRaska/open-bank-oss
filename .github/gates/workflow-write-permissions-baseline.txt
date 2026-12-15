@@ -16,6 +16,7 @@ alert-rca-weekly.yml|job:publish|contents
 alert-rca-weekly.yml|job:publish|issues
 alert-rca-weekly.yml|job:publish|pull-requests
 api-contract-post-merge.yml|job:raise-issue|issues
+audit-anchor-attestation.yml|job:attest|id-token
 audit-anchor-attestation.yml|job:close-issue|issues
 audit-anchor-attestation.yml|job:raise-issue|issues
 auto-deploy-red-watch.yml|job:watch|issues

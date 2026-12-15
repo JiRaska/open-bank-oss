@@ -22,7 +22,9 @@
 #   audit.verify  (GET /api/v1/audit/integrity, /anchors, /anchors/verify)  same @RolesAllowed
 #       Callers: audit / compliance staff reading the tamper-evident audit chain and its Merkle
 #       anchors from the operator console (admin-ui relays the signed-in staff member's own
-#       Keycloak bearer), never an M2M call.
+#       Keycloak bearer). The one M2M exception is the separately provisioned
+#       `github-audit-anchor-attestation` client below: exact client_id + ROLE_AUDITOR +
+#       audit.verify only, for the read-only weekly anchor export.
 #
 #   WHAT ENFORCES "NO M2M" (measured with opa eval against the bundle, 2026-10-03): the
 #   `service-account-` exclusion below only means something if NO OTHER reason can permit the
@@ -34,8 +36,8 @@
 #   @RolesAllowed stopped it. Both actions therefore use verbs OUTSIDE base's {list, read} set
 #   (`inspect`, `verify`), and neither appears in rules.yaml's role_action_matrix for a role
 #   whose matrix grant could reach a service account (matrix-allows excludes them anyway). The
-#   rule below is then the ONLY permit path, and its exclusion is load-bearing. Renaming either
-#   action back to a `*.read`/`*.list` re-opens the hole — rest_test.rego pins the deny.
+#   staff rule below is then the only general permit path, and its exclusion is load-bearing.
+#   Renaming either action back to a `*.read`/`*.list` re-opens the hole — rest_test.rego pins the deny.
 #
 #   audit.evidence.reconstruct  (GET /api/v1/audit/evidence/{aggregateId})  @RolesAllowed AUDITOR/ADMIN/
 #       COMPLIANCE/CREDIT_RISK — the ADR-0214 D3 evidence bundle (#11900). Called by lending-service's
@@ -60,6 +62,13 @@ allowed_reasons contains "auditor-audit-oversight-read" if {
 	some role in {"ROLE_AUDITOR", "ROLE_ADMIN", "ROLE_COMPLIANCE"}
 	role in input.principal.roles
 	input.action in {"audit.trail.inspect", "audit.verify"}
+}
+
+allowed_reasons contains "ci-audit-anchor-attestation" if {
+    input.principal.service_account
+    input.principal.client_id == "github-audit-anchor-attestation"
+    "ROLE_AUDITOR" in input.principal.roles
+    input.action == "audit.verify"
 }
 
 allowed_reasons contains "evidence-bundle-read" if {

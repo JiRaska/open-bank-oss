@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Regression tests for the live audit-anchor attestation path (PR #18968)."""
+
+import base64
+import importlib.util
+import json
+import os
+import pathlib
+import stat
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+VERIFIER = ROOT / ".github/scripts/verify-audit-anchors.py"
+WRAPPER = ROOT / ".github/scripts/run-audit-anchor-verification.sh"
+WORKFLOW = ROOT / ".github/workflows/audit-anchor-attestation.yml"
+
+spec = importlib.util.spec_from_file_location("verify_audit_anchors", VERIFIER)
+verifier = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(verifier)
+
+
+def signed_anchor(private_key, key_id, signed_at, count):
+    signed_instant = verifier.parse_instant(signed_at)
+    digest = verifier.anchor_digest(
+        f"entry-{count}", "ab" * 32, count, "INTACT", signed_instant
+    )
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    signature = private_key.sign(digest.encode("ascii"), ec.ECDSA(hashes.SHA256()))
+    return {
+        "lastEntryId": f"entry-{count}",
+        "lastRecordHash": "ab" * 32,
+        "chainedCount": count,
+        "chainStatus": "INTACT",
+        "anchorDigest": digest,
+        "signature": base64.b64encode(signature).decode("ascii"),
+        "keyId": key_id,
+        "signedAt": signed_at,
+    }
+
+
+class VerifierRegressionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        cls.old_key = ec.generate_private_key(ec.SECP256R1())
+        cls.new_key = ec.generate_private_key(ec.SECP256R1())
+        cls.old_id = "arn:aws:kms:eu-north-1:000000000000:key/old"
+        cls.new_id = "arn:aws:kms:eu-north-1:000000000000:key/new"
+        cls.public_keys = {}
+        for key_id, private_key in ((cls.old_id, cls.old_key), (cls.new_id, cls.new_key)):
+            cls.public_keys[key_id] = private_key.public_key().public_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PublicFormat.SubjectPublicKeyInfo,
+            ).decode("ascii")
+
+    def test_sequence_is_checked_across_key_rotation(self):
+        anchors = [
+            signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 10000),
+            signed_anchor(self.new_key, self.new_id, "2026-12-15T11:00:00Z", 10),
+        ]
+        findings, code = verifier.run(anchors, None, None, public_keys=self.public_keys)
+        self.assertEqual(verifier.EXIT_TAMPERED, code)
+        self.assertIn("ANCHOR SEQUENCE WENT BACKWARDS", " ".join(findings.rejections))
+
+    def test_valid_rotation_still_verifies_with_independent_keys(self):
+        anchors = [
+            signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 10000),
+            signed_anchor(self.new_key, self.new_id, "2026-12-15T11:00:00Z", 10001),
+        ]
+        _, code = verifier.run(anchors, None, None, public_keys=self.public_keys)
+        self.assertEqual(verifier.EXIT_VERIFIED, code)
+
+    def test_dual_anchor_is_unverifiable_until_ml_dsa_is_supported(self):
+        anchor = signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1)
+        anchor["mlDsaSignature"] = base64.b64encode(b"not-verified").decode("ascii")
+        anchor["mlDsaKeyId"] = "arn:aws:kms:eu-north-1:000000000000:key/ml-dsa"
+        findings, code = verifier.run(
+            [anchor], self.public_keys[self.old_id], None, self.old_id
+        )
+        self.assertEqual(verifier.EXIT_UNVERIFIABLE, code)
+        self.assertIn("ML-DSA", " ".join(findings.unverifiable))
+
+    def test_stripped_dual_required_generation_is_unverifiable(self):
+        anchor = signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1)
+        findings, code = verifier.run(
+            [anchor],
+            self.public_keys[self.old_id],
+            None,
+            self.old_id,
+            dual_required_key_ids={self.old_id},
+        )
+        self.assertEqual(verifier.EXIT_UNVERIFIABLE, code)
+        self.assertIn("DUAL-REQUIRED", " ".join(findings.unverifiable))
+
+    def test_valid_and_unsigned_anchors_never_aggregate_to_verified(self):
+        valid = signed_anchor(self.old_key, self.old_id, "2026-12-15T10:00:00Z", 1)
+        unsigned = signed_anchor(self.old_key, self.old_id, "2026-12-15T11:00:00Z", 2)
+        unsigned["signature"] = None
+        _, code = verifier.run(
+            [valid, unsigned], self.public_keys[self.old_id], None, self.old_id
+        )
+        self.assertEqual(verifier.EXIT_UNVERIFIABLE, code)
+
+    def test_malformed_anchor_exits_input_error_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            export = pathlib.Path(tmp) / "anchors.json"
+            export.write_text("[{}]", encoding="utf-8")
+            result = subprocess.run(
+                ["python3", str(VERIFIER), "--anchors", str(export)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(verifier.EXIT_INPUT_ERROR, result.returncode)
+        self.assertNotIn("Traceback", result.stderr)
+
+
+class WrapperRegressionTest(unittest.TestCase):
+    def run_wrapper(self, observed_exit):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp)
+            (out / "anchors-attestation.json").write_text("[]", encoding="utf-8")
+            (out / "public-key-manifest.json").write_text("{}", encoding="utf-8")
+            (out / "dual-required-key-ids.json").write_text("[]", encoding="utf-8")
+            fake = out / "fake-verifier"
+            fake.write_text(f"#!/bin/sh\nexit {observed_exit}\n", encoding="utf-8")
+            fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+            env = os.environ.copy()
+            env.update({
+                "OUT_DIR": str(out),
+                "PY": str(fake),
+                "VERIFIER": "ignored",
+                "AUDIT_SERVICE_BASE_URL": "https://audit-service.audit.svc:8443",
+                "GITHUB_OUTPUT": str(out / "github-output"),
+                "GITHUB_STEP_SUMMARY": str(out / "summary"),
+            })
+            result = subprocess.run(
+                ["bash", str(WRAPPER)], env=env, capture_output=True, text=True, check=False
+            )
+            verdict = json.loads((out / "verdict.json").read_text(encoding="utf-8"))
+            summary = (out / "summary").read_text(encoding="utf-8")
+            return result, verdict, summary
+
+    def test_every_unexpected_verifier_exit_is_input_error(self):
+        expected = {0: "VERIFIED", 2: "TAMPERED", 3: "UNVERIFIABLE", 4: "INPUT_ERROR"}
+        for observed in (0, 2, 3, 4, 1, 5, 126, 127, 139, 255):
+            with self.subTest(observed=observed):
+                result, verdict, summary = self.run_wrapper(observed)
+                mapped = observed if observed in expected else 4
+                self.assertEqual(mapped, result.returncode)
+                self.assertEqual(expected[mapped], verdict["verdict"])
+                self.assertEqual(mapped, verdict["verifier_exit"])
+                self.assertEqual(observed, verdict["observed_verifier_exit"])
+                self.assertIn(
+                    f"**Verdict: {expected[mapped]}** (verifier exit {mapped}; observed {observed};",
+                    summary,
+                )
+
+    def test_close_issue_requires_an_explicit_verified_output(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("needs.attest.outputs.verdict == 'VERIFIED'", text)
+
+    def test_wrapper_is_the_workflow_verification_entry_point(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("run-audit-anchor-verification.sh", text)
+        self.assertNotIn("rank() {", text)
+
+
+class DeploymentRegressionTest(unittest.TestCase):
+    def test_workflow_uses_kms_trust_anchor_and_no_plaintext_examples(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("aws kms get-public-key", text)
+        self.assertIn("id-token: write", text)
+        self.assertNotIn("verification-key?keyId=", text)
+        self.assertNotIn("http://audit-service", text)
+        self.assertNotIn("http://keycloak", text)
+        self.assertIn("--cacert", text)
+        self.assertIn("--cert", text)
+        self.assertIn("--key", text)
+
+    def test_runner_network_edge_is_mtls_only(self):
+        source = (ROOT / "openbank-infra/scripts/gen-network-policies.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('("audit", "audit-service", 8443,', source)
+        policy = (ROOT / "openbank-infra/gitops/components/audit/network-policies.yaml").read_text(
+            encoding="utf-8"
+        )
+        runner_rule = policy.split("kubernetes.io/metadata.name: arc-runners", 1)[1]
+        runner_ports = runner_rule.split("- from:", 1)[0]
+        self.assertIn("port: 8443", runner_ports)
+        self.assertNotIn("port: 8113", runner_ports)
+
+
+if __name__ == "__main__":
+    suite = unittest.defaultTestLoader.loadTestsFromModule(__import__(__name__))
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    print(f"SUBJECTS={result.testsRun}")
+    raise SystemExit(0 if result.wasSuccessful() else 1)

@@ -168,33 +168,49 @@ score must not advance on the strength of this runbook.
 python3 .github/scripts/verify-audit-anchors.py --self-test
 ```
 
-Ten cases: one clean range that must be **accepted** (ten rejections prove nothing if the tool
-rejects everything), seven distinct tamperings that must be rejected with a naming message, and
-two absence cases that must produce `UNVERIFIABLE` rather than either other verdict. Enforced in
-CI as gate `audit-anchor-offline-verifier-unit-test` with a `min_subjects: 10` floor, so a suite
-that quietly stopped constructing cases cannot read as a pass on the ones left.
+Thirteen offline cases cover clean acceptance, seven distinct tamperings and four distinct
+`UNVERIFIABLE` outcomes. The same enforced gate also runs eleven live-path regression tests for
+unexpected wrapper exits, rotation boundaries, malformed and dual anchors, independent KMS trust,
+mTLS, the runner NetworkPolicy and the explicit close-issue condition (`min_subjects: 24`).
 
 ## 8. CI attestation — the verifier against a LIVE export
 
 `.github/workflows/audit-anchor-attestation.yml` (weekly, Wednesday 07:23 UTC, plus
 `workflow_dispatch`) closes the loop this runbook leaves open for humans: it exports the anchors
-and the recorded KMS verification keys **from the live sandbox audit-service**, runs
-`verify-audit-anchors.py` against the real export, and uploads the whole bundle (raw export,
-PEMs, per-generation verifier output, `verdict.json`) as the `audit-anchor-attestation`
-artifact (30-day retention).
+from the live sandbox audit-service over mTLS, obtains each named public key with **AWS KMS
+`GetPublicKey` through a separate read-only GitHub OIDC role**, runs one global multi-generation
+verification, and uploads the raw export, KMS PEMs, manifest, verifier output and `verdict.json`
+as the `audit-anchor-attestation` artifact (30-day retention). The service under test never
+supplies its own trust anchor.
 
-Access follows the same pattern as the other no-public-ingress services: the job runs on the
-in-cluster ARC runner (`openbank-build`) and reaches the service over cluster DNS, with the URL
-and a client-credentials OIDC pair (`ROLE_AUDITOR`/`ROLE_COMPLIANCE`) supplied through
-`vars.AUDIT_SERVICE_BASE_URL`, `vars.AUDIT_ANCHOR_ATTESTATION_ISSUER` and the
-`AUDIT_ANCHOR_ATTESTATION_CLIENT_{ID,SECRET}` secrets. All four are required — the workflow
-fails closed when any is absent; an unconfigured control reads as broken, never as green.
+Provisioning is deliberately external and the workflow fails closed until all of it exists:
 
-What a green weekly run proves: every **KMS-signed** anchor in the export recomputes to its
-stored digest, verifies under the public key recorded on it, and the per-generation sequence is
-sound. Pre-cutover HMAC anchors (`keyId=local-hmac-sha256`) are excluded from the claim — a
-shared secret is not third-party verifiable, and including them would make every run
-`UNVERIFIABLE` (see §5a). The independently attested window therefore starts at the KMS cutover.
+1. Create the Keycloak confidential client **`github-audit-anchor-attestation`** with
+   `client_credentials` and only `ROLE_AUDITOR`. The OPA extension grants this exact `client_id`
+   only `audit.verify`; generic M2M audit access remains denied. Supply its ID/secret as
+   `AUDIT_ANCHOR_ATTESTATION_CLIENT_{ID,SECRET}`.
+2. Issue a short-lived CI-only client certificate from the existing internal CA and supply
+   `AUDIT_ANCHOR_ATTESTATION_MTLS_{CERT,KEY,CA}` secrets. Set
+   `vars.AUDIT_SERVICE_BASE_URL=https://audit-service.audit.svc:8443` and an HTTPS issuer such as
+   `vars.AUDIT_ANCHOR_ATTESTATION_ISSUER=https://kc.open-bank.tech/realms/openbank`.
+   The generated NetworkPolicy admits `arc-runners` to audit **8443 only**.
+3. Create a GitHub-OIDC AWS role trusted only for this repository/workflow ref and grant only
+   `kms:GetPublicKey` on the audit anchor KMS keys. Set
+   `vars.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN` and
+   `vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION`. Do not reuse the audit-service Pod Identity.
+   Set `vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS` to an independent JSON copy of
+   `AUDIT_ANCHOR_DUAL_REQUIRED_KEY_IDS` (`[]` before cutover). This prevents stripping both
+   ML-DSA fields from a dual-required generation and returning to a classical-only VERIFIED.
+4. After ArgoCD has rolled the OPA bundle and NetworkPolicy, run `workflow_dispatch` on the exact
+   commit and retain its run URL/artifact. Offline self-tests are not evidence that this live
+   path is provisioned or reachable.
+
+What a green weekly run proves: every included KMS anchor recomputes to its stored digest,
+verifies under its independently fetched AWS KMS key, and the global sequence is sound across
+rotations. Unsigned and dual/ML-DSA anchors make the run non-VERIFIED. Pre-cutover HMAC anchors
+(`keyId=local-hmac-sha256`) are excluded from the claim — a shared secret is not third-party
+verifiable, and including them would make every run `UNVERIFIABLE` (see §5a). The independently
+attested window therefore starts at the KMS cutover.
 
 What even a green run does **not** prove — unchanged from §6, and restated in the artifact's
 `verdict.json` so a reader of the bundle alone cannot over-claim:

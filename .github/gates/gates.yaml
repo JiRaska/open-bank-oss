@@ -2769,11 +2769,12 @@ gates:
     name: "offline audit-anchor verifier self-test (ADR-0031 D5)"
     group: security
     mode: enforced
-    min_subjects: 13   # 2 acceptances + 7 rejections + 4 distinct UNVERIFIABLE outcomes
+    min_subjects: 24   # 13 verifier cases + 11 live-wrapper/deployment regression tests
     rationale: "The offline anchor verifier is the only D5 control an auditor can run without trusting the bank, and nothing in CI can exercise it against production data; its rejection paths would otherwise be code that has never run, so a tool whose only observed behaviour is VERIFIED would read as tamper-evidence while being decoration — and the party it misleads is a regulator rather than a developer."
     review_after: "2027-02-21"
     run: |
       python3 .github/scripts/verify-audit-anchors.py --self-test
+      python3 .github/scripts/test-audit-anchor-attestation.py
 
   # Offline approval-receipt verifier self-test (ADR-0401 D1/D2). Like the anchor verifier above,
   # this is the tool a THIRD PARTY runs on their own machine — a customer, a proposing MCP client or
