@@ -83,22 +83,22 @@ class PartyTaxProfileProvider @Inject constructor(
         }
 
     private fun resolveProfile(accountId: UUID): Uni<TaxProfile> = accounts.getAccount(accountId).flatMap { lookup ->
-            when (lookup) {
-                // A missing account cannot carry a tax profile; the recovery below resolves the
-                // failure to the fail-safe default, exactly as any account-service failure did
-                // before the generated client (a 404 arrived as a WebApplicationException then).
-                AccountLookup.NotFound -> Uni.createFrom().failure<TaxProfile>(
-                    IllegalStateException("account $accountId is unknown to account-service"),
-                )
-                is AccountLookup.Found -> {
-                    val partyId = lookup.account.partyId
-                        ?: return@flatMap Uni.createFrom().failure<TaxProfile>(
-                            IllegalStateException("account $accountId carries no partyId"),
-                        )
-                    partyClient.getParty(partyId).flatMap { party -> profileFor(partyId, party) }
-                }
+        when (lookup) {
+            // A missing account cannot carry a tax profile; the recovery below resolves the
+            // failure to the fail-safe default, exactly as any account-service failure did
+            // before the generated client (a 404 arrived as a WebApplicationException then).
+            AccountLookup.NotFound -> Uni.createFrom().failure<TaxProfile>(
+                IllegalStateException("account $accountId is unknown to account-service"),
+            )
+            is AccountLookup.Found -> {
+                val partyId = lookup.account.partyId
+                    ?: return@flatMap Uni.createFrom().failure<TaxProfile>(
+                        IllegalStateException("account $accountId carries no partyId"),
+                    )
+                partyClient.getParty(partyId).flatMap { party -> profileFor(partyId, party) }
             }
         }
+    }
 
     private fun profileFor(partyId: UUID, party: PartyDetailClientResponse): Uni<TaxProfile> {
         // NOT the AML profile's job: it is person-only and would 422. The party record decides.
