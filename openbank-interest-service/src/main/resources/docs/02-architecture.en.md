@@ -83,6 +83,10 @@ com.openbank.interest/
 
 **Dependency rule:** `domain` ← `application` ← `infrastructure`. The two tax policies (`WithholdingTaxPolicy`, `WithholdingRemittancePolicy`) are pure objects with no infrastructure imports, so the statutory rules and their rounding live in one tested place and cannot drift across call sites.
 
+## Generated account-service client (ADR-0319)
+
+`AccountServiceClient` extends the generated `AccountsApi` from `openbank-client-account`; only the consumer-specific configuration and filters remain local. `AccountDirectoryAdapter` and `PartyTaxProfileProvider` call the `AccountClient` facade, which converts raw JAX-RS responses into typed results and classifies HTTP and body failures. Active-account listing failures still propagate, balance failures still degrade to `null`, and an unknown account during tax-profile resolution still follows the existing fail-safe default.
+
 ## Capitalization + withholding flow
 
 ```mermaid

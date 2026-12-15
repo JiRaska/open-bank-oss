@@ -83,6 +83,10 @@ com.openbank.interest/
 
 **Pravidlo závislostí:** `domain` ← `application` ← `infrastructure`. Obě daňové policy (`WithholdingTaxPolicy`, `WithholdingRemittancePolicy`) jsou čisté objekty bez frameworkových importů, takže zákonná pravidla a jejich zaokrouhlování žijí na jednom testovaném místě a nemohou driftovat mezi místy volání.
 
+## Generovaný klient account-service (ADR-0319)
+
+`AccountServiceClient` rozšiřuje generované `AccountsApi` z `openbank-client-account`; lokální zůstávají pouze konfigurace a filtry specifické pro konzumenta. `AccountDirectoryAdapter` a `PartyTaxProfileProvider` volají fasádu `AccountClient`, která převádí surové JAX-RS odpovědi na typované výsledky a klasifikuje HTTP chyby a chyby těla odpovědi. Selhání výpisu aktivních účtů se nadále propaguje, selhání čtení zůstatku se nadále degraduje na `null` a neznámý účet při zjišťování daňového profilu nadále použije stávající fail-safe výchozí profil.
+
 ## Tok kapitalizace + srážky
 
 ```mermaid
