@@ -4,6 +4,7 @@
 package com.openbank.legalprocess.effect
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.legalprocess.case.EFFECTIVE_CASE_RESTRICTED
 import com.openbank.legalprocess.case.LegalCaseActor
 import com.openbank.legalprocess.case.LegalInstrumentKind
 import com.openbank.libs.domain.identifiers.Ids
@@ -290,7 +291,10 @@ internal class PostgresRestrictionEffectStore(private val dataSource: DataSource
 
     /** Restricted cases behave as absent without clearance, exactly like the case endpoints. */
     private fun visibleCase(db: Connection, caseId: UUID, actor: LegalCaseActor): CaseRow = db.query(
-        "SELECT restricted FROM legal_case WHERE case_id = ? AND (? OR NOT restricted) FOR SHARE",
+        """
+        SELECT $EFFECTIVE_CASE_RESTRICTED FROM legal_case c
+        WHERE c.case_id = ? AND (? OR NOT $EFFECTIVE_CASE_RESTRICTED) FOR SHARE
+        """,
         caseId,
         actor.restrictedClearance,
     ) {
