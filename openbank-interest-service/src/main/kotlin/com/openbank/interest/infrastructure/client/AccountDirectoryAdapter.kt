@@ -72,5 +72,5 @@ class AccountDirectoryAdapter : AccountDirectoryPort {
         }
 
     private fun missingField(field: String): Nothing =
-        throw IllegalStateException("account-service /active row carries no '$field' - the page is not a usable accrual input")
+        error("account-service /active row carries no '$field' - the page is not a usable accrual input")
 }

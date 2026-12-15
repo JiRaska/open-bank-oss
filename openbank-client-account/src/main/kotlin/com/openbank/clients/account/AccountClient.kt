@@ -63,7 +63,7 @@ class AccountClient private constructor(
     constructor(api: AccountsApi) : this(
         api::getAccount,
         api::getAccountByIban,
-        { partyId -> api.listAccounts(partyId, 20, null) },
+        { partyId -> api.listAccounts(partyId, PARTY_PAGE_LIMIT, null) },
         api::listActiveAccounts,
         { accountId -> api.getAccountBalance(accountId, null) },
     )
@@ -104,6 +104,7 @@ class AccountClient private constructor(
         private const val HTTP_OK = 200
         private const val HTTP_MULTIPLE_CHOICES = 300
         private const val HTTP_NOT_FOUND = 404
+        private const val PARTY_PAGE_LIMIT = 20
 
         private val log = System.getLogger(AccountClient::class.java.name)
 
@@ -124,7 +125,7 @@ class AccountClient private constructor(
         fun <T> classifyBody(call: Uni<Response>, type: Class<T>): Uni<T> = call
             .onItem().transform { response -> fromBody(response, type) }
             .onFailure(WebApplicationException::class.java).recoverWithUni { failure ->
-                fromBodyError(failure as WebApplicationException, type)
+                fromBodyError(failure as WebApplicationException)
             }
 
         private fun fromResponse(response: Response): AccountLookup = try {
@@ -163,7 +164,7 @@ class AccountClient private constructor(
             }
         }
 
-        private fun <T> fromBodyError(failure: WebApplicationException, type: Class<T>): Uni<T> {
+        private fun <T> fromBodyError(failure: WebApplicationException): Uni<T> {
             val response: Response? = failure.response
             return try {
                 when (val status = response?.status) {
