@@ -158,7 +158,7 @@ spec:
             # (check-synthetic-customer-identity.py) holds this list to the declared
             # openbank-synthetic-* clients. Inert until that client is provisioned live.
             - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
-              value: "service-account-openbank-synthetic-retail"
+              value: "service-account-openbank-synthetic-retail,service-account-openbank-synthetic-transfer"
             # Optional sandbox fixture identity. An absent binding keeps the scoped route unavailable.
             - name: OPENBANK_SYNTHETIC_TRANSFER_PARTY_ID
               valueFrom:

@@ -24,6 +24,10 @@ SERVICE_BINDINGS = (Path(__file__).resolve().parents[2]
                     / "gitops/components/sandbox-synthetic-transfer/service-bindings-externalsecrets.yaml")
 ACCOUNT_ROLLOUT = (Path(__file__).resolve().parents[2]
                    / "gitops/components/accounts/account-service.yaml")
+CUSTOMER_EDGE = (Path(__file__).resolve().parents[2]
+                 / "gitops/components/customer-edge/customer-edge.yaml")
+KEYCLOAK_REALM = (Path(__file__).resolve().parents[2]
+                  / "gitops/components/keycloak/realm-template.json")
 ACCOUNT_SCOPE = "journey-synthetic-transfer-account-scope"
 # 2026-07-15T22:02Z falls on July 16 in the Prague booking calendar.
 BANK_DAY = "2026-07-16"
@@ -52,6 +56,38 @@ class SyntheticTransferAccountBindingTest(unittest.TestCase):
             "name": "OPENBANK_WELCOME_BONUS_EXCLUDED_PARTY_ID",
             "valueFrom": {"secretKeyRef": {"name": ACCOUNT_SCOPE, "key": "party-id", "optional": True}},
         }])
+
+
+class SyntheticTransferDeploymentContractTest(unittest.TestCase):
+    def test_customer_edge_trusts_exactly_the_retail_and_transfer_principals(self):
+        env = [env for doc in yaml.safe_load_all(CUSTOMER_EDGE.read_text())
+               for container in doc.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
+               for env in container.get("env", [])
+               if env["name"] == "OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS"]
+        self.assertEqual(len(env), 1)
+        self.assertEqual(set(env[0]["value"].split(",")), {
+            "service-account-openbank-synthetic-retail",
+            "service-account-openbank-synthetic-transfer",
+        })
+
+    def test_verifier_template_grants_only_role_api(self):
+        realm = json.loads(KEYCLOAK_REALM.read_text())
+        client = "openbank-synthetic-transfer-verifier"
+        mappings = [mapping for mapping in realm["scopeMappings"] if mapping.get("client") == client]
+        users = [user for user in realm["users"] if user.get("serviceAccountClientId") == client]
+        self.assertEqual(mappings, [{"client": client, "roles": ["ROLE_API"]}])
+        self.assertEqual(len(users), 1)
+        self.assertEqual(users[0]["realmRoles"], ["ROLE_API"])
+
+    def test_k6_image_digest_matches_the_declared_tag(self):
+        cronjob = next(doc for doc in yaml.safe_load_all(JOURNEY.read_text())
+                       if doc.get("kind") == "CronJob")
+        containers = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+        image = next(container["image"] for container in containers if container["name"] == "k6")
+        self.assertEqual(
+            image,
+            "docker.io/grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8",
+        )
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
