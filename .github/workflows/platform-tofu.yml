@@ -4,8 +4,9 @@
 #   pull_request / push -> read-only plan; only a fixed result reaches the public summary
 #       (PLAN role, batch lane). On a PR this is the pre-merge preview.
 #   schedule (Mon/Thu ~05:07 UTC) -> read-only DRIFT detection (#9725): the same
-#       plan job runs `tofu plan -detailed-exitcode`; a non-empty diff is persisted
-#       as an artifact and opens/updates a `fleet-health` tracking issue.
+#       plan job runs `tofu plan -detailed-exitcode`; a fixed sanitized result is
+#       persisted as an artifact and a non-empty plan opens/updates a `fleet-health`
+#       tracking issue. Raw provider output and the plan diff remain private.
 #       THE SCHEDULE NEVER APPLIES. There is no apply on this trigger by design,
 #       and none may be added — a scheduled run only ever plans; fixing the drift
 #       is a human-dispatched `workflow_dispatch` apply (below).
@@ -49,7 +50,7 @@ on:
       - ".github/scripts/check-admin-ui-evidence-plan.py"
       - ".github/scripts/test-admin-ui-evidence-plan.py"
   # Twice-weekly, off-peak UTC. Read-only drift detection only (#9725): plans,
-  # uploads the plan artifact, files a finding on a non-empty diff. NEVER applies.
+  # uploads a fixed-result artifact, files a finding on a non-empty diff. NEVER applies.
   schedule:
     - cron: "7 5 * * 1,4"
   workflow_dispatch:
@@ -80,7 +81,8 @@ jobs:
     permissions:
       contents: read
       id-token: write  # OIDC -> tofu plan role
-      issues: write  # schedule lane: open/update the drift tracking issue
+    outputs:
+      drift: ${{ steps.plan.outputs.exitcode == '2' }}
     name: tofu plan (preview)
     # The schedule lane is opt-out-able via the repo-wide SCHEDULES_PAUSED kill
     # switch, like every other scheduled workflow.
@@ -192,9 +194,8 @@ jobs:
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage initialization -- tofu init -input=false -lockfile=readonly
 
       # Read-only on every trigger — including schedule. -detailed-exitcode:
-      # 0 = empty plan, 2 = non-empty diff, 1 = error. The wrapper's stdout is
-      # already the sanitized/masked stream, so tee-ing it to a file is what the
-      # scheduled drift artifact uploads.
+      # 0 = empty plan, 2 = non-empty diff, 1 = error. Only the wrapper's fixed
+      # public result is tee-ed; raw provider output and the plan diff stay private.
       - name: tofu plan (read-only, no lock)
         id: plan
         working-directory: ${{ env.ENV_DIR }}
@@ -202,10 +203,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -o pipefail
-          plan_out="$RUNNER_TEMP/platform-tofu-plan.txt"
+          result_out="$RUNNER_TEMP/platform-tofu-drift-result.txt"
+          set +e
           python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage preview -- \
-            tofu plan -input=false -lock=false -no-color -detailed-exitcode 2>&1 | tee "$plan_out"
+            tofu plan -input=false -lock=false -no-color -detailed-exitcode 2>&1 | tee "$result_out"
           rc=${PIPESTATUS[0]}
+          set -e
           echo "exitcode=$rc" >> "$GITHUB_OUTPUT"
           if [ "$rc" = "1" ]; then
             echo "::error::tofu plan errored (exit 1); see the plan output above."
@@ -218,29 +221,37 @@ jobs:
           if [ "$rc" = "2" ] && [ "$EVENT_NAME" != "schedule" ]; then
             exit "$rc"
           fi
+          if [ "$rc" -gt 2 ]; then
+            exit "$rc"
+          fi
 
-      # Scheduled drift runs persist the sanitized plan so a human can review the
-      # exact diff before dispatching the apply. Uploaded on every schedule run
-      # (empty or not) so a clean run also leaves an auditable trace.
-      - name: Upload drift plan artifact (schedule only)
+      # Scheduled runs persist only the fixed sanitized result as an auditable
+      # trace. This artifact deliberately contains no plan diff or raw diagnostics.
+      - name: Upload drift result artifact (schedule only)
         if: github.event_name == 'schedule' && steps.plan.outputs.exitcode != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2
         with:
-          name: platform-tofu-drift-plan-${{ github.run_id }}
-          path: ${{ runner.temp }}/platform-tofu-plan.txt
+          name: platform-tofu-drift-result-${{ github.run_id }}
+          path: ${{ runner.temp }}/platform-tofu-drift-result.txt
           retention-days: 30
           if-no-files-found: error
 
-      # Durable finding, repo convention (alert-noise-weekly.yml /
-      # auto-deploy-red-watch.yml): one open tracking issue per detector, edited +
-      # commented in place while it stays open, created with `fleet-health`
-      # otherwise. Fires ONLY on a non-empty scheduled plan.
-      - name: Open or update drift finding (schedule, non-empty plan only)
-        if: github.event_name == 'schedule' && steps.plan.outputs.exitcode == '2'
+  # The cloud/OIDC plan stays read-only. Only this minimal, checkout-free job can
+  # write the durable finding; it receives no cloud role or raw plan output.
+  record-drift:
+    needs: plan
+    permissions:
+      contents: read
+      issues: write
+    name: Record scheduled tofu drift
+    if: github.event_name == 'schedule' && needs.plan.outputs.drift == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open or update drift finding
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PLAN_OUT: ${{ runner.temp }}/platform-tofu-plan.txt
         run: |
           set -euo pipefail
           body="$RUNNER_TEMP/drift-body.md"
@@ -248,11 +259,7 @@ jobs:
             echo "Scheduled read-only \`tofu plan\` on \`main\` found a non-empty diff: a merged declaration is not real infrastructure until a human dispatches the apply (#9725)."
             echo
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "- Plan artifact: \`platform-tofu-drift-plan-$GITHUB_RUN_ID\` (sanitized output)"
-            echo
-            echo '```text'
-            cat "$PLAN_OUT"
-            echo '```'
+            echo "- Result artifact: \`platform-tofu-drift-result-$GITHUB_RUN_ID\` (fixed sanitized outcome; no plan diff or raw provider output)"
           } > "$body"
           n=$(gh issue list --state open --label fleet-health --search 'in:title "Platform tofu drift"' --json number --jq '.[0].number // empty')
           if [ -n "$n" ]; then

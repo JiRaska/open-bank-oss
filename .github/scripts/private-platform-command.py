@@ -52,7 +52,9 @@ def main():
         except OSError:
             print("::error::Could not write the fixed platform result summary.")
             return 72
-    return 0 if success else code
+    # Preserve OpenTofu's detailed-exitcode contract: preview exit 2 means a
+    # successful non-empty plan, and the workflow decides whether that is drift.
+    return code
 
 
 if __name__ == "__main__":
