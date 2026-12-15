@@ -22,6 +22,12 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    # merge-train.py of #18982 after merging #18939, reviewed with #18982.
+    '58873d38469c778b24225bf88004f29071e1bc1a',
+    # merge-train.py of #18982 after merging #18938, reviewed with #18982.
+    '43198bcd02af1ac25c994d190e62cc8ee70a218a',
+    # merge-train.py of #18982 (the auto-merge trigger declaration is removed), reviewed with #18982.
+    '6fcc1dc5c72b306ed4d2644352b0f55f86cfe6ce',
     # merge-train.py of #18939 after merging #18938, reviewed with #18939.
     'd9f36b0669e31d1ffe41dec97db36304e69c2955',
     # merge-train.py of #18938 after merging #18937, reviewed with #18938.
@@ -238,17 +244,6 @@ def requires_exact_head(source, branch, expected_context):
         module = ast.parse(source)
     except (SyntaxError, RecursionError, ValueError) as error:
         raise ValueError('unreadable owner-prefix policy') from error
-    nodes = [(module, None)]
-    functions = []
-    dynamic_calls = {}
-    for node, parent in nodes:
-        nodes.extend((child, node) for child in ast.iter_child_nodes(node))
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == 'owner_approval_valid':
-            functions.append(node)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'globals':
-            dynamic_calls[node] = parent
-    if len(functions) != 1 or functions[0] not in module.body or _check_shape(functions[0]) != _check_shape(ast.parse(_SUPPORTED_CHECK).body[0]):
-        raise ValueError('unsupported owner-prefix policy function')
     bindings = {}
     approved_targets = set()
     for statement in module.body:
@@ -264,7 +259,15 @@ def requires_exact_head(source, branch, expected_context):
                 approved_targets.add(id(statement.targets[0]))
     if bindings != {'EXCLUDED_BRANCH_PREFIXES': ('codex/',), 'OWNER_APPROVAL_CONTEXT': expected_context}:
         raise ValueError('unsupported owner-prefix policy constants')
-    for node, parent in nodes:
+    # Validate while walking once; retaining the whole tree for a second pass dominates large fixtures.
+    nodes = [(module, None, None)]
+    functions = []
+    while nodes:
+        node, parent, grandparent = nodes.pop()
+        for child in ast.iter_child_nodes(node):
+            nodes.append((child, node, parent))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == 'owner_approval_valid':
+            functions.append(node)
         if isinstance(node, ast.Name) and node.id in _PROTECTED and isinstance(node.ctx, (ast.Store, ast.Del)) and id(node) not in approved_targets:
             raise ValueError('owner-prefix policy is rebound')
         if isinstance(node, ast.Global) and set(node.names) & _PROTECTED:
@@ -275,7 +278,7 @@ def requires_exact_head(source, branch, expected_context):
             # Existing self-tests temporarily replace unrelated API/clock fixtures through
             # globals()['literal']. Do not mistake these for changes to the owner rule.
             call = parent
-            access = dynamic_calls.get(call)
+            access = grandparent
             if not (node.id == 'globals' and isinstance(call, ast.Call) and call.func is node
                     and not call.args and not call.keywords and isinstance(access, ast.Subscript)
                     and access.value is call and isinstance(access.slice, ast.Constant)
@@ -283,6 +286,8 @@ def requires_exact_head(source, branch, expected_context):
                 raise ValueError('dynamic owner-prefix policy is unsupported')
         if isinstance(node, (ast.Import, ast.ImportFrom)) and any((a.asname or a.name.split('.')[0]) in _PROTECTED for a in node.names):
             raise ValueError('owner-prefix policy is rebound by an import')
+    if len(functions) != 1 or functions[0] not in module.body or _check_shape(functions[0]) != _check_shape(ast.parse(_SUPPORTED_CHECK).body[0]):
+        raise ValueError('unsupported owner-prefix policy function')
     return branch.startswith(bindings['EXCLUDED_BRANCH_PREFIXES'])
 
 
