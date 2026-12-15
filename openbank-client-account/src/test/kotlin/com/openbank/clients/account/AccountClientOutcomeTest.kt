@@ -188,6 +188,27 @@ class AccountClientOutcomeTest {
             .isInstanceOfSatisfying(AccountHttpException::class.java) { assertThat(it.status).isEqualTo(404) }
     }
 
+    // --- the party-scoped list (document-service's framework-agreement clause, ADR-0319 #13169):
+    // the same classification as the other list-style reads.
+
+    @Test
+    fun `a readable party-scoped page is the listing answer`() {
+        body = """{"data":[{"id":"${UUID.randomUUID()}","accountNumber":"CZ6508000000192000145399","accountType":"CURRENT","productId":"${UUID.randomUUID()}","status":"ACTIVE"}]}"""
+
+        val page = AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely()
+
+        assertThat(page.data).hasSize(1)
+        assertThat(page.data!!.first().accountNumber).isEqualTo("CZ6508000000192000145399")
+    }
+
+    @Test
+    fun `an unreadable party-scoped page is AccountBodyException`() {
+        body = """{"data":"not-an-array"}"""
+
+        assertThatThrownBy { AccountClient.classifyBody(get(), AccountPage::class.java).await().indefinitely() }
+            .isInstanceOf(AccountBodyException::class.java)
+    }
+
     @Test
     fun `a readable balance body is the balance answer`() {
         val accountId = UUID.randomUUID()

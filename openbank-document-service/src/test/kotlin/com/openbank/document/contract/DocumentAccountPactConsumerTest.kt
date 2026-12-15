@@ -14,8 +14,8 @@ import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
-import com.openbank.document.infrastructure.client.AccountClient
-import com.openbank.document.infrastructure.client.AccountPageClientResponse
+import com.openbank.clients.account.api.AccountsApi
+import com.openbank.clients.account.model.AccountPage
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
@@ -27,18 +27,22 @@ import java.util.UUID
  * Consumer-driven contract for the party-scoped account list behind the framework agreement's
  * Article 2 (`{{account.iban}}` / `{{product.*}}` clause): by the time RAMCOVA_SMLOUVA is signed
  * the account already exists (ADR-0162 D7), so the clause renders real on-file data fetched via
- * `GET /api/v1/accounts?partyId=…` — see `AccountClient`'s KDoc.
+ * `GET /api/v1/accounts?partyId=…`.
+ *
+ * The client interface is the ADR-0319 sub-interface of the generated [AccountsApi]: the paths
+ * are reflected off the consumer's client (now the GENERATED annotations — that is the point of
+ * the migration: the request side is the generated one), while the expected path stays a LITERAL.
  *
  * What a drift breaks, and in which silent direction — [AccountAdapter.findCurrentAccount] catches
  * ANY exception and renders the contract WITHOUT the account clause, so none of these reach an
  * error surface:
  * - `productId` that is not a UUID string: `UUID.fromString` throws inside the adapter's try,
  *   the whole account is dropped. The pact requires a uuid-typed productId.
- * - a renamed `accountNumber`/`accountType`/`status`: the non-null data-class binding construct-
- *   fails the same way. The pact requires all three.
- * - a renamed `data`: [AccountPageClientResponse.data] defaults to emptyList(), so the page binds
- *   "successfully" with zero rows and no CURRENT account is found — the pact requires at least
- *   one row.
+ * - a renamed `accountNumber`/`accountType`/`status`: the generated row type binds every field
+ *   nullable, so a renamed key arrives as null and the account degrades to "no clause" just the
+ *   same. The pact requires all three.
+ * - a renamed `data`: [AccountPage] binds `data` as nullable, so the page binds with zero rows
+ *   and no CURRENT account is found — the pact requires at least one row.
  *
  * The provider state is the one account-service already seeds for billing's fee-pricing pact
  * (`AccountPactFolderProviderVerificationTest.accountOwnedByKnownParty`): a CURRENT account of
@@ -101,13 +105,13 @@ class DocumentAccountPactConsumerTest {
         assertThat(clientDerivedPath()).isEqualTo(EXPECTED_PATH)
         val raw = given().baseUri(mockServer.getUrl()).queryParam("partyId", OWNER_PARTY_ID)
             .get(clientDerivedPath()).then().statusCode(200).extract().asString()
-        val page = mapper.readValue<AccountPageClientResponse>(raw)
-        assertThat(page.data).isNotEmpty
+        val page = mapper.readValue<AccountPage>(raw)
+        assertThat(page.data).isNotEmpty()
         // The mapping the adapter performs: accountNumber -> IBAN clause, productId -> UUID
         // (UUID.fromString is what throws — inside the adapter's catch — when this is not a UUID).
-        val current = page.data.first { it.accountType == "CURRENT" }
+        val current = page.data!!.first { it.accountType == "CURRENT" }
         assertThat(current.accountNumber).isEqualTo(PACT_IBAN)
-        assertThat(UUID.fromString(current.productId)).isEqualTo(UUID.fromString(PACT_PRODUCT_ID))
+        assertThat(UUID.fromString(current.productId!!)).isEqualTo(UUID.fromString(PACT_PRODUCT_ID))
     }
 
     @Test
@@ -118,10 +122,10 @@ class DocumentAccountPactConsumerTest {
     }
 
     private fun clientDerivedPath(): String {
-        // AccountClient declares @Path only on the method (the interface has no class-level base).
-        val base = AccountClient::class.java.getAnnotation(Path::class.java)?.value ?: ""
-        val sub = AccountClient::class.java.methods.single { it.name == "listByParty" }
-            .getAnnotation(Path::class.java).value
+        // The generated AccountsApi declares @Path on the interface (base) and on each operation.
+        val base = AccountsApi::class.java.getAnnotation(Path::class.java)?.value ?: ""
+        val sub = AccountsApi::class.java.methods.single { it.name == "listAccounts" }
+            .getAnnotation(Path::class.java)?.value.orEmpty()
         return base + sub
     }
 

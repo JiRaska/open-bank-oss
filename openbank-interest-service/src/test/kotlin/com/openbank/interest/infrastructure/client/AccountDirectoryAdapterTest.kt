@@ -4,15 +4,23 @@
 
 package com.openbank.interest.infrastructure.client
 
-import com.openbank.clients.account.model.AccountPage
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
+import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.util.UUID
 
+/**
+ * The mocks answer at the GENERATED client's boundary (ADR-0319): the generated `AccountsApi`
+ * operations return raw JAX-RS `Response`s, which the module facade classifies — a readable 2xx
+ * body is the answer, anything else throws. The adapter's own rules sit on top: a listing
+ * failure is PROPAGATED, a balance failure degrades to null.
+ */
 class AccountDirectoryAdapterTest {
 
     private val client = mockk<AccountServiceClient>()
@@ -29,7 +37,7 @@ class AccountDirectoryAdapterTest {
 
     @Test
     fun `a successful empty listing is an empty page`() {
-        every { client.listActiveAccounts(any(), any()) } returns Uni.createFrom().item(AccountPage())
+        every { client.listActiveAccounts(any(), any()) } returns Uni.createFrom().item(okResponse("""{"data":[]}"""))
 
         val page = adapter.listActiveAccounts(null, 100).await().indefinitely()
 
@@ -42,5 +50,15 @@ class AccountDirectoryAdapterTest {
         every { client.getAccountBalance(any(), any()) } returns Uni.createFrom().failure(IllegalStateException("503"))
 
         assertThat(adapter.bookedBalance(UUID.randomUUID()).await().indefinitely()).isNull()
+    }
+
+    /** A 2xx `Response` whose body the ADR-0319 facade reads off the stream. */
+    private fun okResponse(body: String): Response {
+        val response = mockk<Response>()
+        every { response.status } returns 200
+        every { response.hasEntity() } returns true
+        every { response.readEntity(InputStream::class.java) } returns ByteArrayInputStream(body.toByteArray())
+        every { response.close() } returns Unit
+        return response
     }
 }

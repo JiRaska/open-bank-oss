@@ -39,6 +39,7 @@ class GeneratedClientContractBindingTest {
     fun `facade operations resolve to the literal provider routes`() {
         assertThat(route("getAccount")).isEqualTo("GET /api/v1/accounts/{accountId}")
         assertThat(route("getAccountByIban")).isEqualTo("GET /api/v1/accounts/iban/{iban}")
+        assertThat(route("listAccounts")).isEqualTo("GET /api/v1/accounts")
         assertThat(route("listActiveAccounts")).isEqualTo("GET /api/v1/accounts/active")
         assertThat(route("getAccountBalance")).isEqualTo("GET /api/v1/accounts/{accountId}/balance")
     }
@@ -48,6 +49,7 @@ class GeneratedClientContractBindingTest {
         assertThat(method("getAccount").returnType).isEqualTo(Uni::class.java)
         assertThat(method("getAccount").genericReturnType.typeName).contains("jakarta.ws.rs.core.Response")
         assertThat(method("getAccountByIban").genericReturnType.typeName).contains("jakarta.ws.rs.core.Response")
+        assertThat(method("listAccounts").genericReturnType.typeName).contains("jakarta.ws.rs.core.Response")
         assertThat(method("listActiveAccounts").genericReturnType.typeName).contains("jakarta.ws.rs.core.Response")
         assertThat(method("getAccountBalance").genericReturnType.typeName).contains("jakarta.ws.rs.core.Response")
     }

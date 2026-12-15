@@ -37,11 +37,13 @@ import java.util.UUID
  * What a consumer then does with a throw (swallow to `null`, retry, open a breaker) stays that consumer's own
  * decision and lives in the consumer, next to its `@Retry` / `@Timeout` annotations.
  *
- * The fleet-wide listing and balance reads (`GET /api/v1/accounts/active`, `GET /api/v1/accounts/{id}/balance`)
- * follow the same classification minus the 404-as-answer: for those, 404 is a plain [AccountHttpException],
- * because neither read has a "missing" answer — an empty listing is an empty `data` array, not a 404. The
- * consumer decides what a throw means (the interest-service accrual run, the first consumer of these two
- * reads, degrades a balance failure to `null` and propagates a listing failure).
+ * The list-style reads — the party-scoped list (`GET /api/v1/accounts?partyId=…`), the fleet-wide
+ * ACTIVE listing (`GET /api/v1/accounts/active`) and the balance read (`GET /api/v1/accounts/{id}/balance`)
+ * — follow the same classification minus the 404-as-answer: for those, 404 is a plain [AccountHttpException],
+ * because none of them has a "missing" answer — an empty listing is an empty `data` array, not a 404. The
+ * consumer decides what a throw means (the interest-service accrual run degrades a balance failure to
+ * `null` and propagates a listing failure; the document-service renderer fails open on the party-scoped
+ * list, ADR-0162 D7).
  *
  * Every [Response] that reaches this class is closed on every path, including the ones that throw.
  *
@@ -51,12 +53,14 @@ import java.util.UUID
 class AccountClient private constructor(
     private val byId: (UUID) -> Uni<Response>,
     private val byIban: (String) -> Uni<Response>,
+    private val byParty: ((UUID) -> Uni<Response>)? = null,
     private val activePage: ((Int?, String?) -> Uni<Response>)? = null,
     private val balance: ((UUID) -> Uni<Response>)? = null,
 ) {
     constructor(api: AccountsApi) : this(
         api::getAccount,
         api::getAccountByIban,
+        { partyId -> api.listAccounts(partyId, null, null) },
         api::listActiveAccounts,
         { accountId -> api.getAccountBalance(accountId, null) },
     )
@@ -69,6 +73,13 @@ class AccountClient private constructor(
 
     /** `GET /api/v1/accounts/iban/{iban}`. */
     fun getAccountByIban(iban: String): Uni<AccountLookup> = classify(byIban(iban))
+
+    /** `GET /api/v1/accounts?partyId=…` — one page of the party-scoped account list. */
+    fun listAccounts(partyId: UUID): Uni<AccountPage> =
+        classifyBody(
+            byParty?.invoke(partyId) ?: error("listAccounts is not available on a read-only AccountClient"),
+            AccountPage::class.java,
+        )
 
     /** `GET /api/v1/accounts/active` — one page of the fleet-wide ACTIVE listing (ADR-0143). */
     fun listActiveAccounts(limit: Int?, cursor: String?): Uni<AccountPage> =
@@ -102,8 +113,9 @@ class AccountClient private constructor(
             }
 
         /**
-         * The classification rule for reads that have no 404-as-answer (the fleet-wide listing and the
-         * balance read): a 2xx with a readable [body] is the answer; anything else is thrown, in the same
+         * The classification rule for reads that have no 404-as-answer (the party-scoped list, the
+         * fleet-wide listing and the balance read): a 2xx with a readable [body] is the answer; anything
+         * else is thrown, in the same
          * types as the single-account reads ([AccountHttpException] / [AccountBodyException]).
          */
         fun <T> classifyBody(call: Uni<Response>, type: Class<T>): Uni<T> = call
