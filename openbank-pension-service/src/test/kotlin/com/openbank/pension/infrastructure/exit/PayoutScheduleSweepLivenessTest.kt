@@ -115,8 +115,9 @@ class PayoutScheduleSweepLivenessTest {
 
     @Test
     fun `an already running payout does not count as a new launch`(): Unit = runBlocking {
+        val id = UUID.randomUUID()
         val payout = mockk<PayoutRequest>()
-        every { payout.id } returns UUID.randomUUID()
+        every { payout.id } returns id
         coEvery { payouts.overdue(any()) } returns listOf(payout)
         val client = mockk<WorkflowClient>()
         every { client.newWorkflowStub(RegularPayoutWorkflow::class.java, any<WorkflowOptions>()) } throws
@@ -128,7 +129,7 @@ class PayoutScheduleSweepLivenessTest {
         verify(exactly = 1) {
             client.newWorkflowStub(
                 RegularPayoutWorkflow::class.java,
-                match<WorkflowOptions> { it.workflowId == "pension-payout-${payout.id}" },
+                match<WorkflowOptions> { it.workflowId == "pension-payout-$id" },
             )
         }
         assertOutcome("nothing_to_do")
