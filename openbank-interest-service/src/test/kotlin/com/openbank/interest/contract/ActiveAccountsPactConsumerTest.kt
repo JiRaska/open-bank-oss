@@ -12,12 +12,14 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.clients.account.api.AccountsApi
 import com.openbank.clients.account.model.AccountBalanceResponse
 import com.openbank.clients.account.model.AccountPage
 import com.openbank.clients.account.model.AccountResponse
+import com.openbank.clients.account.model.CursorPagination
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
@@ -52,7 +54,16 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-account-service", pactVersion = PactSpecVersion.V3)
 class ActiveAccountsPactConsumerTest {
 
+    // Strict on unknown keys, except the drifted pagination key: the provider sends
+    // `hasNextPage` while the generated CursorPagination declares `hasMore` (account-service
+    // spec drift, #18989) — mirrored with the same alias the client facade binds with.
     private val mapper = jacksonObjectMapper()
+        .addMixIn(CursorPagination::class.java, WirePaginationMixin::class.java)
+
+    private class WirePaginationMixin {
+        @get:JsonAlias("hasNextPage")
+        val hasMore: Boolean? = null
+    }
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun activeAccountsPact(builder: PactDslWithProvider): RequestResponsePact = builder
