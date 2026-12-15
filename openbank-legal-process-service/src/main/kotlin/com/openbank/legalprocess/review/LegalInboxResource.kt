@@ -148,11 +148,7 @@ internal class LegalInboxResource(
 
     private fun operator(required: Set<String> = INBOX_READ): InboxOperator {
         if (required.none(identity::hasRole)) throw ForbiddenException()
-        val mailboxes = mailboxKeys.orElse(emptyList()).asSequence()
-            .map { it.trim() }
-            .filter { MAILBOX.matches(it) }
-            .map { "isds:$it" }
-            .toList()
+        val mailboxes = inboxMailboxNamespaces(mailboxKeys.orElse(emptyList()))
         val subject = identity.principal.name
         if (mailboxes.isEmpty() || subject.isBlank() || subject.length > MAX_SUBJECT_LENGTH) throw ForbiddenException()
         return InboxOperator(subject, mailboxes)
@@ -179,6 +175,13 @@ internal class LegalInboxResource(
     private companion object {
         const val PAGE_SIZE = 50
         const val MAX_SUBJECT_LENGTH = 255
-        val MAILBOX = Regex("[a-z0-9][a-z0-9._:-]{0,122}")
     }
 }
+
+private val MAILBOX = Regex("[a-z0-9][a-z0-9._:-]{0,122}")
+
+internal fun inboxMailboxNamespaces(keys: List<String>): List<String> = keys.asSequence()
+    .map(String::trim)
+    .filter(MAILBOX::matches)
+    .map { "isds:$it" }
+    .toList()

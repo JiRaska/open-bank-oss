@@ -6,6 +6,8 @@
 # repository cannot do, because the customers realm is imported from Vault on cold start only.
 #
 #   ./openbank-infra/scripts/provision-synthetic-customer.sh            # persona "retail"
+# Transfer requires explicit owner approval and an existing active dedicated party; see the
+# synthetic-transfer fixture README. The transfer persona never creates a party.
 #
 # What it does, in order, and why each step is here:
 #   1. Creates the SYNTHETIC party in party-service (ROLE_ADMIN), unless SYNTHETIC_PARTY_ID is
@@ -40,7 +42,9 @@ CLIENT_ID="openbank-synthetic-${PERSONA}"
 SA_USER="service-account-${CLIENT_ID}"
 REALM="openbank-customers"
 TEMPLATE="openbank-infra/gitops/components/keycloak/customers-realm-template.json"
-PUBLIC_ISSUER="${PUBLIC_ISSUER:-https://kc.open-bank.tech/realms/${REALM}}"
+if [[ "$PERSONA" == transfer ]]; then TEMPLATE="openbank-infra/sandbox/synthetic-transfer/customer-persona.json"; fi
+DEFAULT_PUBLIC_ISSUER="https://kc.open-bank.tech/realms/${REALM}"
+PUBLIC_ISSUER="${PUBLIC_ISSUER:-$DEFAULT_PUBLIC_ISSUER}"
 KV_SECRET_PATH="openbank/keycloak/synthetic-${PERSONA}"
 KV_REALM_PATH="openbank/keycloak-customers-realm-import"
 REALM_FIELD="openbank-customers-realm.json"
@@ -60,6 +64,37 @@ prompt_secret() { # var_name prompt_text
 
 CLIENT_JSON="$(jq -c --arg id "$CLIENT_ID" '.clients[] | select(.clientId == $id) | del(.secret)' "$TEMPLATE")"
 [[ -n "$CLIENT_JSON" ]] || { echo "ERROR: $CLIENT_ID is not declared in $TEMPLATE" >&2; exit 1; }
+
+TRANSFER_UNBOUND_PARTY="00000000-0000-0000-0000-000000000000"
+if [[ "${ENABLE_TRANSFER_PERSONA:-0}" == 1 && "$PERSONA" != transfer ]]; then
+  echo "ERROR: ENABLE_TRANSFER_PERSONA=1 requires PERSONA=transfer" >&2
+  exit 1
+fi
+if [[ "$PERSONA" == transfer ]]; then
+  [[ "${ENABLE_TRANSFER_PERSONA:-0}" == 1 ]] || { echo "ERROR: transfer persona requires ENABLE_TRANSFER_PERSONA=1 after owner approval" >&2; exit 1; }
+  [[ "${SYNTHETIC_PARTY_ID:-}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ &&
+    "$SYNTHETIC_PARTY_ID" != "$TRANSFER_UNBOUND_PARTY" ]] || { echo "ERROR: an existing transfer SYNTHETIC_PARTY_ID is required" >&2; exit 1; }
+  [[ -n "${PARTY_ADMIN_TOKEN:-}" ]] || { echo "ERROR: PARTY_ADMIN_TOKEN is required to verify the transfer fixture party" >&2; exit 1; }
+  [[ "$PUBLIC_ISSUER" == "$DEFAULT_PUBLIC_ISSUER" ]] || { echo "ERROR: transfer persona requires the sandbox customers issuer" >&2; exit 1; }
+  [[ "${SKIP_OPENBAO:-0}" != 1 ]] || { echo "ERROR: transfer persona requires persistent realm configuration" >&2; exit 1; }
+  [[ "$(kubectl config current-context)" == openbank-sandbox ]] ||
+    { echo "ERROR: transfer persona provisioning requires the openbank-sandbox context" >&2; exit 1; }
+  kubectl() { command kubectl --context openbank-sandbox "$@"; }
+
+  kubectl -n "$NS_PARTY" port-forward svc/party-service 18111:8111 >/dev/null 2>&1 &
+  PF=$!
+  trap 'kill "$PF" 2>/dev/null || true' EXIT
+  party="$(printf 'Authorization: Bearer %s\n' "$PARTY_ADMIN_TOKEN" | curl -fsS --retry 4 \
+    --retry-connrefused --retry-delay 1 -m 10 -H @- "http://127.0.0.1:18111/api/v1/parties/$SYNTHETIC_PARTY_ID")"
+  kill "$PF" 2>/dev/null || true
+  wait "$PF" 2>/dev/null || true
+  trap - EXIT
+  jq -e --arg id "$SYNTHETIC_PARTY_ID" '
+    .id == $id and .classification == "SYNTHETIC" and .status == "ACTIVE" and
+    .partyType == "INDIVIDUAL" and .legalName == "OpenBank Synthetic Customer transfer"
+  ' <<<"$party" >/dev/null || { echo "ERROR: party is not the active dedicated transfer fixture" >&2; exit 1; }
+  unset party PARTY_ADMIN_TOKEN
+fi
 
 KC_POD="$(kubectl -n "$NS_KC" get pods -l app.kubernetes.io/name=keycloak -o jsonpath='{.items[0].metadata.name}')"
 # kcadm keeps its session in a file; /tmp because the pod's root filesystem may be read-only.
@@ -163,13 +198,59 @@ echo "    party: $SYNTHETIC_PARTY_ID"
 
 # --- 2. the client and its service-account user -----------------------------------------
 
-CID="$(kc get clients -r "$REALM" -q clientId="$CLIENT_ID" --fields id --format csv --noquotes | head -1)"
+find_customer_client() {
+  kc get clients -r "$REALM" -q clientId="$CLIENT_ID" --fields id,clientId |
+    jq -er --arg id "$CLIENT_ID" '[.[] | select(.clientId == $id) | .id] |
+      if length > 1 then error("duplicate exact client IDs") else (.[0] // "") end'
+}
+
+CID="$(find_customer_client)"
 if [[ -z "$CID" ]]; then
   echo "==> creating client $CLIENT_ID (Keycloak generates the secret)"
   printf '%s' "$CLIENT_JSON" | kc create clients -r "$REALM" -f - >/dev/null
-  CID="$(kc get clients -r "$REALM" -q clientId="$CLIENT_ID" --fields id --format csv --noquotes | head -1)"
+  CID="$(find_customer_client)"
+  [[ -n "$CID" ]] || { echo "ERROR: created client was not returned by the issuer" >&2; exit 1; }
 else
   echo "==> client $CLIENT_ID exists; reusing it and its secret"
+fi
+if [[ "$PERSONA" == transfer ]]; then
+  transfer_user="$(kc get "clients/$CID/service-account-user" -r "$REALM")"
+  bound_party="$(jq -er '(.attributes.party_id // []) |
+      if length > 1 then error("multiple party bindings") else (.[0] // "") end' <<<"$transfer_user")"
+  [[ -z "$bound_party" || "$bound_party" == "$TRANSFER_UNBOUND_PARTY" || "$bound_party" == "$SYNTHETIC_PARTY_ID" ]] ||
+    { echo "ERROR: transfer client is already bound to another party" >&2; exit 1; }
+  transfer_client="$(kc get "clients/$CID" -r "$REALM")"
+  jq -e --arg id "$CLIENT_ID" '
+    .clientId == $id and .protocol == "openid-connect" and .publicClient == false and
+    .fullScopeAllowed == false and .standardFlowEnabled == false and .implicitFlowEnabled == false and
+    .directAccessGrantsEnabled == false and .serviceAccountsEnabled == true and
+    (.authorizationServicesEnabled != true) and
+    (.attributes["client_credentials.use_refresh_token"] == "false") and
+    (.attributes["standard.token.exchange.enabled"] != "true") and (.enabled | type == "boolean")
+  ' <<<"$transfer_client" >/dev/null || { echo "ERROR: transfer client settings differ from the approved scope" >&2; exit 1; }
+  transfer_client_enabled="$(jq -r '.enabled' <<<"$transfer_client")"
+  transfer_user_enabled="$(jq -er '.enabled | select(type == "boolean") | tostring' <<<"$transfer_user")"
+  if [[ "$transfer_client_enabled" == true && ( "$bound_party" != "$SYNTHETIC_PARTY_ID" || "$transfer_user_enabled" != true ) ]]; then
+    echo "ERROR: enabled transfer client is not already bound to the approved fixture" >&2
+    exit 1
+  fi
+  unset transfer_client transfer_user
+  realm_scope="$(kc get "clients/$CID/scope-mappings/realm" -r "$REALM" | jq -c '[.[].name] | sort')"
+  if [[ "$realm_scope" == '[]' && "$transfer_client_enabled" == false ]]; then
+    customer_role="$(kc get roles/ROLE_CUSTOMER -r "$REALM" | jq -ec '[{id, name}]')"
+    printf '%s\n' "$customer_role" | kc create "clients/$CID/scope-mappings/realm" -r "$REALM" -f - >/dev/null
+  else
+    [[ "$realm_scope" == '["ROLE_CUSTOMER"]' ]] || { echo "ERROR: transfer client has unexpected realm scope" >&2; exit 1; }
+  fi
+  for scope_kind in default-client-scopes optional-client-scopes; do
+    assignments="$(kc get "clients/$CID/$scope_kind" -r "$REALM")"
+    jq -e 'type == "array" and length == 0' <<<"$assignments" >/dev/null ||
+      { echo "ERROR: transfer client has unexpected client scopes" >&2; exit 1; }
+  done
+  scope_mappings="$(kc get "clients/$CID/scope-mappings" -r "$REALM")"
+  jq -e '([(.realmMappings // [])[].name] | sort) == ["ROLE_CUSTOMER"] and
+    ((.clientMappings // {}) | length == 0)' <<<"$scope_mappings" >/dev/null ||
+    { echo "ERROR: transfer client has unexpected scope mappings" >&2; exit 1; }
 fi
 # An existing client keeps its mappers from the day it was created; add any the template has
 # gained since (e.g. preferred-username, which the trust list depends on). Never removes one.
@@ -177,10 +258,20 @@ LIVE_MAPPERS="$(kc get "clients/$CID/protocol-mappers/models" -r "$REALM" --fiel
 while IFS= read -r mapper; do
   name="$(jq -r .name <<<"$mapper")"
   if ! grep -qxF "$name" <<<"$LIVE_MAPPERS"; then
+    if [[ "$PERSONA" == transfer && "$transfer_client_enabled" == true ]]; then
+      echo "ERROR: enabled transfer client is missing an approved mapper" >&2; exit 1
+    fi
     echo "==> adding protocol mapper $name to $CLIENT_ID"
     printf '%s' "$mapper" | kc create "clients/$CID/protocol-mappers/models" -r "$REALM" -f - >/dev/null
   fi
 done < <(jq -c '.protocolMappers[]' <<<"$CLIENT_JSON")
+if [[ "$PERSONA" == transfer ]]; then
+  live_mappers="$(kc get "clients/$CID/protocol-mappers/models" -r "$REALM")"
+  jq -e --argjson template "$CLIENT_JSON" '
+    def mapper_shape: map({name, protocol, protocolMapper, consentRequired: (.consentRequired // false), config}) | sort_by(.name);
+    mapper_shape == ($template.protocolMappers | mapper_shape)
+  ' <<<"$live_mappers" >/dev/null || { echo "ERROR: transfer client mappers differ from the approved scope" >&2; exit 1; }
+fi
 SA_ID="$(kc get "clients/$CID/service-account-user" -r "$REALM" --fields id --format csv --noquotes)"
 kc add-roles -r "$REALM" --uid "$SA_ID" --rolename ROLE_CUSTOMER >/dev/null
 kc update "users/$SA_ID" -r "$REALM" -s "attributes.party_id=[\"$SYNTHETIC_PARTY_ID\"]" >/dev/null
@@ -190,9 +281,48 @@ EXTRA="$(kc get "users/$SA_ID/role-mappings/realm" -r "$REALM" --fields name --f
 SECRET="$(kc get "clients/$CID/client-secret" -r "$REALM" --fields value --format csv --noquotes)"
 [[ -n "$SECRET" ]] || { echo "ERROR: could not read the generated client secret" >&2; exit 1; }
 
+verify_customer_token() {
+  echo "==> minting a token through $PUBLIC_ISSUER and checking its claims"
+  TOKEN="$(printf 'grant_type=client_credentials&client_id=%s&client_secret=%s' "$CLIENT_ID" "$SECRET" \
+    | curl -fsS -m 20 -d @- "$PUBLIC_ISSUER/protocol/openid-connect/token" | jq -r '.access_token // empty')"
+  [[ -n "$TOKEN" ]] || { echo "ERROR: no token from the public issuer" >&2; exit 1; }
+  PAYLOAD="$(cut -d. -f2 <<<"$TOKEN" | tr '_-' '/+' | awk '{ l=length($0)%4; if (l) $0=$0 substr("===",1,4-l); print }' | base64 -d 2>/dev/null)"
+  unset TOKEN
+  jq '{iss, preferred_username, party_id, roles: .realm_access.roles}' <<<"$PAYLOAD"
+  FAIL=0
+  [[ "$(jq -r .iss <<<"$PAYLOAD")" == "$PUBLIC_ISSUER" ]] || { echo "!! iss is not the public issuer"; FAIL=1; }
+  [[ "$(jq -r .party_id <<<"$PAYLOAD")" == "$SYNTHETIC_PARTY_ID" ]] || { echo "!! party_id mismatch"; FAIL=1; }
+  jq -e '.realm_access.roles | index("ROLE_CUSTOMER")' <<<"$PAYLOAD" >/dev/null || { echo "!! ROLE_CUSTOMER missing"; FAIL=1; }
+  [[ "$(jq -r .preferred_username <<<"$PAYLOAD")" == "$SA_USER" ]] || { echo "!! preferred_username is not $SA_USER"; FAIL=1; }
+  if [[ "$PERSONA" == transfer ]]; then
+    jq -e --arg client "$CLIENT_ID" '
+      .azp == $client and (.sub | type == "string" and length > 0) and
+      (.realm_access.roles | sort == ["ROLE_CUSTOMER"]) and
+      (.aud | if type == "string" then [.] else . end) == ["openbank-edge"]
+    ' <<<"$PAYLOAD" >/dev/null || { echo "ERROR: transfer token scope does not match the approved identity" >&2; FAIL=1; }
+  fi
+  [[ $FAIL == 0 ]] || return 1
+}
+
 # --- 3 + 4. OpenBao ------------------------------------------------------------------------
 # SKIP_OPENBAO=1 re-runs only the Keycloak shaping and the claims check, e.g. after the template
 # gained a mapper, without a second OpenBao sign-in. The secret is unchanged by such a run.
+BAO_PF=""
+transfer_pending_activation=0
+cleanup_provisioning() {
+  local result=$?
+  if [[ "$transfer_pending_activation" == 1 ]]; then
+    kc update "clients/$CID" -r "$REALM" -s "enabled=$transfer_client_enabled" >/dev/null ||
+      echo "ERROR: failed to restore the transfer client enabled state" >&2
+    kc update "users/$SA_ID" -r "$REALM" -s "enabled=$transfer_user_enabled" >/dev/null ||
+      echo "ERROR: failed to restore the transfer user enabled state" >&2
+  fi
+  if [[ -n "$BAO_PF" ]]; then kill "$BAO_PF" 2>/dev/null || true; fi
+  return "$result"
+}
+trap cleanup_provisioning EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if [[ "${SKIP_OPENBAO:-0}" != 1 ]]; then
 if [[ -z "${VAULT_TOKEN:-}" && -n "${BAO_TOKEN:-}" ]]; then VAULT_TOKEN="$BAO_TOKEN"; fi
 if command -v bao >/dev/null; then
@@ -200,7 +330,6 @@ if command -v bao >/dev/null; then
   # environment only, never in a `kubectl exec` command line.
   kubectl -n "$NS_VAULT" port-forward svc/openbao 18200:8200 >/dev/null 2>&1 &
   BAO_PF=$!
-  trap 'kill $BAO_PF 2>/dev/null || true' EXIT
   sleep 4
   export BAO_ADDR=http://127.0.0.1:18200
   if [[ -z "${VAULT_TOKEN:-}" ]]; then
@@ -216,38 +345,50 @@ else
   bao() { kubectl -n "$NS_VAULT" exec -i openbao-0 -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh "$@"; }
 fi
 
-echo "==> storing the client secret at $KV_SECRET_PATH"
-printf '%s\n%s' "$VAULT_TOKEN" "$SECRET" | bao kv put "$KV_SECRET_PATH" client_secret=- >/dev/null
-
-echo "==> adding the identity to the realm-import JSON at $KV_REALM_PATH"
+echo "==> reading the realm-import JSON at $KV_REALM_PATH"
 # Read-modify-write of the WHOLE entry: openbank-sso-writer grants create/update/read but not
 # patch (runbook 0027), and a plain put replaces every field, so the other fields are carried.
-ENTRY="$(printf '%s\n' "$VAULT_TOKEN" | bao kv get -format=json "$KV_REALM_PATH" | jq -c '.data.data')"
+REALM_ENTRY="$(printf '%s\n' "$VAULT_TOKEN" | bao kv get -format=json "$KV_REALM_PATH")"
+ENTRY="$(jq -ce '.data.data' <<<"$REALM_ENTRY")"
+REALM_VERSION="$(jq -er '.data.metadata.version | select(type == "number" and . > 0)' <<<"$REALM_ENTRY")"
 CURRENT="$(jq -r --arg f "$REALM_FIELD" '.[$f]' <<<"$ENTRY")"
+if [[ "$PERSONA" == transfer ]]; then
+  jq -e --arg id "$CLIENT_ID" --arg user "$SA_USER" --arg party "$SYNTHETIC_PARTY_ID" --arg unbound "$TRANSFER_UNBOUND_PARTY" '
+    [.clients[] | select(.clientId == $id)] as $clients |
+    [(.users // [])[] | select(.username == $user or .serviceAccountClientId == $id)] as $users |
+    ($clients | length <= 1) and ($users | length <= 1) and
+    all($users[]; .username == $user and .serviceAccountClientId == $id and
+        ((.attributes.party_id // []) as $ids | $ids == [] or $ids == [$party] or $ids == [$unbound]))
+  ' <<<"$CURRENT" >/dev/null || { echo "ERROR: persisted transfer identity is already bound differently" >&2; exit 1; }
+  if [[ "$transfer_client_enabled" == false ]]; then
+    transfer_pending_activation=1
+    kc update "users/$SA_ID" -r "$REALM" -s enabled=true >/dev/null
+    kc update "clients/$CID" -r "$REALM" -s enabled=true >/dev/null
+  fi
+  verify_customer_token
+  IMPORT_SCOPE="$(jq -ce --arg id "$CLIENT_ID" '.scopeMappings[] | select(.client == $id)' "$TEMPLATE")"
+  CLIENT_JSON="$(jq -c '.enabled = true' <<<"$CLIENT_JSON")"
+else
+  IMPORT_SCOPE=null
+fi
 UPDATED="$(jq -c --argjson client "$CLIENT_JSON" --arg secret "$SECRET" --arg party "$SYNTHETIC_PARTY_ID" \
-  --arg id "$CLIENT_ID" --arg user "$SA_USER" '
+  --arg id "$CLIENT_ID" --arg user "$SA_USER" --argjson scope "$IMPORT_SCOPE" '
   .clients = ([.clients[] | select(.clientId != $id)] + [$client + {secret: $secret}])
   | .users = ([(.users // [])[] | select(.username != $user)]
       + [{username: $user, enabled: true, serviceAccountClientId: $id,
-          realmRoles: ["ROLE_CUSTOMER"], attributes: {party_id: [$party]}}])' <<<"$CURRENT")"
+          realmRoles: ["ROLE_CUSTOMER"], attributes: {party_id: [$party]}}])
+  | if $scope == null then . else
+      .scopeMappings = ([(.scopeMappings // [])[] | select(.client != $id)] + [$scope])
+    end' <<<"$CURRENT")"
 NEW_ENTRY="$(jq -c --arg f "$REALM_FIELD" --arg v "$UPDATED" '.[$f] = $v' <<<"$ENTRY")"
-printf '%s\n%s' "$VAULT_TOKEN" "$NEW_ENTRY" | bao kv put "$KV_REALM_PATH" - >/dev/null
-unset ENTRY CURRENT UPDATED NEW_ENTRY
+echo "==> storing the client secret at $KV_SECRET_PATH"
+printf '%s\n%s' "$VAULT_TOKEN" "$SECRET" | bao kv put "$KV_SECRET_PATH" client_secret=- >/dev/null
+echo "==> recording the current identity in the realm import"
+printf '%s\n%s' "$VAULT_TOKEN" "$NEW_ENTRY" | bao kv put -cas="$REALM_VERSION" "$KV_REALM_PATH" - >/dev/null
+transfer_pending_activation=0
+unset ENTRY CURRENT UPDATED NEW_ENTRY REALM_ENTRY
 fi
 
-# --- 5. verify against the PUBLIC issuer ----------------------------------------------------
-echo "==> minting a token through $PUBLIC_ISSUER and checking its claims"
-TOKEN="$(printf 'grant_type=client_credentials&client_id=%s&client_secret=%s' "$CLIENT_ID" "$SECRET" \
-  | curl -sS -m 20 -d @- "$PUBLIC_ISSUER/protocol/openid-connect/token" | jq -r '.access_token // empty')"
+if [[ "$PERSONA" != transfer ]]; then verify_customer_token; fi
 unset SECRET
-[[ -n "$TOKEN" ]] || { echo "ERROR: no token from the public issuer" >&2; exit 1; }
-PAYLOAD="$(cut -d. -f2 <<<"$TOKEN" | tr '_-' '/+' | awk '{ l=length($0)%4; if (l) $0=$0 substr("===",1,4-l); print }' | base64 -d 2>/dev/null)"
-unset TOKEN
-jq '{iss, preferred_username, party_id, roles: .realm_access.roles}' <<<"$PAYLOAD"
-FAIL=0
-[[ "$(jq -r .iss <<<"$PAYLOAD")" == "$PUBLIC_ISSUER" ]] || { echo "!! iss is not the public issuer"; FAIL=1; }
-[[ "$(jq -r .party_id <<<"$PAYLOAD")" == "$SYNTHETIC_PARTY_ID" ]] || { echo "!! party_id mismatch"; FAIL=1; }
-jq -e '.realm_access.roles | index("ROLE_CUSTOMER")' <<<"$PAYLOAD" >/dev/null || { echo "!! ROLE_CUSTOMER missing"; FAIL=1; }
-[[ "$(jq -r .preferred_username <<<"$PAYLOAD")" == "$SA_USER" ]] || { echo "!! preferred_username is not $SA_USER"; FAIL=1; }
-[[ $FAIL == 0 ]] || exit 1
 echo "OK — $SA_USER is a SYNTHETIC customer (party $SYNTHETIC_PARTY_ID). customer-edge honours its taint wherever OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS lists it (customer-edge.yaml), once that manifest is deployed."

@@ -145,6 +145,14 @@ spec:
             # requires this variable to stay set while HoneyEndpointHit exists.
             - name: OPENBANK_SECURITY_HONEY_PATHS
               value: "/customer/v1/internal/debug,/customer/v1/admin/export"
+            # The sandbox diagnostics reference points at a path outside the public route prefix.
+            # Log only that exact path. Record the connection peer, never request headers.
+            - name: QUARKUS_HTTP_ACCESS_LOG_ENABLED
+              value: "true"
+            - name: QUARKUS_HTTP_ACCESS_LOG_EXCLUDE_PATTERN
+              value: '^(?!/internal/reconciliation/status$).*$'
+            - name: QUARKUS_HTTP_ACCESS_LOG_PATTERN
+              value: 'internal_decoy peer=%a status=%s'
             # ADR-0331 / ADR-0252: the only callers whose x-openbank-synthetic header this edge
             # honours. A bank-owned canary customer, never anyone else; the identity gate
             # (check-synthetic-customer-identity.py) holds this list to the declared
