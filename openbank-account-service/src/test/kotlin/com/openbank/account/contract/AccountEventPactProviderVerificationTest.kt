@@ -138,6 +138,9 @@ class AccountEventPactProviderVerificationTest {
     lateinit var testIdentityAssociation: TestIdentityAssociation
 
     @Inject
+    lateinit var dataSource: javax.sql.DataSource
+
+    @Inject
     lateinit var accountRepository: AccountRepository
 
     @InjectMock
@@ -204,6 +207,9 @@ class AccountEventPactProviderVerificationTest {
         // cannot drift again — see TaxReportingReplayIdentity.
         if (context != null && TaxReportingReplayIdentity.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(TaxReportingReplayIdentity.identity())
+        }
+        if (context != null && CustomerEdgeProtectionReplay.appliesTo(context.interaction.description)) {
+            testIdentityAssociation.setTestIdentity(CustomerEdgeProtectionReplay.identity())
         }
         context?.verifyInteraction()
     }
@@ -280,6 +286,10 @@ class AccountEventPactProviderVerificationTest {
     }
 
     /** Mirror of the git-pact twin's handler — see there for why the findById guard is needed. */
+    /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
+    @State(CustomerEdgeProtectionReplay.STATE)
+    fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
+
     @State("an account owned by a known party exists")
     fun accountOwnedByKnownParty() {
         runBlocking {

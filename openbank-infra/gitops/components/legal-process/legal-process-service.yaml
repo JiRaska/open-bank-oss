@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "eb60e76834d72de6"
+        openbank.tech/policy-checksum: "6e9a988ee87a908a"
       labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
     spec:
       securityContext:
@@ -27,7 +27,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: legal-process-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-a971ce96@sha256:b49298b9c03d00203090d7ef07b6ff923d55851d437a7642c0f3e3a9b785b49f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-2e3dbe3e@sha256:2667604d2829cc01c33a4c1e9454025a90af79f418d859d64a616e33a8f41c31
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8191}
@@ -41,8 +41,9 @@ spec:
             - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256}
             - {name: LEGAL_INBOX_AUDIENCE, value: openbank-legal-process-service}
             - {name: LEGAL_INBOX_MAILBOXES, value: statutory-inbox}
-            # §304c(1) court notifications (#18099): consumes protected-account events over Kafka
-            # mTLS (ADR-0137). Identity + ACLs: kafka-legal-process-mtls.yaml.
+            # Kafka mTLS (ADR-0137), one identity for both flows: §304c(1) court notifications
+            # (#18099) consume protected-account events; ADR-0397 D2 produces
+            # openbank.restriction.snapshots. Identity + ACLs: kafka-legal-process-mtls.yaml.
             - {name: KAFKA_BOOTSTRAP_SERVERS, value: openbank-cluster-kafka-bootstrap.messaging.svc:9093}
             - {name: KAFKA_SECURITY_PROTOCOL, value: SSL}
             - {name: KAFKA_SSL_KEYSTORE_LOCATION, value: /mnt/kafka-keystore/user.p12}
@@ -61,11 +62,51 @@ spec:
             - {name: QUARKUS_HTTP_SSL_CLIENT_AUTH, value: required}
             - {name: QUARKUS_HTTP_SSL_PROTOCOLS, value: TLSv1.3}
             - {name: AUTHZ_ENFORCE, value: "true"}
-            # Disabled intake/replies need no ISDS credentials. The enablement change adds the
-            # ExternalSecret and these references only after legal operations seeds OpenBao.
-            - {name: LEGAL_ISDS_POLL_ENABLED, value: "false"}
-            - {name: LEGAL_REPLY_SEND_ENABLED, value: "false"}
-            - {name: LEGAL_WORM_BACKEND, value: POSTGRES}
+            # ISDS intake / reply switches: all OFF, flipped per environment in isds-switches.yaml.
+            - name: LEGAL_ISDS_ENVIRONMENT
+              valueFrom: {configMapKeyRef: {name: legal-process-isds-switches, key: LEGAL_ISDS_ENVIRONMENT}}
+            - name: LEGAL_ISDS_PRODUCTION_ENABLED
+              valueFrom: {configMapKeyRef: {name: legal-process-isds-switches, key: LEGAL_ISDS_PRODUCTION_ENABLED}}
+            - name: LEGAL_ISDS_AUTH_MODE
+              valueFrom: {configMapKeyRef: {name: legal-process-isds-switches, key: LEGAL_ISDS_AUTH_MODE}}
+            - name: LEGAL_ISDS_POLL_ENABLED
+              valueFrom: {configMapKeyRef: {name: legal-process-isds-switches, key: LEGAL_ISDS_POLL_ENABLED}}
+            - name: LEGAL_REPLY_SEND_ENABLED
+              valueFrom: {configMapKeyRef: {name: legal-process-isds-switches, key: LEGAL_REPLY_SEND_ENABLED}}
+            - name: LEGAL_WORM_BACKEND
+              valueFrom: {configMapKeyRef: {name: legal-process-isds-switches, key: LEGAL_WORM_BACKEND}}
+            # ISDS credentials + evidence bucket from the (not yet synced) ExternalSecret in
+            # isds-enablement/. optional: absent while disabled; the schedulers reject a missing
+            # one at startup only once their switch is on.
+            - name: LEGAL_ISDS_AUTH_BASIC
+              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_ISDS_AUTH_BASIC, optional: true}}
+            - name: LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD
+              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD, optional: true}}
+            - name: LEGAL_ISDS_POLL_MAILBOX
+              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_ISDS_POLL_MAILBOX, optional: true}}
+            - name: LEGAL_WORM_S3_BUCKET
+              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_WORM_S3_BUCKET, optional: true}}
+            - name: LEGAL_WORM_S3_REGION
+              valueFrom: {secretKeyRef: {name: legal-process-isds, key: LEGAL_WORM_S3_REGION, optional: true}}
+            - {name: LEGAL_ISDS_AUTH_KEYSTORE_PATH, value: /mnt/isds/isds-client.p12}
+            # ADR-0397 D2/D5 (#16324): four-eyes confirmed restriction effects are projected into
+            # the ledger fence as legal-process's OWN Keycloak client (openbank-legal-process,
+            # ROLE_API only). optional: true so a sync before the KV entry is seeded never
+            # crash-loops the service; LedgerRestrictionIdentity (@Startup) then WARNs, exports
+            # openbank_legal_process_ledger_restriction_identity_configured=0 and every confirmed
+            # revision stays effect-pending (fail closed). The ledger blocks nothing on LEGAL
+            # restrictions until its legal-enforcement flag is switched on (S2b).
+            - {name: LEDGER_SERVICE_URL, value: "https://ledger-service.ledger.svc:8443"}
+            # Quarkus also binds the realm URL to the default outbound client. Disable that
+            # client at runtime so existing images can boot with only the named ledger client.
+            - {name: QUARKUS_OIDC_CLIENT_CLIENT_ENABLED, value: "false"}
+            - {name: QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL, value: http://keycloak.iam.svc:8080/realms/openbank}
+            - name: OIDC_M2M_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: legal-process-service-m2m-oidc
+                  key: OIDC_M2M_CLIENT_SECRET
+                  optional: true
             # Tracing stays disabled until Tempo exposes a TLS endpoint; statutory metadata never uses plaintext.
             - {name: QUARKUS_OTEL_SDK_DISABLED, value: "true"}
             # The declaration is inert while the SDK is disabled and fails closed if enabled without TLS.
@@ -87,6 +128,7 @@ spec:
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             - {name: internal-tls, mountPath: /mnt/internal-tls, readOnly: true}
+            - {name: isds, mountPath: /mnt/isds, readOnly: true}
             - {name: kafka-keystore, mountPath: /mnt/kafka-keystore, readOnly: true}
             - {name: kafka-truststore, mountPath: /mnt/kafka-truststore, readOnly: true}
         - name: opa
@@ -119,6 +161,11 @@ spec:
         - {name: opa-tmp, emptyDir: {}}
         - name: internal-tls
           secret: {secretName: legal-process-internal-tls, optional: false}
+        - name: isds
+          secret:
+            secretName: legal-process-isds
+            optional: true
+            items: [{key: isds-client.p12, path: isds-client.p12}]
         - name: kafka-keystore
           secret: {secretName: legal-process-service-kafka-keystore, optional: false}
         - name: kafka-truststore

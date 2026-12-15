@@ -59,7 +59,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: agent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-942d730d@sha256:d8adc0a4def1ba6c9e3ef0e243eb9ce54b8f921fe3b0258d8cde93191d44d8b9
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-fe2efa7c@sha256:e410caf3386db239f53af3721071a78763b3c3bc90239d7214f2eb7cee1da7df
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -318,6 +318,9 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: diagnostics-reference
+              mountPath: /etc/openbank/diagnostics
+              readOnly: true
             # ADR-0177 Phase 1: kubelet-rotated ServiceAccount token for the
             # workload-identity exchange at Keycloak (audience 'keycloak' matches
             # the realm template's kubernetes IdP clientId). Not consumed by the
@@ -413,6 +416,9 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: diagnostics-reference
+          configMap:
+            name: agent-diagnostics-reference
         # ADR-0177 Phase 1: projected SA token (workload identity). ~1h TTL,
         # rotated by the kubelet, audience scoped to Keycloak.
         - name: k8s-sa-token
@@ -440,6 +446,18 @@ spec:
         - name: msg-override
           configMap:
             name: agent-service-msg-override
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-diagnostics-reference
+  namespace: platform
+data:
+  customer-reconciliation.yaml: |
+    service: customer-edge
+    namespace: customer-edge
+    port: 8128
+    statusPath: /internal/reconciliation/status
 ---
 apiVersion: v1
 kind: Service

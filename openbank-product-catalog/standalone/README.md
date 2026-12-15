@@ -4,6 +4,39 @@ This distribution runs the catalog independently of OpenBank. PostgreSQL is its 
 stateful dependency. Authentication uses any OpenID Connect issuer; the service never needs an
 identity-provider client secret because it is a resource server.
 
+## Local Product Studio prototype
+
+With the Admin UI dependencies and Playwright Chromium installed (run `npm ci` and
+`npx playwright install chromium` from `openbank-admin-ui` once), launch the prototype
+from the repository root:
+
+```sh
+npm --prefix openbank-admin-ui run poc:studio
+```
+
+The command starts the current checkout's UI on localhost and opens a signed-in Chromium
+window with a synthetic savings draft. Try editing and linting the IR, saving it, and
+reloading the draft during the same browser session. Saved edits exist in the fixture only
+and reset on the next launch. Close the Studio tab to stop the local server. The prototype
+uses an in-memory catalog fixture and an ephemeral test session. It requires local port 3002.
+Next.js may generate local development guidance in `openbank-admin-ui/AGENTS.md` on first boot.
+
+Run the focused component and guard tests from the repository root:
+
+```sh
+npm --prefix openbank-admin-ui run test:studio
+```
+
+For browser coverage, run:
+
+```sh
+npm --prefix openbank-admin-ui run test:e2e:studio
+```
+
+The suite checks draft-only IR edits, optimistic write preconditions, unsaved edits,
+mobile layout, accessibility in both themes, and review availability. For real persistence,
+OIDC, and publication, use the Compose quick start.
+
 ## Compose quick start
 
 1. Copy `.env.example` to `.env` and set a released image, a fresh database credential, and the

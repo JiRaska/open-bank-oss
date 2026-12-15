@@ -23,6 +23,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
 import java.util.Base64
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Opens a real GitHub tracking ticket (primary path) or a durable-fix proposal PR (rare
@@ -97,6 +98,8 @@ class GitHubProposalAdapter(private val config: LivenessSentinelConfig) : GitHub
                     objectMapper.readValue(resp.bodyAsString(), IssueResponse::class.java).htmlUrl
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             log.warnf("GitHub ticket open failed for finding %s: %s", finding.id, ex.message)
             "not opened: ${ex.message}"
@@ -125,6 +128,8 @@ class GitHubProposalAdapter(private val config: LivenessSentinelConfig) : GitHub
                 }
                 openPr(branch, title, prBody(finding, path)) ?: "not opened: GitHub create-PR failed"
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             log.warnf("GitHub proposal PR failed for finding %s: %s", finding.id, ex.message)
             "not opened: ${ex.message}"

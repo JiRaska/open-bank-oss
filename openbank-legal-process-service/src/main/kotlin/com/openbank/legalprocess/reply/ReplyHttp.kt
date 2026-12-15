@@ -73,6 +73,13 @@ constructor(
     @JsonProperty("expectedVersion") val expectedVersion: Int?,
 )
 
+internal data class RequeueRequest
+@JsonCreator
+constructor(
+    @JsonProperty("expectedVersion") val expectedVersion: Int?,
+    @JsonProperty("reason") val reason: String?,
+)
+
 internal data class ReplyPage(val items: List<ReplyView>, val hasMore: Boolean)
 
 internal data class RefusalBody(val refusal: ReplyRefusal)
@@ -81,6 +88,9 @@ internal data class RefusalBody(val refusal: ReplyRefusal)
 internal val REPLY_READ = setOf(LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, LEGAL_SUPERVISOR)
 internal val REPLY_DRAFT = setOf(LEGAL_OFFICER, LEGAL_SUPERVISOR)
 internal val REPLY_APPROVE = setOf(LEGAL_APPROVER)
+
+/** Re-releasing a SEND_FAILED reply (#18747) is a supervisor decision. */
+internal val REPLY_REQUEUE = setOf(LEGAL_SUPERVISOR)
 
 /** Identity, mailbox scope and error mapping shared by the two reply resources. */
 @ApplicationScoped
@@ -125,6 +135,7 @@ internal class ReplyHttp(
         ReplyRefusal.CLASSIFIER_IS_CHECKER,
         -> Response.Status.FORBIDDEN
         ReplyRefusal.NOT_A_DRAFT,
+        ReplyRefusal.NOT_SEND_FAILED,
         ReplyRefusal.VERSION_CONFLICT,
         ReplyRefusal.CONTENT_CHANGED,
         ReplyRefusal.OBLIGATION_ALREADY_DRAFTED,

@@ -4,7 +4,9 @@
 the value each Jackson feature has **today** (Jackson 2) where Jackson 3 changes the default
 (issue #17914). `WireDefaultsObjectMapperCustomizer` applies the shared settings before
 ordinary service-local customizers. At the same priority, Quarkus's configuration customizer
-owns the two settings exposed as `quarkus.jackson.*` keys below.
+owns the two settings exposed as `quarkus.jackson.*` keys below. The helper applies
+each `MapperFeature` to both the serialization and deserialization configurations of
+the existing mapper before use.
 
 On Jackson 2 every entry is a no-op. The point is the Quarkus 4 / Jackson 3 upgrade: without the
 pin, a framework bump would silently change what the fleet accepts and emits.

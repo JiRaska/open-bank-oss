@@ -37,6 +37,21 @@ data:
       - name: openbank.logs.security-signals
         interval: 1m
         rules:
+          - alert: InternalDecoyHit
+            expr: |
+              sum(count_over_time(
+                {namespace="customer-edge"} |= "internal_decoy peer=" [10m]
+              )) > 0
+            labels:
+              severity: warning
+              team: security
+            annotations:
+              summary: "Internal Customer Edge decoy reached"
+              description: >-
+                Inspect the Customer Edge access log for the connection peer and correlate it
+                with the workload IP at the time of the request. The diagnostics reference is
+                mounted in agent-service. Check for an authorized drill before escalating.
+
           # Any hit on a configured honey endpoint. The HoneytokenFilter logs
           # `honey endpoint hit: path=... remote=...` at WARN in the hitting service's pod and
           # answers the caller a plain 404 — the caller learns nothing, we learn everything.

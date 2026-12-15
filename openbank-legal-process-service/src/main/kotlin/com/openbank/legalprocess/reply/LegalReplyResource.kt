@@ -73,6 +73,17 @@ internal class LegalReplyResource(private val store: PostgresReplyStore, private
         Response.ok(store.withdraw(replyId, http.actor(REPLY_DRAFT), version))
     }
 
+    @POST
+    @Path("/{replyId}/requeue")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Authorize(action = "legal.reply.requeue", resource = "#replyId")
+    fun requeue(@PathParam("replyId") replyId: UUID, request: RequeueRequest?): Response = http.handle {
+        val actor = http.actor(REPLY_REQUEUE)
+        val version = request?.expectedVersion?.takeIf { it >= 0 } ?: throw BadRequestException()
+        val reason = request.reason ?: throw BadRequestException()
+        Response.ok(store.requeue(replyId, actor, version, reason))
+    }
+
     private companion object {
         const val PAGE_SIZE = 50
         val SHA256 = Regex("[0-9a-f]{64}")

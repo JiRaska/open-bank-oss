@@ -56,7 +56,12 @@ private val BASE: Set<DisclosureField>
 
 enum class RecipientSource { INBOUND_SENDER, SUPERVISOR_OVERRIDE }
 
-enum class ReplyStatus { DRAFT, APPROVED, SENT, WITHDRAWN }
+/**
+ * SEND_FAILED: the outbox gave up and a final ISDS reconciliation found no accepted copy. Its own
+ * value, never shared with SENT; a supervisor may requeue it (back to APPROVED) or a new reply
+ * may be drafted (#18747).
+ */
+enum class ReplyStatus { DRAFT, APPROVED, SENT, WITHDRAWN, SEND_FAILED }
 
 /** Why a reply was refused. Closed set: carried to the API as a code, never with content. */
 enum class ReplyRefusal {
@@ -82,6 +87,8 @@ enum class ReplyRefusal {
     CLASSIFIER_IS_CHECKER,
     DUE_DATE_INVALID,
     CLASSIFICATION_INVALID,
+    NOT_SEND_FAILED,
+    REQUEUE_REASON_MISSING,
 
     /** A court-notification obligation already has a live (draft, approved or sent) notice. */
     OBLIGATION_ALREADY_DRAFTED,

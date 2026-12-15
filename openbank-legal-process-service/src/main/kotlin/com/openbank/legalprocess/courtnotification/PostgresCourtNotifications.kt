@@ -50,7 +50,7 @@ enum class CourtNotificationStatus {
     SENT,
 
     /**
-     * Sent, but ISDS reported it undeliverable, or it has been pending longer than
+     * Sending failed, ISDS reported the notice undeliverable, or delivery has been pending longer than
      * `legal.court-notification.redraft-after-days`: a new notice may be drafted.
      */
     UNDELIVERED,
@@ -186,7 +186,7 @@ internal class PostgresCourtNotifications(
     }
 
     fun detail(notificationId: UUID, actor: ReplyActor): CourtNotificationView = transaction { db ->
-        val view = visible(db, notificationId, actor, lock = false)
+        val view = visible(db, notificationId, actor)
         audit(db, notificationId, actor.subject, "READ", 1)
         view
     }
@@ -198,7 +198,16 @@ internal class PostgresCourtNotifications(
      * At most one live notice per obligation; an UNDELIVERED one may be replaced.
      */
     fun draft(notificationId: UUID, actor: ReplyActor, input: ReplyDraftInput): ReplyView = transaction { db ->
-        val obligation = visible(db, notificationId, actor, lock = true)
+        db.query(
+            "SELECT n.notification_id FROM legal_court_notification n " +
+                "JOIN legal_delivery_inbox i ON i.receipt_id = n.receipt_id " +
+                "WHERE n.notification_id = ? AND $VISIBLE FOR UPDATE OF n",
+            notificationId,
+            mailboxes(db, actor),
+            actor.restrictedClearance,
+        ) { if (!next()) throw ReplyMissing() }
+        // Read the latest reply in a new statement after acquiring the obligation lock.
+        val obligation = visible(db, notificationId, actor)
         val receiptId = obligation.receiptId ?: throw ReplyRefused(ReplyRefusal.RECIPIENT_UNPINNED)
         if (input.legalBasis !in COURT_BASES) throw ReplyRefused(ReplyRefusal.BASIS_NOT_ALLOWED)
         if (obligation.status !in DRAFTABLE) throw ReplyRefused(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED)
@@ -309,15 +318,14 @@ internal class PostgresCourtNotifications(
             .map { it.second }
     }
 
-    private fun visible(db: Connection, notificationId: UUID, actor: ReplyActor, lock: Boolean): CourtNotificationView =
-        db.query(
-            "$SELECT_VIEW WHERE n.notification_id = ? AND $VISIBLE" + if (lock) " FOR UPDATE OF n" else "",
-            today(),
-            policy.redraftAfterDays,
-            notificationId,
-            mailboxes(db, actor),
-            actor.restrictedClearance,
-        ) { if (next()) view() else throw ReplyMissing() }
+    private fun visible(db: Connection, notificationId: UUID, actor: ReplyActor): CourtNotificationView = db.query(
+        "$SELECT_VIEW WHERE n.notification_id = ? AND $VISIBLE",
+        today(),
+        policy.redraftAfterDays,
+        notificationId,
+        mailboxes(db, actor),
+        actor.restrictedClearance,
+    ) { if (next()) view() else throw ReplyMissing() }
 
     private fun today(): LocalDate = LocalDate.now(clock.withZone(PRAGUE))
 
@@ -358,6 +366,36 @@ internal class PostgresCourtNotifications(
         /** The bases a §304c notice to an enforcing court may cite. */
         val COURT_BASES = setOf(LegalBasis.COURT_EXECUTOR, LegalBasis.COURT_CIVIL_PROCEEDINGS)
 
+        /** Serializes requeue with drafting a replacement. A superseded notice stays failed. */
+        fun lockCurrentReply(db: Connection, replyId: UUID) {
+            val notificationId = db.query(
+                "SELECT n.notification_id FROM legal_court_notification n " +
+                    "JOIN legal_court_notification_reply l USING (notification_id) " +
+                    "WHERE l.reply_id = ? FOR UPDATE OF n",
+                replyId,
+            ) { if (next()) uuid(1) else null } ?: return
+            val latestReply = db.query(
+                "$LATEST_REPLY WHERE l.notification_id = ? $LATEST_REPLY_ORDER",
+                notificationId,
+            ) {
+                check(next())
+                uuid(1)
+            }
+            if (latestReply != replyId) throw ReplyRefused(ReplyRefusal.OBLIGATION_ALREADY_DRAFTED)
+        }
+
+        /** The outer reply must have alias r. Match the ordering of LATEST_REPLY_ORDER. */
+        const val ACTIONABLE_REPLY = """
+            (r.status <> 'SEND_FAILED' OR NOT EXISTS (
+                SELECT 1 FROM legal_court_notification_reply current_notice
+                JOIN legal_court_notification_reply replacement USING (notification_id)
+                JOIN legal_reply newer ON newer.reply_id = replacement.reply_id
+                WHERE current_notice.reply_id = r.reply_id
+                  AND (replacement.linked_at, newer.created_at, newer.reply_id) >
+                      (current_notice.linked_at, r.created_at, r.reply_id)
+            ))
+        """
+
         private val DRAFTABLE = setOf(CourtNotificationStatus.OPEN, CourtNotificationStatus.UNDELIVERED)
 
         /**
@@ -384,6 +422,12 @@ internal class PostgresCourtNotifications(
          * Parameters: today (Prague), redraft-after-days. The latest linked reply decides the
          * status; a WITHDRAWN latest reply leaves the obligation OPEN for a new draft.
          */
+        private const val LATEST_REPLY = """
+            SELECT r.reply_id, r.status, r.delivery_basis, r.sent_at
+            FROM legal_court_notification_reply l JOIN legal_reply r ON r.reply_id = l.reply_id
+        """
+        private const val LATEST_REPLY_ORDER = "ORDER BY l.linked_at DESC, r.created_at DESC, r.reply_id DESC LIMIT 1"
+
         private const val SELECT_VIEW = """
             SELECT n.notification_id, n.receipt_id, n.due_date, n.escalated_at, n.resolved_at,
                    t.kind, t.request_id, t.account_id, t.other_account_id,
@@ -394,10 +438,7 @@ internal class PostgresCourtNotifications(
             JOIN legal_court_notification_trigger t ON t.event_id = n.event_id
             LEFT JOIN legal_delivery_inbox i ON i.receipt_id = n.receipt_id
             LEFT JOIN LATERAL (
-                SELECT r.reply_id, r.status, r.delivery_basis, r.sent_at FROM legal_court_notification_reply l
-                JOIN legal_reply r ON r.reply_id = l.reply_id
-                WHERE l.notification_id = n.notification_id
-                ORDER BY l.linked_at DESC, r.created_at DESC LIMIT 1
+                $LATEST_REPLY WHERE l.notification_id = n.notification_id $LATEST_REPLY_ORDER
             ) lr ON true
         """
 
@@ -439,6 +480,7 @@ private fun ResultSet.status(): CourtNotificationStatus {
                 CourtNotificationStatus.REMATCHED
             }
         replyStatus == null || replyStatus == "WITHDRAWN" -> CourtNotificationStatus.OPEN
+        replyStatus == "SEND_FAILED" -> CourtNotificationStatus.UNDELIVERED
         replyStatus == "SENT" && delivery in setOf("ACCEPTED", "FICTION") -> CourtNotificationStatus.DELIVERED
         replyStatus == "SENT" && (delivery == "UNDELIVERABLE" || getBoolean("delivery_stale")) ->
             CourtNotificationStatus.UNDELIVERED

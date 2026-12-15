@@ -32,7 +32,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 describe('Customer 360 legal panel', () => {
   it('renders nothing and calls nothing without a legal role', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
-    for (const roles of [[], ['ROLE_ADMIN'], ['ROLE_OPERATOR', 'ROLE_COMPLIANCE', 'ROLE_AUDITOR']]) {
+    // ADMIN and VIEWER hold neither legal:view nor account:protected-status (ADR-0397 D5).
+    for (const roles of [[], ['ROLE_ADMIN'], ['ROLE_VIEWER'], ['ROLE_ADMIN', 'ROLE_VIEWER']]) {
       session.roles = roles
       const { container } = renderPanel()
       expect(container.innerHTML, roles.join(',')).toBe('')
@@ -50,6 +51,10 @@ describe('Customer 360 legal panel', () => {
         hasMore: false,
       })
       if (url === `/api/svc/account-service/api/v1/accounts?partyId=${PARTY}`) return json({ error: 'forbidden' }, 403)
+      if (url === `/api/svc/account-service/api/v1/parties/${PARTY}/protection`) return json({
+        protected: true, requestId: '99999999-9999-4999-8999-999999999999', status: 'ESTABLISHED',
+        designatedAccountId: '77777777-7777-4777-8777-777777777777', designatedAt: '2026-12-01',
+      })
       throw new Error('unexpected ' + url)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -57,7 +62,8 @@ describe('Customer 360 legal panel', () => {
     expect(await screen.findByText('EX-MINE')).toBeTruthy()
     expect(screen.queryByText('EX-OTHER')).toBeNull()
     await waitFor(() => expect(screen.getAllByText(/Not available for your roles|Pro vaše role nedostupné/).length).toBe(1))
-    expect(screen.getByText(/by-party read|podle party/)).toBeTruthy()
+    expect(await screen.findByTestId('protected-account-badge')).toBeTruthy()
+    expect(screen.queryByText(/by-party read|podle party/)).toBeNull()
   })
 
   it('lists restricted accounts from account standing', async () => {

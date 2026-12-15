@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "ed4736bf95e997d4"
+    openbank.tech/policy-checksum: "8c9456806bb6f6e9"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -977,22 +977,65 @@ data:
     # identity holding two of those duties. Human-only:
     # no machine has a reason here, and the veto below keeps the matrix path shut too.
     # Not in rules.yaml role_action_matrix on purpose — a matrix line is a machine grant no policy vetoes.
+    #
+    # Front-line staff (ROLE_OPERATOR, ROLE_SUPERVISOR) serve the debtor who ASKED for the account:
+    # they read the request, file it on the client's behalf and record the client's withdrawal.
+    # Recording the court notice (the evidence that unlocks the duty) and every DECISION (propose,
+    # approve/reject, withdrawal confirm/decline) stay with the legal roles; four-eyes is unchanged. These are
+    # explicit grants: account.protected.* is excluded from operator-read-any and operator writes.
     protected_account_grants := {
-    	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+    	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
     	"account.protected.read": {
     		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
-    		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+    		"ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_OPERATOR", "ROLE_SUPERVISOR",
     	},
     	# The notice can unlock an enforcement exception, so it is recorded by intake or counsel,
-    	# never by the officer who proposes (the service also refuses recorder == maker/checker).
+    	# never by the officer who proposes nor by front-line staff (the service also refuses
+    	# recorder == maker/checker).
     	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL"},
     	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
     	# approve AND reject: both are the checker's decision on a proposal.
     	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},
     	# the debtor's signed withdrawal is recorded by intake or an officer, and confirmed or
     	# declined by an approver — a second identity (the service refuses the same person).
-    	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+    	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_OPERATOR", "ROLE_SUPERVISOR"},
     	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
+    	# Protection status of an account / party (the "Chráněný účet" badge): front-line operators
+    	# and supervisors, the four legal roles, compliance and audit. Deliberately NOT `*.read` —
+    	# base rest.rego's operator-read-any grants every `*.read` to ROLE_ADMIN as well, and
+    	# ADR-0397 D5 keeps admin and viewer out. Status only: no debtor name, no court notice.
+    	"account.protected.status": {
+    		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
+    		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+    		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+    	},
+    	# The same status by party (Customer 360). A separate action so the one machine grant below
+    	# (customer-edge) reaches this read and nothing else.
+    	"account.protected.partyStatus": {
+    		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
+    		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+    		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+    	},
+    	# Front-line hand-over of a client-supplied document: stored UNVERIFIED, changes nothing on
+    	# the request. Recording the court's notice itself stays account.protected.notice above.
+    	"account.protected.client-document": {
+    		"ROLE_OPERATOR", "ROLE_SUPERVISOR", "ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER",
+    	},
+    	# The paged work list is for legal, compliance and audit staff. Front-line detail access
+    	# stays request-ID based and does not disclose which debtors are in enforcement.
+    	# Deliberately NOT named `*.list`/`*.read`: rest.rego's operator-read-any grants every such
+    	# action to ROLE_OPERATOR/ROLE_ADMIN, and which debtors are in enforcement is itself
+    	# sensitive (the same tipping-off reasoning as rules.yaml's kyb.monitoring.queue.list).
+    	"account.protected.queue": {
+    		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
+    		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+    	},
+    	# §304c(4) re-designation of the enforced account: a legal officer records the bank's call on
+    	# the debtor, intake or an officer records the debtor's signed designation, and an approver
+    	# confirms or rejects it — the service refuses a confirmer who called or recorded.
+    	"account.protected.redesignationRequest": {"ROLE_LEGAL_OFFICER"},
+    	"account.protected.redesignate": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+    	"account.protected.redesignationDecide": {"ROLE_LEGAL_APPROVER"},
     }
 
     allowed_reasons contains "legal-protected-account" if {
@@ -1005,6 +1048,20 @@ data:
     prohibited if {
     	principal_is_machine
     	startswith(input.action, "account.protected.")
+    	not edge_party_protection_status
+    }
+
+    # The ONE machine exception: customer-edge's own client reads a party's protection status to show
+    # a customer their own protected account (the edge enforces party ownership). Identity-pinned via
+    # machine_named; the per-account read, the request surface and every other machine stay vetoed.
+    edge_party_protection_status if {
+    	machine_named("service-account-openbank-edge")
+    	input.action == "account.protected.partyStatus"
+    }
+
+    allowed_reasons contains "service-edge-protected-party-status" if {
+    	input.principal.type == "HUMAN"
+    	edge_party_protection_status
     }
 
     # M2M callers (verified in-repo, ADR-0034 Phase 5 caller audit).
@@ -1177,9 +1234,9 @@ data:
 
     # ADR-0380 B2: Transaction pins account-owned immutable booking context before persistence.
     allowed_reasons contains "service-transaction-account-read" if {
-        input.principal.type == "HUMAN"
-        machine_named("service-account-openbank-transaction")
-        input.action == "account.read"
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-transaction")
+    	input.action == "account.read"
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2515,6 +2572,11 @@ data:
         # being reviewed is itself sensitive (tipping-off). Granted to ROLE_KYC_REVIEWER by the matrix
         # only; the generic operator/admin list rule must not reach it.
         - kyb.monitoring.queue.list
+        # Who holds a Czech protected account (o.s.r. 304c) and its court notice: legal data served
+        # only to the ADR-0397 legal roles, compliance and audit by account_rest_ext.rego. Without
+        # this entry operator-read-any handed it to every ROLE_OPERATOR/ROLE_ADMIN, including the
+        # shared backend service-account.
+        - account.protected.read
       role_action_matrix:
         ROLE_OPERATOR:
           grant:
