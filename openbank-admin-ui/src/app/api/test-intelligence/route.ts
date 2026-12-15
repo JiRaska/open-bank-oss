@@ -277,7 +277,7 @@ async function attachLiveJourneys(report: TestIntelligenceReport, timing: Assemb
         },
       },
     }
-  }))
+  })))
   // A scheduled k6 synthetic is both an availability journey and a measured runtime
   // performance observation. Keep the Kubernetes verdict authoritative for the journey,
   // but surface only actually published k6 metrics in the dedicated Performance view too.
