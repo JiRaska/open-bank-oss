@@ -186,13 +186,13 @@ function groupOf(key: string): string {
 }
 
 const GROUP_LABELS: Record<string, Bilingual> = {
-  session: bi('Přihlášení a stav aplikace', 'Sign in and app status'],
-  accounts: bi('Účty a produkty', 'Accounts and products'],
-  payments: bi('Platby a převody', 'Payments and transfers'],
-  cards: bi('Karty', 'Cards'],
-  sharing: bi('Úvěry, inkasa a sdílení', 'Loans, direct debits and sharing'],
-  approvals: bi('Kurzy a schvalování', 'Rates and approvals'],
-  other: bi('Další zprávy', 'Other messages'],
+  session: bi('Přihlášení a stav aplikace', 'Sign in and app status'),
+  accounts: bi('Účty a produkty', 'Accounts and products'),
+  payments: bi('Platby a převody', 'Payments and transfers'),
+  cards: bi('Karty', 'Cards'),
+  sharing: bi('Úvěry, inkasa a sdílení', 'Loans, direct debits and sharing'),
+  approvals: bi('Kurzy a schvalování', 'Rates and approvals'),
+  other: bi('Další zprávy', 'Other messages'),
 }
 
 export function UiMessageEditor({ value, onChange, disabled }: {
