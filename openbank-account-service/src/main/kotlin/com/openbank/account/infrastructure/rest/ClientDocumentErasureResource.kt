@@ -55,18 +55,23 @@ class ClientDocumentErasureResource(
         val reason = requireNotNull(PERSON_REASONS.firstOrNull { it.name == raw }) {
             "reason must be one of ${PERSON_REASONS.map { it.name }}"
         }
-        val tombstone = service.erase(requestId, docId, actor, reason)
-        audit.publish(
-            AuditEvent(
-                actorId = actor,
-                actorType = "HUMAN",
-                operation = "account.protected.client-document-erase",
-                resourceType = "protected-account-client-document",
-                resourceId = docId.toString(),
-                channel = AuditChannel.API,
-                payload = mapOf("requestId" to requestId.toString(), "reason" to reason.name),
-            ),
-        )
+        val result = service.erase(requestId, docId, actor, reason)
+        val tombstone = result.document
+        if (result.erased) {
+            // Audit the actor/reason that actually won the atomic erasure, not a replay's request.
+            val stored = checkNotNull(tombstone.erasure)
+            audit.publish(
+                AuditEvent(
+                    actorId = stored.by,
+                    actorType = "HUMAN",
+                    operation = "account.protected.client-document-erase",
+                    resourceType = "protected-account-client-document",
+                    resourceId = docId.toString(),
+                    channel = AuditChannel.API,
+                    payload = mapOf("requestId" to requestId.toString(), "reason" to stored.reason.name),
+                ),
+            )
+        }
         return tombstone.toResponse()
     }
 

@@ -31,13 +31,15 @@ interface ProtectedAccountRequestRepository {
     suspend fun create(request: ProtectedAccountRequest, events: List<DomainEvent>): ProtectedAccountRequest
 
     /**
-     * Load [id] `FOR UPDATE`, optionally take the per-debtor advisory lock and read the debtor's
-     * other established protected account, apply [transition], then write the row (versioned) and
-     * its events — all in one transaction. Returns the stored state, or the unchanged one on no-op.
+     * Load [id] `FOR UPDATE`, optionally lock and revalidate its designated account in the same
+     * transaction, optionally take the per-debtor advisory lock and read the debtor's other
+     * established protected account, apply [transition], then write the row (versioned) and its
+     * events — all in one transaction. Returns the stored state, or the unchanged one on no-op.
      */
     suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
+        lockDesignatedAccount: Boolean = false,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest
 

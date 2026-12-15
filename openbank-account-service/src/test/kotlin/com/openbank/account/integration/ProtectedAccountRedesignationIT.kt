@@ -20,6 +20,9 @@ import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /**
@@ -107,6 +110,63 @@ class ProtectedAccountRedesignationIT {
             "ProtectedAccountDesignationRecorded",
             "ProtectedAccountEnforcedAccountRedesignated",
         )
+    }
+
+    @Test
+    @TestSecurity(user = "legal-rd-race", roles = [INTAKE, OFFICER, APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-rd-race"),
+            Claim(key = "sub", value = "legal-rd-race"),
+        ],
+    )
+    fun `account close commits before confirmation revalidates and no redesignation outbox escapes`() {
+        val party = UUID.randomUUID()
+        val (id, oldSource) = seedEstablished(party)
+        val newSource = db.seedAccount(party)
+        json().body(mapOf("letterReference" to "LTR-RACE", "requestedOn" to today.toString()))
+            .post("$PATH/$id/redesignation").then().statusCode(200)
+        val version = json().body(mapOf("accountId" to newSource, "documentReference" to "SIGNED-RACE"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(200)
+            .extract().jsonPath().getLong("redesignation.reviewVersion")
+        db.sql(
+            "UPDATE protected_account_requests SET redesignation_designated_by = 'intake-race', " +
+                "redesignation_requested_by = 'officer-race' WHERE id = ?",
+            id,
+        )
+        val beforeEvents = db.outboxTypes(id)
+        val executor = Executors.newSingleThreadExecutor()
+
+        try {
+            dataSource.connection.use { requestLock ->
+                requestLock.autoCommit = false
+                requestLock.prepareStatement("SELECT id FROM protected_account_requests WHERE id = ? FOR UPDATE").use {
+                    it.setObject(1, id)
+                    it.executeQuery()
+                }
+                val confirmation = executor.submit(
+                    Callable {
+                        confirmation(version).post("$PATH/$id/redesignation/confirm")
+                    },
+                )
+                // Let confirm start and block on the request row.
+                Thread.sleep(1_000)
+                // The close transaction wins while confirm is waiting for the request lock.
+                db.sql("UPDATE accounts SET status = 'CLOSED', version = version + 1 WHERE id = ?", newSource)
+                requestLock.commit()
+
+                assertThat(confirmation.get(20, TimeUnit.SECONDS).statusCode()).isEqualTo(422)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+        assertThat(db.query("SELECT redesignation_status FROM protected_account_requests WHERE id = ?", id))
+            .isEqualTo("DESIGNATED")
+        assertThat(db.query("SELECT debtor_enforced_account_id FROM protected_account_requests WHERE id = ?", id))
+            .isEqualTo(oldSource.toString())
+        assertThat(db.outboxTypes(id)).containsExactlyInAnyOrderElementsOf(beforeEvents)
+            .doesNotContain("ProtectedAccountEnforcedAccountRedesignated")
     }
 
     @Test

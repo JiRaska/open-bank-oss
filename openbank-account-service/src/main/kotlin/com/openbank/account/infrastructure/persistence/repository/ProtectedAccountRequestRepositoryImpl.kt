@@ -8,10 +8,13 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
 import com.openbank.account.application.port.out.ProtectedAccountTransition
+import com.openbank.account.application.usecase.AccountNotFoundException
 import com.openbank.account.application.usecase.ProtectedAccountRequestNotFoundException
+import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.account.domain.model.protectedaccount.RedesignationStatus
+import com.openbank.account.infrastructure.persistence.entity.AccountEntity
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountRequestEntity
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -51,6 +54,7 @@ class ProtectedAccountRequestRepositoryImpl(
     override suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
+        lockDesignatedAccount: Boolean,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
@@ -58,17 +62,28 @@ class ProtectedAccountRequestRepositoryImpl(
                 .onItem().ifNull().failWith { ProtectedAccountRequestNotFoundException(id) }
                 .flatMap { entity ->
                     val current = entity.toDomain()
-                    val other = if (serializeDebtor) otherEstablished(session, current) else Uni.createFrom().nullItem()
-                    other.flatMap { otherAccount ->
-                        val change = transition.apply(current, otherAccount)
-                        if (change == null) {
-                            Uni.createFrom().item(current)
+                    val designated = if (lockDesignatedAccount) {
+                        requireDebtorsOpenDesignatedAccount(session, current)
+                    } else {
+                        Uni.createFrom().voidItem()
+                    }
+                    designated.flatMap {
+                        val other = if (serializeDebtor) {
+                            otherEstablished(session, current)
                         } else {
-                            check(change.request.id == id) { "a transition cannot change the request id" }
-                            entity.copyFrom(change.request)
-                            session.flush()
-                                .call { _ -> writeEvents(change.events) }
-                                .map { entity.toDomain() }
+                            Uni.createFrom().nullItem()
+                        }
+                        other.flatMap { otherAccount ->
+                            val change = transition.apply(current, otherAccount)
+                            if (change == null) {
+                                Uni.createFrom().item(current)
+                            } else {
+                                check(change.request.id == id) { "a transition cannot change the request id" }
+                                entity.copyFrom(change.request)
+                                session.flush()
+                                    .call { _ -> writeEvents(change.events) }
+                                    .map { entity.toDomain() }
+                            }
                         }
                     }
                 }
@@ -171,4 +186,19 @@ class ProtectedAccountRequestRepositoryImpl(
         payload = objectMapper.writeValueAsString(this),
         createdAt = occurredAt,
     )
+}
+
+/**
+ * The row lock serializes this check with the close update. If close committed first, the locked
+ * read sees CLOSED and the request/outbox transaction rolls back; if confirm locked first, its
+ * event commits before close can update the account.
+ */
+private fun requireDebtorsOpenDesignatedAccount(session: Session, current: ProtectedAccountRequest): Uni<Void> {
+    val accountId = current.redesignation?.designation?.accountId ?: return Uni.createFrom().voidItem()
+    return session.find(AccountEntity::class.java, accountId, LockModeType.PESSIMISTIC_WRITE)
+        .onItem().ifNull().failWith { AccountNotFoundException("Account not found: $accountId") }
+        .invoke { account ->
+            if (account.partyId != current.partyId) throw AccountNotFoundException("Account not found: $accountId")
+            check(account.status != AccountStatus.CLOSED.name) { "the designated account is closed" }
+        }.replaceWithVoid()
 }

@@ -19,6 +19,10 @@ ALTER TABLE protected_account_client_documents
     ADD COLUMN erased_by      VARCHAR(255),
     ADD COLUMN erasure_reason VARCHAR(32);
 
+-- The V45 trigger still points to the refuse-every-UPDATE function. Flyway runs this migration in
+-- one transaction, so dropping and recreating the trigger here exposes no unguarded window.
+DROP TRIGGER trg_pa_client_documents_append_only ON protected_account_client_documents;
+
 UPDATE protected_account_client_documents SET retain_until = supplied_at + INTERVAL '7 years';
 
 ALTER TABLE protected_account_client_documents
@@ -66,3 +70,7 @@ BEGIN
     RAISE EXCEPTION 'protected_account_client_documents is append-only (erasure is the only permitted update)';
 END;
 $$;
+
+CREATE TRIGGER trg_pa_client_documents_append_only
+    BEFORE UPDATE OR DELETE ON protected_account_client_documents
+    FOR EACH ROW EXECUTE FUNCTION protected_account_client_documents_append_only();

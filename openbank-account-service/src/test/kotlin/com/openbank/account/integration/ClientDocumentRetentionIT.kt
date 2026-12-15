@@ -4,6 +4,8 @@
 
 package com.openbank.account.integration
 
+import com.openbank.libs.audit.AuditEvent
+import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -13,13 +15,18 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
+import jakarta.annotation.Priority
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.sql.DataSource
 
 /**
@@ -40,8 +47,11 @@ class ClientDocumentRetentionIT {
             "openbank.outbox.dispatch-enabled" to "false",
         )
 
-        override fun getEnabledAlternatives(): MutableSet<Class<*>> =
-            mutableSetOf(StubPartyDirectory::class.java, VerifiedCourtNotice::class.java)
+        override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(
+            StubPartyDirectory::class.java,
+            VerifiedCourtNotice::class.java,
+            RecordingAudit::class.java,
+        )
 
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
@@ -53,6 +63,12 @@ class ClientDocumentRetentionIT {
 
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var audit: RecordingAudit
+
+    @BeforeEach
+    fun resetAudit() = audit.events.clear()
 
     private val db get() = ProtectedAccountDb(dataSource)
     private val today = LocalDate.now(ZoneId.of("Europe/Prague"))
@@ -103,6 +119,10 @@ class ClientDocumentRetentionIT {
         val second = erase(request, doc, "LEGAL_ORDER").then().statusCode(200).extract().jsonPath()
         assertThat(second.getString("erasedAt")).isEqualTo(first.getString("erasedAt"))
         assertThat(second.getString("erasureReason")).isEqualTo("DATA_SUBJECT_REQUEST")
+        assertThat(audit.events.filter { it.resourceId == doc.toString() }).singleElement().satisfies({ event ->
+            assertThat(event.actorId).isEqualTo("dpo")
+            assertThat(event.payload).containsEntry("reason", "DATA_SUBJECT_REQUEST")
+        })
 
         // the tombstone can neither be rewritten, un-erased nor deleted
         assertThatThrownBy {
@@ -186,6 +206,50 @@ class ClientDocumentRetentionIT {
         assertThat(col("content", expired)).isNull()
         assertThat(col("content", current)).isNotNull()
         assertThat(col("erased_at", current)).isNull()
+    }
+
+    @Test
+    @TestSecurity(user = "dpo-race", roles = ["ROLE_COMPLIANCE"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "dpo-race"),
+            Claim(key = "sub", value = "dpo-race"),
+        ],
+    )
+    fun `an API race with the retention sweep audits only the winner and its stored tombstone`() {
+        val request = db.seedPending(UUID.randomUUID(), today)
+        val doc = seedDocument(request, "now() - interval '1 day'")
+
+        erase(request, doc, "LEGAL_ORDER").then().statusCode(200)
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (col("erased_at", doc) == null && System.nanoTime() < deadline) Thread.sleep(50)
+
+        val storedReason = col("erasure_reason", doc)
+        val storedActor = col("erased_by", doc)
+        val events = audit.events.filter { it.resourceId == doc.toString() }
+        if (storedReason == "RETENTION_EXPIRED") {
+            assertThat(storedActor).isEqualTo("system:client-document-retention")
+            assertThat(events).isEmpty()
+        } else {
+            assertThat(storedReason).isEqualTo("LEGAL_ORDER")
+            assertThat(storedActor).isEqualTo("dpo-race")
+            assertThat(events).singleElement().satisfies({ event ->
+                assertThat(event.actorId).isEqualTo(storedActor)
+                assertThat(event.payload).containsEntry("reason", storedReason)
+            })
+        }
+    }
+
+    @Alternative
+    @Priority(100)
+    @ApplicationScoped
+    class RecordingAudit : AuditEventPublisher {
+        val events = CopyOnWriteArrayList<AuditEvent>()
+
+        override suspend fun publish(event: AuditEvent) {
+            events += event
+        }
     }
 
     companion object {

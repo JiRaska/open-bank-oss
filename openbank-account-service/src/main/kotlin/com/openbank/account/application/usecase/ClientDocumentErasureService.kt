@@ -14,6 +14,13 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
+/** The stored tombstone and whether this call performed the atomic erasure. */
+data class ClientDocumentErasureResult(
+    val document: ClientSuppliedDocument,
+    /** True only when this call won the atomic transition from content to tombstone. */
+    val erased: Boolean,
+)
+
 /**
  * GDPR retention and erasure of client-supplied protected-account documents. Erasure nulls the
  * content and keeps the row as a tombstone recording who erased it, when and why; nothing is ever
@@ -24,15 +31,21 @@ class ClientDocumentErasureService(private val documents: ClientDocumentReposito
     internal var clock: Clock = Clock.systemUTC()
 
     /** A person's erasure: a data-subject request or a legal order, never retention. */
-    suspend fun erase(requestId: UUID, documentId: UUID, actor: String, reason: ErasureReason): ClientSuppliedDocument {
+    suspend fun erase(
+        requestId: UUID,
+        documentId: UUID,
+        actor: String,
+        reason: ErasureReason,
+    ): ClientDocumentErasureResult {
         require(reason != ErasureReason.RETENTION_EXPIRED) {
             "RETENTION_EXPIRED is recorded only by the retention sweep"
         }
         val current = documents.find(requestId, documentId)
             ?: throw ResourceNotFoundException("Unknown client document: $documentId")
-        if (current.erasure != null) return current
-        documents.erase(documentId, ClientDocumentErasure(Instant.now(clock), actor, reason))
-        return checkNotNull(documents.find(requestId, documentId))
+        if (current.erasure != null) return ClientDocumentErasureResult(current, erased = false)
+        val erased = documents.erase(documentId, ClientDocumentErasure(Instant.now(clock), actor, reason))
+        val stored = checkNotNull(documents.find(requestId, documentId))
+        return ClientDocumentErasureResult(stored, erased)
     }
 
     suspend fun retentionExpired(limit: Int): List<UUID> = documents.findRetentionExpired(Instant.now(clock), limit)
