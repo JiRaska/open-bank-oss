@@ -79,8 +79,8 @@ jobs:
 
           '
     - name: Validate Gradle wrapper
-      uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c
-    - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       with:
         cache-disabled: false
         cache-read-only: true
@@ -304,7 +304,7 @@ jobs:
       id: ecr_login
       if: ${{ steps.ecr_auth.outcome == 'success' }}
       continue-on-error: true
-      uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783
+      uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47
     - name: Pre-warm Testcontainers image cache via ECR
       continue-on-error: true
       env:
@@ -327,8 +327,8 @@ jobs:
       env:
         AWS_DEFAULT_REGION: eu-north-1
     - name: Validate Gradle wrapper
-      uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c
-    - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       with:
         cache-disabled: true
         gradle-home-cache-strict-match: false

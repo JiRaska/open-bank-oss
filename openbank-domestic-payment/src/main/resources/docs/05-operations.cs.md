@@ -224,3 +224,5 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+Kontrola krytí držené platby čte zůstatek kapsy v měně platby ze služby Account. Chybějící kapsa ani odpověď pro jiný účet či měnu platbu neuvolní. Před touto změnou klienta nasaďte čtení zůstatku podle měny ve službě Account.

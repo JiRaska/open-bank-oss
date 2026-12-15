@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/JiRaska/open-bank-oss/compare/onboarding-service-v0.11.0...onboarding-service-v0.11.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **build:** cap test heap at 2g for five modules ([#18936](https://github.com/JiRaska/open-bank-oss/issues/18936)) ([34ee5d3](https://github.com/JiRaska/open-bank-oss/commit/34ee5d3a522e7634f01dc620f4e58a97c0901d05))
+
 ## [0.11.0](https://github.com/JiRaska/open-bank-oss/compare/onboarding-service-v0.10.3...onboarding-service-v0.11.0) (2026-11-11)
 
 

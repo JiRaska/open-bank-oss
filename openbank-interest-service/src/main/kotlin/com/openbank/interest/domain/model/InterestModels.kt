@@ -126,6 +126,8 @@ data class InterestAccrual(
      * retry can change the amount the ledger idempotently replays, or stall the recovery.
      */
     val claimedGrossAmount: BigDecimal? = null,
+    /** Request classification frozen with the claim; null for legacy claims whose origin is unknown. */
+    val claimedSynthetic: Boolean? = null,
     val capitalizedAt: OffsetDateTime? = null,
     val createdAt: OffsetDateTime,
 )

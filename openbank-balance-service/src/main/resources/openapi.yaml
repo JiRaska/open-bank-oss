@@ -15,7 +15,7 @@ info:
   # POST-only path; endpoint and consumer pact ship together (#13071).
   # 1.18.0 -> 1.19.0: additive protected funds and creditor remittance under a legal order
   # (four legal routes; #17949, ADR-0397).
-  version: 1.19.0
+  version: 1.20.0
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
     read-only reconciliation ties out, per currency, the ledger deposit-control balance against the
@@ -519,11 +519,79 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/balances/{accountId}/holds/synthetic:
+    post:
+      tags: [Balances]
+      summary: Place an isolated synthetic payment hold
+      operationId: placeSyntheticHold
+      description: >-
+        Requires the verified Transaction service identity and one of the configured CZK source
+        accounts of the same pilot fixture. Disabled by default. An exact transaction-reference retry replays its original
+        synthetic hold. A reference already bound to another origin or amount is a conflict.
+      parameters:
+        - $ref: '#/components/parameters/accountId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: The canonical transaction UUID. It must equal the request body's referenceId.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceHoldRequest'
+      responses:
+        '201':
+          description: Synthetic hold placed or replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveHoldResponse'
+        '400':
+          $ref: '#/components/responses/InvalidMoney'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The configured account has no CZK balance to reserve against
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, message]
+                properties:
+                  error:
+                    type: string
+                    enum: [NOT_FOUND]
+                  message:
+                    type: string
+        '409':
+          description: Transaction reference is already bound to another reservation
+        '422':
+          description: The configured CZK balance has insufficient available funds
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, message]
+                properties:
+                  error:
+                    type: string
+                    enum: [INSUFFICIENT_FUNDS]
+                  message:
+                    type: string
+
   /api/v1/balances/holds/{holdId}:
     delete:
       tags: [Balances]
       summary: Release a hold
       operationId: releaseHold
+      description: >-
+        For a synthetic reservation, release and replay require the verified Transaction service
+        identity and the reservation's account in the configured fixture. Cleanup remains available when
+        new synthetic placements are disabled.
       parameters:
         - name: holdId
           in: path
@@ -532,6 +600,12 @@ paths:
             type: string
             format: uuid
       responses:
+        '200':
+          description: Released hold or its original release on replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveHoldResponse'
         '204':
           description: Hold released
         '403':
@@ -1094,6 +1168,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        synthetic:
+          type: boolean
+          readOnly: true
+          default: false
         releasedAt:
           type: [string, "null"]
           format: date-time
