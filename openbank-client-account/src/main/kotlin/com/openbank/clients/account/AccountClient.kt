@@ -54,13 +54,16 @@ class AccountClient private constructor(
     private val byId: (UUID) -> Uni<Response>,
     private val byIban: (String) -> Uni<Response>,
     private val byParty: ((UUID) -> Uni<Response>)? = null,
-    private val activePage: ((Int?, String?) -> Uni<Response>)? = null,
+    private val activePage: ((Int, String?) -> Uni<Response>)? = null,
     private val balance: ((UUID) -> Uni<Response>)? = null,
 ) {
+    // NOTE: the generated operations declare the spec-defaulted query params as NON-NULL
+    // (`limit: Int` on both listings) — a null literal does not compile against them, so the
+    // wire defaults (20 party-scoped, 100 fleet-wide) are passed explicitly.
     constructor(api: AccountsApi) : this(
         api::getAccount,
         api::getAccountByIban,
-        { partyId -> api.listAccounts(partyId, null, null) },
+        { partyId -> api.listAccounts(partyId, 20, null) },
         api::listActiveAccounts,
         { accountId -> api.getAccountBalance(accountId, null) },
     )
@@ -82,7 +85,7 @@ class AccountClient private constructor(
         )
 
     /** `GET /api/v1/accounts/active` — one page of the fleet-wide ACTIVE listing (ADR-0143). */
-    fun listActiveAccounts(limit: Int?, cursor: String?): Uni<AccountPage> =
+    fun listActiveAccounts(limit: Int, cursor: String?): Uni<AccountPage> =
         classifyBody(
             activePage?.invoke(limit, cursor)
                 ?: error("listActiveAccounts is not available on a read-only AccountClient"),
