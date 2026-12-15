@@ -4,6 +4,7 @@
 
 package com.openbank.treasury.domain.model
 
+import com.openbank.libs.domain.portfolio.Isin as SharedIsin
 import com.openbank.libs.domain.portfolio.PortfolioReportingClass
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -154,19 +155,11 @@ class CfiClassMapping(prefixes: Map<String, String>, debtClassesByIsin: Map<Stri
     }
 }
 
-/** ISO 6166 ISIN: format and the Luhn check digit over the letters-as-numbers expansion. */
+/**
+ * ISO 6166 ISIN, delegated to the shared validator in libs-domain so the spec vectors and the
+ * stdnum differential judge this service through the same implementation as the rest of the
+ * fleet (#16773).
+ */
 object Isin {
-    private val FORMAT = Regex("[A-Z]{2}[A-Z0-9]{9}[0-9]")
-    private const val RADIX = 36
-    private const val DECIMAL = 10
-
-    fun isValid(isin: String): Boolean {
-        if (!FORMAT.matches(isin)) return false
-        val digits = isin.dropLast(1).map { it.digitToInt(RADIX) }.joinToString("")
-        val sum = digits.reversed().mapIndexed { i, c ->
-            val n = c.digitToInt() * if (i % 2 == 0) 2 else 1
-            n / DECIMAL + n % DECIMAL
-        }.sum()
-        return (DECIMAL - sum % DECIMAL) % DECIMAL == isin.last().digitToInt()
-    }
+    fun isValid(isin: String): Boolean = SharedIsin.isValid(isin)
 }
