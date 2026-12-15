@@ -51,7 +51,9 @@ class WorkflowOutputTest(unittest.TestCase):
                 events = [
                     {"type": "planned_change", "@message": CANARY,
                      "change": {"action": "update",
-                                "resource": {"resource": "aws_instance.preview"}},
+                                "resource": {"resource": "aws_instance.preview",
+                                             "resource_type": "aws_instance",
+                                             "resource_name": "preview"}},
                      "values": {"secret": CANARY}},
                     {"type": "change_summary", "changes":
                      {"operation": "plan", "add": 0, "change": 1, "remove": 0}},

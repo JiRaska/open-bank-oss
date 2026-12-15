@@ -39,13 +39,17 @@ def sanitize_plan(raw):
             action = change.get("action")
             if not isinstance(resource, dict) or action not in ACTIONS:
                 raise ValueError("invalid planned change")
-            # `resource` omits for_each/count keys; `addr` can contain their
-            # literal values. Never publish those keys as part of the address.
-            address = resource.get("resource") or resource.get("resource_addr")
-            if not address and isinstance(resource.get("addr"), str):
-                address = re.sub(r"\[[^\]]*\]", "[]", resource["addr"])
-            if (not isinstance(address, str) or not address or len(address) > 256
-                    or any(ord(char) < 32 for char in address)):
+            # Build a non-instance address from independent, allowlisted fields.
+            # Full addresses can contain attacker-controlled for_each/count keys.
+            resource_type = resource.get("resource_type")
+            resource_name = resource.get("resource_name")
+            identifier = r"[A-Za-z0-9_][A-Za-z0-9_-]*"
+            if (not isinstance(resource_type, str) or not isinstance(resource_name, str)
+                    or not re.fullmatch(identifier, resource_type)
+                    or not re.fullmatch(identifier, resource_name)):
+                raise ValueError("invalid static resource identity")
+            address = f"{resource_type}.{resource_name}"
+            if len(address) > 256:
                 raise ValueError("invalid resource address")
             resources.append(f"{address}: {action}")
         elif event.get("type") == "change_summary":

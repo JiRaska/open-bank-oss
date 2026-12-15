@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise scheduled OpenTofu drift detection with synthetic provider output."""
+import base64
 import json
 import os
 import subprocess
@@ -30,14 +31,20 @@ class DriftPlanTest(unittest.TestCase):
                     events = [
                         {"type": "planned_change",
                          "change": {"action": "create", "@message": CANARY,
-                                    "resource": {"addr": f"aws_s3_bucket.logs[\"{CANARY}\"]",
-                                                 "resource": "aws_s3_bucket.logs",
-                                                 "resource_type": "aws_s3_bucket"}},
+                                    "resource": {
+                                        "addr": f'aws_s3_bucket.logs["{CANARY}"]',
+                                        "resource": f'aws_s3_bucket.logs["prefix]{CANARY}"]',
+                                        "resource_addr": f'aws_s3_bucket.logs["{CANARY}"]',
+                                        "resource_type": "aws_s3_bucket",
+                                        "resource_name": "logs",
+                                    }},
                          "@message": CANARY,
                          "values": {"secret": CANARY}},
                         {"type": "planned_change",
                          "change": {"action": "update",
-                                    "resource": {"addr": "aws_instance.api"}}},
+                                    "resource": {"addr": "aws_instance.api",
+                                                 "resource_type": "aws_instance",
+                                                 "resource_name": "api"}}},
                         {"type": "change_summary",
                          "changes": {"operation": "plan", "add": 1, "change": 1, "remove": 0}},
                     ]
@@ -87,6 +94,32 @@ class DriftPlanTest(unittest.TestCase):
         self.assertIn("drift=true\n", output)
         self.assertIn("exitcode=2\n", output)
         self.assertIn("diff_b64=", output)
+        encoded = next(line.split("=", 1)[1] for line in output.splitlines()
+                       if line.startswith("diff_b64="))
+        decoded = base64.b64decode(encoded).decode("utf-8")
+        self.assertEqual(decoded, artifact)
+        self.assertIn("aws_s3_bucket.logs: create", decoded)
+        self.assertIn("aws_instance.api: update", decoded)
+        self.assertNotIn(CANARY, decoded)
+
+    def test_instance_addresses_without_static_identity_fail_closed(self):
+        events = [
+            {"type": "planned_change",
+             "change": {"action": "create",
+                        "resource": {
+                            "addr": f'aws_s3_bucket.logs["{CANARY}"]',
+                            "resource": f'aws_s3_bucket.logs["prefix]{CANARY}"]',
+                            "resource_addr": f'aws_s3_bucket.logs["{CANARY}"]',
+                        }}},
+            {"type": "change_summary",
+             "changes": {"operation": "plan", "add": 1, "change": 0, "remove": 0}},
+        ]
+        rc, artifact, output = self.invoke(2, events=events)
+        self.assertEqual(rc, 73)
+        self.assertIn("drift=false\n", output)
+        self.assertIn("exitcode=2\n", output)
+        self.assertNotIn(CANARY, artifact)
+        self.assertNotIn("diff_b64=", output)
 
     def test_plan_errors_remain_failures(self):
         for code in (1, 127):
@@ -138,6 +171,7 @@ class DriftPlanTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             body = capture.read_text()
             self.assertIn(artifact, body)
+            self.assertEqual(base64.b64decode(encoded).decode("utf-8"), artifact)
             self.assertIn("aws_s3_bucket.logs: create", body)
             self.assertNotIn(CANARY, body)
 
