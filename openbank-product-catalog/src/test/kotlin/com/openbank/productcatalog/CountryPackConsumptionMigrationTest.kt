@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import java.sql.Connection
 import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -258,7 +259,7 @@ class CountryPackConsumptionMigrationTest {
         val checker: UUID = UUID.randomUUID(),
         val consumed: HistoricalPermit = HistoricalPermit(),
         val pending: HistoricalPermit = HistoricalPermit(),
-        val consumedAt: OffsetDateTime = OffsetDateTime.now().minusMinutes(1),
+        val consumedAt: OffsetDateTime = OffsetDateTime.now().minusMinutes(1).truncatedTo(ChronoUnit.MICROS),
     )
 
     private companion object {

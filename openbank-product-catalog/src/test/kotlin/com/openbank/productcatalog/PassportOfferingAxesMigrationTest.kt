@@ -109,7 +109,14 @@ class PassportOfferingAxesMigrationTest {
         dataSource.connection.use { db ->
             val offering = db.seedOffering()
             val programme = UUID.randomUUID()
-            val grant = db.insertGrant(offering, "SK", "CZ", "FOS", "EMBEDDED_PARTNER", programme)
+            val pack = canonicalCountryPack(
+                CountryPackFixtureScope(
+                    bank = UUID.randomUUID(),
+                    establishment = UUID.randomUUID(),
+                    offering = offering,
+                ),
+            )
+            val grant = db.insertGrant(offering, "SK", "CZ", "FOS", "EMBEDDED_PARTNER", programme, pack)
             db.seedApprovedCountryPack(grant)
             val permit = UUID.randomUUID()
             db.prepareStatement(
@@ -211,6 +218,7 @@ class PassportOfferingAxesMigrationTest {
         mode: String,
         arrangement: String?,
         programme: UUID?,
+        pack: CanonicalCountryPackFixture? = null,
     ): UUID {
         val id = UUID.randomUUID()
         prepareStatement(
@@ -223,12 +231,12 @@ class PassportOfferingAxesMigrationTest {
             """.trimIndent(),
         ).use {
             it.setObject(1, id)
-            it.setObject(2, UUID.randomUUID())
-            it.setObject(3, UUID.randomUUID())
+            it.setObject(2, pack?.manifest?.market?.bankId ?: UUID.randomUUID())
+            it.setObject(3, pack?.manifest?.market?.establishmentId ?: UUID.randomUUID())
             it.setString(4, host)
             it.setString(5, mode)
             it.setObject(6, offering)
-            it.setString(7, HASH)
+            it.setString(7, pack?.digest ?: HASH)
             it.setObject(8, UUID.randomUUID())
             it.setString(9, home)
             it.setString(10, arrangement)
@@ -253,7 +261,6 @@ class PassportOfferingAxesMigrationTest {
                     offering = it.getObject("offering_id", UUID::class.java),
                 )
                 val pack = canonicalCountryPack(scope)
-                update("UPDATE passport_grants SET pack_set_digest = ? WHERE id = ?", pack.digest, grant)
                 insertApprovedCountryPack(
                     this,
                     UUID.randomUUID(),
