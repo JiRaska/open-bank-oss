@@ -1359,19 +1359,17 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
 
 
     def xargs_glob_dir(tok: str) -> str | None:
-        """The directory a globbed xargs operand names, `tools/gate/` for `tools/gate/*.sh` (#16894): the
-        `*` made path_token drop the whole token before the xargs rule could see it. A bare `*.sh` (no
-        path) names nothing."""
+        """The containing directory of a globbed xargs operand, `tools/gate/` for both
+        `tools/gate/*.sh` and `tools/gate/run*.sh` (#16894, #18937): the `*` made path_token drop the
+        whole token before the xargs rule could see it. A bare `*.sh` (no path) names nothing."""
         head = tok[:tok.index("*")]
-        as_dir = head.endswith("/")
-        if head.startswith(("$", "-", "/", "#")):
+        slash = head.rfind("/")
+        if slash < 0 or head.startswith(("$", "-", "/", "#")):
             return None
-        p = posixpath.normpath(head.rstrip("/"))
+        p = posixpath.normpath(head[:slash])
         if p == "." or p.startswith(".."):
             return None
-        if "/" not in p and not as_dir:
-            return None
-        if not PATH_TOKEN_RE.match(p) and not (as_dir and DIR_SEGMENT_RE.match(p)):
+        if not PATH_TOKEN_RE.match(p) and not DIR_SEGMENT_RE.match(p):
             return None
         return p + "/"
 
@@ -6776,6 +6774,14 @@ def gate_level_fix_self_test(check) -> None:
                               is_dir=lambda d: d in real_dirs)
     check("named paths (#16894): a globbed xargs operand (`ls dir/*.sh | xargs bash`) makes its directory judge",
           ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls tools/gate/run*.sh | xargs bash\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 review): a basename glob makes its containing directory judge",
+          ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls *.sh | xargs bash\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 review): a bare glob still names no judge directory",
+          ds == set() and fs == set(), f"{fs} {ds}")
     fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 tools/gate --strict\n", {"q"},
                               is_dir=lambda d: d in dirs94)
     check("named paths (#16894): `python3 dir` (extensionless interpreter operand that is a directory) makes "
