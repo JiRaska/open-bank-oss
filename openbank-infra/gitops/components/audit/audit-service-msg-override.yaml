@@ -54,6 +54,8 @@ metadata:
 data:
   override.properties: |
     config_ordinal=500
+    mp.messaging.incoming.admin-elevation-audit-in.group.id=audit-service-admin-elevation
+    mp.messaging.incoming.admin-elevation-audit-in.auto.offset.reset=earliest
     mp.messaging.incoming.audit-events-in.group.id=audit-service
     mp.messaging.incoming.audit-events-in.auto.offset.reset=earliest
     mp.messaging.incoming.agent-audit-events-in.group.id=audit-service-agent-provenance

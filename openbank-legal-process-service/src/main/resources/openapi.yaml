@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.10.0
+  version: 1.11.0
 security:
   - operatorToken: []
 paths:

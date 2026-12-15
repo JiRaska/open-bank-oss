@@ -77,7 +77,15 @@ Every lifecycle step (`REQUESTED`, `APPROVED`, `GRANTED`, `ENDED`) and every req
 elevation appends a row to `legal_admin_elevation_log` — actor, roles, access, reason, ticket,
 expiry, method, path — before the resource runs. The table is append-only (trigger) and SHA-256
 hash-chained (each row hashes its fields and its predecessor's hash, the ADR-0133 shape), so a
-rewritten row is detectable even by someone who can disable the trigger. The filter locks the
+rewritten row is detectable even by someone who can disable the trigger. Each append also advances
+the local V13 writer head and writes a byte-canonical commitment to `legal_admin_elevation_anchor_outbox`
+in the same transaction. A relay sends that payload to audit-service only after commit, outside any
+JDBC transaction; audit-service appends it to its ADR-0133 chain and advances an independent,
+strictly sequential watermark atomically. Verification recomputes the local chain and requires its
+head to equal that watermark: a missing, stale or different watermark is not intact. Consequently
+rewriting both local tables, or truncating the tail before V13 seeds its head from `max(seq)`, cannot
+legitimize deletion. No network call is made inside the append transaction, and verification retries
+an append/read race after confirming its local snapshot changed. The filter locks the
 grant row, verifies the caller and current grant, then records the audit event in the same
 transaction. It checks expiry again after the audit write, which can wait for the chain lock.
 Admission that follows revocation or expiry is refused (403), and an audit database failure
@@ -114,8 +122,9 @@ is refused even under a WRITE elevation. See Open questions.
 1. **Tipping-off and AML scopes (owner decision).** Should an elevation ever reach
    `legal:restricted` or AML-sourced restrictions? Default here: no. Admitting them would need a
    separate, stricter elevation (mandatory second approver in every environment, shorter TTL).
-2. Should the log also be forwarded into audit-service's ADR-0133 chain (slice 2), or is a
-   per-service chain sufficient evidence?
+2. ~~Should the log also be forwarded into audit-service's ADR-0133 chain?~~ Resolved by D4:
+   every post-V14 commitment is chained and watermarked there; legacy chains without an exact
+   independent watermark deliberately fail verification rather than being silently blessed.
 
 ## Alternatives considered
 

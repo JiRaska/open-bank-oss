@@ -12,8 +12,11 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.security.MessageDigest
 import java.sql.SQLException
+import java.sql.Timestamp
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -29,7 +32,7 @@ class AdminElevationStoreTest {
 
     @Test
     fun `approval needs a different admin and only then starts the TTL`() {
-        val store = PostgresAdminElevationStore(db.dataSource)
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
         val pending = store.request("maker", request, requireApproval = true, ttl = Duration.ofMinutes(60))
         assertEquals(ElevationStatus.PENDING_APPROVAL, pending.status)
         assertNull(store.live("maker"), "pending grants nothing")
@@ -44,7 +47,7 @@ class AdminElevationStoreTest {
 
     @Test
     fun `ending a pending elevation closes it without a grant`() {
-        val store = PostgresAdminElevationStore(db.dataSource)
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
         val subject = "pending-${UUID.randomUUID()}"
         val pending = store.request(subject, request, requireApproval = true, ttl = Duration.ofMinutes(60))
 
@@ -61,7 +64,7 @@ class AdminElevationStoreTest {
 
     @Test
     fun `final request admission is linearized with revocation and expiry`() {
-        val store = PostgresAdminElevationStore(db.dataSource)
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
         val subject = "admission-${UUID.randomUUID()}"
         val granted = store.request(subject, request, requireApproval = false, ttl = Duration.ofMinutes(5))
         val stale = store.live(subject)!!
@@ -114,7 +117,7 @@ class AdminElevationStoreTest {
 
     @Test
     fun `the log is append-only and a tampered row breaks the chain`() {
-        val store = PostgresAdminElevationStore(db.dataSource)
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
         store.request("tamper", request, requireApproval = false, ttl = Duration.ofMinutes(5))
         assertThrows(Exception::class.java) {
             db.dataSource.connection.use {
@@ -132,7 +135,7 @@ class AdminElevationStoreTest {
     @Test
     fun `deleting the newest audit row breaks the chain`() {
         MigratedPostgres().use { isolatedDb ->
-            val store = PostgresAdminElevationStore(isolatedDb.dataSource)
+            val store = PostgresAdminElevationStore(isolatedDb.dataSource, TestExternalAnchor(isolatedDb))
             store.request("tail-delete", request, requireApproval = false, ttl = Duration.ofMinutes(5))
 
             setAuditTriggerEnabled(false, isolatedDb)
@@ -146,15 +149,72 @@ class AdminElevationStoreTest {
     }
 
     @Test
+    fun `rewriting both local audit tables does not legitimize tail deletion`() {
+        MigratedPostgres().use { isolatedDb ->
+            val store = PostgresAdminElevationStore(isolatedDb.dataSource, TestExternalAnchor(isolatedDb))
+            store.request("both-tables-tamper", request, requireApproval = false, ttl = Duration.ofMinutes(5))
+
+            setAuditTriggerEnabled(false, isolatedDb)
+            try {
+                deleteNewestAuditRow(isolatedDb)
+                resetChainHeadToLogTail(isolatedDb)
+                assertNotNull(store.verifyChain())
+            } finally {
+                setAuditTriggerEnabled(true, isolatedDb)
+            }
+        }
+    }
+
+    @Test
+    fun `legacy pre-seed truncation is not legitimized by migration`() {
+        MigratedPostgres(MigratedPostgres.MIGRATIONS.take(12)).use { legacyDb ->
+            val elevationId = insertLegacyElevation(legacyDb)
+            val firstHash = insertLegacyAuditRow(legacyDb, elevationId, "REQUESTED", GENESIS, 0)
+            insertLegacyAuditRow(legacyDb, elevationId, "GRANTED", firstHash, 1)
+            setAuditTriggerEnabled(false, legacyDb)
+            deleteNewestAuditRow(legacyDb)
+            applyMigration(legacyDb, "V13__admin_elevation_chain_head.sql")
+
+            assertNotNull(PostgresAdminElevationStore(legacyDb.dataSource) { null }.verifyChain())
+        }
+    }
+
+    @Suppress("NestedBlockDepth")
+    @Test
+    fun `audit append and external commitment share one database transaction`() {
+        MigratedPostgres().use { isolatedDb ->
+            val store = PostgresAdminElevationStore(isolatedDb.dataSource, TestExternalAnchor(isolatedDb))
+            val elevation = store.request("atomic-anchor", request, false, Duration.ofMinutes(5))
+
+            isolatedDb.dataSource.connection.use { connection ->
+                connection.prepareStatement(
+                    """
+                    SELECT count(*) FROM legal_admin_elevation_log log
+                    JOIN legal_admin_elevation_anchor_outbox outbox ON outbox.seq = log.seq
+                      AND outbox.hash = log.record_hash
+                    WHERE log.elevation_id = ?
+                    """.trimIndent(),
+                ).use { statement ->
+                    statement.setObject(1, elevation.id)
+                    statement.executeQuery().use { result ->
+                        result.next()
+                        assertEquals(2L, result.getLong(1))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `an empty audit chain is intact`() {
         MigratedPostgres().use { emptyDb ->
-            assertNull(PostgresAdminElevationStore(emptyDb.dataSource).verifyChain())
+            assertNull(PostgresAdminElevationStore(emptyDb.dataSource, TestExternalAnchor(emptyDb)).verifyChain())
         }
     }
 
     @Test
     fun `verification is serialized with concurrent appends`() {
-        val store = PostgresAdminElevationStore(db.dataSource)
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
         val pool = Executors.newFixedThreadPool(4)
         try {
             val results = (0 until 4).map { i ->
@@ -244,6 +304,97 @@ class AdminElevationStoreTest {
         }
     }
 
+    private fun resetChainHeadToLogTail(database: MigratedPostgres) {
+        database.dataSource.connection.use { connection ->
+            connection.createStatement().use {
+                it.executeUpdate(
+                    """
+                    UPDATE legal_admin_elevation_chain_head
+                    SET last_seq = log.seq, last_hash = log.record_hash
+                    FROM (SELECT seq, record_hash FROM legal_admin_elevation_log ORDER BY seq DESC LIMIT 1) AS log
+                    WHERE singleton = TRUE
+                    """.trimIndent(),
+                )
+            }
+        }
+    }
+
+    private fun insertLegacyElevation(database: MigratedPostgres): UUID {
+        val id = UUID.randomUUID()
+        database.dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO legal_admin_elevation
+                  (elevation_id, subject, roles, access, reason, ticket_ref, status, requested_at, granted_at, expires_at)
+                VALUES (?, 'legacy', ARRAY['ROLE_LEGAL_APPROVER'], 'READ', ?, '#18805', 'ACTIVE', ?, ?, ?)
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, id)
+                it.setString(2, request.reason)
+                it.setTimestamp(3, Timestamp.from(LEGACY_BASE))
+                it.setTimestamp(4, Timestamp.from(LEGACY_BASE))
+                it.setTimestamp(5, Timestamp.from(LEGACY_EXPIRY))
+                it.executeUpdate()
+            }
+        }
+        return id
+    }
+
+    private fun insertLegacyAuditRow(
+        database: MigratedPostgres,
+        elevationId: UUID,
+        event: String,
+        previousHash: String,
+        offsetSeconds: Long,
+    ): String {
+        val recordedAt = LEGACY_BASE.plusSeconds(offsetSeconds)
+        val recordHash = legacyHash(
+            previousHash,
+            listOf(
+                elevationId.toString(), event, "legacy", "", "", "ROLE_LEGAL_APPROVER", "READ",
+                request.reason, "#18805", LEGACY_EXPIRY.toString(), recordedAt.toString(),
+            ),
+        )
+        database.dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO legal_admin_elevation_log
+                  (elevation_id, event, actor_subject, roles, access, reason, ticket_ref, expires_at,
+                   recorded_at, prev_hash, record_hash)
+                VALUES (?, ?, 'legacy', ARRAY['ROLE_LEGAL_APPROVER'], 'READ', ?, '#18805', ?, ?, ?, ?)
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, elevationId)
+                it.setString(2, event)
+                it.setString(3, request.reason)
+                it.setTimestamp(4, Timestamp.from(LEGACY_EXPIRY))
+                it.setTimestamp(5, Timestamp.from(recordedAt))
+                it.setString(6, previousHash)
+                it.setString(7, recordHash)
+                it.executeUpdate()
+            }
+        }
+        return recordHash
+    }
+
+    private fun applyMigration(database: MigratedPostgres, name: String) {
+        val sql = checkNotNull(MigratedPostgres::class.java.getResource("/db/migration/$name")).readText()
+        database.dataSource.connection.use { connection ->
+            connection.createStatement().use { it.execute(sql) }
+        }
+    }
+
+    private fun legacyHash(previousHash: String, fields: List<String>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(previousHash.toByteArray(Charsets.UTF_8))
+        fields.forEach { field ->
+            val bytes = field.toByteArray(Charsets.UTF_8)
+            digest.update("${bytes.size}:".toByteArray(Charsets.UTF_8))
+            digest.update(bytes)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun scalar(sql: String): Long = db.dataSource.connection.use { connection ->
         connection.createStatement().use { statement ->
             statement.executeQuery(sql).use { result ->
@@ -254,10 +405,27 @@ class AdminElevationStoreTest {
     }
 
     companion object {
+        private val LEGACY_BASE: Instant = Instant.parse("2026-01-01T00:00:00Z")
+        private val LEGACY_EXPIRY: Instant = LEGACY_BASE.plus(Duration.ofHours(1))
+        private val GENESIS = "0".repeat(64)
         private val db = MigratedPostgres()
 
         @JvmStatic
         @AfterAll
         fun stop() = db.close()
+    }
+}
+
+/** Simulates the independently stored audit-service watermark from delivered outbox commitments. */
+private class TestExternalAnchor(private val database: MigratedPostgres) : AdminElevationAnchorReader {
+    @Suppress("NestedBlockDepth")
+    override fun head(): AdminElevationAnchor? = database.dataSource.connection.use { connection ->
+        connection.createStatement().use { statement ->
+            statement.executeQuery(
+                "SELECT seq, hash FROM legal_admin_elevation_anchor_outbox ORDER BY seq DESC LIMIT 1",
+            ).use { result ->
+                if (result.next()) AdminElevationAnchor(result.getLong(1), result.getString(2)) else null
+            }
+        }
     }
 }

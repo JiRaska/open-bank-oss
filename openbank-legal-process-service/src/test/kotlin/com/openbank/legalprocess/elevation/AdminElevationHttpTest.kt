@@ -107,7 +107,7 @@ class AdminElevationHttpTest {
 
         val uses = auditCount(elevationId, "REQUEST", pathPattern = "%legal-cases%")
         assertEquals(1L, uses, "the elevated legal read is audited")
-        assertNull(store.verifyChain(), "hash chain intact")
+        assertNull(verifyChainAgainstCommittedOutbox(), "hash chain intact")
 
         assertEquals(200, post("/admin-elevations/current/end", "").statusCode())
         assertEquals(403, get("/legal-cases").statusCode(), "ended elevation grants nothing")
@@ -235,6 +235,19 @@ class AdminElevationHttpTest {
         assertEquals(403, get("/legal-cases").statusCode(), "same username, different sub: no elevation")
         assertEquals(204, get("/admin-elevations/current").statusCode())
     }
+
+    @Suppress("NestedBlockDepth")
+    private fun verifyChainAgainstCommittedOutbox(): Long? = PostgresAdminElevationStore(dataSource) {
+        dataSource.connection.use { db ->
+            db.createStatement().use { statement ->
+                statement.executeQuery(
+                    "SELECT seq, hash FROM legal_admin_elevation_anchor_outbox ORDER BY seq DESC LIMIT 1",
+                ).use { result ->
+                    if (result.next()) AdminElevationAnchor(result.getLong(1), result.getString(2)) else null
+                }
+            }
+        }
+    }.verifyChain()
 
     private fun scalar(sql: String): Long = dataSource.connection.use { db ->
         db.createStatement().use { st ->

@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.elevation
 
+import com.openbank.libs.audit.CanonicalJson
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import java.security.MessageDigest
@@ -25,7 +26,10 @@ internal class ElevationConflictException(message: String) : RuntimeException(me
  */
 @Suppress("TooManyFunctions", "MagicNumber", "NestedBlockDepth")
 @ApplicationScoped
-internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
+internal class PostgresAdminElevationStore(
+    private val dataSource: DataSource,
+    private val externalAnchor: AdminElevationAnchorReader,
+) {
     /** Replaced only by tests that need to move time past an expiry. */
     internal var clock: Clock = Clock.systemUTC()
 
@@ -142,41 +146,67 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
         }
 
     /**
-     * Recomputes every hash under the writer lock and compares the result with the committed head.
-     * Returns the seq of a broken row or a head mismatch, or null when intact.
+     * Recomputes every hash under the writer lock, then requires the exact head to be durably
+     * present in audit-service. The local V13 head only serialises writers: privileged tampering
+     * can rewrite it, so it is never independent evidence. An absent or different external
+     * watermark is not intact (including a pre-migration truncated chain).
      */
-    fun verifyChain(): Long? = transaction { db ->
-        lockChain(db)
-        val head = chainHead(db)
-        db.createStatement().use { st ->
-            st.executeQuery("SELECT * FROM legal_admin_elevation_log ORDER BY seq").use { rs ->
-                var prev = GENESIS
-                var lastSeq: Long? = null
-                while (rs.next()) {
-                    val seq = rs.getLong("seq")
-                    val expected = hash(
-                        prev,
-                        listOf(
-                            rs.getString("elevation_id"), rs.getString("event"), rs.getString("actor_subject"),
-                            rs.getString("http_method").orEmpty(), rs.getString("path").orEmpty(),
-                            (rs.getArray("roles").array as Array<*>).joinToString(","), rs.getString("access"),
-                            rs.getString("reason"), rs.getString("ticket_ref"),
-                            rs.getTimestamp("expires_at")?.toInstant()?.toString().orEmpty(),
-                            rs.getTimestamp("recorded_at").toInstant().toString(),
-                        ),
-                    )
-                    if (rs.getString("prev_hash") != prev ||
-                        rs.getString("record_hash") != expected
-                    ) {
-                        return@use seq
-                    }
-                    prev = expected
-                    lastSeq = seq
-                }
-                val actualSeq = lastSeq ?: 0L
-                if (actualSeq != head.first) return@use actualSeq
-                if (prev != head.second) lastSeq else null
+    fun verifyChain(): Long? {
+        // Never hold a JDBC connection across the audit-service request. If an append commits
+        // between the local snapshot and the remote read, confirm the snapshot is still current
+        // and retry rather than reporting that legitimate race as tampering.
+        repeat(VERIFY_RACE_RETRIES) {
+            val snapshot = transaction { db ->
+                lockChain(db)
+                val head = chainHead(db)
+                head to localBreak(db, head)
             }
+            val head = snapshot.first
+            snapshot.second?.let { return it }
+            val external = externalAnchor.head()
+            val stillCurrent = transaction { db ->
+                lockChain(db)
+                chainHead(db) == head
+            }
+            if (!stillCurrent) return@repeat
+            return when {
+                head.first == 0L && external == null -> null
+                external == null || external.seq != head.first || external.hash != head.second -> head.first
+                else -> null
+            }
+        }
+        return transaction { db -> chainHead(db).first }
+    }
+
+    private fun localBreak(db: Connection, head: Pair<Long, String>): Long? = db.createStatement().use { st ->
+
+        st.executeQuery("SELECT * FROM legal_admin_elevation_log ORDER BY seq").use { rs ->
+            var prev = GENESIS
+            var lastSeq: Long? = null
+            while (rs.next()) {
+                val seq = rs.getLong("seq")
+                val expected = hash(
+                    prev,
+                    listOf(
+                        rs.getString("elevation_id"), rs.getString("event"), rs.getString("actor_subject"),
+                        rs.getString("http_method").orEmpty(), rs.getString("path").orEmpty(),
+                        (rs.getArray("roles").array as Array<*>).joinToString(","), rs.getString("access"),
+                        rs.getString("reason"), rs.getString("ticket_ref"),
+                        rs.getTimestamp("expires_at")?.toInstant()?.toString().orEmpty(),
+                        rs.getTimestamp("recorded_at").toInstant().toString(),
+                    ),
+                )
+                if (rs.getString("prev_hash") != prev ||
+                    rs.getString("record_hash") != expected
+                ) {
+                    return@use seq
+                }
+                prev = expected
+                lastSeq = seq
+            }
+            val actualSeq = lastSeq ?: 0L
+            if (actualSeq != head.first) return@use actualSeq
+            if (prev != head.second) lastSeq else null
         }
     }
 
@@ -272,6 +302,50 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
             it.setString(2, recordHash)
             check(it.executeUpdate() == 1) { "admin elevation audit chain head is missing" }
         }
+        enqueueExternalAnchor(db, e, event, actor, recordedAt, seq, prev, recordHash)
+    }
+
+    private fun enqueueExternalAnchor(
+        db: Connection,
+        elevation: AdminElevation,
+        event: String,
+        actor: String,
+        recordedAt: Instant,
+        seq: Long,
+        previousHash: String,
+        recordHash: String,
+    ) {
+        val eventId = Ids.newId()
+        val payload = CanonicalJson.write(
+            mapOf(
+                "eventId" to eventId.toString(),
+                "schemaVersion" to 1,
+                "eventType" to EVENT_TYPE,
+                "aggregateType" to "LEGAL_ADMIN_ELEVATION",
+                "aggregateId" to elevation.id.toString(),
+                "actorId" to actor,
+                "actorType" to if (actor.startsWith("system:")) "SYSTEM" else "HUMAN",
+                "sourceService" to PRODUCER,
+                "occurredAt" to recordedAt.toString(),
+                "producer" to PRODUCER,
+                "seq" to seq,
+                "prevHash" to previousHash,
+                "hash" to recordHash,
+                "operation" to event,
+            ),
+        )
+        db.prepareStatement(
+            """
+            INSERT INTO legal_admin_elevation_anchor_outbox (event_id, seq, hash, payload)
+            VALUES (?, ?, ?, ?)
+            """.trimIndent(),
+        ).use {
+            it.setObject(1, eventId)
+            it.setLong(2, seq)
+            it.setString(3, recordHash)
+            it.setString(4, payload)
+            it.executeUpdate()
+        }
     }
 
     private fun lockChain(db: Connection) {
@@ -316,6 +390,9 @@ internal class PostgresAdminElevationStore(private val dataSource: DataSource) {
 
     private companion object {
         const val MAX_PATH = 512
+        const val PRODUCER = "legal-process-service"
+        const val EVENT_TYPE = "ADMIN_ELEVATION_AUDIT_COMMITTED"
+        const val VERIFY_RACE_RETRIES = 8
         val GENESIS = "0".repeat(64)
 
         fun hash(prev: String, fields: List<String>): String {

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: audit-service
     app.kubernetes.io/part-of: audit
   annotations:
-    openbank.tech/policy-checksum: "6fb07d4d0147c12a"
+    openbank.tech/policy-checksum: "527030b25497916f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1069,6 +1069,13 @@ data:
     package openbank.rest
 
     import rego.v1
+
+    allowed_reasons contains "legal-process-admin-elevation-watermark" if {
+      input.principal.id == "service-account-openbank-legal-process"
+      input.principal.service_account
+      input.action == "audit.producer.watermark.inspect"
+      input.resource == "legal-process-service"
+    }
 
     allowed_reasons contains "auditor-audit-oversight-read" if {
     	input.principal.type == "HUMAN"

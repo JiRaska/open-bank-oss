@@ -96,3 +96,18 @@ test_operator_cannot_read_evidence_bundle if {
 test_lending_service_account_cannot_read_evidence_even_with_roles if {
 	not "evidence-bundle-read" in allowed_reasons with input as {"principal": lending_m2m, "action": "audit.evidence.reconstruct"}
 }
+
+# ADR-0406 D4: exactly legal-process's M2M principal, and only its own producer watermark.
+legal_process_m2m := {"service_account": true, "client_id": "openbank-legal-process", "type": "HUMAN", "id": "service-account-openbank-legal-process", "roles": ["ROLE_API"]}
+
+test_legal_process_reads_its_watermark if {
+	"legal-process-admin-elevation-watermark" in allowed_reasons with input as {"principal": legal_process_m2m, "action": "audit.producer.watermark.inspect", "resource": "legal-process-service"}
+}
+
+test_other_service_account_cannot_read_watermark if {
+	count(allowed_reasons) == 0 with input as {"principal": service_m2m, "action": "audit.producer.watermark.inspect", "resource": "legal-process-service"}
+}
+
+test_legal_process_cannot_read_another_producer_watermark if {
+	count(allowed_reasons) == 0 with input as {"principal": legal_process_m2m, "action": "audit.producer.watermark.inspect", "resource": "delegation-service"}
+}

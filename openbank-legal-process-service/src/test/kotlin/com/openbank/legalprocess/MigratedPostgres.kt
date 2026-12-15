@@ -8,7 +8,7 @@ import org.postgresql.ds.PGSimpleDataSource
 import org.testcontainers.postgresql.PostgreSQLContainer
 
 /** A Postgres container with every committed migration applied, in version order. */
-class MigratedPostgres : AutoCloseable {
+class MigratedPostgres(migrations: List<String> = MIGRATIONS) : AutoCloseable {
     private val postgres = PostgreSQLContainer("postgres:18.6-alpine").also { it.start() }
     val dataSource = PGSimpleDataSource().apply {
         setURL(postgres.jdbcUrl)
@@ -19,7 +19,7 @@ class MigratedPostgres : AutoCloseable {
     init {
         dataSource.connection.use { connection ->
             connection.createStatement().use { statement ->
-                MIGRATIONS.forEach { name ->
+                migrations.forEach { name ->
                     statement.execute(checkNotNull(javaClass.getResource("/db/migration/$name")).readText())
                 }
             }
@@ -54,6 +54,7 @@ class MigratedPostgres : AutoCloseable {
             "V11__legal_reply_send_failed.sql",
             "V12__admin_legal_elevation.sql",
             "V13__admin_elevation_chain_head.sql",
+            "V14__admin_elevation_external_anchor_outbox.sql",
         )
     }
 }

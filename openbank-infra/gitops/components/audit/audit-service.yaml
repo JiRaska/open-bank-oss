@@ -31,7 +31,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-audit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "6fb07d4d0147c12a"
+        openbank.tech/policy-checksum: "527030b25497916f"
     spec:
       serviceAccountName: audit-service
       securityContext:
@@ -136,6 +136,8 @@ spec:
             # tests with no broker); THIS env is the deployment decision. group.id /
             # auto.offset.reset for this channel come from the msg-override ConfigMap above —
             # never as dotted YAML keys (SmallRye quotes them inertly, #686).
+            - name: AUDIT_ADMIN_ELEVATION_KAFKA_ENABLED
+              value: "true"
             - name: AUDIT_AGENT_AUDIT_KAFKA_ENABLED
               value: "true"
             # ADR-0031 D5: the asymmetric signing key is held by KMS; the alias is only
