@@ -17,14 +17,16 @@ Roles: **Payee** (requests money; advertises + runs a GATT server) and **Payer**
 | Service UUID (advert filter + GATT service) | `4272AAD2-26D1-41F7-96DE-69F41CD4E85D` — 128-bit, randomly generated (UUIDv4) and frozen; no registry applies to the 128-bit space |
 | GATT characteristic — `bundle` (read) | `29A03ABE-E002-4B66-A4D5-D8B07F5C195B`, read-only, returns the signed bundle |
 | GATT characteristic — `sas` (read/write, optional) | `28299596-338B-4BDA-8F5C-A74C471DCA6E`, ephemeral-DH for the Short Authentication String |
-| GATT characteristic — `uwb` (read/write, optional) | `0000C3A8-0000-1000-8000-00805F9B34FB` (`…QP04` in spec numbering), carries the UWB ranging token exchange (§5.2); **placeholder UUID pending #4865**, same batch as the SDK's `0xC3A7` placeholder — one constant changes per side when the real allocation lands |
+| GATT characteristic — `uwb` (read/write, optional) | `0000C3A6-2F3B-4E8A-9A5E-0B0E6F1C2D3A` (`…QP04` in spec numbering), private 128-bit UUIDv4, frozen to the SDK value; carries the UWB ranging token exchange (§5.2) |
 | Advert service-data company/16-bit alias | `0xF0B2` (Android service-data budget) — Bluetooth SIG-administered space, **not yet assigned to us**; see [readiness §6](../compliance/qrlesspay-readiness.md#6-legal-ip-and-standardisation--the-least-developed-area) |
 
-The three 128-bit UUIDs above are frozen normative values for this profile: any
-implementation (including the external `qrlesspay-sdk` reference implementation)
-MUST use these exact values, not regenerate its own. The 16-bit alias is a
-Bluetooth SIG-administered space and has not been assigned to us — using it today
-is effectively squatting. Per [readiness §6](../compliance/qrlesspay-readiness.md#6-legal-ip-and-standardisation--the-least-developed-area),
+The four 128-bit UUIDs above are private, frozen normative values for this
+profile: any implementation (including the external `qrlesspay-sdk` reference
+implementation) MUST use these exact values, not regenerate its own. They are
+not Bluetooth SIG 16-bit assignments; in particular, the `uwb` UUID MUST NOT be
+shortened to `0xC3A6` or converted to Bluetooth base-UUID form. The 16-bit alias
+`0xF0B2` is the only SIG-administered identifier above and has not been assigned
+to us — using it today is effectively squatting. Per [readiness §6](../compliance/qrlesspay-readiness.md#6-legal-ip-and-standardisation--the-least-developed-area),
 the decision taken here is to defer requesting a real assignment until a pilot
 with a second bank is real, since a collision cannot occur while QRlessPay runs
 only between our own apps.
@@ -37,7 +39,7 @@ accepted by scanners. Layout (≤24 bytes):
 
 | Field | Size | Notes |
 |-------|------|-------|
-| `ver` | 1 B | high nibble = protocol version (`1`); low nibble = flags: `0x1` amount-present, `0x2` **reserved** (see §11), `0x4` SAS-capable, `0x8` UWB-capable (§5.2) |
+| `ver` | 1 B | high nibble = protocol version (`1`); low nibble = flags: `0x1` amount-present, `0x2` **reserved** (see §11), `0x4` SAS-capable, `0x8` UWB-capable (§5.1) |
 | `name` | ≤12 B | payee **first name**, ASCII-folded (Czech diacritics → ASCII), UTF-8, truncated on a code-point boundary |
 | `sid` | 4 B | ephemeral session-id, CSPRNG, single-use per request screen |
 | `kh` | 2 B | first 2 bytes of `SHA-256(payee session public key)` — binds advert to the GATT bundle |
@@ -59,7 +61,7 @@ keypair regenerate per screen open.
 
 The payer connects and reads `bundle`. Payload is **CBOR** (compact, ~140–180 B):
 
-```
+```cbor
 {
   1: ver        (uint)            # = 1
   2: sid        (bstr, 4)         # MUST equal the advert sid
@@ -120,7 +122,7 @@ any flow depend on UWB or Channel Sounding being present.
   > opt-in upgrade for two capable devices, never a requirement. For high-value
   > transfers where strong proximity matters and UWB is absent, fall back to the
   > SAS code (§4) or to QR Platba — see the threat model's value-threshold item.
-
+  >
   > **A cross-platform pair cannot range — not "poorly", at all.** Apple's
   > Nearby Interaction and Android's FiRa stack do not interoperate, so two
   > phones with working UWB radios still cannot range across the OS boundary
@@ -144,26 +146,58 @@ flag MUST NOT be treated as an anomaly.
 
 ### 5.2 Parameter exchange (GATT characteristic `uwb`, `…QP04`)
 
-When both sides are UWB-capable, the peers exchange ranging configuration over
-the `uwb` characteristic (§1) before the GATT link closes (§7). The payer writes
-its token, the payee responds with its own; each side then attempts to start a
-ranging session with the peer's token under its own platform stack.
+When both sides are UWB-capable, they exchange ranging configuration over the
+`uwb` characteristic (§1) before the GATT link closes (§7). The exchange order
+is normative:
 
-A token is exactly:
+1. The payer writes its complete token with a GATT Write Request. The GATT
+   write response carries no application token payload; it only acknowledges
+   the write.
+2. After a successful write response, the payer reads the same characteristic.
+   The read value is the payee's complete token. The payee MUST keep that token
+   readable until the link closes.
+3. Each side validates the peer token under §5.3 and only then attempts to start
+   a ranging session with it under its own platform stack.
 
-```
+A write error, read error, missing token, malformed token or timeout MUST enter
+the §5.3 downgrade path. Each side MUST bound its wait and MUST NOT treat a GATT
+write acknowledgement as the peer's token.
+
+A token has a three-byte header followed by a kind-specific payload:
+
+```text
 offset  size  field
 0       1     magic = ASCII 'Q' (0x51)
 1       1     version = 0x01
 2       1     kind: 0x01 = FiRa controller, 0x02 = FiRa controlee, 0x03 = opaque (Apple NIDiscoveryToken)
-3..end  var   payload, opaque to the other platform
+3..end  var   payload, exactly as required below for the selected kind
 ```
 
-The three kinds exist because the platforms disagree on what a ranging token
-even *is*: FiRa splits a session into a **controller** (owns channel, preamble
-and session id) and a **controlee** (joins with an address), while Apple
-publishes a single opaque `NIDiscoveryToken`. A side writes whichever kind its
-own stack produces; it MUST NOT transcribe a token between kinds.
+The FiRa payloads are structured and normative, not opaque to a FiRa peer. A
+FiRa controller payload is exactly 8 bytes (11 bytes including the header):
+
+| Payload offset | Field | Size | Encoding |
+|---|---|---|---|
+| 0 | `address` | 2 B | two-byte FiRa address |
+| 2 | `channel` | 1 B | unsigned byte |
+| 3 | `preambleIndex` | 1 B | unsigned byte |
+| 4 | `sessionId` | 4 B | unsigned big-endian |
+
+A FiRa controlee payload is exactly 2 bytes (5 bytes including the header) and
+contains only `address`. An **opaque** payload is at least 1 byte and is
+handed back to Nearby Interaction without interpreting its contents; no UTF-8
+or embedded-NUL restriction applies to any payload. Any other payload length
+for the selected kind MUST be rejected.
+
+FiRa roles are fixed by payment role so every pair is complementary:
+the payee MUST act as the FiRa **controller** and supply kind `0x01`;
+the payer MUST act as the FiRa **controlee** and supply kind `0x02`.
+A FiRa receiver MUST reject a same-role or otherwise unexpected FiRa kind and
+downgrade rather than starting
+a controller–controller or controlee–controlee session. Nearby Interaction has
+no controller/controlee split: both Apple sides supply kind `0x03`. A side MUST
+NOT transcribe a token between kinds. Cross-platform kind mismatches downgrade
+under §5.3.
 
 ### 5.3 Fail-closed parsing and downgrade
 
@@ -188,30 +222,33 @@ own stack produces; it MUST NOT transcribe a token between kinds.
 
 ### 5.4 Conformance test vectors
 
-The external `qrlesspay-sdk` reference implementation shares 19 UWB-token
-conformance cases with this profile, in both Kotlin and Swift, regenerated by
-CI and diffed (3 valid, 8 rejections, 8 policy decisions):
+The external `qrlesspay-sdk` `v0.1.0` reference implementation
+(tag commit `b715995f1ba8874c8a5558c2b781f97e3d9fe4db`) publishes the stable
+[`conformance/uwb-vectors.json`](https://github.com/JiRaska/qrlesspay-sdk/blob/b715995f1ba8874c8a5558c2b781f97e3d9fe4db/conformance/uwb-vectors.json)
+corpus. Kotlin and Swift execute all 19 cases: 3 valid, 8 rejected and 8 policy
+decisions.
 
-- **Valid (3)** — one round-trip per kind: FiRa controller token parses with
-  controller payload intact; FiRa controlee token likewise; opaque token
-  carries the `NIDiscoveryToken` bytes opaquely. All three preserve payload
-  byte-for-byte through encode/decode.
-- **Rejections (8)** — fail-closed parsing: bad magic (not `0x51`); bad
-  version (`0x02`); unknown kind (`0x04`); empty payload;
-  truncated header (1–2 bytes); payload with embedded NUL / non-UTF-8 bytes
-  (rejected at the platform boundary, not by this codec — vectors pin where);
-  token
-  delivered with advert flag `0x8` clear (capability lie — MUST NOT be
-  ranged); kind the receiving stack cannot consume (cross-platform pair).
-- **Policy decisions (8)** — downgrade behaviour: flag clear on either side;
-  flag set, token exchange declined; cross-platform kind mismatch (opaque on
-  FiRa, controller on NI, controlee on NI); rejected token → RSSI baseline;
-  rejected token at high value → SAS offer; no distance surfaced to the
-  proximity gate in any of the above; UI copy states "UWB unavailable on
-  this pair" in each downgrade case.
+- **Valid (3)** — one round-trip per kind: the controller vector is
+  `510101abcd090a01020304` (`address=abcd`, `channel=9`, `preambleIndex=10`,
+  `sessionId=16909060`); the controlee vector is `5101021234`; the opaque Apple
+  vector is `510103deadbeef`. All three preserve payload bytes through
+  encode/decode.
+- **Rejected (8)** — wrong magic; future version `0x02`; unknown kind (`0x09`);
+  a 7-byte controller payload; a 1-byte controlee payload; an empty opaque
+  payload; a 2-byte truncated header (`5101`); and empty input. These are codec
+  rejections, not transport, UI or platform-boundary cases.
+- **Policy decisions (8)** — six downgrade decisions: no local UWB; peer advert
+  flag clear; no peer token; unreadable peer token; opaque Apple token on a
+  FiRa stack; and FiRa controlee token on an Apple stack. Two positive
+  `attempt` decisions cover a FiRa pair and an Apple pair.
 
-An implementation claiming UWB conformance MUST pass all 19 cases against
-the shared vectors.
+These vectors prove token codec and `ProximityPolicy.attempt` agreement only.
+They do **not** exercise the §5.2 GATT write/read exchange, complementary FiRa
+role selection, on-device ranging, proximity-gate integration, high-value SAS
+offers, distance suppression or UI copy. Those remain separate integration and
+device-test obligations. An implementation claiming conformance for the UWB
+token codec and policy MUST pass all 19 cases against the pinned shared
+vectors; passing them alone does not establish end-to-end UWB conformance.
 
 ## 6. Authorisation & settlement
 
@@ -235,18 +272,22 @@ QRlessPay transfers a *proposal*; it never moves money on its own.
 
 ## 7. State machine (payer)
 
-`SCANNING → SELECTED → CONNECTING → BUNDLE_READ → VERIFYING → (PROXIMITY_OK) →
-PROPOSAL → AUTHORISED → SETTLED`. Any verification failure → `REJECTED` with a
-specific reason; the GATT link is closed immediately after `BUNDLE_READ` (plus
-the optional SAS exchange) — connections are short-lived.
+`SCANNING → SELECTED → CONNECTING → BUNDLE_READ → (SAS_EXCHANGE)? →
+(UWB_EXCHANGE)? → VERIFYING → (PROXIMITY_OK) → PROPOSAL → AUTHORISED → SETTLED`.
+Any verification failure → `REJECTED` with a specific reason. `UWB_EXCHANGE`
+means the §5.2 token write/read, not completion of ranging. The GATT link is
+closed only after `BUNDLE_READ` and every negotiated SAS and UWB token exchange
+has completed or downgraded; the UWB session itself MAY continue after
+disconnection. Connections are short-lived.
 
 ## 8. Versioning & interop
 
 - `ver` high nibble gates breaking changes; unknown higher versions are ignored
-  by a v1 scanner. New optional fields use new CBOR keys + advert flags, so older
-  peers ignore them gracefully.
-- Interop is defined by this profile alone; no shared backend, and no lookup of
-  any kind at verification time (§11).
+  by a v1 scanner. New optional fields and extensions use new CBOR keys, advert
+  flags, or separately identified and versioned GATT characteristics/records;
+  older peers ignore what they do not negotiate.
+- Interop is defined by this profile and the stable vectors it references; no
+  shared backend, and no lookup of any kind at verification time (§11).
 
 ## 9. Conformance
 
@@ -259,30 +300,34 @@ proximity gate; and never presents a payable proposal that skips §6 confirmatio
 
 Design-review outcome on the active-MITM axis, recorded here so it is not lost;
 none of it ships before the threat-model §8 gates (independent crypto review in
-particular). All items are **additive** — negotiated via advert flags / new CBOR
-keys per §8, with graceful downgrade to the v1 baseline.
+particular). All items are **additive** — negotiated via new advert flags, CBOR
+keys, or separately identified and versioned GATT characteristics/records per
+§8, with graceful downgrade to the v1 baseline. No extension may reinterpret an
+existing v1 message.
 
 1. **Encrypted bundle (confidential + key-authenticated GATT read).** Today the
    bundle is signed but plaintext: a passive sniffer of the payer-initiated GATT
    read learns the IBAN and amount, and an active MITM is stopped only by the
-   `kh` binding + payer confirmation. Proposal: the payer writes an ephemeral
-   X25519 public key to `sas` (`28299596-338B-4BDA-8F5C-A74C471DCA6E`) before reading `bundle`; the payee
-   returns the CBOR bundle as a **ChaCha20-Poly1305** AEAD ciphertext under
+   `kh` binding + payer confirmation. The desired v1.1 payload is a
+   **ChaCha20-Poly1305** AEAD ciphertext under
    `key = HKDF-SHA-256(X25519(payer_eph, payee_session), "QP-ENC" ‖ sid)`, with
-   the advert `sid` as associated data. This upgrades the existing SAS DH
-   exchange into a full encrypted channel: an attacker who cannot produce the
-   payee session key (bound to the advert via `kh`) cannot decrypt-and-reswap
-   the payload, and the IBAN is no longer readable off the air even during the
-   transfer. Signature inside stays Ed25519 — encryption complements, never
-   replaces, the §3 verification order. **Flag reconciliation (with the §5.2
-   wire format, landed in the same pass as this issue's resolution):** the v1
-   advert flag nibble is now fully allocated — `0x1` amount, `0x2` reserved
-   (§11), `0x4` SAS, `0x8` UWB-capable (§5.1) — so v1.1 encryption-capability
-   cannot take an advert flag. It is instead negotiated implicitly: a payer
-   that writes its ephemeral X25519 key to `sas` is encryption-capable, and a
-   payee that answers with an AEAD ciphertext (rather than the plaintext
-   bundle) has accepted. Either side staying silent on `sas` falls back to
-   the v1 plaintext bundle — the same graceful-downgrade shape as §5.3.
+   the advert `sid` as associated data; the inner signature and §3 verification
+   order remain unchanged.
+
+   This proposal does **not** reuse the §4 `sas` exchange as an encryption
+   signal. A legacy payer's ephemeral X25519 write to `sas`
+   (`28299596-338B-4BDA-8F5C-A74C471DCA6E`)
+   MUST NOT be interpreted as encryption capability, and a payee receiving it
+   MUST continue to return the plaintext §3 bundle. Otherwise a legacy SAS-only
+   payer could receive an AEAD ciphertext it cannot parse. Encryption therefore
+   requires a future,
+   separately identified GATT characteristic carrying an explicitly versioned
+   and typed negotiation record, with the payer key offer and payee acceptance
+   distinct from every v1 SAS message. That characteristic and record are not
+   allocated by this v1 profile; implicit encryption negotiation on `sas` is
+   prohibited. The v1 advert nibble remains fully allocated — `0x1` amount,
+   `0x2` reserved (§11), `0x4` SAS and `0x8` UWB-capable (§5.1) — so this
+   proposal allocates no advert flag.
 2. **SAS strengthening.** 6 digits (~20 bits) instead of 4 (~13 bits) for the
    numeric comparison, derived per §4; and a **default-on policy above a value
    threshold** (threshold = threat-model §8 open item 5) rather than
