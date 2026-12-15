@@ -12,14 +12,19 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
+import io.restassured.config.HttpClientConfig
 import io.restassured.http.ContentType
 import io.restassured.specification.RequestSpecification
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /**
@@ -40,6 +45,10 @@ class ProtectedAccountRedesignationIT {
             "quarkus.scheduler.enabled" to "true",
             "openbank.protected-account.deadline-sweep-cron" to "*/2 * * * * ?",
             "openbank.outbox.dispatch-enabled" to "false",
+            "quarkus.oidc-client.discovery-enabled" to "false",
+            "quarkus.oidc-client.token-path" to "/token",
+            "quarkus.oidc-client.m2m.discovery-enabled" to "false",
+            "quarkus.oidc-client.m2m.token-path" to "/token",
         )
 
         override fun getEnabledAlternatives(): MutableSet<Class<*>> =
@@ -107,6 +116,67 @@ class ProtectedAccountRedesignationIT {
             "ProtectedAccountDesignationRecorded",
             "ProtectedAccountEnforcedAccountRedesignated",
         )
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @TestSecurity(user = "legal-rd-race", roles = [INTAKE, OFFICER, APPROVER, OPERATOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-rd-race"),
+            Claim(key = "sub", value = "legal-rd-race"),
+        ],
+    )
+    fun `confirmation revalidates the designated account under its row lock`() {
+        val seed = seedDesignationForConfirmation(UUID.randomUUID())
+        val (id, oldSource) = seed.established
+        dataSource.connection.use { requestLock ->
+            requestLock.autoCommit = false
+            requestLock.prepareStatement("SELECT id FROM protected_account_requests WHERE id = ? FOR UPDATE").use {
+                it.setObject(1, id)
+                it.executeQuery().use { rs -> assertThat(rs.next()).isTrue() }
+            }
+            val blockerPid = requestLock.createStatement().use { statement ->
+                statement.executeQuery("SELECT pg_backend_pid()").use { rs ->
+                    rs.next()
+                    rs.getInt(1)
+                }
+            }
+            Executors.newSingleThreadExecutor().use { executor ->
+                // A dedicated thread inherits Quarkus' test classloader; the common pool does not.
+                val confirmation = CompletableFuture.supplyAsync({
+                    raceConfirmation(seed.version).post("$PATH/$id/redesignation/confirm")
+                }, executor)
+                try {
+                    var waitingRelation: String? = null
+                    assertThat(
+                        awaitTrue {
+                            if (confirmation.isDone) {
+                                val early = confirmation.get()
+                                throw AssertionError(
+                                    "confirmation completed before the request lock: " +
+                                        "HTTP ${early.statusCode}, body=${early.body.asString()}",
+                                )
+                            }
+                            waitingRelation = db.confirmationLockWaitRelation(blockerPid)
+                            waitingRelation != null
+                        },
+                    ).describedAs(
+                        "the real HTTP confirmation must be waiting for the request row; sessions=%s",
+                        db.lockWaitDiagnostics(),
+                    ).isTrue()
+                    assertThat(waitingRelation).isEqualTo("protected_account_requests")
+                    json().body(mapOf("reason" to "concurrent customer close"))
+                        .post("/api/v1/accounts/${seed.designatedAccount}/close")
+                        .then().statusCode(200).body("status", org.hamcrest.Matchers.equalTo("CLOSED"))
+                } finally {
+                    requestLock.commit()
+                }
+                val response = confirmation.get(30, TimeUnit.SECONDS)
+                assertConfirmationRejected(response.statusCode, id, oldSource)
+            }
+        }
     }
 
     @Test
@@ -312,6 +382,41 @@ class ProtectedAccountRedesignationIT {
         assertThat(db.query("SELECT redesignation_status FROM protected_account_requests WHERE id = ?", id)).isNull()
     }
 
+    private fun assertConfirmationRejected(status: Int, id: UUID, oldSource: UUID) {
+        assertThat(status).isEqualTo(422)
+        assertThat(db.query("SELECT redesignation_status FROM protected_account_requests WHERE id = ?", id))
+            .isEqualTo("DESIGNATED")
+        assertThat(
+            db.query(
+                "SELECT debtor_enforced_account_id FROM protected_account_requests WHERE id = ?",
+                id,
+            ),
+        ).isEqualTo(oldSource.toString())
+        assertThat(db.outboxTypes(id)).doesNotContain("ProtectedAccountEnforcedAccountRedesignated")
+    }
+
+    private data class DesignationSeed(
+        val established: Pair<UUID, UUID>,
+        val designatedAccount: UUID,
+        val version: Long,
+    )
+
+    private fun seedDesignationForConfirmation(party: UUID): DesignationSeed {
+        val (id, oldSource) = seedEstablished(party)
+        val designatedAccount = db.seedAccount(party)
+        json().body(mapOf("letterReference" to "LTR-RACE", "requestedOn" to today.toString()))
+            .post("$PATH/$id/redesignation").then().statusCode(200)
+        val version = json().body(mapOf("accountId" to designatedAccount, "documentReference" to "SIGNED-RACE"))
+            .post("$PATH/$id/redesignation/designation").then().statusCode(200)
+            .extract().jsonPath().getLong("redesignation.reviewVersion")
+        db.sql(
+            "UPDATE protected_account_requests SET redesignation_requested_by = 'intake-race', " +
+                "redesignation_designated_by = 'officer-race' WHERE id = ?",
+            id,
+        )
+        return DesignationSeed(id to oldSource, designatedAccount, version)
+    }
+
     /** An ESTABLISHED request whose enforced account is a seeded account of [party]; returns (id, source). */
     private fun seedEstablished(party: UUID): Pair<UUID, UUID> {
         val id = db.seedPending(party, today)
@@ -345,6 +450,12 @@ class ProtectedAccountRedesignationIT {
 
     private fun confirmation(version: Long): RequestSpecification = json().body(mapOf("expectedVersion" to version))
 
+    private fun raceConfirmation(version: Long): RequestSpecification = confirmation(version).config(
+        io.restassured.RestAssured.config().httpClient(
+            HttpClientConfig.httpClientConfig().setParam("http.socket.timeout", HTTP_SOCKET_TIMEOUT_MILLIS),
+        ),
+    )
+
     private fun rejection(version: Long, reason: String): RequestSpecification =
         json().body(mapOf("expectedVersion" to version, "reason" to reason))
 
@@ -355,10 +466,12 @@ class ProtectedAccountRedesignationIT {
         const val INTAKE = "ROLE_LEGAL_INTAKE"
         const val OFFICER = "ROLE_LEGAL_OFFICER"
         const val APPROVER = "ROLE_LEGAL_APPROVER"
+        const val OPERATOR = "ROLE_OPERATOR"
         const val AUDITOR = "ROLE_AUDITOR"
         const val UI = "openbank-admin-ui"
         const val POLL_MILLIS = 250L
         const val SETTLE_MILLIS = 5_000L
         const val BUDGET_NANOS = 30_000_000_000L
+        const val HTTP_SOCKET_TIMEOUT_MILLIS = 45_000
     }
 }

@@ -140,10 +140,12 @@ class ProtectedAccountRedesignationService(
                 )
             }
         }
-        // Re-validate at decision time: the account may have been closed since it was designated.
-        before.redesignation?.designation?.let { requireDebtorsOpenAccount(before.partyId, it.accountId) }
         val today = accountingClock.today()
-        return requests.transition(id, serializeDebtor = false) { current, _ ->
+        return requests.transition(
+            id = id,
+            serializeDebtor = false,
+            requiredOpenAccountId = before.redesignation?.designation?.accountId,
+        ) { current, _ ->
             current.requireReviewVersion(expectedVersion)
             val done = current.confirmRedesignation(by, today, now)
             val cycle = checkNotNull(done.redesignation)

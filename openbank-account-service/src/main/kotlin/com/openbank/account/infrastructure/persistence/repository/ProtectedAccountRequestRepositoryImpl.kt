@@ -8,10 +8,13 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
 import com.openbank.account.application.port.out.ProtectedAccountTransition
+import com.openbank.account.application.usecase.AccountNotFoundException
 import com.openbank.account.application.usecase.ProtectedAccountRequestNotFoundException
+import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.account.domain.model.protectedaccount.RedesignationStatus
+import com.openbank.account.infrastructure.persistence.entity.AccountEntity
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountRequestEntity
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -27,11 +30,13 @@ import java.util.UUID
 
 /**
  * Every lifecycle change goes through [transition]: the row is read `FOR UPDATE` (so two writers
- * on one request serialise and the second sees the first's status), the entity carries `@Version`
- * (a write from a stale copy fails rather than overwriting), and establishment additionally takes a
- * transaction-scoped advisory lock on the debtor, so the "does this debtor already have a protected
- * account?" read cannot race another establishment for the same debtor. Row and outbox events
- * commit together. The id is application-assigned, hence `merge`, never an INSERT-only `persist`.
+ * on one request serialise and the second sees the first's status), an optional designated account
+ * is then locked and revalidated in the same transaction (request row before account row), the
+ * entity carries `@Version` (a write from a stale copy fails rather than overwriting), and
+ * establishment additionally takes a transaction-scoped advisory lock on the debtor, so the "does
+ * this debtor already have a protected account?" read cannot race another establishment for the
+ * same debtor. Row and outbox events commit together. The id is application-assigned, hence `merge`,
+ * never an INSERT-only `persist`.
  */
 @ApplicationScoped
 class ProtectedAccountRequestRepositoryImpl(
@@ -51,6 +56,7 @@ class ProtectedAccountRequestRepositoryImpl(
     override suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
+        requiredOpenAccountId: UUID?,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
@@ -58,17 +64,43 @@ class ProtectedAccountRequestRepositoryImpl(
                 .onItem().ifNull().failWith { ProtectedAccountRequestNotFoundException(id) }
                 .flatMap { entity ->
                     val current = entity.toDomain()
-                    val other = if (serializeDebtor) otherEstablished(session, current) else Uni.createFrom().nullItem()
-                    other.flatMap { otherAccount ->
-                        val change = transition.apply(current, otherAccount)
-                        if (change == null) {
-                            Uni.createFrom().item(current)
+                    val openAccount =
+                        if (requiredOpenAccountId == null) {
+                            Uni.createFrom().voidItem()
                         } else {
-                            check(change.request.id == id) { "a transition cannot change the request id" }
-                            entity.copyFrom(change.request)
-                            session.flush()
-                                .call { _ -> writeEvents(change.events) }
-                                .map { entity.toDomain() }
+                            session.find(
+                                AccountEntity::class.java,
+                                requiredOpenAccountId,
+                                LockModeType.PESSIMISTIC_WRITE,
+                            ).onItem().ifNull().failWith {
+                                AccountNotFoundException("Account not found: $requiredOpenAccountId")
+                            }.invoke { account ->
+                                if (account.partyId != current.partyId) {
+                                    throw AccountNotFoundException("Account not found: $requiredOpenAccountId")
+                                }
+                                check(account.status != AccountStatus.CLOSED.name) {
+                                    "the designated account is closed"
+                                }
+                            }.replaceWithVoid()
+                        }
+                    openAccount.flatMap {
+                        val other =
+                            if (serializeDebtor) {
+                                otherEstablished(session, current)
+                            } else {
+                                Uni.createFrom().nullItem()
+                            }
+                        other.flatMap { otherAccount ->
+                            val change = transition.apply(current, otherAccount)
+                            if (change == null) {
+                                Uni.createFrom().item(current)
+                            } else {
+                                check(change.request.id == id) { "a transition cannot change the request id" }
+                                entity.copyFrom(change.request)
+                                session.flush()
+                                    .call { _ -> writeEvents(change.events) }
+                                    .map { entity.toDomain() }
+                            }
                         }
                     }
                 }

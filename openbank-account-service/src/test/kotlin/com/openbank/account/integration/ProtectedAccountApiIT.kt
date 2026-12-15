@@ -795,6 +795,51 @@ class ProtectedAccountDb(private val dataSource: DataSource) {
         }
     }
 
+    /** PostgreSQL may report a row-lock wait as a transactionid wait; the blocker lock identifies it. */
+    fun confirmationLockWaitRelation(blockerPid: Int): String? = dataSource.connection.use { c ->
+        c.prepareStatement(
+            """
+            SELECT COALESCE(relation.relname, 'protected_account_requests')
+            FROM pg_stat_activity activity
+            JOIN pg_locks waiting ON waiting.pid = activity.pid AND NOT waiting.granted
+            LEFT JOIN pg_class relation ON relation.oid = waiting.relation
+            WHERE activity.state = 'active' AND activity.wait_event_type = 'Lock'
+              AND pg_blocking_pids(activity.pid) @> ARRAY[?]::integer[]
+              AND (
+                  relation.relname = 'protected_account_requests'
+                  OR (
+                      waiting.locktype = 'transactionid'
+                      AND EXISTS (
+                          SELECT 1 FROM pg_locks blocker
+                          WHERE blocker.pid = ? AND blocker.locktype = 'transactionid'
+                            AND blocker.granted AND blocker.transactionid = waiting.transactionid
+                      )
+                  )
+              )
+            LIMIT 1
+            """.trimIndent(),
+        ).use { s ->
+            s.setInt(1, blockerPid)
+            s.setInt(2, blockerPid)
+            s.executeQuery().use { rs -> rs.takeIf { it.next() }?.getString(1) }
+        }
+    }
+
+    fun lockWaitDiagnostics(): String = dataSource.connection.use { c ->
+        c.createStatement().use { s ->
+            s.executeQuery(
+                "SELECT pid, state, wait_event_type, wait_event, pg_blocking_pids(pid), left(query, 160) " +
+                    "FROM pg_stat_activity WHERE datname = current_database() ORDER BY pid",
+            ).use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add((1..6).joinToString("|") { rs.getString(it) ?: "null" })
+                    }
+                }.joinToString("; ")
+            }
+        }
+    }
+
     private companion object {
         val SEQ = AtomicLong(System.nanoTime() % 1_000_000_000L)
     }
