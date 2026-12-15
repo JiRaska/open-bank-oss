@@ -48,6 +48,9 @@ data class ClientSuppliedDocument(
     val content: ByteArray?,
     val suppliedBy: String,
     val suppliedAt: Instant,
+    /** Past this the retention sweep erases the content (row kept as a tombstone). */
+    val retainUntil: Instant,
+    val erasure: ClientDocumentErasure? = null,
 ) {
     val verification: String get() = UNVERIFIED
 
@@ -60,9 +63,26 @@ data class ClientSuppliedDocument(
     override fun hashCode(): Int = id.hashCode()
 }
 
+/** Content nulled; the row stays as evidence of the hand-over and of the erasure itself. */
+data class ClientDocumentErasure(val at: Instant, val by: String, val reason: ErasureReason)
+
+enum class ErasureReason { RETENTION_EXPIRED, DATA_SUBJECT_REQUEST, LEGAL_ORDER }
+
 enum class ClientDocumentKind { COURT_LETTER_COPY, DEBTOR_REQUEST_COPY, IDENTITY_DOCUMENT, OTHER }
 
-/** Append-only store: insert, never update or delete (the table refuses both). */
-fun interface ClientDocumentRepository {
+/**
+ * Insert-only store with one exception: erasure nulls the content and records who, when and why
+ * (V46 trigger refuses every other UPDATE and all DELETEs).
+ */
+interface ClientDocumentRepository {
     suspend fun append(document: ClientSuppliedDocument)
+
+    /** The document [documentId] of request [requestId], content excluded; null when absent. */
+    suspend fun find(requestId: UUID, documentId: UUID): ClientSuppliedDocument?
+
+    /** Null the content; false when the row was already erased (idempotent) or is absent. */
+    suspend fun erase(documentId: UUID, erasure: ClientDocumentErasure): Boolean
+
+    /** Unerased documents whose retention ended before [now], at most [limit]. */
+    suspend fun findRetentionExpired(now: Instant, limit: Int): List<UUID>
 }

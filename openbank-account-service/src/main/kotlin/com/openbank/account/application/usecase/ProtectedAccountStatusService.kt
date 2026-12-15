@@ -14,7 +14,9 @@ import com.openbank.account.domain.model.protectedaccount.ProtectedAccountReques
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -37,6 +39,8 @@ class ProtectedAccountStatusService(
     private val reader: ProtectedAccountStatusReader,
     private val requests: ProtectedAccountRequestRepository,
     private val documents: ClientDocumentRepository,
+    @ConfigProperty(name = "openbank.protected-account.client-document-retention-days", defaultValue = "2557")
+    private val retentionDays: Long,
 ) {
     internal var clock: Clock = Clock.systemUTC()
 
@@ -76,6 +80,7 @@ class ProtectedAccountStatusService(
         require(input.fileName == null || (input.fileName.isNotBlank() && input.fileName.length <= MAX_FILE_NAME)) {
             "fileName must be at most $MAX_FILE_NAME characters"
         }
+        val now = Instant.now(clock)
         val document = ClientSuppliedDocument(
             id = Ids.newId(),
             requestId = requestId,
@@ -86,7 +91,8 @@ class ProtectedAccountStatusService(
             sizeBytes = content?.size,
             content = content,
             suppliedBy = actor,
-            suppliedAt = Instant.now(clock),
+            suppliedAt = now,
+            retainUntil = now.plus(Duration.ofDays(retentionDays)),
         )
         documents.append(document)
         return document

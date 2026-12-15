@@ -160,9 +160,13 @@ data class ClientDocumentResponse(
     val verification: String,
     val suppliedBy: String,
     val suppliedAt: Instant,
+    val retainUntil: Instant,
+    val erasedAt: Instant?,
+    val erasedBy: String?,
+    val erasureReason: String?,
 )
 
-private fun ClientSuppliedDocument.toResponse() = ClientDocumentResponse(
+internal fun ClientSuppliedDocument.toResponse() = ClientDocumentResponse(
     id = id,
     requestId = requestId,
     kind = kind.name,
@@ -173,4 +177,8 @@ private fun ClientSuppliedDocument.toResponse() = ClientDocumentResponse(
     verification = verification,
     suppliedBy = suppliedBy,
     suppliedAt = suppliedAt,
+    retainUntil = retainUntil,
+    erasedAt = erasure?.at,
+    erasedBy = erasure?.by,
+    erasureReason = erasure?.reason?.name,
 )

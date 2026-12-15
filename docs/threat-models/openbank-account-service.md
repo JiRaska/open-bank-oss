@@ -1459,6 +1459,28 @@ this change.
 
 **Residual.** No malware scanning of stored content (no read-back path exists yet; add scanning before any download route). The monthly protected amount of a §304c account is not modelled in account-service, so the status read does not report it.
 
+## 2026-12-15 — Client-document retention and erasure (follow-up to #18800)
+
+**Surface.** `POST /api/v1/protected-account-requests/{id}/client-documents/{documentId}/erasure`
+(action `account.protected.client-document-erase`), `ClientDocumentRetentionSweep`, migration V46.
+
+**Correction to V45.** V45's comment and the section above describe the table as append-only, with
+all UPDATE and DELETE refused. From V46, rows are never deleted and the only permitted UPDATE is
+controlled erasure: content set to NULL together with `erased_at`, `erased_by` and `erasure_reason`,
+every other column unchanged. A tombstone can never change again.
+
+| Threat | Mitigation |
+|---|---|
+| Client copies are kept forever | `retain_until` defaults to seven years, aligned with `governance.yaml` (2 557 days for new rows; calendar-year backfill). The daily `suspend` scheduler erases expired content. Liveness and failure/erased counters expose the run. |
+| A data-subject or legal erasure cannot be honoured | Human compliance/legal counsel only (`@RolesAllowed`, OPA and machine veto). Reasons are `DATA_SUBJECT_REQUEST` or `LEGAL_ORDER`; `RETENTION_EXPIRED` is sweep-only and the trigger rejects it before expiry even via direct SQL. |
+| Erasure destroys accountability | The row remains as a tombstone; erasure actor/time/reason are stored and an audit event is published. DELETE remains forbidden. |
+| The old fixed-window status read loses an established request | The query returns all party requests, newest first, before priority selection; an IT covers 50 newer pending requests. |
+
+**Residual.** Erasure cannot remove bytes from existing backups; their lifecycle remains governed by
+the platform backup/retention controls. The generated content hash is removed with the bytes, so a
+tombstone cannot prove the exact original content. Rollback restores V45's trigger and drops V46's
+columns; erased content cannot be restored.
+
 ## 2026-12-13 — Protected account: front-line staff file and read, legal decides
 
 **Change.** `ROLE_OPERATOR` and `ROLE_SUPERVISOR` gain explicit `account_rest_ext.rego` grants

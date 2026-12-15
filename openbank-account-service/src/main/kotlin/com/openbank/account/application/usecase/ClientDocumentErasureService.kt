@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.account.application.usecase
+
+import com.openbank.account.application.port.out.ClientDocumentErasure
+import com.openbank.account.application.port.out.ClientDocumentRepository
+import com.openbank.account.application.port.out.ClientSuppliedDocument
+import com.openbank.account.application.port.out.ErasureReason
+import com.openbank.libs.domain.error.ResourceNotFoundException
+import jakarta.enterprise.context.ApplicationScoped
+import java.time.Clock
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * GDPR retention and erasure of client-supplied protected-account documents. Erasure nulls the
+ * content and keeps the row as a tombstone recording who erased it, when and why; nothing is ever
+ * deleted. Erasing an already-erased document is a no-op that returns the existing tombstone.
+ */
+@ApplicationScoped
+class ClientDocumentErasureService(private val documents: ClientDocumentRepository) {
+    internal var clock: Clock = Clock.systemUTC()
+
+    /** A person's erasure: a data-subject request or a legal order, never retention. */
+    suspend fun erase(requestId: UUID, documentId: UUID, actor: String, reason: ErasureReason): ClientSuppliedDocument {
+        require(reason != ErasureReason.RETENTION_EXPIRED) {
+            "RETENTION_EXPIRED is recorded only by the retention sweep"
+        }
+        val current = documents.find(requestId, documentId)
+            ?: throw ResourceNotFoundException("Unknown client document: $documentId")
+        if (current.erasure != null) return current
+        documents.erase(documentId, ClientDocumentErasure(Instant.now(clock), actor, reason))
+        return checkNotNull(documents.find(requestId, documentId))
+    }
+
+    suspend fun retentionExpired(limit: Int): List<UUID> = documents.findRetentionExpired(Instant.now(clock), limit)
+
+    /** True when this call erased the content; false when it was already gone. */
+    suspend fun eraseExpired(documentId: UUID): Boolean = documents.erase(
+        documentId,
+        ClientDocumentErasure(Instant.now(clock), RETENTION_ACTOR, ErasureReason.RETENTION_EXPIRED),
+    )
+
+    companion object {
+        const val RETENTION_ACTOR = "system:client-document-retention"
+    }
+}

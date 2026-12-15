@@ -540,3 +540,22 @@ test_protected_read_allowed_to_legal_roles if {
 	rest.allow with input as {"principal": legal_intake, "action": "account.protected.read", "resource": "r"}
 	rest.allow with input as {"principal": legal_officer, "action": "account.protected.read", "resource": "r"}
 }
+
+# --- client-document erasure (GDPR): compliance / counsel only, humans only ---
+
+compliance_officer := {"service_account": false, "type": "HUMAN", "id": "u-comp", "roles": ["ROLE_COMPLIANCE"]}
+
+legal_counsel := {"service_account": false, "type": "HUMAN", "id": "u-lc", "roles": ["ROLE_LEGAL_COUNSEL"]}
+
+test_client_document_erase_compliance_and_counsel_only if {
+	rest.allow with input as {"principal": compliance_officer, "action": "account.protected.client-document-erase", "resource": "d"}
+	rest.allow with input as {"principal": legal_counsel, "action": "account.protected.client-document-erase", "resource": "d"}
+	every p in [operator, supervisor, legal_intake, legal_officer, legal_approver, admin, viewer] {
+		not rest.allow with input as {"principal": p, "action": "account.protected.client-document-erase", "resource": "d"}
+			with data.rules as rules_mock
+	}
+	not rest.allow with input as {"principal": object.union(legal_machine, {"roles": ["ROLE_COMPLIANCE"]}), "action": "account.protected.client-document-erase", "resource": "d"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": edge_sa, "action": "account.protected.client-document-erase", "resource": "d"}
+		with data.rules as rules_mock
+}

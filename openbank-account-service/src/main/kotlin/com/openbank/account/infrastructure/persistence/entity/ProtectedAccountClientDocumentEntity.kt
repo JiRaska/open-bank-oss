@@ -12,7 +12,7 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
-/** Append-only (V45 trigger refuses UPDATE/DELETE); inserted with `persist`, never merged. */
+/** Insert-only except controlled erasure (V46 refuses DELETE and every other UPDATE). */
 @Entity
 @Table(name = "protected_account_client_documents")
 class ProtectedAccountClientDocumentEntity {
@@ -50,6 +50,19 @@ class ProtectedAccountClientDocumentEntity {
     @Column(name = "supplied_at", nullable = false, updatable = false)
     lateinit var suppliedAt: Instant
 
+    @Column(name = "retain_until", nullable = false, updatable = false)
+    lateinit var retainUntil: Instant
+
+    // Erasure is written only by ClientDocumentRepositoryImpl.erase (native UPDATE, V46 trigger).
+    @Column(name = "erased_at", insertable = false, updatable = false)
+    var erasedAt: Instant? = null
+
+    @Column(name = "erased_by", insertable = false, updatable = false, length = 255)
+    var erasedBy: String? = null
+
+    @Column(name = "erasure_reason", insertable = false, updatable = false, length = 32)
+    var erasureReason: String? = null
+
     companion object {
         fun from(d: ClientSuppliedDocument) = ProtectedAccountClientDocumentEntity().apply {
             id = d.id
@@ -63,6 +76,7 @@ class ProtectedAccountClientDocumentEntity {
             verification = d.verification
             suppliedBy = d.suppliedBy
             suppliedAt = d.suppliedAt
+            retainUntil = d.retainUntil
         }
     }
 }

@@ -170,6 +170,41 @@ class ProtectedAccountStatusIT {
             Claim(key = "sub", value = "front-op"),
         ],
     )
+    fun `established protection survives fifty newer requests`() {
+        val (party, account, established) = established()
+        db.sql(
+            "UPDATE protected_account_requests SET created_at = now() - interval '2 hours' WHERE id = ?",
+            established,
+        )
+        repeat(50) { index ->
+            val pending = db.seedPending(party, today)
+            db.sql(
+                "UPDATE protected_account_requests SET created_at = now() - interval '1 hour' + (? * interval '1 second') WHERE id = ?",
+                index,
+                pending,
+            )
+        }
+
+        given().get("/api/v1/parties/$party/protection").then().statusCode(200).extract().jsonPath().also {
+            assertThat(it.getBoolean("protected")).isTrue()
+            assertThat(it.getString("requestId")).isEqualTo(established.toString())
+            assertThat(it.getString("designatedAccountId")).isEqualTo(account.toString())
+        }
+        given().get("/api/v1/accounts/$account/protection").then().statusCode(200).extract().jsonPath().also {
+            assertThat(it.getBoolean("protected")).isTrue()
+            assertThat(it.getString("requestId")).isEqualTo(established.toString())
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "front-op", roles = [OPERATOR])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "front-op"),
+            Claim(key = "sub", value = "front-op"),
+        ],
+    )
     fun `unknown account or party is 404`() {
         given().get("/api/v1/accounts/${UUID.randomUUID()}/protection").then().statusCode(404)
         given().get("/api/v1/parties/${UUID.randomUUID()}/protection").then().statusCode(404)
