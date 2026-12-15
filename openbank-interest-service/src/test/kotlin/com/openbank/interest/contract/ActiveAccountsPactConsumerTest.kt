@@ -266,6 +266,5 @@ class ActiveAccountsPactConsumerTest {
 
         /** LITERAL, retyped from account-service's `AccountResource` — never derived from the client. */
         const val EXPECTED_DETAIL_PATH = "/api/v1/accounts/$PACT_DETAIL_ACCOUNT_ID"
-
     }
 }
