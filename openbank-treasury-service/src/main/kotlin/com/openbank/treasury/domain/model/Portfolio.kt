@@ -4,10 +4,10 @@
 
 package com.openbank.treasury.domain.model
 
-import com.openbank.libs.domain.portfolio.Isin as SharedIsin
 import com.openbank.libs.domain.portfolio.PortfolioReportingClass
 import java.math.BigDecimal
 import java.time.LocalDate
+import com.openbank.libs.domain.portfolio.Isin as SharedIsin
 
 /** Compatibility source name for the shared custodian quantity dimension. */
 typealias PortfolioQuantityBasis = com.openbank.libs.domain.portfolio.PortfolioQuantityBasis
