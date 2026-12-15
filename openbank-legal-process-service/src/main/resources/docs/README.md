@@ -48,6 +48,23 @@ Flyway V8 creates the case, instrument, append-only revision and audit tables. E
 detail, assignment, instrument revision and timeline operation writes its audit row in the same
 transaction as the business operation. Revision and audit history rejects update, delete and truncate.
 
+For a case or instrument revision based on an incoming ISDS message, send the inbox receipt UUID
+as `instrument.evidenceReceiptId`. The service reads the append-only signed intake originals from
+the configured mailbox, rechecks their intake digest, then records the canonical receipt reference
+and message SHA-256 in the instrument revision. An incoming message can be linked before any reply
+is sent. To use an existing WORM object, send `evidenceReference` and `evidenceDigest` together.
+The case API accepts one evidence source per request.
+
+Receipt classification and case linking lock the same receipt row. A restricted receipt requires
+`legal:restricted` and a restricted case. A case also inherits the restriction when any receipt
+linked in its instrument history is later classified as restricted. That case and its restriction
+effects are then hidden from readers who lack `legal:restricted`.
+
+The receipt link uses the existing append-only stores and requires no data migration. Existing
+restriction proposals and confirmed terms retain the tipping-off class pinned when their
+restriction was created, including after a later receipt reclassification. A newly proposed
+restriction on an inherited-restricted case starts with `tippingOff = RESTRICTED`.
+
 **Boundary:** this API has no money effects: it does not freeze an account, post a transaction or
 assert a legal application time. Every instrument revision remains `REVIEW_REQUIRED`; this API never
 marks an instrument `VERIFIED`. Evidence references, digests and jurisdiction-pack revisions bind the

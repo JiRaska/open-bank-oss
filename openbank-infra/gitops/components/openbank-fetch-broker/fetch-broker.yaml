@@ -70,7 +70,7 @@ spec:
           # Pinned to the S2 commit that introduced the module. That image is not built yet:
           # auto-deploy builds it on the first merge touching openbank-fetch-broker/ and re-pins
           # this line to sandbox-<sha>@sha256; until then the pod cannot pull and stays Pending.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fetch-broker:sandbox-779d8768@sha256:3292dfd9247dc80d88c44f48ea8ff5d8b29884c08c56b33ae1db7535a301ddc7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fetch-broker:sandbox-4056ca9c@sha256:d67c2d3196c612f906d930f15a29b54ed6fd23d88802fb83c5cc9041a11b7c27
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

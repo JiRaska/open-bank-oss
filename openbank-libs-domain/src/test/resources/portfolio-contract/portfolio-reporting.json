@@ -13,7 +13,7 @@
   "positions": [
     {
       "instrumentClass": "GOVERNMENT_BOND",
-      "isin": "ZZ0000000016",
+      "isin": "EU0000000016",
       "cfi": "DBFTFB",
       "quantity": "10000000",
       "quantityBasis": "FACE_AMOUNT",
@@ -22,7 +22,7 @@
     },
     {
       "instrumentClass": "CORPORATE_BOND",
-      "isin": "ZZ0000000024",
+      "isin": "EU0000000024",
       "cfi": "DBFTFB",
       "quantity": "5000000",
       "quantityBasis": "FACE_AMOUNT",
@@ -31,7 +31,7 @@
     },
     {
       "instrumentClass": "EQUITY",
-      "isin": "ZZ0000000032",
+      "isin": "EU0000000032",
       "cfi": "ESVUFR",
       "quantity": "1500",
       "quantityBasis": "UNIT",
@@ -40,7 +40,7 @@
     },
     {
       "instrumentClass": "FUND_UNITS",
-      "isin": "ZZ0000000040",
+      "isin": "EU0000000040",
       "cfi": "CIOJEU",
       "quantity": "12000",
       "quantityBasis": "UNIT",

@@ -849,6 +849,8 @@ change_requirements:
         reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0387 S4)."
       - edge: "openbank-regulatory-obligations-watcher->github:api"
         reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
+      - edge: "openbank-document-service->openbank-document-renderer:api"
+        reason: "HttpPdfRenderAdapter POSTs HTML to /render through plain java.net.http.HttpClient, not a per-target @RegisterRestClient; the document-service Deployment env WEASYPRINT_URL=http://document-renderer.documents.svc:8200 is the independent witness (ADR-0162 D3)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
         reason: "Reached only through CustomerEdgeRestClient (configKey=customer-edge), a shared BFF client with no per-target configKey — GET /customer/v1/balances/{accountId}."
       - edge: "openbank-copilot-service->openbank-fx-service:api"

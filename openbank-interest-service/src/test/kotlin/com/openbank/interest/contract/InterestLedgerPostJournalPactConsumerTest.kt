@@ -22,6 +22,7 @@ import com.openbank.interest.infrastructure.client.CapitalizationJournalFactory
 import com.openbank.interest.infrastructure.client.InterestLedgerConfig
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.synthetic.SyntheticTaint
 import io.restassured.RestAssured.given
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -37,8 +38,8 @@ import java.util.UUID
  * [com.openbank.interest.application.port.out.LedgerPostingPort] →
  * [com.openbank.interest.infrastructure.client.RestLedgerPostingAdapter] →
  * `LedgerRestClient.postJournal`). Interest-service is the fifth ledger-posting consumer, after
- * transaction-, lending-, billing- and settlement-service, and it uses the same single ingestion
- * surface: `POST /api/v1/journals` → 201 `{id, transactionId, status}`.
+ * transaction-, lending-, billing- and settlement-service, and uses both the ordinary
+ * journal route and the dedicated synthetic route with a receipt carrying authoritative classification.
  *
  * ### Why this test does not look like the other four
  *
@@ -106,6 +107,7 @@ class InterestLedgerPostJournalPactConsumerTest {
 
     private val withheldCzkBody = bodyOf(withheldPosting)
     private val zeroTaxCzkBody = bodyOf(zeroTaxPosting)
+    private val syntheticCzkBody = bodyOf(posting(accruedSum = "100.000000", accountId = SYNTHETIC_ACCOUNT_ID))
 
     @Pact(consumer = "openbank-interest-service", provider = "openbank-ledger-service")
     fun postWithheldCapitalizationJournalPact(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -160,6 +162,81 @@ class InterestLedgerPostJournalPactConsumerTest {
         .willRespondWith()
         .status(401)
         .toPact()
+
+    @Pact(consumer = "openbank-interest-service", provider = "openbank-ledger-service")
+    fun postSyntheticCapitalizationPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(SYNTHETIC_INTEREST_STATE)
+        .uponReceiving("POST a synthetic interest-capitalization journal with the trusted Interest identity")
+        .path(SYNTHETIC_PATH)
+        .method("POST")
+        .headers(mapOf("Content-Type" to "application/json", SyntheticTaint.KAFKA_HEADER to SyntheticTaint.TRUE_VALUE))
+        .body(syntheticCzkBody)
+        .willRespondWith()
+        .status(201)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { o ->
+                o.uuid("id")
+                o.uuid("transactionId")
+                o.stringValue("status", "POSTED")
+                o.booleanValue("synthetic", true)
+            }.build(),
+        )
+        .toPact()
+
+    @Pact(consumer = "openbank-interest-service", provider = "openbank-ledger-service")
+    fun syntheticMissingMarkerPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(SYNTHETIC_INTEREST_STATE)
+        .uponReceiving("POST a synthetic interest-capitalization journal without the synthetic marker")
+        .path(SYNTHETIC_PATH)
+        .method("POST")
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(syntheticCzkBody)
+        .willRespondWith()
+        .status(403)
+        .toPact()
+
+    @Pact(consumer = "openbank-interest-service", provider = "openbank-ledger-service")
+    fun syntheticMissingIdentityPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no valid M2M identity is presented")
+        .uponReceiving("POST a synthetic interest-capitalization journal without an authenticated identity")
+        .path(SYNTHETIC_PATH)
+        .method("POST")
+        .headers(mapOf("Content-Type" to "application/json", SyntheticTaint.KAFKA_HEADER to SyntheticTaint.TRUE_VALUE))
+        .body(syntheticCzkBody)
+        .willRespondWith()
+        .status(401)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "postSyntheticCapitalizationPact")
+    fun `postSyntheticJournal returns its authoritative classification`(mockServer: MockServer) {
+        val body = syntheticRequest(mockServer, marker = true).statusCode(201).extract().jsonPath()
+        assertThat(body.getString("id")).isNotBlank()
+        assertThat(body.getString("transactionId")).isNotBlank()
+        assertThat(body.getString("status")).isEqualTo("POSTED")
+        assertThat(body.getBoolean("synthetic")).isTrue()
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "syntheticMissingMarkerPact")
+    fun `postSyntheticJournal refuses the trusted caller without its marker`(mockServer: MockServer) {
+        syntheticRequest(mockServer, marker = false).statusCode(403)
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "syntheticMissingIdentityPact")
+    fun `postSyntheticJournal refuses an unauthenticated caller with a marker`(mockServer: MockServer) {
+        syntheticRequest(mockServer, marker = true).statusCode(401)
+    }
+
+    private fun syntheticRequest(mockServer: MockServer, marker: Boolean) = given()
+        .baseUri(mockServer.getUrl())
+        .contentType("application/json")
+        .body(syntheticCzkBody)
+        .apply { if (marker) header(SyntheticTaint.KAFKA_HEADER, SyntheticTaint.TRUE_VALUE) }
+        .post(SYNTHETIC_PATH)
+        .then()
 
     @Test
     @PactTestFor(pactMethod = "missingIdentityPact")
@@ -253,6 +330,9 @@ class InterestLedgerPostJournalPactConsumerTest {
     private companion object {
         private val WITHHELD_ACCOUNT_ID: UUID = UUID.fromString("11111111-1111-1111-1111-111111111111")
         private val ZERO_TAX_ACCOUNT_ID: UUID = UUID.fromString("22222222-2222-2222-2222-222222222222")
+        private val SYNTHETIC_ACCOUNT_ID: UUID = UUID.fromString("33333333-3333-4333-8333-333333333333")
+        private const val SYNTHETIC_PATH = "/api/v1/journals/synthetic"
+        private const val SYNTHETIC_INTEREST_STATE = "Ledger trusts the named Interest synthetic posting identity"
         private const val PRODUCT_ID = "SAVINGS_CZK"
         private val PERIOD_TO: LocalDate = LocalDate.of(2026, 1, 20)
 
