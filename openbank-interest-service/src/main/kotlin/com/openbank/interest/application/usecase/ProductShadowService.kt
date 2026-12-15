@@ -122,7 +122,11 @@ class ProductShadowService(
             ?: return Outcome.Done(ShadowCompletion("SOURCE_MISSING"))
         // No pin: an operator-managed rate no revision governs, so there is no IR to compare with.
         val revisionId = legacy.productRevisionId
-            ?: return notComparable(ShadowNotComparable.NO_IR, label = "NO_PIN", comparison = Comparison.NoComparableInput)
+            ?: return notComparable(
+                ShadowNotComparable.NO_IR,
+                label = "NO_PIN",
+                comparison = Comparison.NoComparableInput,
+            )
         val revision = when (val resolved = resolver.resolve(revisionId, legacy.pinnedContentHash)) {
             is VerifiedRevisionResolver.Resolution.Refused ->
                 return notComparable(resolved.reason, resolved.retry, resolved.label)
