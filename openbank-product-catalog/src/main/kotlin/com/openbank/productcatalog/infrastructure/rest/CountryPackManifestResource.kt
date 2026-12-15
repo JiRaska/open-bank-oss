@@ -6,6 +6,7 @@ package com.openbank.productcatalog.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.governed.ArtifactSignature
 import com.openbank.libs.market.CountryPackCompatibility
 import com.openbank.libs.market.CountryPackEnvelope
 import com.openbank.libs.market.CountryPackEvidence
@@ -110,6 +111,7 @@ data class CountryPackManifestRequest(
     val packs: List<PackReference?>,
     val content: Map<String, Any?>,
     val envelope: CountryPackEnvelopeRequest,
+    val signature: ArtifactSignature?,
 ) {
     fun manifest() = CountryPackManifest(
         MarketKey(
@@ -124,6 +126,7 @@ data class CountryPackManifestRequest(
         packs.mapIndexed { index, pack -> requireNotNull(pack) { "packs[$index] must not be null" } },
         content,
         envelope.domain(),
+        signature,
     )
 }
 

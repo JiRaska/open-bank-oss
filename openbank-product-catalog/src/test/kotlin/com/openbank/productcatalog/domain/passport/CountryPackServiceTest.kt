@@ -20,7 +20,7 @@ class CountryPackServiceTest {
 
     @Test
     fun `maker cannot approve and arbitrary digest cannot activate`() {
-        val service = CountryPackService(InMemoryCountryPackRepository())
+        val service = countryPackService(InMemoryCountryPackRepository())
         val proposed = service.propose(manifest, "maker")
         assertThrows(IllegalArgumentException::class.java) { service.approve(proposed.id, "maker") }
         val approved = service.approve(proposed.id, "checker")
@@ -34,7 +34,7 @@ class CountryPackServiceTest {
     @Test
     fun `approved snapshot is immutable and tamper cannot activate`() {
         val repository = InMemoryCountryPackRepository()
-        val service = CountryPackService(repository)
+        val service = countryPackService(repository)
         val approved = service.approve(service.propose(manifest, "maker").id, "checker")
         assertThrows(IllegalArgumentException::class.java) { repository.save(approved.copy(snapshot = "{}")) }
         repository.replaceForTamperTest(approved.copy(snapshot = "{}"))
@@ -44,11 +44,25 @@ class CountryPackServiceTest {
     @Test
     fun `historical unreadable snapshot cannot activate`() {
         val repository = InMemoryCountryPackRepository()
-        val service = CountryPackService(repository)
+        val service = countryPackService(repository)
         val approved = service.approve(service.propose(manifest, "maker").id, "checker")
         repository.replaceForTamperTest(approved.copy(snapshot = "not-json"))
         assertFalse(service.isApprovedExactScope(manifest.market, approved.digest))
     }
+
+    private fun countryPackService(repository: CountryPackRepository) = CountryPackService(
+        repository,
+        CountryPackAdmission(
+            com.openbank.productcatalog.infrastructure.signing.JcaCountryPackSignatureVerifier(
+                mapOf(
+                    com.openbank.productcatalog.CountryPackTestSigning.KEY_ID to
+                        com.openbank.productcatalog.CountryPackTestSigning.keys.public,
+                ),
+            ),
+            CountryPackRegistry { reference -> reference in manifest.packs },
+            java.time.Clock.fixed(java.time.Instant.parse("2026-06-01T00:00:00Z"), java.time.ZoneOffset.UTC),
+        ),
+    )
 
     private class InMemoryCountryPackRepository : CountryPackRepository {
         val rows = linkedMapOf<UUID, ApprovedCountryPack>()

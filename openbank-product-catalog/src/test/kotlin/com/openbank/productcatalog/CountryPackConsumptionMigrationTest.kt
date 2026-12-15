@@ -52,6 +52,7 @@ class CountryPackConsumptionMigrationTest {
     fun `an expired approved pack does not admit first consumption`() {
         val schema = "v27_expired_${UUID.randomUUID().toString().replace("-", "")}"
         val fixture = seededAtV27(schema)
+        migrate(schema, "28")
         inSchema(schema) { db ->
             db.insertApprovedPack(
                 fixture,
@@ -69,6 +70,7 @@ class CountryPackConsumptionMigrationTest {
     fun `a not yet effective approved pack does not admit first consumption`() {
         val schema = "v27_future_${UUID.randomUUID().toString().replace("-", "")}"
         val fixture = seededAtV27(schema)
+        migrate(schema, "28")
         inSchema(schema) { db ->
             db.insertApprovedPack(fixture, "CURRENT_TIMESTAMP + interval '1 day'", "NULL")
             assertNull(db.consume(fixture.pending, fixture.revision), "a future pack must not admit")
@@ -79,6 +81,7 @@ class CountryPackConsumptionMigrationTest {
     fun `an approved pack admits only inside its validity window`() {
         val schema = "v27_window_${UUID.randomUUID().toString().replace("-", "")}"
         val fixture = seededAtV27(schema)
+        migrate(schema, "28")
         inSchema(schema) { db ->
             db.insertApprovedPack(
                 fixture,
@@ -99,6 +102,18 @@ class CountryPackConsumptionMigrationTest {
         }
     }
 
+    @Test
+    fun `V28 refuses a V27 approved manifest without verified signature evidence`() {
+        val schema = "v28_unsigned_${UUID.randomUUID().toString().replace("-", "")}"
+        val fixture = seededAtV27(schema)
+        inSchema(schema) { db -> db.insertLegacyApprovedPack(fixture) }
+        migrate(schema, "28")
+        inSchema(schema) { db ->
+            assertEquals(false, db.scopeAt(fixture, "CURRENT_TIMESTAMP"))
+            assertNull(db.consume(fixture.pending, fixture.revision))
+        }
+    }
+
     /** Permits predate V27 (its insert fence would refuse them), exactly as in production history. */
     private fun seededAtV27(schema: String): HistoricalPermits {
         migrate(schema, "23")
@@ -112,9 +127,10 @@ class CountryPackConsumptionMigrationTest {
         """
         INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
             channel, customer_segment, digest, snapshot, effective_from, effective_until, proposed_by,
-            approved_by, approved_at, approved_snapshot_hash)
+            approved_by, approved_at, approved_snapshot_hash, signature_key_id, signature_algorithm,
+            signature_value, signing_input_profile, pack_references_verified)
         VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, $from, $until, ?, ?, CURRENT_TIMESTAMP,
-            encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'))
+            encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'), ?, ?, ?, ?, TRUE)
         """.trimIndent(),
         UUID.randomUUID(),
         fixture.bank,
@@ -125,6 +141,22 @@ class CountryPackConsumptionMigrationTest {
         fixture.maker,
         fixture.checker,
         fixture.pack.snapshot,
+        fixture.pack.manifest.signature!!.keyId,
+        fixture.pack.manifest.signature!!.algorithm,
+        fixture.pack.manifest.signature!!.value,
+        fixture.pack.manifest.signature!!.signingInputProfile,
+    )
+
+    private fun Connection.insertLegacyApprovedPack(fixture: HistoricalPermits) = execute(
+        """
+        INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
+            channel, customer_segment, digest, snapshot, effective_from, effective_until, proposed_by,
+            approved_by, approved_at, approved_snapshot_hash)
+        VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, ?, CURRENT_TIMESTAMP - interval '1 day', NULL,
+            ?, ?, CURRENT_TIMESTAMP, encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'))
+        """.trimIndent(),
+        UUID.randomUUID(), fixture.bank, fixture.establishment, fixture.offering, fixture.pack.digest,
+        fixture.pack.snapshot, fixture.maker, fixture.checker, fixture.pack.snapshot,
     )
 
     private fun Connection.scopeAt(fixture: HistoricalPermits, at: String): Any? = scalar(

@@ -4,6 +4,7 @@
 
 package com.openbank.libs.market
 
+import com.openbank.libs.governed.ArtifactSignature
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -28,6 +29,7 @@ class CountryPackManifestTest {
             listOf(PackReference("cz-core", "1.0.0", "a".repeat(64))),
             linkedMapOf("z" to 1, "a" to "Příliš žluťoučký kůň", "unicode" to "e\u0301"),
             testEnvelope(),
+            TEST_SIGNATURE,
         )
 
         assertEquals(EXPECTED_INDEPENDENT_DIGEST, CanonicalPackHash.digest(manifest))
@@ -41,12 +43,14 @@ class CountryPackManifestTest {
             listOf(PackReference("b", "1", "b".repeat(64)), PackReference("a", "1", "a".repeat(64))),
             linkedMapOf("z" to 1, "a" to 2),
             testEnvelope(),
+            TEST_SIGNATURE,
         )
         val reordered = CountryPackManifest(
             market,
             listOf(PackReference("a", "1", "a".repeat(64)), PackReference("b", "1", "b".repeat(64))),
             linkedMapOf("a" to 2, "z" to 1),
             testEnvelope(),
+            TEST_SIGNATURE,
         )
         assertEquals(first.digest(), reordered.digest())
         assertNotEquals(first.digest(), reordered.copy(content = mapOf("a" to 3, "z" to 1)).digest())
@@ -54,8 +58,10 @@ class CountryPackManifestTest {
 
     @Test
     fun `unicode is not normalized and unsafe numbers are rejected`() {
-        val composed = CountryPackManifest(market, emptyList(), mapOf("key" to "\u00e9"), testEnvelope())
-        val decomposed = CountryPackManifest(market, emptyList(), mapOf("key" to "e\u0301"), testEnvelope())
+        val composed =
+            CountryPackManifest(market, emptyList(), mapOf("key" to "\u00e9"), testEnvelope(), TEST_SIGNATURE)
+        val decomposed =
+            CountryPackManifest(market, emptyList(), mapOf("key" to "e\u0301"), testEnvelope(), TEST_SIGNATURE)
         assertNotEquals(composed.digest(), decomposed.digest())
         assertThrows(IllegalArgumentException::class.java) {
             CountryPackManifest(
@@ -69,7 +75,8 @@ class CountryPackManifestTest {
 
     @Test
     fun `snapshot reconstruction is typed and rejects noncanonical or unknown envelope data`() {
-        val manifest = CountryPackManifest(market, emptyList(), mapOf("jurisdiction" to "CZ"), testEnvelope())
+        val manifest =
+            CountryPackManifest(market, emptyList(), mapOf("jurisdiction" to "CZ"), testEnvelope(), TEST_SIGNATURE)
         val canonical = String(CanonicalPackHash.canonicalBytes(manifest), Charsets.UTF_8)
         assertEquals(manifest, CountryPackSnapshots.parse(canonical))
         assertThrows(IllegalArgumentException::class.java) {
@@ -84,7 +91,8 @@ class CountryPackManifestTest {
 
     @Test
     fun `digest is the governed envelopeHash under governed-rfc8785-v1`() {
-        val manifest = CountryPackManifest(market, emptyList(), mapOf("jurisdiction" to "CZ"), testEnvelope())
+        val manifest =
+            CountryPackManifest(market, emptyList(), mapOf("jurisdiction" to "CZ"), testEnvelope(), TEST_SIGNATURE)
         val governed = manifest.governed()
         assertEquals(com.openbank.libs.governed.Rfc8785HashProfile.ID, governed.hashProfile)
         assertEquals(governed.envelopeHash(), manifest.digest())
@@ -139,6 +147,8 @@ class CountryPackManifestTest {
             compatibility = CountryPackCompatibility("1.0.0", "1.x"),
             evidence = listOf(CountryPackEvidence("passport-notification", "internal://evidence/cz")),
         )
+
+        val TEST_SIGNATURE = ArtifactSignature("hash-test", "Ed25519", "AA==")
 
         // Independently generated: Python hashlib.sha256 over the RFC 8785 payload (contentHash), then over the
         // governed-envelope-v1 canonical envelope (envelopeHash). Golden: never edit, only add.

@@ -87,8 +87,9 @@ state even for a past `evaluationTime`.
 | T16 | Serialization differences, Unicode normalization or a second hash family change the approved identity | The pack-set digest is the ADR-0394 D7 `GovernedArtifact` `envelopeHash` under `governed-rfc8785-v1`; every pack reference lives in the payload (covered by `contentHash`) and names the referenced artefact's `envelopeHash`. A pack id may appear once per manifest. An independent Python/hashlib golden pins the result; Unicode is not normalized. | `CountryPackManifestTest` |
 | T18 | An expired or not-yet-effective approved pack still admits | `effective_from`/`effective_until` are columns copied from the envelope at insert, immutable under the V27 trigger, and `approved_country_pack_scope` requires the instant inside `[effective_from, effective_until)` for grant proposal, grant approval, permit insert, first consumption and the admission simulator. | `CountryPackConsumptionMigrationTest` |
 | T17 | A corrupt or historically unreadable snapshot activates a grant | Approval reads fail closed on non-canonical or altered snapshots; SQL activation requires a persisted approved exact-scope row. | `CountryPackServiceTest`, V27 permit fence |
+| T19 | An unsigned manifest, a signature made by an untrusted key, or an unknown pack reference reaches approval | Proposal and approval call `CountryPackAdmission`: real Ed25519 verification of the UTF-8 governed envelopeHash uses only the configured trusted public key, and every exact id/version/envelopeHash tuple must resolve in the domain-owned registry. Missing trust or registry configuration fails closed. V28 requires the verified signature and registry evidence at approval and SQL admission; it is not a substitute for the JCA check. | `CountryPackAdmissionTest`, `CountryPackManifestIT` |
 
-Residual: this task provides no ACTIVE seed, runtime activation or external approval attestation.
+Residual: deployments must provision the publish public key and exact domain-pack registry; without either, new proposals fail closed. Pack activation remains outside this slice.
 
 ## ML-DSA-87 half of product IR revision signatures (ADR-0403 D5)
 

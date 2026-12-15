@@ -39,6 +39,7 @@ data class CanonicalCountryPackFixture(val manifest: CountryPackManifest) {
                 "packs" to root.getValue("packs"),
                 "content" to root.getValue("content"),
                 "envelope" to root.getValue("envelope"),
+                "signature" to root.getValue("signature"),
             )
     }
 }
@@ -59,8 +60,10 @@ fun canonicalCountryPack(
             scope.segment,
         ),
     ).let { fixture ->
-        fixture.copy(
-            envelope = fixture.envelope.copy(effectiveFrom = effectiveFrom, effectiveUntil = effectiveUntil),
+        CountryPackTestSigning.sign(
+            fixture.copy(
+                envelope = fixture.envelope.copy(effectiveFrom = effectiveFrom, effectiveUntil = effectiveUntil),
+            ),
         )
     },
 )
@@ -79,9 +82,11 @@ fun insertApprovedCountryPack(
         """
         INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
             channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at,
-            approved_snapshot_hash, effective_from, effective_until)
+            approved_snapshot_hash, effective_from, effective_until, signature_key_id, signature_algorithm,
+            signature_value, signing_input_profile, pack_references_verified)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP END,
-            CASE WHEN ? THEN encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex') END, ?, ?)
+            CASE WHEN ? THEN encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex') END, ?, ?,
+            ?, ?, ?, ?, TRUE)
         """.trimIndent(),
     ).use { statement ->
         listOf(
@@ -91,6 +96,8 @@ fun insertApprovedCountryPack(
             // Hash the original approval bytes, not `snapshot`: TAMPERED deliberately stores altered bytes.
             fixture.snapshot, fixture.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC),
             fixture.manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC),
+            fixture.manifest.signature!!.keyId, fixture.manifest.signature!!.algorithm,
+            fixture.manifest.signature!!.value, fixture.manifest.signature!!.signingInputProfile,
         ).forEachIndexed { index, value -> statement.setObject(index + 1, value) }
         check(statement.executeUpdate() == 1)
     }

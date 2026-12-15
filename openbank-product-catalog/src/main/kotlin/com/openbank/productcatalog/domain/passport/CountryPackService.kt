@@ -29,17 +29,19 @@ interface CountryPackRepository {
     fun save(record: ApprovedCountryPack)
 }
 
-class CountryPackService(private val repository: CountryPackRepository) {
+class CountryPackService(private val repository: CountryPackRepository, private val admission: CountryPackAdmission) {
     private val proposed = mutableMapOf<UUID, ProposedCountryPack>()
 
     fun propose(manifest: CountryPackManifest, maker: String): ProposedCountryPack {
         require(maker.isNotBlank()) { "maker is required" }
+        admission.verify(manifest)
         return ProposedCountryPack(Ids.newId(), manifest, maker).also { proposed[it.id] = it }
     }
 
     fun approve(id: UUID, checker: String): ApprovedCountryPack {
         val proposal = proposed[id] ?: throw NoSuchElementException("country-pack proposal not found")
         require(checker.isNotBlank() && checker != proposal.proposedBy) { "maker and checker must differ" }
+        admission.verify(proposal.manifest, proposal.manifest.digest())
         return ApprovedCountryPack(
             id,
             proposal.manifest.market,
@@ -57,7 +59,7 @@ class CountryPackService(private val repository: CountryPackRepository) {
         return try {
             val canonical = Jcs.canonicalizeJson(approved.snapshot.toByteArray(Charsets.UTF_8))
             String(canonical, Charsets.UTF_8) == approved.snapshot &&
-                CountryPackSnapshots.parse(approved.snapshot).digest() == digest
+                CountryPackSnapshots.parse(approved.snapshot).also { admission.verify(it, digest) }.digest() == digest
         } catch (_: IllegalArgumentException) {
             false
         }

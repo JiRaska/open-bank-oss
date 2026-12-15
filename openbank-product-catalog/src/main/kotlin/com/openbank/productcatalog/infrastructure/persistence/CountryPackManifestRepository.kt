@@ -7,6 +7,7 @@ package com.openbank.productcatalog.infrastructure.persistence
 import com.openbank.libs.market.CanonicalPackHash
 import com.openbank.libs.market.CountryPackManifest
 import com.openbank.libs.market.CountryPackSnapshots
+import com.openbank.productcatalog.domain.passport.CountryPackAdmission
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
@@ -15,20 +16,28 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 @ApplicationScoped
-class CountryPackManifestRepository(private val pool: Pool) {
-    suspend fun insert(id: UUID, manifest: CountryPackManifest, maker: UUID): Boolean = pool.preparedQuery(
-        """INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
-            channel, customer_segment, digest, snapshot, proposed_by, effective_from, effective_until)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (digest) DO NOTHING""",
-    ).execute(
-        Tuple.tuple().addUUID(id).addUUID(manifest.market.bankId).addUUID(manifest.market.establishmentId)
-            .addString(manifest.market.hostCountry.code).addString(manifest.market.mode.name)
-            .addUUID(manifest.market.offeringId).addString(manifest.market.channel)
-            .addString(manifest.market.customerSegment).addString(manifest.digest())
-            .addString(String(CanonicalPackHash.canonicalBytes(manifest), Charsets.UTF_8)).addUUID(maker)
-            .addOffsetDateTime(manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC))
-            .addOffsetDateTime(manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC)),
-    ).awaitSuspending().rowCount() == 1
+class CountryPackManifestRepository(private val pool: Pool, private val admission: CountryPackAdmission) {
+    suspend fun insert(id: UUID, manifest: CountryPackManifest, maker: UUID): Boolean {
+        admission.verify(manifest)
+        val signature = requireNotNull(manifest.signature)
+        return pool.preparedQuery(
+            """INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id,
+            channel, customer_segment, digest, snapshot, proposed_by, effective_from, effective_until,
+            signature_key_id, signature_algorithm, signature_value, signing_input_profile, pack_references_verified)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+            ON CONFLICT (digest) DO NOTHING""",
+        ).execute(
+            Tuple.tuple().addUUID(id).addUUID(manifest.market.bankId).addUUID(manifest.market.establishmentId)
+                .addString(manifest.market.hostCountry.code).addString(manifest.market.mode.name)
+                .addUUID(manifest.market.offeringId).addString(manifest.market.channel)
+                .addString(manifest.market.customerSegment).addString(manifest.digest())
+                .addString(String(CanonicalPackHash.canonicalBytes(manifest), Charsets.UTF_8)).addUUID(maker)
+                .addOffsetDateTime(manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC))
+                .addOffsetDateTime(manifest.envelope.effectiveUntil?.atOffset(ZoneOffset.UTC))
+                .addString(signature.keyId).addString(signature.algorithm).addString(signature.value)
+                .addString(signature.signingInputProfile).addBoolean(true),
+        ).awaitSuspending().rowCount() == 1
+    }
 
     /**
      * The checker pins the expected digest. Approval re-reads the actual persisted bytes, reconstructs
@@ -44,6 +53,7 @@ class CountryPackManifestRepository(private val pool: Pool) {
             val canonical = CanonicalPackHash.canonicalBytes(manifest)
             val storedDigest = row.getString("digest")
             require(String(canonical, Charsets.UTF_8) == snapshot) { "snapshot changed during canonicalization" }
+            admission.verify(manifest, expectedDigest)
             require(manifest.digest() == expectedDigest) { "governed envelopeHash does not match checker" }
             require(storedDigest == expectedDigest) { "persisted digest does not match checker" }
             pool.preparedQuery(

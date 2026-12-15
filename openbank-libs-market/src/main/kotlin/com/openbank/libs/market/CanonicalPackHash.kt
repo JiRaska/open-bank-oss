@@ -6,6 +6,16 @@ package com.openbank.libs.market
 
 import com.openbank.libs.governed.Jcs
 
+/** Detached signature is persisted with the snapshot but is deliberately outside its envelopeHash. */
+private fun signatureValue(signature: com.openbank.libs.governed.ArtifactSignature?) = signature?.let {
+    linkedMapOf(
+        "algorithm" to it.algorithm,
+        "keyId" to it.keyId,
+        "signingInputProfile" to it.signingInputProfile,
+        "value" to it.value,
+    )
+}
+
 /**
  * Canonical forms of a [CountryPackManifest]. [canonicalBytes] is the persisted RFC 8785 snapshot the
  * strict parser reads back; [payloadValue] is the governed payload hashed into `contentHash`. The
@@ -19,6 +29,7 @@ object CanonicalPackHash {
             "envelope" to envelopeValue(manifest.envelope),
             "market" to marketValue(manifest.market),
             "packs" to packsValue(manifest.packs),
+            "signature" to signatureValue(manifest.signature),
         ),
     )
 

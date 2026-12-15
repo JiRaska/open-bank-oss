@@ -4,6 +4,7 @@
 
 package com.openbank.libs.market
 
+import com.openbank.libs.governed.ArtifactSignature
 import java.time.Instant
 import java.time.LocalDate
 
@@ -35,5 +36,6 @@ object CountryPackConformanceFixtures {
                 CountryPackEvidence("passport-notification", "internal://evidence/conformance"),
             ),
         ),
+        signature = ArtifactSignature("conformance-signer", "Ed25519", "AA=="),
     )
 }

@@ -30,6 +30,7 @@ import javax.sql.DataSource
     value = PostgresTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_products")],
 )
+@QuarkusTestResource(CountryPackSigningTestResource::class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class CountryPackManifestIT {
     @Inject
@@ -195,7 +196,7 @@ class CountryPackManifestIT {
     @Test
     fun `openapi publishes propose review and get contract`() {
         val spec = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/openapi.yaml"))
-        assertTrue(spec.contains("version: 2.27.0"))
+        assertTrue(spec.contains("version: 2.28.0"))
         listOf(
             "/api/v2/country-pack-manifests:",
             "/api/v2/country-pack-manifests/{manifestId}:",
@@ -211,6 +212,55 @@ class CountryPackManifestIT {
     fun `reader cannot propose a manifest`() {
         given().contentType("application/json").body("{}")
             .`when`().post("/api/v2/country-pack-manifests").then().statusCode(403).body(containsString(""))
+    }
+
+    @Test
+    @Order(6)
+    @TestSecurity(user = "country-pack-maker", roles = ["CATALOG_SCOPE_AUTHOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "person_id", value = MAKER), Claim(key = "amr", value = "mfa"),
+            Claim(key = "scope", value = "catalog:author"),
+        ],
+    )
+    fun `unsigned bad-signature and unknown-pack proposals are refused`() {
+        val unsigned = pack.request() + mapOf("signature" to null)
+        val badSignature = pack.request().toMutableMap()
+        val signature = (badSignature.getValue("signature") as Map<*, *>).toMutableMap()
+        signature["value"] = "A".repeat(86) + "=="
+        badSignature["signature"] = signature
+        val unknown = pack.request() + mapOf(
+            "packs" to listOf(mapOf("packId" to "unknown", "version" to "1", "envelopeHash" to "b".repeat(64))),
+        )
+        listOf(unsigned, badSignature, unknown).forEach { request ->
+            given().contentType("application/json").body(request)
+                .post("/api/v2/country-pack-manifests").then().statusCode(400)
+        }
+    }
+
+    @Test
+    @Order(7)
+    @TestSecurity(user = "country-pack-checker", roles = ["CATALOG_SCOPE_PUBLISH"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "person_id", value = CHECKER), Claim(key = "amr", value = "mfa"),
+            Claim(key = "scope", value = "catalog:publish"),
+        ],
+    )
+    fun `approval rechecks domain ownership of every pack reference`() {
+        val unknown = CanonicalCountryPackFixture(
+            CountryPackTestSigning.sign(
+                pack.manifest.copy(
+                    packs = listOf(com.openbank.libs.market.PackReference("unknown", "1", "b".repeat(64))),
+                ),
+            ),
+        )
+        dataSource.connection.use {
+            insertApprovedCountryPack(it, unknownProposal, unknown, staff(MAKER), approved = false)
+        }
+        approve(unknownProposal, unknown.digest).then().statusCode(409)
     }
 
     private fun approve(id: UUID, digest: String) = given().contentType("application/json")
@@ -282,6 +332,7 @@ class CountryPackManifestIT {
         var offering: UUID = UUID.randomUUID()
         var revision: UUID = UUID.randomUUID()
         var manifestId: UUID = UUID.randomUUID()
+        var unknownProposal: UUID = UUID.randomUUID()
 
         fun staff(person: String): UUID = UUID.nameUUIDFromBytes("passport-staff:$person".toByteArray(Charsets.UTF_8))
     }

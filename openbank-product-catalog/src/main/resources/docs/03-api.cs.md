@@ -252,7 +252,10 @@ zřízení, hostitelské země, režimu, nabídky, kanálu a segmentu klienta. O
 `POST /api/v2/country-pack-manifests/{manifestId}/approve` vyžaduje očekávaný digest a nezávislého
 schvalovatele. `GET /api/v2/country-pack-manifests/{manifestId}` vrátí kanonický snapshot a stav
 schválení. Návrh vyžaduje oprávnění autora katalogu, schválení oprávnění publikace a oba zápisy silně
-ověřenou identitu zaměstnance Admin UI.
+ověřenou identitu zaměstnance Admin UI. Návrh nese oddělený podpis Ed25519 nad malým hexadecimálním
+`envelopeHash`; návrh i schválení jej ověří proti `openbank.catalog.country-pack-signing.public-key` a
+každou přesnou trojici id/verze/hash balíčku proti `openbank.catalog.country-pack-registry`. Chybějící
+důvěra, chybný podpis nebo neznámá reference se odmítnou; samotný požadavek nemůže určit důvěryhodný klíč.
 
 Samotné schválení balíček neaktivuje. Návrh a schválení grantu, vydání permitu, první spotřebování
 permitu i simulace přijetí vyžadují schválený snapshot přesného rozsahu grantu v příslušném okamžiku.
@@ -260,7 +263,7 @@ permitu i simulace přijetí vyžadují schválený snapshot přesného rozsahu 
 neměnné. Prvek pole s hodnotou null je chyba validace požadavku (`400`). Žádný ACTIVE country-pack ani
 právní důkaz VERIFIED se nezakládá.
 
-Aditivní API country-packů a kontrolní/kódy odmítnutí pasportu publikuje kontrakt OpenAPI 2.27.0.
+Aditivní API country-packů a kontrolní/kódy odmítnutí pasportu publikuje kontrakt OpenAPI 2.28.0.
 
 ### Návrh pasportového grantu (ADR-0394)
 

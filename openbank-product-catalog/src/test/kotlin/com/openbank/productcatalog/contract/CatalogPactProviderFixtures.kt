@@ -388,8 +388,10 @@ class CatalogPactProviderFixtures(
         connection.prepareStatement(
             "INSERT INTO country_pack_manifests (id, bank_id, establishment_id, host_country, mode, offering_id, " +
                 "channel, customer_segment, digest, snapshot, proposed_by, approved_by, approved_at, effective_from, " +
-                "effective_until, approved_snapshot_hash) VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', " +
-                "?, ?, ?, ?, ?, ?, NULL, encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex')) " +
+                "effective_until, approved_snapshot_hash, signature_key_id, signature_algorithm, signature_value, " +
+                "signing_input_profile, pack_references_verified) VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', " +
+                "?, ?, ?, ?, ?, ?, NULL, " +
+                "encode(public.digest(convert_to(?, 'UTF8'), 'sha256'), 'hex'), ?, ?, ?, ?, TRUE) " +
                 "ON CONFLICT (id) DO NOTHING",
         ).use { statement ->
             statement.setObject(1, PASSPORT_GRANT_ID)
@@ -403,6 +405,10 @@ class CatalogPactProviderFixtures(
             statement.setObject(9, LOAN_FIXTURE_TIME)
             statement.setObject(10, PASSPORT_PACK.manifest.envelope.effectiveFrom.atOffset(ZoneOffset.UTC))
             statement.setString(11, PASSPORT_PACK.snapshot)
+            statement.setString(12, PASSPORT_PACK.manifest.signature!!.keyId)
+            statement.setString(13, PASSPORT_PACK.manifest.signature!!.algorithm)
+            statement.setString(14, PASSPORT_PACK.manifest.signature!!.value)
+            statement.setString(15, PASSPORT_PACK.manifest.signature!!.signingInputProfile)
             statement.executeUpdate()
         }
     }

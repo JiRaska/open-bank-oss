@@ -282,7 +282,11 @@ manifest id and governed RFC 8785 `envelopeHash`; that digest is the `packSetDig
 pins. `POST /api/v2/country-pack-manifests/{manifestId}/approve` requires the expected digest and an
 independent checker, and `GET /api/v2/country-pack-manifests/{manifestId}` returns the canonical
 snapshot and approval state. Proposal requires catalogue author authority, approval requires publish
-authority, and both writes require a strongly authenticated Admin UI staff identity.
+authority, and both writes require a strongly authenticated Admin UI staff identity. A proposal carries
+a detached Ed25519 signature over the lowercase governed `envelopeHash`; proposal and approval verify it
+against `openbank.catalog.country-pack-signing.public-key` and resolve every exact pack id/version/hash
+through `openbank.catalog.country-pack-registry`. Missing trust, a bad signature or an unknown reference
+is refused; the service never trusts a key or pack id supplied by the request alone.
 
 Approval alone does not activate a pack. Grant proposal, grant approval, permit issue, first permit
 consumption and the admission dry run all require an approved snapshot for the grant's exact scope at
@@ -291,7 +295,7 @@ exclusive. Approved evidence and its validity window are immutable. Null array e
 validation errors (`400`), and no ACTIVE country pack or legal VERIFIED evidence is seeded.
 
 The additive country-pack API and passport check/refusal codes are published in OpenAPI contract
-2.27.0.
+2.28.0.
 
 ### Passport grant changes
 

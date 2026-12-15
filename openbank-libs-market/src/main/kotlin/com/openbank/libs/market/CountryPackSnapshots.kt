@@ -16,7 +16,7 @@ object CountryPackSnapshots {
         val stored = snapshot.toByteArray(Charsets.UTF_8)
         require(Jcs.canonicalizeJson(stored).contentEquals(stored)) { "country-pack snapshot is not canonical JCS" }
         val root = JcsParser.parse(snapshot).objectValue("country-pack snapshot")
-        root.requireKeys("content", "envelope", "market", "packs")
+        root.requireKeys("content", "envelope", "market", "packs", "signature")
         val market = root.requiredMap("market").also {
             it.requireKeys(
                 "bankId",
@@ -49,6 +49,18 @@ object CountryPackSnapshots {
             },
             content = root.requiredMap("content"),
             envelope = envelope(root.requiredMap("envelope")),
+            signature = root.getValue("signature")?.let { value ->
+                value.objectValue("signature").also {
+                    it.requireKeys("algorithm", "keyId", "signingInputProfile", "value")
+                }.let {
+                    com.openbank.libs.governed.ArtifactSignature(
+                        keyId = it.requiredString("keyId"),
+                        algorithm = it.requiredString("algorithm"),
+                        value = it.requiredString("value"),
+                        signingInputProfile = it.requiredString("signingInputProfile"),
+                    )
+                }
+            },
         )
     }
 
