@@ -189,6 +189,32 @@ class SyntheticPaymentHoldIT {
         assertThat(outbox(third)).isEmpty()
         assertThat(query("SELECT reserved_amount FROM balances WHERE account_id = '$third'").single().toBigDecimal())
             .isEqualByComparingTo("0.00")
+
+        val ordinaryReference = UUID.randomUUID()
+        place(third, ordinaryReference, synthetic = false).then().statusCode(201)
+        val journal = UUID.randomUUID()
+        val payload = """
+            {"eventType":"AccountBookedChanged","aggregateId":"$third","currency":"CZK",
+            "delta":"-0.01","transactionId":"$ordinaryReference","journalEntryId":"$journal","entryDate":"${LocalDate.now()}"}
+        """.trimIndent()
+        KafkaProducer<String, String>(
+            mapOf(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to broker,
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG to StringSerializer::class.java.name,
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG to StringSerializer::class.java.name,
+            ),
+        ).use { producer ->
+            val record = ProducerRecord(LEDGER_TOPIC, third, payload)
+            record.headers().add(SyntheticTaint.KAFKA_HEADER, "true".toByteArray())
+            producer.send(record).get(10, TimeUnit.SECONDS)
+        }
+
+        assertRejectedReplay(payload)
+        assertThat(query("SELECT reserved_amount FROM balances WHERE account_id = '$third'").single().toBigDecimal())
+            .isEqualByComparingTo("0.01")
+        assertThat(query("SELECT (released_at IS NULL)::text FROM balance_holds WHERE account_id = '$third'"))
+            .containsExactly("true")
+        assertThat(outbox(third)).containsExactly("HOLD_PLACED:false")
     }
 
     private fun assertRejectedReplay(payload: String) {
@@ -238,7 +264,7 @@ class SyntheticPaymentHoldIT {
     }
 
     private fun outbox(account: String = SOURCE_ACCOUNT): List<String> = query(
-        "SELECT event_type || ':' || synthetic FROM balance_outbox WHERE aggregate_id = '$account' " +
+        "SELECT event_type || ':' || COALESCE(synthetic, false) FROM balance_outbox WHERE aggregate_id = '$account' " +
             "AND event_type IN ('HOLD_PLACED', 'HOLD_RELEASED', 'BALANCE_UPDATED') ORDER BY id",
     )
 

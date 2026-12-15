@@ -10,7 +10,6 @@ import com.openbank.balance.application.port.out.LedgerProjectionPort
 import com.openbank.balance.domain.model.Balance
 import com.openbank.balance.domain.model.BalanceEvent
 import com.openbank.balance.domain.model.BalanceEventType
-import com.openbank.balance.infrastructure.SyntheticHoldScope
 import com.openbank.balance.infrastructure.persistence.entity.BalanceEntity
 import com.openbank.balance.infrastructure.persistence.entity.LedgerProjectionEventEntity
 import com.openbank.balance.infrastructure.persistence.entity.LedgerProjectionEventId
@@ -40,7 +39,6 @@ class LedgerProjectionPortImpl(
     private val outboxRepo: BalanceOutboxRepository,
     private val mapper: ObjectMapper,
     private val clock: Clock,
-    private val syntheticHoldScope: SyntheticHoldScope,
     private val holds: HoldPanacheRepo,
 ) : LedgerProjectionPort {
 
@@ -51,8 +49,7 @@ class LedgerProjectionPortImpl(
         outboxRepo: BalanceOutboxRepository,
         mapper: ObjectMapper,
         holds: HoldPanacheRepo,
-        syntheticHoldScope: SyntheticHoldScope,
-    ) : this(dedupRepo, balanceRepo, outboxRepo, mapper, Clock.systemUTC(), syntheticHoldScope, holds)
+    ) : this(dedupRepo, balanceRepo, outboxRepo, mapper, Clock.systemUTC(), holds)
 
     // The pocket lock serializes booked movement and cover consumption. The marker, both
     // mutations and every outbox event commit together; a payee event cannot release payer cover.
@@ -73,7 +70,6 @@ class LedgerProjectionPortImpl(
             actorId,
             branchBookId,
             synthetic = SyntheticTaintKafkaRail.currentlyTainted(),
-            scopedSource = accountId in syntheticHoldScope.accountIds,
         )
         return Panache.withTransaction {
             AccountBookContexts.verify(accountId, branchBookId).flatMap { lockedPocket(change) }.flatMap { pocket ->
@@ -130,7 +126,6 @@ class LedgerProjectionPortImpl(
         val actorId: String,
         val branchBookId: UUID?,
         val synthetic: Boolean,
-        val scopedSource: Boolean,
     )
 
     private fun lockedPocket(change: Projection): Uni<BalanceEntity> =
@@ -158,7 +153,7 @@ class LedgerProjectionPortImpl(
         change.currency,
         change.transactionId.toString(),
     ).withLock(LockModeType.PESSIMISTIC_WRITE).list().map { matching ->
-        if (matching.any { (it.synthetic || change.scopedSource) && it.synthetic != change.synthetic }) {
+        if (matching.any { it.synthetic != change.synthetic }) {
             throw BookingContextConflict()
         }
         val amount = matching.fold(BigDecimal.ZERO) { sum, hold -> sum + hold.amount }
