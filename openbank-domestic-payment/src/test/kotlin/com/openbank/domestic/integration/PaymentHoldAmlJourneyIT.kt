@@ -108,7 +108,7 @@ class PaymentHoldAmlJourneyIT {
 
     @Test
     fun `one AML case is cleared after funds drop below the payment amount and never submits`() {
-        val account = seedAccount("08000000001234567880", BigDecimal("2000"))
+        val account = seedAccount("08000000001234567880", BigDecimal("1234.55"), primaryCurrency = "EUR")
         val payment = submitAdmissionPayment(debtorAccountId = account, creditorName = "REVIEW Holdings")
         val caseId = awaitCase(payment)
         assertThat(world.submissions(payment)).isZero()
