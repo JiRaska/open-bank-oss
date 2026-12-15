@@ -37,6 +37,7 @@ dependencies {
     implementation(project(":openbank-libs-runtime"))
 
     testImplementation(libs.quarkus.test.security)
+    testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.mockk)
     // Property-based testing of balance/overdraft invariants (ADR-0011 L1 — Kotest property).
     // Declared inline (not in the shared version catalog) so this test-only dependency does not
