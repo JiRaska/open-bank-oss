@@ -18,6 +18,15 @@ openbank-infra/scripts/build-push-service.sh ledger-service
 
 The build uses the `openbank.quarkus-service` convention plugin (ADR-0049 D1). Kover floor is enforced at **40%** lines (`koverVerify` wired into `check`); money-path target is 70%. Provider-side Pact verification runs against the shared `pacts/` dir (ADR-0063).
 
+To replay the two exact Transaction journal interactions, run
+`:openbank-ledger-service:transactionSyntheticProviderPactTest` with
+`-Dtransaction.synthetic.pact.file=/absolute/path/to/pact.json` and
+`-Dtransaction.synthetic.pact.sha256=<sha256>`. Run once per approved worker Pact snapshot.
+The test uses disposable PostgreSQL, Redpanda and Valkey. It verifies both journal routes
+and their stored synthetic classification, and checks that an unauthenticated synthetic request
+is rejected. The scoped Transaction identity applies only to the fixture. The task does not
+publish verification results to Pact Broker.
+
 The standard Gradle `test` task caps its JVM heap at 3 GiB, with a 2 GiB cap for specialized test tasks.
 
 ## Endpoints

@@ -5,6 +5,12 @@ plugins {
     id("openbank.quarkus-service")
 }
 
+// ADR-0388: the trace-contract IT boots a second Quarkus app in the test fork; on the Gradle
+// default ~512 MiB heap that OOMed fleet-wide (2026-11-18). Statement-service convention (#16805).
+tasks.test {
+    maxHeapSize = "2g"
+}
+
 dependencies {
     implementation(libs.quarkus.hibernate.reactive.panache)
     implementation(libs.quarkus.hibernate.reactive.panache.base)

@@ -20,3 +20,18 @@ after another worker has reclaimed its row.
 
 Deploy a schema-compatible relay before adding the column and quiesce any relay that uses
 untyped acknowledgements before activating the fenced repository.
+
+## Shared ISIN validation
+
+`com.openbank.libs.domain.portfolio.Isin` is the fleet's ISO 6166 ISIN validator (#16773).
+Beyond the wire format (`[A-Z]{2}[A-Z0-9]{9}[0-9]`) and the Luhn check digit over the
+letters-as-numbers expansion, it checks the two-letter prefix against the ISO 3166-1 alpha-2
+country codes (all 249) plus the ISIN-specific prefixes `XS`, `EU`, `XA`–`XD`, `XF`, `QS`,
+`QT` — the same set the identifier-differential oracle uses, so the stdnum differential
+cannot disagree on a prefix. Treasury's `com.openbank.treasury.domain.model.Isin` delegates
+to it, so portfolio snapshots and the `SecurityPayload` reference record accept exactly the
+values the committed spec vectors judge. The fix removed the `known_defect` marker on
+`XX0378331005` from `identifier-spec-vectors/isin.json` and the
+`isin-prefix-not-iso3166` entry from the differential's `KNOWN_DEFECTS`: the judge fails a
+run while a fixed defect keeps its marker, and the `isin-regex` ratchet baseline entry for
+treasury `Portfolio.kt` went with the migrated regex.

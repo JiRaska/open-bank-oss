@@ -149,13 +149,15 @@ interface InterestAccrualRepository {
      * [profile] is the tax profile resolved for this claim; it is frozen here alongside the period so a
      * retry recomputes withholding from the same inputs the interrupted attempt used, not a fresh
      * resolve that may have changed (issue #1355). [gross] is the gross decided for this claim (legacy or IR),
-     * frozen the same way: a retry replays it instead of re-deciding (V23).
+     * frozen the same way: a retry replays it instead of re-deciding (V23). [synthetic] freezes the
+     * authenticated request classification so a background retry uses the same Ledger route (V24).
      */
     fun claimForCapitalization(
         accrualIds: List<UUID>,
         periodTo: LocalDate,
         profile: TaxProfile,
         gross: BigDecimal,
+        synthetic: Boolean,
     ): Uni<Unit>
 
     fun sumAccrued(accountId: UUID, from: LocalDate, to: LocalDate): Uni<BigDecimal>

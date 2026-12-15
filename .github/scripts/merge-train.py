@@ -1332,7 +1332,9 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
     Also judge (review of #16885, which found the subject rule fail-open): a directory after `cd`, `-C`,
     `-p`, `--prefix` or `--project-dir` (a bare single segment too: `./gradlew -p build-logic`), the
     directory `node dir/` runs, the root a `find dir ... -exec` walks, a directory on an `xargs` line, and
-    each package prefix of `-m a.b.c` that `is_dir` (default os.path.isdir, the checkout) says exists. A
+    each package prefix of `-m a.b.c` (single segment `-m tool` included, #16894) that `is_dir` says
+    exists — the production call passes a checker rooted at the trusted checkout; the bare default is
+    os.path.isdir against the process cwd, which is $RUNNER_TEMP, not the checkout. A
     program token without an extension (`bash tools/gate/run`, a line's first word) is an executed file.
     A gate whose run/selftest contains `bash -c`, `sh -c` or `eval` makes every directory it names judge."""
     is_dir = is_dir or os.path.isdir
@@ -1357,6 +1359,26 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
             return None
         return p, as_dir or not re.search(r"\.[A-Za-z0-9]+$", p.rsplit("/", 1)[-1])
 
+
+    def xargs_expanded_dir(tok: str) -> str | None:
+        """The literal containing directory of any non-plain xargs operand. Anything outside the plain
+        path alphabet may be a glob, extglob or shell expansion; do not enumerate shell syntaxes. Read
+        the complete operand before ordinary tokenisation and use only the literal prefix before its
+        first non-plain character. A bare expansion without a literal slash names no repository directory."""
+        expanded = re.search(r"[^A-Za-z0-9_./@-]", tok)
+        if expanded is None:
+            return None
+        head = tok[:expanded.start()]
+        slash = head.rfind("/")
+        if slash < 0 or head.startswith(("$", "-", "/", "#")):
+            return None
+        p = posixpath.normpath(head[:slash])
+        if p == "." or p.startswith(".."):
+            return None
+        if not PATH_TOKEN_RE.match(p) and not DIR_SEGMENT_RE.match(p):
+            return None
+        return p + "/"
+
     for ln in text.splitlines():
         m = GATE_ID_RE.match(ln)
         if m:
@@ -1380,13 +1402,26 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
         if OPAQUE_SHELL_RE.search(rest):
             opaque.add(gid)
         toks = re.split(r"[\s\"'|;&()<>=,:\[\]`]+", rest)
+        xargs = "xargs" in toks
+        if xargs:
+            # Preserve every complete operand until its literal containing directory is recorded. Any
+            # non-plain operand is masked before ordinary tokenisation, so shell syntax fragments cannot
+            # turn into pseudo-directories. Plain paths continue through the ordinary rules below.
+            raw_operands = re.findall(r"[^\s\"']+", rest)
+            non_plain = re.compile(r"[^A-Za-z0-9_./@-]")
+            for operand in raw_operands:
+                gd = xargs_expanded_dir(operand)
+                if gd:
+                    named_dirs.setdefault(gid, set()).add(gd)
+                    roots.setdefault(gid, set()).add(gd)
+            rest = " ".join("" if non_plain.search(operand) else operand for operand in raw_operands)
+            toks = re.split(r"[\s\"'|;&()<>=,:\[\]`]+", rest)
         discover = "discover" in toks
         find_exec = "find" in toks and ("-exec" in toks or "-execdir" in toks)
-        xargs = "xargs" in toks
         first = next((j for j, t in enumerate(toks) if t), None)
         for i, tok in enumerate(toks):
             prev = toks[i - 1] if i > 0 else ""
-            if prev == "-m" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+", tok):
+            if prev == "-m" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*", tok):
                 parts = tok.split(".")
                 for k in range(1, len(parts) + 1):
                     d = "/".join(parts[:k]) + "/"
@@ -1403,11 +1438,20 @@ def gate_named_paths(text: str, gate_ids: set[str], is_dir=None) -> tuple[set[st
                 continue
             p, is_d = pt
             if is_d and not tok.endswith("/") and (prev in EXEC_PROGRAMS or i == first):
+                if is_dir(p + "/"):
+                    # #16894: `python3 tools/gate` — an extensionless token after an interpreter that IS a
+                    # directory runs the code under it (`tools/gate/__main__.py`), so the directory is
+                    # judge; the entry file itself is still the executed file.
+                    named_dirs.setdefault(gid, set()).add(p + "/")
+                    roots.setdefault(gid, set()).add(p + "/")
+                    files.add(p)
+                    continue
                 is_d = False                       # an extensionless program: `bash tools/gate/run`
                 exec_files.setdefault(gid, set()).add(p)
             if is_d:
                 named_dirs.setdefault(gid, set()).add(p + "/")
-                if ((discover and prev == "-s") or prev in DIR_EXEC_FLAGS or (prev == "node" and tok.endswith("/"))
+                if ((discover and prev == "-s") or prev in DIR_EXEC_FLAGS
+                        or ((prev == "node" or prev in EXEC_PROGRAMS) and tok.endswith("/"))
                         or (find_exec and prev == "find") or xargs):
                     roots.setdefault(gid, set()).add(p + "/")
             else:
@@ -6787,6 +6831,63 @@ def gate_level_fix_self_test(check) -> None:
                               is_dir=lambda d: False)
     check("named paths (#16885 review): `-m` prefixes that are not directories, and a diffed directory, are still not judge",
           ds == set(), f"{fs} {ds}")
+    # #16894: three judge gaps from the review follow-up; each shape below is must-FAIL against the rule
+    # as it stood. real_dirs (above) stands in for the checkout, plus the directory the interpreter
+    # cases run; the last case exercises the checkout-rooted resolution the production call wires
+    # (a package at a path that is not the cwd).
+    dirs94 = real_dirs | {"tools/gate/"}
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls tools/gate/*.sh | xargs bash\n", {"q"},
+                              is_dir=lambda d: d in real_dirs)
+    check("named paths (#16894): a globbed xargs operand (`ls dir/*.sh | xargs bash`) makes its directory judge",
+          ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls tools/gate/run*.sh | xargs bash\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 review): a basename glob makes its containing directory judge",
+          ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    for operand in ("tools/gate/run?.sh", "tools/gate/run[12].sh", "tools/gate/run{run1,run2}.sh"):
+        fs, ds = gate_named_paths(f"gates:\n  - id: q\n    run: ls {operand} | xargs bash\n", {"q"},
+                                  is_dir=lambda d: d in dirs94)
+        check(f"named paths (#18937 re-review): globbed operand `{operand}` makes its containing directory judge",
+              ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    expanded = (
+        "tools/gate/run@(1|2).sh", "tools/gate/run+(1|2).sh", "tools/gate/run*(1|2).sh",
+        "tools/gate/run?(1|2).sh", "tools/gate/!(other).sh", "tools/gate/$RUN.sh",
+        "tools/gate/${RUN}.sh", "tools/gate/$(choose).sh",
+    )
+    for operand in expanded:
+        fs, ds = gate_named_paths(
+            f"gates:\n  - id: q\n    run: printf '%s\\n' {operand} | xargs bash -O extglob -n\n", {"q"},
+            is_dir=lambda d: d in dirs94)
+        check(f"named paths (#18937 extglob review): expanded operand `{operand}` makes its containing directory judge",
+              ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths(
+        "gates:\n  - id: q\n    run: printf '%s\\n' tools/gate/run1.sh | xargs bash -O extglob -n\n", {"q"},
+        is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 extglob review): a plain xargs script path keeps its ordinary file handling",
+          ds == set() and fs == {"tools/gate/run1.sh"}, f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: ls *.sh | xargs bash\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#18937 review): a bare glob still names no judge directory",
+          ds == set() and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 tools/gate --strict\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#16894): `python3 dir` (extensionless interpreter operand that is a directory) makes "
+          "the directory judge, the entry file still the executed file",
+          ds == {"tools/gate/"} and fs == {"tools/gate"}, f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 tools/gate/\n", {"q"},
+                              is_dir=lambda d: d in dirs94)
+    check("named paths (#16894): `python3 dir/` names the directory itself; it is judge",
+          ds == {"tools/gate/"} and fs == set(), f"{fs} {ds}")
+    fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 -m tool; python3 -m nopkg.mod\n", {"q"},
+                              is_dir=lambda d: d == "tool/")
+    check("named paths (#16894): a single-segment `-m tool` is matched; non-existent packages are still not judge",
+          ds == {"tool/"}, f"{fs} {ds}")
+    with tempfile.TemporaryDirectory() as td:
+        pathlib.Path(td, "pkg", "sub").mkdir(parents=True)
+        fs, ds = gate_named_paths("gates:\n  - id: q\n    run: python3 -m pkg.sub.mod\n", {"q"},
+                                  is_dir=lambda d: os.path.isdir(os.path.join(td, d)))
+        check("named paths (#16894): `-m` package prefixes resolve against the given checkout root, not the cwd",
+              ds == {"pkg/", "pkg/sub/"} and fs == set(), f"{fs} {ds}")
     # REAL text: this checkout's own gates.yaml (synthetic fixtures once hid 355/355 UNKNOWN, #16832). The
     # subject directories of the review finding must not be judge; the code roots and named scripts must be.
     real_gates = pathlib.Path(GATES_YAML)
@@ -8740,9 +8841,13 @@ def fix_evidence(gh, git, base: str, ctx: str, main_commit: str, head: str, cach
     red_ids = {str(r.get("id")) for recs in (main_records or {}).values() if isinstance(recs, list)
                for r in recs if isinstance(r, dict) and r.get("status") in RED_GATE_STATES}
     named_files, named_dirs = set(), set()
+    def checkout_is_dir(d: str) -> bool:
+        # #16894: `-m` package prefixes resolve against the trusted checkout (git.workdir), never the
+        # process cwd — the train runs alone from $RUNNER_TEMP.
+        return os.path.isdir(os.path.join(git.workdir, d))
     for text in (cached_text(git, base, GATES_YAML, cache), gates_text):
         if text:
-            fs, ds = gate_named_paths(text, red_ids)
+            fs, ds = gate_named_paths(text, red_ids, is_dir=checkout_is_dir)
             named_files |= fs
             named_dirs |= ds
     hit = sorted(f for f in head_files if f in named_files or f.startswith(tuple(named_dirs)))

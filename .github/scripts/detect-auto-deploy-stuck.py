@@ -278,6 +278,16 @@ def fetch_drops(repo: str, now: datetime | None = None) -> list[dict]:
     return drops
 
 
+def trusted_deploy_pr_numbers(prs: list[dict]) -> list[str]:
+    """Only same-repository PRs authored by the exact deploy App may supply pin evidence."""
+    bot_logins = _deploy_window().BOT_LOGINS
+    return [str(p["number"]) for p in prs
+            if str(p.get("headRefName") or "").startswith(DEPLOY_PR_PREFIX)
+            and p.get("isCrossRepository") is False
+            and (p.get("author") or {}).get("login") in bot_logins
+            and (p.get("author") or {}).get("is_bot") is True]
+
+
 def fetch_pins(repo: str, root: Path) -> tuple[Pins, Pins]:
     """(main, open deploy PRs): tags pinned per service and per gitops file."""
     dw = _deploy_window()
@@ -292,9 +302,10 @@ def fetch_pins(repo: str, root: Path) -> tuple[Pins, Pins]:
         add(main_pins, str(f.relative_to(root)), f.read_text(errors="replace"))
     if not main_pins:
         raise RuntimeError(f"no image pins found under {GITOPS_DIR}: wrong --root?")
-    for ln in _gh_lines("pr", "list", "--repo", repo, "--state", "open", "--limit", "100",
-                        "--json", "number,headRefName", "--jq",
-                        '.[] | select(.headRefName | startswith("' + DEPLOY_PR_PREFIX + '")) | .number'):
+    listed = [json.loads(ln) for ln in _gh_lines(
+        "pr", "list", "--repo", repo, "--state", "open", "--limit", "100",
+        "--json", "number,headRefName,isCrossRepository,author", "--jq", ".[] | tojson")]
+    for ln in trusted_deploy_pr_numbers(listed):
         diff = subprocess.run(["gh", "pr", "diff", ln, "--repo", repo],
                               check=True, capture_output=True, text=True).stdout
         cur = None
@@ -526,6 +537,18 @@ def self_test() -> int:
           not rejected(complete_page, at_1650)
           and not evaluate(complete_page)["stuck"]
           and evaluate(complete_page)["close_on"]["id"] == arrived["id"])
+
+    # A fork or a lookalike author must not suppress or forge deploy evidence (#16865).
+    trusted = {"number": 1, "headRefName": DEPLOY_PR_PREFIX + "abc", "isCrossRepository": False,
+               "author": {"login": "openbank-gitops-bot[bot]", "is_bot": True}}
+    check("deploy PR trust: the exact same-repository App PR is admitted",
+          trusted_deploy_pr_numbers([trusted]) == ["1"])
+    check("deploy PR trust: a cross-repository PR with the same branch prefix is rejected",
+          trusted_deploy_pr_numbers([dict(trusted, isCrossRepository=True)]) == [])
+    check("deploy PR trust: spoofed and non-App authors are rejected",
+          trusted_deploy_pr_numbers([
+              dict(trusted, author={"login": "openbank-gitops-bot", "is_bot": False}),
+              dict(trusted, author={"login": "some-other-app[bot]", "is_bot": True})]) == [])
 
     # ---- dropped, not re-pinned (2026-11-17/18, #16701) ----
     dw = _deploy_window()

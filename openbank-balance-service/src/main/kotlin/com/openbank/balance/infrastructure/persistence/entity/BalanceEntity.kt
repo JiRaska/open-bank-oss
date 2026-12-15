@@ -71,4 +71,7 @@ class BalanceHoldEntity : PanacheEntity() {
 
     @Column(name = "released_at")
     var releasedAt: OffsetDateTime? = null
+
+    @Column(name = "synthetic", nullable = false, updatable = false)
+    var synthetic: Boolean = false
 }
