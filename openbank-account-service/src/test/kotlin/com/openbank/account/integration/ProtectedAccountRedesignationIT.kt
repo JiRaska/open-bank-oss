@@ -273,13 +273,17 @@ class ProtectedAccountRedesignationIT {
         // A call made 20 days ago: due 6 days ago under the 14-calendar-day default.
         json().body(mapOf("letterReference" to "LTR-OLD", "requestedOn" to today.minusDays(20).toString()))
             .post("$PATH/$id/redesignation").then().statusCode(200)
+        installPoisonTrigger()
+        // The trigger exists before any poisoned row is eligible; otherwise a concurrent sweep can
+        // escalate one during seeding, before the trigger installation.
         // The 200 oldest rows fail every update. The good row is newer than the whole first page.
         val poisoned = (1..200).map {
             val (id, _) = seedEstablished(UUID.randomUUID())
             db.sql(
                 "UPDATE protected_account_requests SET redesignation_status = 'REQUESTED', " +
-                    "redesignation_requested_by = 'o', redesignation_requested_on = ?, redesignation_letter_ref = 'POISON', " +
-                    "redesignation_due_by = ?, redesignation_deadline_basis = 'test', redesignation_requested_at = now() " +
+                    "redesignation_requested_by = 'o', redesignation_requested_on = ?, " +
+                    "redesignation_letter_ref = 'POISON', redesignation_due_by = ?, " +
+                    "redesignation_deadline_basis = 'test', redesignation_requested_at = now() " +
                     "WHERE id = ?",
                 today.minusDays(20),
                 today.minusDays(7),
@@ -287,21 +291,17 @@ class ProtectedAccountRedesignationIT {
             )
             id
         }
-        db.sql(
-            "CREATE OR REPLACE FUNCTION pa_rd_poison() RETURNS trigger AS ${'$'}${'$'} BEGIN " +
-                "RAISE EXCEPTION 'poisoned row'; END ${'$'}${'$'} LANGUAGE plpgsql",
-        )
-        db.sql(
-            "CREATE TRIGGER pa_rd_poison BEFORE UPDATE ON protected_account_requests FOR EACH ROW " +
-                "WHEN (OLD.redesignation_letter_ref = 'POISON') EXECUTE FUNCTION pa_rd_poison()",
-        )
 
         assertThat(awaitTrue { db.outboxTypes(id).contains("ProtectedAccountRedesignationEscalated") }).isTrue()
         Thread.sleep(SETTLE_MILLIS) // several more sweeps
         assertThat(db.outboxTypes(id).count { it == "ProtectedAccountRedesignationEscalated" }).isEqualTo(1)
         poisoned.forEach { poisonedId ->
-            assertThat(db.query("SELECT redesignation_escalated_at FROM protected_account_requests WHERE id = ?", poisonedId))
-                .isNull()
+            assertThat(
+                db.query(
+                    "SELECT redesignation_escalated_at FROM protected_account_requests WHERE id = ?",
+                    poisonedId,
+                ),
+            ).isNull()
             assertThat(db.outboxTypes(poisonedId)).doesNotContain("ProtectedAccountRedesignationEscalated")
         }
         assertThat(registry.counter("openbank.protected_account.escalation.failures", "kind", "re-designation").count())
@@ -427,6 +427,17 @@ class ProtectedAccountRedesignationIT {
             id,
         )
         return DesignationSeed(id to oldSource, designatedAccount, version)
+    }
+
+    private fun installPoisonTrigger() {
+        db.sql(
+            "CREATE OR REPLACE FUNCTION pa_rd_poison() RETURNS trigger AS ${'$'}${'$'} BEGIN " +
+                "RAISE EXCEPTION 'poisoned row'; END ${'$'}${'$'} LANGUAGE plpgsql",
+        )
+        db.sql(
+            "CREATE TRIGGER pa_rd_poison BEFORE UPDATE ON protected_account_requests FOR EACH ROW " +
+                "WHEN (OLD.redesignation_letter_ref = 'POISON') EXECUTE FUNCTION pa_rd_poison()",
+        )
     }
 
     /** An ESTABLISHED request whose enforced account is a seeded account of [party]; returns (id, source). */
