@@ -29,6 +29,7 @@ tests:
               job: synthetic-status-dns
               instance: 1.1.1.1:53
             exp_annotations:
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/components/observability/probes-synthetic.yaml"
               summary: 'Public status DNS resolver probe missing: 1.1.1.1:53'
               description: 'The public status DNS probe is not producing metrics for this resolver. Check the Probe target and blackbox exporter.'
       - eval_time: 6m
@@ -49,6 +50,7 @@ tests:
               job: synthetic-status-dns
               instance: 8.8.8.8:53
             exp_annotations:
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/components/observability/probes-synthetic.yaml"
               summary: 'Public status DNS resolver probe missing: 8.8.8.8:53'
               description: 'The public status DNS probe is not producing metrics for this resolver. Check the Probe target and blackbox exporter.'
 

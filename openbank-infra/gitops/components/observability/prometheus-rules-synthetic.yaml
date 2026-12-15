@@ -62,6 +62,7 @@ spec:
           labels:
             severity: critical
           annotations:
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/components/observability/probes-synthetic.yaml"
             summary: "Public status DNS resolver probe missing: {{ $labels.instance }}"
             description: "The public status DNS probe is not producing metrics for this resolver. Check the Probe target and blackbox exporter."
         # The login alert (probes-synthetic.yaml: synthetic-oidc-discovery). Fires when a
