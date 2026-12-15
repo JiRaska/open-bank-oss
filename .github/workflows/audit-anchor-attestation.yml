@@ -237,6 +237,7 @@ jobs:
 
       - name: Fetch every trust anchor directly from AWS KMS
         env:
+          AWS_REGION: ${{ env.AUDIT_ANCHOR_ATTESTATION_AWS_REGION }}
           AWS_ACCESS_KEY_ID: ${{ steps.kms.outputs.aws-access-key-id }}
           AWS_SECRET_ACCESS_KEY: ${{ steps.kms.outputs.aws-secret-access-key }}
           AWS_SESSION_TOKEN: ${{ steps.kms.outputs.aws-session-token }}

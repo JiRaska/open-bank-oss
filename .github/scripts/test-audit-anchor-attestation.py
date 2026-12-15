@@ -239,6 +239,10 @@ class DeploymentRegressionTest(unittest.TestCase):
         fetch = steps["Fetch every trust anchor directly from AWS KMS"]
         self.assertIn("run", fetch)
         self.assertEqual(
+            "${{ env.AUDIT_ANCHOR_ATTESTATION_AWS_REGION }}",
+            fetch.get("env", {}).get("AWS_REGION"),
+        )
+        self.assertEqual(
             {
                 name: f"${{{{ steps.kms.outputs.{output} }}}}"
                 for name, output in aws_credentials.items()
