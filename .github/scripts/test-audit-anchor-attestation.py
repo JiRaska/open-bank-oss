@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 import unittest
 
+import yaml
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VERIFIER = ROOT / ".github/scripts/verify-audit-anchors.py"
 WRAPPER = ROOT / ".github/scripts/run-audit-anchor-verification.sh"
@@ -174,6 +176,52 @@ class WrapperRegressionTest(unittest.TestCase):
 
 
 class DeploymentRegressionTest(unittest.TestCase):
+    def test_sensitive_credentials_are_absent_from_workflow_and_external_action_env(self):
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        sensitive = {
+            "AUDIT_ANCHOR_ATTESTATION_CLIENT_ID",
+            "AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET",
+            "AUDIT_ANCHOR_ATTESTATION_MTLS_CERT",
+            "AUDIT_ANCHOR_ATTESTATION_MTLS_KEY",
+            "AUDIT_ANCHOR_ATTESTATION_MTLS_CA",
+        }
+        self.assertTrue(sensitive.isdisjoint(workflow.get("env", {})))
+        for job in workflow["jobs"].values():
+            for step in job.get("steps", []):
+                if "uses" in step:
+                    self.assertTrue(
+                        sensitive.isdisjoint(step.get("env", {})),
+                        f"external action {step['uses']} receives sensitive credentials",
+                    )
+
+    def test_sensitive_credentials_are_scoped_to_their_consuming_shell_steps(self):
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        steps = {
+            step.get("name"): step
+            for step in workflow["jobs"]["attest"]["steps"]
+        }
+        expected = {
+            "Materialize the CI-only mTLS identity": {
+                "AUDIT_ANCHOR_ATTESTATION_MTLS_CERT",
+                "AUDIT_ANCHOR_ATTESTATION_MTLS_KEY",
+                "AUDIT_ANCHOR_ATTESTATION_MTLS_CA",
+            },
+            "Mint OIDC token (client_credentials)": {
+                "AUDIT_ANCHOR_ATTESTATION_CLIENT_ID",
+                "AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET",
+            },
+        }
+        sensitive = set().union(*expected.values())
+        for name, allowed in expected.items():
+            step = steps[name]
+            self.assertIn("run", step)
+            self.assertEqual(allowed, sensitive & set(step.get("env", {})))
+            for variable in allowed:
+                self.assertIn(f'"${{{variable}:-}}"', step["run"])
+        for name, step in steps.items():
+            if name not in expected:
+                self.assertTrue(sensitive.isdisjoint(step.get("env", {})), name)
+
     def test_workflow_uses_kms_trust_anchor_and_no_plaintext_examples(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("aws kms get-public-key", text)

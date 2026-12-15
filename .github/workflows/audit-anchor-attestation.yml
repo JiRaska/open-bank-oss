@@ -61,14 +61,8 @@ env:
   AUDIT_ANCHOR_ATTESTATION_AWS_REGION: ${{ vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION }}
   # Independent copy of AUDIT_ANCHOR_DUAL_REQUIRED_KEY_IDS as a JSON array ([] before cutover).
   AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS: ${{ vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS }}
-  # CI-only client_credentials pair; the exact OPA-bound client carries only ROLE_AUDITOR.
-  # Referenced by conventional name; ABSENT MUST FAIL CLOSED, never skip.
-  AUDIT_ANCHOR_ATTESTATION_CLIENT_ID: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_ID }}
-  AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET }}
-  # CI-only private-CA client identity and its CA chain; kept outside the uploaded artifact.
-  AUDIT_ANCHOR_ATTESTATION_MTLS_CERT: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CERT }}
-  AUDIT_ANCHOR_ATTESTATION_MTLS_KEY: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_KEY }}
-  AUDIT_ANCHOR_ATTESTATION_MTLS_CA: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CA }}
+  # Sensitive client credentials and mTLS identity are deliberately NOT job/workflow env:
+  # only the two consuming shell steps receive them, never an external action.
 
 jobs:
   attest:
@@ -87,20 +81,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # FAIL CLOSED, before anything else: an absent var/secret is a misconfigured control,
-      # and a misconfigured control must read as broken, not skip green. Every consumer of
-      # these names below can then assume they are non-empty.
+      # Fail closed on non-sensitive configuration here. Client credentials and mTLS secrets
+      # are validated only in the shell steps that receive them, so no external action inherits
+      # those values through workflow/job env.
       - name: Fail closed on missing configuration
         run: |
           set -euo pipefail
           missing=()
           [ -n "${AUDIT_SERVICE_BASE_URL:-}" ] || missing+=("vars.AUDIT_SERVICE_BASE_URL")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_ISSUER:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_ISSUER")
-          [ -n "${AUDIT_ANCHOR_ATTESTATION_CLIENT_ID:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_ID")
-          [ -n "${AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET")
-          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_CERT:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CERT")
-          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_KEY:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_KEY")
-          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_CA:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CA")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_AWS_REGION:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_AWS_REGION")
           [ -n "${AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS:-}" ] || missing+=("vars.AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS")
@@ -108,13 +97,11 @@ jobs:
             echo "::error::Audit anchor attestation is UNCONFIGURED — missing: ${missing[*]}. This control cannot run and its absence must NOT read as a pass. Provision the dedicated CI client, mTLS identity and read-only KMS OIDC role; see docs/runbooks/0014-independent-audit-anchor-verification.md §8."
             exit 1
           fi
-          [ "$AUDIT_ANCHOR_ATTESTATION_CLIENT_ID" = "github-audit-anchor-attestation" ] \
-            || { echo "::error::client_id must equal the sole OPA-bound CI identity github-audit-anchor-attestation"; exit 1; }
           [[ "$AUDIT_SERVICE_BASE_URL" == https://* ]] \
             || { echo "::error::AUDIT_SERVICE_BASE_URL must use the mTLS https://...:8443 listener"; exit 1; }
           [[ "$AUDIT_ANCHOR_ATTESTATION_ISSUER" == https://* ]] \
             || { echo "::error::token issuer must use HTTPS; refusing to send client credentials over plaintext"; exit 1; }
-          echo "::notice::attestation configuration present (TLS URLs, client credentials, mTLS and KMS OIDC)"
+          echo "::notice::non-sensitive attestation configuration present (TLS URLs and KMS OIDC)"
 
       - name: Configure read-only KMS credentials (GitHub OIDC)
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -153,8 +140,19 @@ jobs:
       - name: Materialize the CI-only mTLS identity
         env:
           TLS_DIR: ${{ runner.temp }}/anchor-mtls
+          AUDIT_ANCHOR_ATTESTATION_MTLS_CERT: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CERT }}
+          AUDIT_ANCHOR_ATTESTATION_MTLS_KEY: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_KEY }}
+          AUDIT_ANCHOR_ATTESTATION_MTLS_CA: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CA }}
         run: |
           set -euo pipefail
+          missing=()
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_CERT:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CERT")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_KEY:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_KEY")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_MTLS_CA:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_MTLS_CA")
+          if ((${#missing[@]})); then
+            echo "::error::mTLS identity is UNCONFIGURED — missing: ${missing[*]}; see runbook 0014 §8"
+            exit 1
+          fi
           umask 077
           mkdir -p "$TLS_DIR"
           printf '%s\n' "$AUDIT_ANCHOR_ATTESTATION_MTLS_CERT" > "$TLS_DIR/client.crt"
@@ -167,10 +165,21 @@ jobs:
       - name: Mint OIDC token (client_credentials)
         env:
           TOKEN_FILE: ${{ runner.temp }}/anchor-oidc-token
+          AUDIT_ANCHOR_ATTESTATION_CLIENT_ID: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_ID }}
+          AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET: ${{ secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET }}
         # Both client credentials and bearer token stay in 0600 files. curl reads the credentials
         # from config, never expanded argv; HTTPS is mandatory at the process level as well.
         run: |
           set -euo pipefail
+          missing=()
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_CLIENT_ID:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_ID")
+          [ -n "${AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET:-}" ] || missing+=("secrets.AUDIT_ANCHOR_ATTESTATION_CLIENT_SECRET")
+          if ((${#missing[@]})); then
+            echo "::error::OIDC client is UNCONFIGURED — missing: ${missing[*]}; see runbook 0014 §8"
+            exit 1
+          fi
+          [ "$AUDIT_ANCHOR_ATTESTATION_CLIENT_ID" = "github-audit-anchor-attestation" ] \
+            || { echo "::error::client_id must equal the sole OPA-bound CI identity github-audit-anchor-attestation"; exit 1; }
           umask 077
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT

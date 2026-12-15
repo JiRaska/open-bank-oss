@@ -26,21 +26,39 @@ service_m2m := {"service_account": true, "client_id": "openbank-ledger", "type":
 
 attestation_m2m := {"service_account": true, "client_id": "github-audit-anchor-attestation", "type": "HUMAN", "id": "service-account-github-audit-anchor-attestation", "roles": ["ROLE_AUDITOR"]}
 
-test_ci_attestation_can_only_verify_anchors if {
-	"ci-audit-anchor-attestation" in allowed_reasons with input as {"principal": attestation_m2m, "action": "audit.verify"}
+test_ci_attestation_can_export_anchors if {
+    "ci-audit-anchor-attestation" in allowed_reasons with input as {"principal": attestation_m2m, "action": "audit.anchors.export"}
+}
+
+test_human_auditor_can_export_anchors if {
+    "auditor-audit-oversight-read" in allowed_reasons with input as {"principal": auditor, "action": "audit.anchors.export"}
+}
+
+# These three cases deliberately share audit.verify: AuditResource maps integrity,
+# anchors/verification-key and anchors/verify to that internal-verification action.
+test_ci_attestation_cannot_verify_integrity if {
+    count(allowed_reasons) == 0 with input as {"principal": attestation_m2m, "action": "audit.verify"}
+}
+
+test_ci_attestation_cannot_fetch_verification_key if {
+    count(allowed_reasons) == 0 with input as {"principal": attestation_m2m, "action": "audit.verify"}
+}
+
+test_ci_attestation_cannot_verify_anchors_internally if {
+    count(allowed_reasons) == 0 with input as {"principal": attestation_m2m, "action": "audit.verify"}
 }
 
 test_ci_attestation_cannot_inspect_trail if {
 	count(allowed_reasons) == 0 with input as {"principal": attestation_m2m, "action": "audit.trail.inspect"}
 }
 
-test_other_m2m_client_cannot_verify_anchors if {
-	count(allowed_reasons) == 0 with input as {"principal": service_m2m, "action": "audit.verify"}
+test_other_m2m_client_cannot_export_anchors if {
+    count(allowed_reasons) == 0 with input as {"principal": service_m2m, "action": "audit.anchors.export"}
 }
 
-test_ci_client_without_auditor_role_cannot_verify_anchors if {
-	unauthorized := {"service_account": true, "client_id": "github-audit-anchor-attestation", "type": "HUMAN", "id": "service-account-github-audit-anchor-attestation", "roles": []}
-	count(allowed_reasons) == 0 with input as {"principal": unauthorized, "action": "audit.verify"}
+test_ci_client_without_auditor_role_cannot_export_anchors if {
+    unauthorized := {"service_account": true, "client_id": "github-audit-anchor-attestation", "type": "HUMAN", "id": "service-account-github-audit-anchor-attestation", "roles": []}
+    count(allowed_reasons) == 0 with input as {"principal": unauthorized, "action": "audit.anchors.export"}
 }
 
 # --- audit.trail.inspect: auditor / admin / compliance allowed ---

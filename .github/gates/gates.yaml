@@ -2769,12 +2769,18 @@ gates:
     name: "offline audit-anchor verifier self-test (ADR-0031 D5)"
     group: security
     mode: enforced
-    min_subjects: 24   # 13 verifier cases + 11 live-wrapper/deployment regression tests
+    min_subjects: 26   # 13 verifier cases + 13 live-wrapper/deployment regression tests
     rationale: "The offline anchor verifier is the only D5 control an auditor can run without trusting the bank, and nothing in CI can exercise it against production data; its rejection paths would otherwise be code that has never run, so a tool whose only observed behaviour is VERIFIED would read as tamper-evidence while being decoration — and the party it misleads is a regulator rather than a developer."
     review_after: "2027-02-21"
     run: |
-      python3 .github/scripts/verify-audit-anchors.py --self-test
-      python3 .github/scripts/test-audit-anchor-attestation.py
+      offline="$(python3 .github/scripts/verify-audit-anchors.py --self-test)"
+      printf '%s\n' "$offline"
+      live="$(python3 .github/scripts/test-audit-anchor-attestation.py)"
+      printf '%s\n' "$live"
+      offline_n="$(printf '%s\n' "$offline" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+      live_n="$(printf '%s\n' "$live" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+      [ -n "$offline_n" ] && [ -n "$live_n" ] || { echo "missing test subject count"; exit 1; }
+      echo "SUBJECTS=$((offline_n + live_n))  # offline verifier + live-path regressions"
 
   # Offline approval-receipt verifier self-test (ADR-0401 D1/D2). Like the anchor verifier above,
   # this is the tool a THIRD PARTY runs on their own machine — a customer, a proposing MCP client or
