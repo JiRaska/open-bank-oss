@@ -108,35 +108,35 @@ const EDITORIAL: Record<string, { name: string; version: string; desc: string }>
 // Czech translations for the editorial SERVICES `desc` prose, keyed by service id.
 // Kept here as data so the English original can stay verbatim in SERVICES above;
 // the actual t() call happens at the render site (hooks can't run at module scope).
-const SERVICE_DESC_CS: Record<string, string> = {
-  account:           'Životní cyklus účtu, IBAN, autorizace (Jádrový systém pro bankovní účty)',
-  ledger:            'GL účty, účetní zápisy, podvojné účetnictví (Finanční kniha záznamů)',
-  transaction:       'Zpracování transakcí, partitionované úložiště (Engine pro provádění plateb)',
-  balance:           'Zůstatky v reálném čase, správa blokací (Aktuální dostupnost prostředků)',
-  'product-catalog':           'Bankovní produkty, ceny, limity (Definice produktů a poplatků)',
-  pid:               'Identifikační doklady klienta, externí ID (Rozlišení identity)',
-  consent:           'Správa souhlasů PSD2, AIS/PIS/CBPII (Schválení uživatele v Open Bankingu)',
-  psd2:              'API brána Berlin Group NextGenPSD2 (Regulované API rozhraní)',
-  'tpp-registry':               'Registr poskytovatelů třetích stran, synchronizace s EBA (Ověření externí konzumenti)',
-  agent:             'AI agent MCP server, nástroje OpenBank (Backend inteligentního asistenta)',
-  sca:               'Silné ověření klienta, OTP (Poskytovatel vícefaktorového ověření)',
-  party:             'Kmenová data klientů/firem, příznaky PEP (Centrální záznam klienta)',
-  notification:      'E-mailové/SMS/Push notifikace (Omnikanálové doručování)',
-  audit:             'Neměnná auditní stopa, EBA ICT Risk (Logování regulovaných akcí)',
-  kyc:               'Správa případů KYC/CDD/EDD (Prověření Poznej svého klienta)',
-  'sepa-payment':              'SEPA úhrada, SCT Inst (Standardní platby v eurozóně)',
-  'domestic-payment':          'České tuzemské platby (Lokální clearingová síť)',
-  aml:               'AML screening, sankce, podání SAR (Engine proti praní špinavých peněz)',
-  'card-issuance':   'Vydávání a správa životního cyklu karet (Fyzické a virtuální karty)',
-  fx:                'Devizové kurzy a konverze (Engine pro obchodování s měnami)',
-  'security-scanner':'Průběžné skenování zranitelností (Bezpečnost infrastruktury)',
-  'standing-order':  'Opakované platby a naplánované převody (Automatizovaný clearing)',
-  swift:             'Zprávy SWIFT MT/MX (Mezinárodní bankovní převody)',
-  sanctions:         'Screening sankčních seznamů v reálném čase (Kontroly embarg a blocklistů)',
-  clearing:          'Mezibankovní clearing a zúčtování (Finalita plateb)',
-  interest:          'Výpočet a akruál úroků (Engine pro výnosy a poplatky)',
-  dispute:           'Reklamace karet a chargebacky (Proces vymáhání při podvodu)',
-  'sepa-instant':    'Zpracování okamžitých EUR plateb v reálném čase (Clearing SCT Inst)',
+const SERVICE_DESC_CS: Record<string, { cs: string }> = {
+  account: { cs: 'Životní cyklus účtu, IBAN, autorizace (Jádrový systém pro bankovní účty)' },
+  ledger: { cs: 'GL účty, účetní zápisy, podvojné účetnictví (Finanční kniha záznamů)' },
+  transaction: { cs: 'Zpracování transakcí, partitionované úložiště (Engine pro provádění plateb)' },
+  balance: { cs: 'Zůstatky v reálném čase, správa blokací (Aktuální dostupnost prostředků)' },
+  'product-catalog': { cs: 'Bankovní produkty, ceny, limity (Definice produktů a poplatků)' },
+  pid: { cs: 'Identifikační doklady klienta, externí ID (Rozlišení identity)' },
+  consent: { cs: 'Správa souhlasů PSD2, AIS/PIS/CBPII (Schválení uživatele v Open Bankingu)' },
+  psd2: { cs: 'API brána Berlin Group NextGenPSD2 (Regulované API rozhraní)' },
+  'tpp-registry': { cs: 'Registr poskytovatelů třetích stran, synchronizace s EBA (Ověření externí konzumenti)' },
+  agent: { cs: 'AI agent MCP server, nástroje OpenBank (Backend inteligentního asistenta)' },
+  sca: { cs: 'Silné ověření klienta, OTP (Poskytovatel vícefaktorového ověření)' },
+  party: { cs: 'Kmenová data klientů/firem, příznaky PEP (Centrální záznam klienta)' },
+  notification: { cs: 'E-mailové/SMS/Push notifikace (Omnikanálové doručování)' },
+  audit: { cs: 'Neměnná auditní stopa, EBA ICT Risk (Logování regulovaných akcí)' },
+  kyc: { cs: 'Správa případů KYC/CDD/EDD (Prověření Poznej svého klienta)' },
+  'sepa-payment': { cs: 'SEPA úhrada, SCT Inst (Standardní platby v eurozóně)' },
+  'domestic-payment': { cs: 'České tuzemské platby (Lokální clearingová síť)' },
+  aml: { cs: 'AML screening, sankce, podání SAR (Engine proti praní špinavých peněz)' },
+  'card-issuance': { cs: 'Vydávání a správa životního cyklu karet (Fyzické a virtuální karty)' },
+  fx: { cs: 'Devizové kurzy a konverze (Engine pro obchodování s měnami)' },
+  'security-scanner': { cs: 'Průběžné skenování zranitelností (Bezpečnost infrastruktury)' },
+  'standing-order': { cs: 'Opakované platby a naplánované převody (Automatizovaný clearing)' },
+  swift: { cs: 'Zprávy SWIFT MT/MX (Mezinárodní bankovní převody)' },
+  sanctions: { cs: 'Screening sankčních seznamů v reálném čase (Kontroly embarg a blocklistů)' },
+  clearing: { cs: 'Mezibankovní clearing a zúčtování (Finalita plateb)' },
+  interest: { cs: 'Výpočet a akruál úroků (Engine pro výnosy a poplatky)' },
+  dispute: { cs: 'Reklamace karet a chargebacky (Proces vymáhání při podvodu)' },
+  'sepa-instant': { cs: 'Zpracování okamžitých EUR plateb v reálném čase (Clearing SCT Inst)' },
 }
 
 const SPEC_BASE_URL = 'https://raw.githubusercontent.com/JiRaska/open-bank-oss/main'
@@ -769,7 +769,7 @@ export default function ApiCatalogPage() {
                       }}>{t('Nenasazeno', 'Not deployed')}</span>
                     )}
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>{t(SERVICE_DESC_CS[svc.id] ?? svc.desc, svc.desc)}</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>{t(SERVICE_DESC_CS[svc.id]?.cs ?? svc.desc, svc.desc)}</div>
                 </div>
 
                 {status && (

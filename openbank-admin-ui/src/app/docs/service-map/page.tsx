@@ -553,40 +553,40 @@ export default function ServiceMapPage() {
     : []
 
   const groupLabel = (key: string) => domainLabel(key, language === 'cs' ? 'cs' : 'en')
-  const descCs: Record<string, string> = {
-    account: 'Správa životního cyklu účtu, přidělování IBAN',
-    ledger: 'Podvojné účetnictví, GL účty, účetní zápisy',
-    transaction: 'Zpracování transakcí, partiční dělení podle booking_date',
-    'product-catalog': 'Bankovní produkty, cenotvorba, limity',
-    balance: 'Sledování zůstatku v reálném čase, správa blokací',
-    interest: 'Výpočet a časové rozlišení úroků',
-    fx: 'Kurzy a převody cizích měn',
-    pid: 'Identifikační doklady party, externí ID',
-    party: 'Kmenová data klienta/firmy, příznaky PEP/sankce',
-    agent: 'AI agent MCP server, OpenBank nástroje pro LLM',
-    notification: 'E-mail/SMS/Push notifikace, šablonovací engine',
-    'security-scanner': 'Průběžné skenování zranitelností',
-    'card-issuance': 'Vydávání karet a správa jejich životního cyklu',
-    dispute: 'Reklamace karet a chargebacky',
-    audit: 'Neměnná auditní stopa, compliance EBA ICT Risk',
-    kyc: 'Správa KYC/CDD/EDD případů, ověřování dokladů',
-    aml: 'AML screening, podávání SAR',
-    sanctions: 'Screening sankčních seznamů v reálném čase',
-    'sepa-payment': 'SEPA Credit Transfer, SCT Inst, SEPA Direct Debit',
-    'sepa-instant': 'Zpracování okamžitých EUR plateb',
-    'domestic-payment': 'Tuzemské české platby',
-    'standing-order': 'Opakované platby a naplánované převody',
-    swift: 'SWIFT MT/MX zprávy',
-    clearing: 'Mezibankovní clearing a zúčtování',
-    consent: 'Správa souhlasů PSD2',
-    sca: 'Silné ověření klienta',
-    psd2: 'API brána PSD2',
-    'tpp-registry': 'Registr poskytovatelů třetích stran',
-    lending: 'Úvěrové produkty a jejich poskytování',
-    statement: 'Generování výpisů z účtu (EoM)',
-    onboarding: 'Onboardingová cesta klienta (ADR-0069)',
-    anacredit: 'Regulatorní reporting AnaCredit (ECB)',
-    sdd: 'SEPA Direct Debit mandáty a inkasa',
+  const descCs: Record<string, { cs: string }> = {
+    account: { cs: 'Správa životního cyklu účtu, přidělování IBAN' },
+    ledger: { cs: 'Podvojné účetnictví, GL účty, účetní zápisy' },
+    transaction: { cs: 'Zpracování transakcí, partiční dělení podle booking_date' },
+    'product-catalog': { cs: 'Bankovní produkty, cenotvorba, limity' },
+    balance: { cs: 'Sledování zůstatku v reálném čase, správa blokací' },
+    interest: { cs: 'Výpočet a časové rozlišení úroků' },
+    fx: { cs: 'Kurzy a převody cizích měn' },
+    pid: { cs: 'Identifikační doklady party, externí ID' },
+    party: { cs: 'Kmenová data klienta/firmy, příznaky PEP/sankce' },
+    agent: { cs: 'AI agent MCP server, OpenBank nástroje pro LLM' },
+    notification: { cs: 'E-mail/SMS/Push notifikace, šablonovací engine' },
+    'security-scanner': { cs: 'Průběžné skenování zranitelností' },
+    'card-issuance': { cs: 'Vydávání karet a správa jejich životního cyklu' },
+    dispute: { cs: 'Reklamace karet a chargebacky' },
+    audit: { cs: 'Neměnná auditní stopa, compliance EBA ICT Risk' },
+    kyc: { cs: 'Správa KYC/CDD/EDD případů, ověřování dokladů' },
+    aml: { cs: 'AML screening, podávání SAR' },
+    sanctions: { cs: 'Screening sankčních seznamů v reálném čase' },
+    'sepa-payment': { cs: 'SEPA Credit Transfer, SCT Inst, SEPA Direct Debit' },
+    'sepa-instant': { cs: 'Zpracování okamžitých EUR plateb' },
+    'domestic-payment': { cs: 'Tuzemské české platby' },
+    'standing-order': { cs: 'Opakované platby a naplánované převody' },
+    swift: { cs: 'SWIFT MT/MX zprávy' },
+    clearing: { cs: 'Mezibankovní clearing a zúčtování' },
+    consent: { cs: 'Správa souhlasů PSD2' },
+    sca: { cs: 'Silné ověření klienta' },
+    psd2: { cs: 'API brána PSD2' },
+    'tpp-registry': { cs: 'Registr poskytovatelů třetích stran' },
+    lending: { cs: 'Úvěrové produkty a jejich poskytování' },
+    statement: { cs: 'Generování výpisů z účtu (EoM)' },
+    onboarding: { cs: 'Onboardingová cesta klienta (ADR-0069)' },
+    anacredit: { cs: 'Regulatorní reporting AnaCredit (ECB)' },
+    sdd: { cs: 'SEPA Direct Debit mandáty a inkasa' },
   }
 
   const evidenceLabels = {
@@ -924,7 +924,7 @@ export default function ServiceMapPage() {
               </div>
               <div>
                 <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', marginBottom: '3px' }}>{t('POPIS', 'DESCRIPTION')}</div>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{t(descCs[selectedSvc.id] ?? selectedSvc.desc, selectedSvc.desc)}</div>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{t(descCs[selectedSvc.id]?.cs ?? selectedSvc.desc, selectedSvc.desc)}</div>
               </div>
 
               <a
