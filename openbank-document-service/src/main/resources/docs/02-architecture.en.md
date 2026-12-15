@@ -122,3 +122,13 @@ identically, and distinguishing them would tell someone enumerating ids which do
 What this unblocked: before it, delegation-service answered `UNVERIFIABLE` for every object
 resource type, its offer path refuses on that, and so no document could be shared at all — while
 customer-edge's reader for a shared document was already deployed.
+
+
+## Account reads ride the generated account client (ADR-0319)
+
+The framework agreement's account lookup (`AccountServiceClient`, `GET
+/api/v1/accounts?partyId=…`) is GENERATED from account-service's own `openapi.yaml`
+(`openbank-client-account`). The interface attaches only what is consumer-specific (the
+`account-service-api` config key, the synthetic-taint filter, the NAMED oidc-client `m2m`),
+and every call goes through the `AccountClient` facade, the one place that classifies
+account-service's raw `Response`s; the adapter stays fail-open exactly as before (ADR-0162 D7).
